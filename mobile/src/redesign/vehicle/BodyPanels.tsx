@@ -7,12 +7,24 @@ import { photoUri } from "@/src/utils/vehicle-detail";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { body, TYPE } from "../fonts";
 import { dayMonthTime } from "../format";
+import { PhotoFailed } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { InteractivePanelDiagram, PanelDiagram, PanelReadings } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Row } from "../ui";
 import { EditPanelsSheet } from "./ConditionEditor";
 import type { ConditionOwner } from "./useConditionEdit";
+
+/** A panel's photo, with the loading mark until it is there: never an empty block, nor another panel's photo (#943). */
+function PanelPhoto({ uri, name }: { uri: string; name: string }) {
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  if (state === "failed") return <View style={s.photo}><PhotoFailed onRetry={() => setState("loading")} /></View>;
+  return <View style={s.photo}>
+    <Image source={{ uri }} resizeMode="contain" style={StyleSheet.absoluteFill} onLoad={() => setState("ready")} onError={() => setState("failed")}
+      accessibilityLabel={`Valuation photo of ${name}`} testID="captured-panel-photo" />
+    {state === "loading" ? <View style={[StyleSheet.absoluteFill, s.waiting]} testID="panel-photo-loading"><TradeAppLoading size="small" /></View> : null}
+  </View>;
+}
 
 function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
   marks: MarkedPanel[]; editedAt?: string; photoIds: string[]; photoSubId?: string; desk: boolean;
@@ -37,8 +49,7 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
 
   const photo = panelName && selected ? <View style={s.photoBlock}>
     <Text accessibilityRole="header" style={s.heading}>{panelName}</Text>
-    {selectedPhoto ? <Image key={selectedPhoto} source={{ uri: photoUri(selectedPhoto) }} resizeMode="contain" style={s.photo}
-      accessibilityLabel={`Valuation photo of ${panelName}`} testID="captured-panel-photo" />
+    {selectedPhoto ? <PanelPhoto key={selectedPhoto} uri={photoUri(selectedPhoto)} name={panelName} />
       : !photoIds.includes(selected) ? <Text style={s.note}>No photo attached to this panel.</Text>
       : error ? <Btn small kind="graphite" label="Try loading photos again" onPress={() => setError(false)} />
       : photos ? <Text style={s.note}>The photo is unavailable.</Text>
@@ -107,6 +118,7 @@ const s = StyleSheet.create({
   heading: { ...body(700), fontSize: 16, lineHeight: 23, color: C.white },
   note: { ...TYPE.textMd, color: C.sand },
   photoBlock: { gap: 8, borderTopWidth: 1, borderColor: C.mist, paddingTop: 10, marginTop: 10 },
-  photo: { width: "100%", height: 225, borderRadius: 8, backgroundColor: C.void },
+  photo: { width: "100%", height: 225, borderRadius: 8, backgroundColor: C.void, overflow: "hidden" },
+  waiting: { alignItems: "center", justifyContent: "center" },
   loading: { flexDirection: "row", alignItems: "center", gap: 8 },
 });
