@@ -10,7 +10,7 @@ describe("cover gauge", () => {
   });
   it("bands 5% either side of the trade value, the same band as the cover hint", () => {
     const g = coverGauge(268000, 312000, null)!;
-    expect([g.lo, g.hi]).toEqual([255000, 281000]);
+    expect([g.lo, g.hi]).toEqual([254600, 281400]); // exact: rounding put amounts just outside it in the green
     expect(g.min).toBe(228000);
     expect(g.max).toBe(328000);
   });
