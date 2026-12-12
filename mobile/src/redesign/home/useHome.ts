@@ -55,7 +55,7 @@ export function useLastVisit(scope: string) {
 /** One bounded request for the cars due to leave the feed soonest. */
 export const COVER_READS = 12;
 
-/** The covers this dealer gave, newest first, from the full record (`/api/cover/mine?all=1`, #464): pages of 200 until
+/** The covers this dealer gave, newest first, from the compact activity view of the full record (#464): pages of 200 until
  * one reaches back before this month, at most GIVEN_PAGES pages. A page can come back empty while more follow (#464
  * leaves out covers on deleted cars), so only `has_more` false ends the record. Each cover is counted once, by id,
  * across pages. `cut` when the pages ran out first.
@@ -69,18 +69,21 @@ async function readMonthlyCovers(signal: AbortSignal, now: Date) {
   const start = sastMonthStart(sastMonth(now)).getTime(); // 00:00 SAST on the 1st (#671)
   const rows: Row[] = [];
   const seen = new Set<string>();
+  let version: string | null = null;
   for (let p = 0; p < GIVEN_PAGES; p++) {
-    const r: any = await apiFetch(`/api/cover/mine?all=1&page=${p}&limit=200`, { signal });
+    const r: any = await apiFetch(`/api/cover/mine?all=1&activity=1&page=${p}&limit=200`, { signal });
+    if (p === 0) version = r?.change_version ?? null;
+    else if (version !== r?.change_version) version = null;
     const page = list(r);
     for (const s of page) {
       const k = String(s.my_cover?.id ?? s.id);
       if (!seen.has(k)) { seen.add(k); rows.push(s); }
     }
-    if (!r?.has_more) return { rows, cut: false };
+    if (!r?.has_more) return { rows, cut: false, version };
     const oldest = Date.parse(page[page.length - 1]?.my_cover?.created_at ?? "");
-    if (page.length && oldest < start) return { rows, cut: false }; // this page reached back before the month
+    if (page.length && oldest < start) return { rows, cut: false, version }; // this page reached back before the month
   }
-  return { rows, cut: true };
+  return { rows, cut: true, version };
 }
 
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
@@ -88,7 +91,7 @@ const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 type HomeData = {
   mine: Row[]; queue: Row[]; standing: Row[]; given: Row[] | null; covers: Record<string, Cover[]>;
   mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean;
-  unread: number; detailsPending: boolean; at: number;
+  unread: number; detailsPending: boolean; at: number; version?: string | null;
 };
 
 async function receivedCovers(ready: Row[], signal: AbortSignal): Promise<Record<string, Cover[]>> {
@@ -127,9 +130,13 @@ export function useHome() {
     if (historyResult && "error" in historyResult && [401, 403].includes((historyResult.error as { status?: number })?.status ?? 0))
       throw historyResult.error;
     const given = historyResult?.value;
-    return { ...core, given: given?.rows ?? null, givenCut: !!given?.cut, covers,
+    // Parallel reads can straddle a write. Only a common starting version covers the whole worklist.
+    const v = mineR.changeVersion;
+    const consistent = !agent || (v === queueR?.change_version && v === standingR?.change_version && v === given?.version);
+    const complete = Object.keys(covers).length === Math.min(ready.length, COVER_READS);
+    return { ...core, version: consistent && complete ? v : null, given: given?.rows ?? null, givenCut: !!given?.cut, covers,
       unread: ready.length - Object.keys(covers).length, detailsPending: false };
-  }, { watch: true, skipUnchanged: true, clearOnDenied: true, immediateColdRead: true });
+  }, { watch: true, skipUnchanged: true, clearOnDenied: true, versionOf: result => result.version });
 
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;

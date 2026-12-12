@@ -28,9 +28,9 @@ it("serves a post-save reader from a separate request in the same session", asyn
 it("shares a simultaneous read, delivers large rows, and retains no completed response", async () => {
   const left = read(), right = read();
   expect(mockRequests).toHaveLength(1);
-  const rows = [{ license_number: "TEST123", tu_values_trade: 200000, thumbnail: "x".repeat(600000) }];
-  mockRequests[0].answer({ submissions: rows, truncated: true });
-  expect(await left).toEqual({ submissions: rows, truncated: true });
+  const rows = [{ license_number: "TEST123", tu_values_trade: 200000, last_cover_activity: "raised", thumbnail: "x".repeat(600000) }];
+  mockRequests[0].answer({ submissions: rows, truncated: true, change_version: "e1.aa" });
+  expect(await left).toEqual({ submissions: rows, truncated: true, changeVersion: "e1.aa" });
   expect(await right).toBe(await left);
   const next = read();
   expect(mockRequests).toHaveLength(2);
