@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
+import { coverGauge } from "@/src/redesign/give/view";
 import { coverChange as coverChangeAt, coverPosition, coverTime, detailTime, feedCountdown, submissionTimeline } from "@/src/redesign/vehicle/desktopModel";
 describe("vehicle detail mockup data", () => {
   it("uses open covers only and the current positive trade value for the gauge", () => {
@@ -10,6 +11,18 @@ describe("vehicle detail mockup data", () => {
     expect(coverPosition([], 420000)).toBeNull();
     expect(coverPosition([{ id: "bad", price_zar: NaN }], 420000)).toBeNull();
   });
+  it("colours the percentage by the dial's own zones, the 5% edges inside the green (#889 review)", () => {
+    const side = (price_zar: number, trade: number) => {
+      const at = coverPosition([{ id: "a", price_zar }], trade)!, g = coverGauge(trade, null, price_zar)!;
+      expect(at.side).toBe(price_zar < g.lo ? "below" : price_zar > g.hi ? "above" : "inside");
+      return at.side;
+    };
+    expect(side(298750, 284318)).toBe("above"); // 5.1%: the rounded band ended at R299 000
+    expect(side(210000, 200000)).toBe("inside"); // exactly 5%
+    expect(side(210001, 200000)).toBe("above");
+    expect(side(190000, 200000)).toBe("inside"); // exactly -5%
+    expect(side(189999, 200000)).toBe("below");
+  });
   it("shows only proven revisions and distinguishes a new cover from a renewal", () => {
     const created_at = "2026-12-11T06:00:00Z", at = "2026-12-11T07:00:00Z";
     const row = { id: "a", price_zar: 265000, created_at, updated_at: "2026-12-11T08:00:00Z" };
@@ -18,8 +31,14 @@ describe("vehicle detail mockup data", () => {
     expect(coverChangeAt({ ...row, updated_at: created_at }, now + 3 * 3600000)).toBe("Unchanged"); // 01:00 SAST the next day
     expect(coverChange({ ...row, price_history_incomplete: false })).toBe("Unchanged");
     expect(coverChange({ ...row, price_history_incomplete: true })).toBeNull();
-    expect(coverChange({ ...row, price_revision: { at, from_zar: 260000, to_zar: 265000 } })).toBe(5000);
-    expect(coverChange({ ...row, price_revision: { at, from_zar: 267000, to_zar: 265000 } })).toBe(-2000);
+    expect(coverChange({ ...row, updated_at: at, price_revision: { at, from_zar: 260000, to_zar: 265000 } })).toBe(5000);
+    expect(coverChange({ ...row, updated_at: at, price_revision: { at, from_zar: 267000, to_zar: 265000 } })).toBe(-2000);
+    // Raised at 09:00 SAST, then renewed at the same price at 10:00: the latest update changed nothing (#889 review).
+    const raised = { at: "2026-12-11T09:00:00+02:00", from_zar: 260000, to_zar: 265000 };
+    expect(coverChange({ ...row, price_revision: raised })).toBe("Unchanged");
+    expect(coverChange({ ...row, updated_at: at, price_revision: raised })).toBe(5000); // one instant, two offsets
+    expect(coverChange({ ...row, price_history_incomplete: true, price_revision: raised })).toBeNull();
+    expect(coverChange({ ...row, price_revision: { ...raised, at: "invalid" } })).toBeNull();
   });
   it("formats stored UTC timestamps in SAST, including timestamps without a zone", () => {
     expect(detailTime("2026-12-02T07:14:00")).toBe("02 Dec 2026, 09:14");

@@ -2,7 +2,7 @@ import { StyleSheet } from "react-native";
 import { body } from "../fonts";
 import { C } from "../tokens";
 
-export const D = { bg: C.void, panel: C.ink, border: C.mist, text: C.white, muted: C.sand, green: C.green, amber: C.amber };
+export const D = { bg: C.void, panel: C.ink, border: C.mist, text: C.white, muted: C.sand, green: C.green, amber: C.amber, red: C.red };
 export const ds = StyleSheet.create({
   page: { flex: 1, backgroundColor: D.bg },
   content: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 10, gap: 12 },

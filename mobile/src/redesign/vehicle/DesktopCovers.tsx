@@ -21,6 +21,9 @@ import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from
 import { D, ds } from "./desktopStyles";
 import type { VehicleScreen } from "./useVehicleScreen";
 
+/** The percentage takes the colour of the dial's zone the needle is in. */
+const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
+
 function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
   const value = coverPosition(x.covers, x.tu.trade);
   const high = value?.highest ?? x.covers.find(c => isOpen(c) && Number.isFinite(c.price_zar) && c.price_zar > 0)?.price_zar;
@@ -40,7 +43,7 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
     </View>
     <View style={s.metric}>
       <Text style={ds.text}>{label}</Text>
-      <Text testID="cover-percent" style={[s.figure, large && s.big, { color: !value ? D.muted : Math.abs(value.percent) > 5 ? D.amber : D.green }]}>{comparison}</Text>
+      <Text testID="cover-percent" style={[s.figure, large && s.big, { color: !value ? D.muted : BAND_COLOR[value.side] }]}>{comparison}</Text>
     </View>
   </View>;
 }

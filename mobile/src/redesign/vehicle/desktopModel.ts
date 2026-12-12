@@ -1,4 +1,5 @@
 import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
+import { bandSide } from "../give/view";
 import { isOpen, type Cover } from "./model";
 const pad = (n: number) => String(n).padStart(2, "0");
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -30,19 +31,24 @@ export function coverPosition(covers: Cover[], trade?: number | null) {
   const prices = covers.filter(isOpen).map(c => c.price_zar).filter(p => Number.isFinite(p) && p > 0);
   if (!prices.length || trade == null || !Number.isFinite(trade) || trade <= 0) return null;
   const highest = Math.max(...prices);
-  return { highest, percent: (highest / trade - 1) * 100 };
+  return { highest, percent: (highest / trade - 1) * 100, side: bandSide(highest, trade) };
 }
 
-/** The API keeps the last true revision across same-price renewals. A gap is never a new cover. "New" is today's only. */
+/** What the latest update did. The API keeps the last true revision across same-price renewals, so it counts only when it
+ *  is that update: one before it means the cover was renewed unchanged since. A gap is never a new cover. "New" is today's
+ *  only. */
 export function coverChange(c: Cover, now: number) {
   if (c.price_history_incomplete) return null;
   const revision = c.price_revision;
+  const updated = parseTime(c.updated_at)?.getTime();
   if (revision) {
     const { from_zar: from, to_zar: to } = revision;
-    return Number.isFinite(from) && from > 0 && to === c.price_zar && to > 0 && to !== from ? to - from : null;
+    const at = parseTime(revision.at)?.getTime();
+    if (at == null || updated == null || !Number.isFinite(at) || !(updated >= at)) return null;
+    if (!(Number.isFinite(from) && from > 0 && to === c.price_zar && to > 0 && to !== from)) return null;
+    return updated > at ? "Unchanged" : to - from;
   }
   const placed = parseTime(c.created_at)?.getTime();
-  const updated = parseTime(c.updated_at)?.getTime();
   if (placed == null || updated == null || !Number.isFinite(placed) || updated < placed) return null;
   if (placed === updated) return sastDay(placed) === sastDay(now) ? "New" : "Unchanged";
   return c.price_history_incomplete === false ? "Unchanged" : null;

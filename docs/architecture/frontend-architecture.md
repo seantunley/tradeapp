@@ -65,9 +65,9 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 
 | Part | Behaviour |
 | --- | --- |
-| Dial | The needle shows the highest open cover against trade, or estimated trade when that is all there is. Without a trade figure the dial is grey and has no needle. It is hidden once the outcome is recorded |
+| Dial | The needle shows the highest open cover against trade, or estimated trade when that is all there is. The green band is 5% either side, both edges inside it and not rounded; the percentage beside the dial takes the colour of the zone the needle is in (red below, green inside, amber above). Give cover's dial and hint use the same band. Without a trade figure the dial is grey and has no needle. It is hidden once the outcome is recorded |
 | List | Dealership and agent name, cover, change, updated. It scrolls inside its panel. Any column except the buttons can be sorted |
-| Change | The last real price change. A cover given today and not changed says "New"; an older one, or one renewed at the same price, says "Unchanged". A dash means the price history is incomplete |
+| Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Record outcome | Offers Deal done or No deal, then opens the same windows as before. No buyer is chosen in advance, and any open cover can be chosen |
