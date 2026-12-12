@@ -52,41 +52,49 @@ function query(sub: any, site: ListingsSite) {
 }
 
 export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
-  // Figures belong to one vehicle: another vehicle's are never shown while this one's load.
-  const [found, setFound] = useState<{ id?: string; sites: Record<string, Found> }>({ sites: {} });
-  const subId = sub?.id;
+  // A valuation can be corrected in place. Only changes to the search or comparison year require new figures.
+  const [found, setFound] = useState<{ key?: string; sites: Record<string, Found> }>({ sites: {} });
+  const key = sub?.id ? JSON.stringify([sub.id, sub.make_name, sub.model_name, sub.derivative_name,
+    sub.year_of_production ?? sub.year, sub.variant_manufacture_range?.min, sub.variant_manufacture_range?.max,
+    sub.fuel_type, sub.transmission]) : undefined;
   useEffect(() => {
-    if (!enabled || !subId) return;
-    let live = true;
+    if (!enabled || !key) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const put = (site: string, v: Found) =>
-      setFound((f) => ({ id: subId, sites: { ...(f.id === subId ? f.sites : {}), [site]: v } }));
+      setFound((f) => ({ key, sites: { ...(f.key === key ? f.sites : {}), [site]: v } }));
+    const unavailable = (site: string) => {
+      if (!signal.aborted) put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null });
+    };
     for (const { site } of SITES) {
       const qs = query(sub, site);
-      if (!qs) continue;
-      apiFetch(`/api/live-listings?${qs}`)
+      if (!qs) { unavailable(site); continue; }
+      apiFetch(`/api/live-listings?${qs}`, { signal })
         .then((r: any) => {
+          if (signal.aborted) return;
           // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
           // the car's own reading (an older server), nothing: the broad summary is never shown as this car's figure.
           const all = r?.status === "ok" && r.car ? r.listings || [] : null;
           const year = defaultFilters(sub?.year_of_production ?? sub?.year);
           const rows = all ? applyFilters(all, year) : null;
           // Close (#662): the same year's "Same trim, not confirmed" view less the exact ones.
-          const close = all ? applyFilters(all, { ...year, match: "wider" }).length - (rows?.length ?? 0) : null;
+          const wider = all ? applyFilters(all, { ...year, match: "wider" }).length : 0;
+          const close = all ? wider - (rows?.length ?? 0) : null;
           const s = rows ? summarise(rows) : null;
           const unstated = rows ? rows.filter((l: any) => l.unconfirmed?.length).length : null;
           // Similar (#712): other trims of this model with the same engine, fuel and gearbox, beyond the close ones.
-          const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - applyFilters(all, { ...year, match: "wider" }).length : null;
+          const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - wider : null;
           // Exact adverts of other years (#718): said when this car's own year has none.
           const carYear = sub?.year_of_production ?? sub?.year ?? null;
           const other = all ? otherYears(all, carYear) : null;
-          if (live) put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
+          put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
         })
-        .catch(() => live && put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }));
+        .catch(() => unavailable(site));
     }
-    return () => { live = false; };
-    // the vehicle's identity is folded into subId
+    return () => controller.abort();
+    // The key covers all query inputs. A new object with the same fields must not restart three searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, subId]);
-  const mine = found.id === subId ? found.sites : {};
+  }, [enabled, key]);
+  const mine = found.key === key ? found.sites : {};
   return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: !(site in mine) }));
 }
