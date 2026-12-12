@@ -151,6 +151,8 @@ A field-only read can use the trimmed `doc` only when `doc` holds exactly what `
 | First start on a new rule | Each table's trigger moves to the new function and its saved flags stop being used. Reads check the row's full text until `backfill_raw_only` has rechecked that table | Slower field-only reads for that time, and one pass over every row of every table |
 | Rollback to a release with an earlier rule | The older release does not recognise the v3 trigger, so it checks the full text on every field-only read | Slower reads until the newer release is back. The saved flags stay valid, so the newer release uses them again at once |
 
+`backfill_raw_only` runs at every start and takes the unfinished tables in name order. A table that refuses the update is skipped with one warning, and the rest still finish (#937). The append-only audit tables do this whenever they hold rows whose flag is missing or out of date: the audit guard is not opened for a speed flag, so their field-only reads keep checking the full text.
+
 None of these returns wrong data. A trigger that someone has disabled or set to replica-only is left alone, and reads check the text. A new rule must get a new function name; never replace a function that triggers already use. Test: [test_raw_only.py](../../backend/tests_docstore/test_raw_only.py).
 
 ### Looking up a long list of values
@@ -407,3 +409,4 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-12 | 2.3 | Described the raw_only rule, its first start and rollback (#858); only that section was re-verified |
 | 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
+| 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |

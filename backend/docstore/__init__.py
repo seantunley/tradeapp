@@ -519,14 +519,20 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
         for tbl, mark in marks.items():
             last, wrong = 0, 0
             while True:  # every row checked, a window of `batch` at a time; only stale flags are written
-                row = await conn.fetchrow(
-                    f"WITH w AS (SELECT seq FROM {tbl} WHERE seq > $1 ORDER BY seq LIMIT $2), "
-                    f"u AS (UPDATE {tbl} SET raw_only = ({_RAW_ONLY}) WHERE seq IN (SELECT seq FROM w) "
-                    f"AND raw_only IS DISTINCT FROM ({_RAW_ONLY}) "
-                    f"RETURNING raw_only IS DISTINCT FROM ({_RAW_ONLY}) AS wrong) "  # as stored, after the trigger
-                    "SELECT (SELECT count(*) FROM w) AS n, (SELECT max(seq) FROM w) AS last, "
-                    "(SELECT count(*) FROM u) AS set, (SELECT count(*) FROM u WHERE wrong) AS wrong",
-                    last, batch)
+                try:
+                    row = await conn.fetchrow(
+                        f"WITH w AS (SELECT seq FROM {tbl} WHERE seq > $1 ORDER BY seq LIMIT $2), "
+                        f"u AS (UPDATE {tbl} SET raw_only = ({_RAW_ONLY}) WHERE seq IN (SELECT seq FROM w) "
+                        f"AND raw_only IS DISTINCT FROM ({_RAW_ONLY}) "
+                        f"RETURNING raw_only IS DISTINCT FROM ({_RAW_ONLY}) AS wrong) "  # as stored, after the trigger
+                        "SELECT (SELECT count(*) FROM w) AS n, (SELECT max(seq) FROM w) AS last, "
+                        "(SELECT count(*) FROM u) AS set, (SELECT count(*) FROM u WHERE wrong) AS wrong",
+                        last, batch)
+                except asyncpg.PostgresError as e:  # #937: the audit tables refuse every update; the rest still finish
+                    log.warning("docstore: raw_only not backfilled on %s (%s); reads work the check out from each "
+                                "row's text", tbl, e)
+                    mark = None
+                    break
                 done += row["set"]
                 wrong += row["wrong"]
                 if row["n"] < batch:
@@ -536,8 +542,8 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
                 log.warning("docstore: %d raw_only flag(s) on %s came out different from the check after the "
                             "backfill set them; the table is not marked and reads work the check out from each row's "
                             "text", wrong, tbl)
-                continue
-            await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS '{mark}'")
+            elif mark:
+                await conn.execute(f"COMMENT ON COLUMN {tbl}.raw_only IS '{mark}'")
     return done
 
 
