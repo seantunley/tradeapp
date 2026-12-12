@@ -320,6 +320,10 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
+## Inspecting body panels (#948, in review)
+
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one Bodywork or Windscreen line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -331,3 +335,4 @@ once even if also present in history. Open a row to inspect its vehicle without 
 | 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
 | 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
 | 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |
+| 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |

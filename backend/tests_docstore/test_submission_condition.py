@@ -6,7 +6,7 @@ import docstore
 from test_api_core import RECENT, auth, run, pytestmark
 
 PATH = "/api/submissions/sub-b/condition"
-PANEL = {"panel": "bonnet", "state": "Dents", "microns": 180}
+PANEL = {"panel": "bonnet", "state": "Scratches", "additional_states": ["Dents"], "microns": 180}
 
 
 def test_condition_and_recon_edits_are_atomic_and_audited(monkeypatch):
@@ -91,5 +91,46 @@ def test_condition_and_recon_edits_are_atomic_and_audited(monkeypatch):
         assert len(still["reconditioning_items"]) == 2
         assert (await photo_store.with_recon(still))[photo_store.RECON][0]["photos"] == ["https://example.com/bonnet.jpg"]
         assert await events.count_documents(query) == 2
+
+    run(monkeypatch, scenario)
+
+
+def test_panel_pricing_and_manual_recon_share_one_revision_and_total(monkeypatch):
+    async def scenario(api, tokens, db):
+        owner = auth(tokens["b"])
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "created_at": RECENT, "marked_panels": [], "reconditioning_items": [], "reconditioning_total_zar": 0,
+        }})
+
+        async def change(revision, **fields):
+            response = await api.patch(PATH, json={"revision": revision, **fields}, headers=owner)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        priced = {**PANEL, "recon_zar": 2350}
+        added = await change(0, marked_panels=[priced])
+        assert added["reconditioning_total_zar"] == 2350
+        assert added["reconditioning_items"][0]["body_panel"] == "bonnet"
+        row = added["reconditioning_items"][0]
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "reconditioning_items": [{**row, "supplier": {"id": "s1"}}]}})
+        other = await change(1, reconditioning_items=[{"category": "Valet", "amount_zar": 600}])
+        assert other["recon_sources"] == [None, 0] and other["reconditioning_total_zar"] == 2950
+        edited = await change(2, marked_panels=[{**priced, "recon_zar": 1800}])
+        assert edited["reconditioning_total_zar"] == 2400 and edited["recon_sources"] == [0, 1]
+        stored = await db.submissions.find_one({"id": "sub-b"})
+        assert stored["reconditioning_items"][1]["supplier"]["id"] == "s1"
+        # An older app can edit or omit the generated line. Only the manual edit should stick.
+        legacy = await change(3, reconditioning_items=[{"index": 0, "amount_zar": 700}, {"index": 1, "amount_zar": 300}])
+        assert legacy["revision"] == 4 and legacy["reconditioning_total_zar"] == 2500
+        assert [row["amount_zar"] for row in legacy["reconditioning_items"]] == [700, 1800]
+        assert legacy["recon_sources"] == [0, 1] and legacy["marked_panels"] == edited["marked_panels"]
+        assert (await change(4, reconditioning_items=[{"index": 0}]))["revision"] == 4
+        assert (await change(4, reconditioning_items=[{"index": 0}, {"index": 1, "amount_zar": 300}]))["revision"] == 4
+        duplicate = await api.patch(PATH, headers=owner, json={"revision": 4, "marked_panels": [priced],
+                                    "reconditioning_items": [{"index": 0}, {"index": 1, "amount_zar": 300}]})
+        assert duplicate.status_code == 422
+        removed = await change(4, marked_panels=[PANEL])
+        assert removed["reconditioning_total_zar"] == 700 and removed["recon_sources"] == [0]
 
     run(monkeypatch, scenario)

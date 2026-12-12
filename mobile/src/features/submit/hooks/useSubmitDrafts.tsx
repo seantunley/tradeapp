@@ -107,7 +107,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     // so old drafts still load without losing data.
     setReconItems(
       Array.isArray(d.recon_items)
-        ? d.recon_items.map((r: any) => {
+        ? d.recon_items.filter((r: any) => !r?.body_panel).map((r: any) => {
             const category = (RECON_CATEGORIES as readonly string[]).includes(r?.category)
               ? (r.category as ReconCategory)
               : null;
@@ -201,6 +201,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
           setResubmitLoading(false);
           return;
         }
+        // Panel prices travel on marked_panels. Copying the derived rows would charge twice.
         // Map the submission's `reconditioning_items` shape into the
         // draft's `recon_items` shape so `applyDraft` can reuse its
         // existing normalisation logic (categories, photo migration,
@@ -208,7 +209,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         const draftShape = {
           ...sub,
           recon_items: Array.isArray(sub.reconditioning_items)
-            ? sub.reconditioning_items.map((r: any) => ({
+            ? sub.reconditioning_items.filter((r: any) => !r?.body_panel).map((r: any) => ({
                 category: r?.category ?? r?.label ?? null,
                 amount: r?.amount_zar != null ? String(r.amount_zar) : "",
                 area: r?.area ?? "",
