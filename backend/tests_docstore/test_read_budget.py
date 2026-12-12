@@ -194,6 +194,26 @@ def test_a_forged_link_burns_nobody_elses_budget(monkeypatch):
     assert set(codes) == {401} and ("ua", "photos") not in windows and events == []
 
 
+def test_a_malformed_link_is_a_plain_refusal_not_a_server_error(monkeypatch):
+    """The unchecked payload may be any JSON: a list, or a name that isn't a string. Each is refused like any bad link."""
+    import base64
+    import json as _json
+    small(monkeypatch, photos=3)
+
+    def unsigned(payload) -> str:
+        part = base64.urlsafe_b64encode(_json.dumps(payload).encode()).decode().rstrip("=")
+        return f"eyJhbGciOiJIUzI1NiJ9.{part}.AAAA"
+
+    async def scenario(api, tokens, db):
+        path = f"/api/submissions/sub-a/photos/{DIGEST}"
+        bad = [[], {"typ": "download", "path": path, "sub": ["ua"]}, {"typ": "download", "path": path, "sub": 7},
+               {"typ": "download", "path": path, "sub": "x" * 5000}, "text"]
+        return [(await api.get(path, params={"access_token": unsigned(b)}, headers=APP_UA)).status_code for b in bad]
+
+    codes = scenario_with_governance(monkeypatch, scenario)
+    assert set(codes) == {401}
+
+
 def test_the_budget_resets_after_the_window(monkeypatch):
     from core import read_budget
     small(monkeypatch, lists=3)

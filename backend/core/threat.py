@@ -355,7 +355,11 @@ def _grant_sub(scope, path: str) -> str | None:
         claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
     except Exception:  # silent-ok: not a token; the route refuses it
         return None
-    return claims.get("sub") if claims.get("typ") == "download" and claims.get("path") == path else None
+    if not isinstance(claims, dict) or claims.get("typ") != "download" or claims.get("path") != path:
+        return None
+    sub = claims.get("sub")
+    # Unchecked input: only a short string is a name to count under (a list, a number or a huge value is just refused).
+    return sub if isinstance(sub, str) and 0 < len(sub) <= 128 else None
 
 
 async def _identify(scope) -> None:
