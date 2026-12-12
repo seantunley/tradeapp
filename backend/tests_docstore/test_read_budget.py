@@ -57,7 +57,7 @@ def test_every_kind_has_its_paths():
     lists = ["/api/cover/submissions", "/api/submissions/my", "/api/history", "/api/stock", "/api/stock/export.csv",
              "/api/trading-desk/receiving", "/api/trading-desk/giving", "/api/trading-desk/deadlines",
              "/api/cover/mine", "/api/cover/received-batch", "/api/cover/declined-submissions",
-             "/api/vin-reports/mine"]
+             "/api/vin-reports/mine", "/api/dealer/home-analytics"]
     details = ["/api/submissions/abc-1", "/api/submissions/abc-1/media", "/api/submissions/abc-1/covers",
                "/api/cover/submissions/abc-1"]
     photos = ["/api/submissions/abc-1/photos/" + DIGEST, "/api/submissions/abc-1/panel-photos",
