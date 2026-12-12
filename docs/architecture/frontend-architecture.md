@@ -60,6 +60,8 @@ Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER
 
 ## 5. Session and platform storage architecture
 
+**Web security check (#895, #929).** [securityCheck.tsx](../../mobile/src/redesign/auth/securityCheck.tsx) runs the check on sign in, request access and forgot password. It runs every time and the submit button waits for its token, but its box is drawn only when a click is needed, as wide as the fields and dark. A check slower than 1.5 seconds says so in a line of text. The phone app has no check.
+
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
 
 ```mermaid
@@ -153,3 +155,4 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-12 | 3.1 | Web security check: hidden until a click is needed (#929) |
