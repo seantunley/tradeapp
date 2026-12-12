@@ -367,7 +367,8 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   );
   if (!prefix) return input;
   return (
-    <View style={[box, s.prefixed]}>
+    // The frame carries the focus ring (PAGE_CSS), not the bare input inside it.
+    <View style={[box, s.prefixed]} {...webOnly({ dataSet: { moneyField: "true" } })}>
       <Text style={[heading(400), { fontSize: 24, lineHeight: 28, color: C.sand, marginRight: 6 }]}>{prefix}</Text>
       {input}
     </View>

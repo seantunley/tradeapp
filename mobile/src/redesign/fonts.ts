@@ -77,6 +77,8 @@ const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
 [data-testid="dealer-sidebar"] a[data-testid^="web-nav-"]:hover:not([aria-current="page"]){background:${C.wash}}
 [data-testid="enter-it"] input:focus-visible{outline:2px solid ${C.white}!important;outline-offset:2px;caret-color:${C.void}}
 :focus-visible:not(input):not(textarea){outline:2px solid ${C.white}!important;outline-offset:3px}
+[data-money-field] input:focus-visible{outline:none!important;box-shadow:none!important}
+[data-money-field]:has(input:focus-visible){outline:2px solid ${C.white};outline-offset:0}
 ::selection{background:${C.sand};color:${C.void}}
 body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.white}}`;
 
