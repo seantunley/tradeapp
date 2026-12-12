@@ -8,7 +8,8 @@ A pass, under a lease so only one server runs it at a time (renewed before every
    again, which Lago ignores unless it never got them;
 4. the pending charges of payers Lago knows, in batches, as events whose `transaction_id` is the charge's key (a repeat is
    never counted twice). Lago's refusals are kept on the row, with its reason;
-5. subscriptions of stopped clients are ended, after their usage was sent (Lago invoices the days used).
+5. subscriptions of stopped clients, and of payers a client no longer bills through, are ended once all their usage has
+   reached Lago (Lago invoices the days used); until then they stay known and their charges keep being sent.
 A call Lago couldn't answer ends the pass with the circuit open: nothing more is called until the next pass (later, and
 later again while it keeps failing), nothing is raised into the app, and no charge is lost: it stays pending."""
 from __future__ import annotations
@@ -41,7 +42,9 @@ LEASE_S = 600
 HOLDER = uuid.uuid4().hex  # this server, for the lease
 LOG_EVERY_S = 3600
 COUNTERS = ("sent", "duplicates", "rejected", "reconciled")
-STATUS = {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}  # this server's reading
+# This server's reading. last_pass_at is when the latest pass started, last_done_at when the latest one finished: a pass
+# is over once last_done_at >= last_pass_at, and only then do last_pass_ok and last_error describe it.
+STATUS = {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}
 _last_log = {"at": 0.0}
 
 
@@ -97,35 +100,59 @@ async def _since(payer: str) -> str:
         timespec="seconds").replace("+00:00", "Z")
 
 
+async def _unresolved(payer: str) -> bool:
+    """Usage of this payer still to reach Lago: pending, or refused with retries left (reconciliation puts it back)."""
+    rows = await db[capture.CHARGES].find({"payer": payer, "$or": [
+        {"status": "pending"}, {"status": "rejected", "attempts": {"$lt": MAX_ATTEMPTS}}]}, {"_id": 0, "id": 1}).to_list(1)
+    return bool(rows)
+
+
+async def _retire(lago: Lago, synced: list[str], keep: set[str]) -> list[str]:
+    """End the subscriptions of payers no longer wanted (the client stopped, or who pays changed), each only once all its
+    usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent."""
+    waiting = []
+    for pid in synced:
+        if pid in keep:
+            continue
+        if await _unresolved(pid):
+            waiting.append(pid)
+            continue
+        await _hold()
+        await provision.end_payer(lago, pid)
+    return waiting
+
+
 async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
-    """Customers and subscriptions of a started client. Lago refusing this client (its own prices need a licensed Lago, a
-    bad email) is kept on the client and doesn't stop the others."""
+    """Customers and subscriptions of a started client, and the end of any payer it no longer bills through (who pays
+    changed, even within one pass's stop and start). Lago refusing this client (a bad email) is kept on the client and
+    doesn't stop the others."""
     try:
         payers = await clients.describe(rec)
         synced, prices = list(rec.get("synced") or []), dict(rec.get("lago_prices") or {})
+        wanted = []
         for p in payers:
             await _hold()
             digest = await provision.provision_payer(lago, {**rec, "lago_prices": prices}, p, cat,
                                                      await _since(p["id"]) if p["id"] not in synced else "")
-            if p["id"] not in synced:
-                synced.append(p["id"])
+            wanted.append(p["id"])
             if digest:
                 prices[p["id"]] = digest
+        waiting = await _retire(lago, synced, set(wanted))
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
-            "synced": synced, "lago_prices": prices, "sync_pending": False, "lago_error": None, "synced_at": now_utc()}})
+            "synced": wanted + waiting, "lago_prices": {k: v for k, v in prices.items() if k in wanted},
+            "sync_pending": bool(waiting), "lago_error": None, "synced_at": now_utc()}})
     except LagoRefused as e:
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
         logger.warning("billing: Lago refused to set up client %s (%s)", rec["id"], e)
 
 
 async def _end(lago: Lago, rec: dict) -> None:
-    """A stopped client's subscriptions end once its usage has been sent."""
+    """A stopped client's subscriptions end once all their usage has reached Lago; until then the client stays pending
+    and its charges keep being sent (a pass sends at most MAX_PAGES batches)."""
     try:
-        for pid in rec.get("synced") or []:
-            await _hold()
-            await provision.end_payer(lago, pid)
+        waiting = await _retire(lago, list(rec.get("synced") or []), set())
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
-            "synced": [], "lago_prices": {}, "sync_pending": False, "lago_error": None}})
+            "synced": waiting, "lago_prices": {}, "sync_pending": bool(waiting), "lago_error": None}})
     except LagoRefused as e:
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {"lago_error": f"Lago refused: {e}"}})
         logger.warning("billing: Lago refused to end client %s (%s)", rec["id"], e)
@@ -177,7 +204,8 @@ async def run_pass(lago: Lago) -> None:
     """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
     STATUS["last_pass_at"] = governance.now_iso()
     if not await _lease():
-        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)")
+        STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)",
+                      last_done_at=governance.now_iso())
         return
     try:
         plan = await db[items.SETTINGS].find_one({"id": "plan"}, {"_id": 0, "catalogue_dirty": 1, "synced_at": 1, "metric_ids": 1}) or {}
@@ -215,6 +243,7 @@ async def run_pass(lago: Lago) -> None:
             _last_log["at"] = time.monotonic()
             logger.warning("billing: pass failed (%s); tried again later", error)
     finally:
+        STATUS["last_done_at"] = governance.now_iso()
         await _release()
 
 

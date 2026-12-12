@@ -31,7 +31,8 @@ def fresh(monkeypatch):
     items.forget()
     clients.forget()
     capture.WAKE["fn"] = None
-    monkeypatch.setattr(sync, "STATUS", {"last_pass_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None})
+    monkeypatch.setattr(sync, "STATUS", {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed",
+                                         "last_error": None})
     monkeypatch.setattr(sync, "_last_log", {"at": 0.0})
     monkeypatch.setattr(lago_client, "BACKOFF_S", 0)
     yield
@@ -800,6 +801,75 @@ def test_stopping_a_client_sends_its_usage_then_ends_its_subscription(monkeypatc
     calls = [(m, p) for m, p, _ in fake.calls]
     assert calls.index(("POST", "/events/batch")) < calls.index(("DELETE", "/subscriptions/sub-dlr-DA"))
     assert "sub-dlr-DA" not in fake.subs and rec["synced"] == [] and rec["sync_pending"] is False
+
+
+def test_a_pass_records_when_it_finished_so_sync_now_can_wait_for_it(monkeypatch):
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        r = await api.post("/api/admin/billing/sync", headers=auth(tokens["admin"]))
+        asked = r.json()["requested_at"]
+        await _pass(fake)
+        st = (await api.get("/api/admin/billing/status", headers=auth(tokens["admin"]))).json()
+        return asked, st
+
+    asked, st = _admin_app_scenario(monkeypatch, scenario)
+    assert st["last_pass_at"] >= asked and st["last_done_at"] >= st["last_pass_at"] and st["last_pass_ok"] is True
+
+
+def test_a_stopped_client_keeps_its_subscription_until_every_charge_is_sent(monkeypatch):
+    """A pass sends at most MAX_PAGES batches: hitting that limit is not 'all sent', so the subscription waits."""
+    _on(monkeypatch)
+    monkeypatch.setattr(sync, "MAX_PAGES", 1)
+    monkeypatch.setattr(sync, "BATCH_MAX", 1)
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db, synced=[], sync_pending=True)
+        await _pass(fake)
+        await capture.record("report:one", "vin_report", "DA", {"id": "ua"})
+        await capture.record("report:two", "vin_report", "DA", {"id": "ua"})
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False, "sync_pending": True}})
+        clients.forget()
+        await _pass(fake)                       # one charge sent; one left, so the subscription stays
+        mid = ("sub-dlr-DA" in fake.subs, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0}))
+        await _pass(fake)                       # the last one sent, then the subscription ends
+        return mid, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0}), await charges(db)
+
+    (sub_mid, rec_mid), rec, rows = run(monkeypatch, scenario)
+    assert sub_mid and rec_mid["synced"] == ["dlr-DA"] and rec_mid["sync_pending"] is True
+    assert [r["status"] for r in rows] == ["sent", "sent"] and sorted(fake.events) == ["report:one", "report:two"]
+    assert "sub-dlr-DA" not in fake.subs and rec["synced"] == [] and rec["sync_pending"] is False
+
+
+def test_changing_who_pays_ends_the_old_payers_subscription(monkeypatch):
+    """Stop, switch the group to per-dealership billing and start again, all before a pass: the group's own subscription
+    ends (after its usage is sent) and only the dealerships' remain."""
+    _on(monkeypatch)
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await db.dealer_groups.insert_one({"id": "G1", "name": "The Group (Pty) Ltd", "dealership_ids": ["DA", "DB"]})
+        await bill(db, "grp-G1", mode="group", synced=[], sync_pending=True, billing_email="pay@group.example")
+        await _pass(fake)
+        await capture.record("report:g", "vin_report", "DA", {"id": "ua"})     # billed to the group
+        await db.billing_clients.update_one({"id": "grp-G1"}, {"$set": {"active": False, "sync_pending": True}})
+        await db.billing_clients.update_one({"id": "grp-G1"}, {"$set": {"payer_mode": "dealership"}})
+        await db.billing_clients.update_one({"id": "grp-G1"}, {"$set": {"active": True, "sync_pending": True}})
+        clients.forget()
+        await _pass(fake)                       # the group's charge still goes out; its subscription waits for that
+        mid = sorted(fake.subs)
+        await _pass(fake)
+        return mid, await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0}), await charges(db)
+
+    mid, rec, rows = run(monkeypatch, scenario)
+    assert "sub-grp-G1" in mid and {"sub-dlr-DA", "sub-dlr-DB"} <= set(mid)
+    assert sorted(fake.subs) == ["sub-dlr-DA", "sub-dlr-DB"] and sorted(rec["synced"]) == ["dlr-DA", "dlr-DB"]
+    assert rec["sync_pending"] is False and fake.events["report:g"]["external_subscription_id"] == "sub-grp-G1"
+    assert [r["status"] for r in rows] == ["sent"]
 
 
 def test_a_lago_that_is_down_never_reaches_a_dealer_and_loses_nothing(monkeypatch):

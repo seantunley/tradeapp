@@ -15,8 +15,8 @@ LINES = [{"type": "subscription", "code": "monthly", "name": "TradeAPP monthly s
 async def issued(db, inv_id="inv-1", payer="dlr-DA", subtotal=10000, **extra):
     await db.billing_invoices.insert_one({
         "id": inv_id, "number": f"TRA-{inv_id}", "payer": payer, "type": "subscription", "currency": "ZAR",
-        "issuing_date": "2026-12-01", "due_date": "2026-12-07", "period_from": "2026-11-01T00:00:00Z",
-        "period_to": "2026-11-30T23:59:59Z", "lines": LINES, "subtotal_cents": subtotal, "vat_cents": 1500,
+        "issuing_date": "2026-12-01", "due_date": "2026-12-07", "period_from": "2026-10-31T22:00:00Z",
+        "period_to": "2026-11-30T21:59:59Z", "lines": LINES, "subtotal_cents": subtotal, "vat_cents": 1500,
         "total_cents": 11500, "paid_cents": 0, "state": "open", "check": "done", **extra})
 
 
@@ -75,7 +75,7 @@ def test_an_invoice_is_drawn_once_kept_apart_announced_and_served(monkeypatch):
 
 def test_the_document_matches_the_stored_invoice():
     doc = invoice_docs.document({"number": "TRA-1", "issuing_date": "2026-12-01", "due_date": "2026-12-07",
-                                 "period_from": "2026-11-01T00:00:00Z", "period_to": "2026-11-30T23:59:59Z",
+                                 "period_from": "2026-10-31T22:00:00Z", "period_to": "2026-11-30T21:59:59Z",
                                  "lines": [{"name": "Ownership report", "units": 3.0, "amount_cents": 7500}],
                                  "subtotal_cents": 7500, "vat_cents": 1125, "total_cents": 8625})
     assert doc["lines"] == [{"description": "Ownership report", "quantity": 3.0, "unit_price_cents": 2500, "amount_cents": 7500}]

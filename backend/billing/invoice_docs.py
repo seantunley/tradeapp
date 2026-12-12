@@ -11,6 +11,7 @@ import logging
 import docstore
 from core import storage
 from core.db import db
+from core.sast import in_sast
 from core.util import now_utc
 
 from billing import clients, config, invoices, notices
@@ -38,6 +39,12 @@ async def client_details(payer: str) -> dict:
     return out
 
 
+def _sast_day(ts, fallback: str) -> str:
+    """The SAST date of a Lago time: a November period starts at 2026-10-31T22:00:00Z, which is 1 November in SAST."""
+    d = in_sast(ts)
+    return d.date().isoformat() if d else fallback
+
+
 def document(inv: dict) -> dict:
     """A stored invoice (invoices.trim) in the renderer's shape. Amounts excl. VAT, whole cents."""
     lines = []
@@ -46,8 +53,8 @@ def document(inv: dict) -> dict:
         lines.append({"description": ln.get("name") or "TradeAPP", "quantity": units or 1,
                       "unit_price_cents": round(amount / units) if units else amount, "amount_cents": amount})
     return {"number": inv["number"], "issue_date": inv["issuing_date"], "due_date": inv["due_date"],
-            "period_from": str(inv.get("period_from") or inv["issuing_date"])[:10],
-            "period_to": str(inv.get("period_to") or inv["issuing_date"])[:10],
+            "period_from": _sast_day(inv.get("period_from"), inv["issuing_date"]),
+            "period_to": _sast_day(inv.get("period_to"), inv["issuing_date"]),
             "currency": inv.get("currency") or config.CURRENCY, "lines": lines,
             "subtotal_cents": inv["subtotal_cents"], "vat_rate_percent": config.VAT_PERCENT, "vat_cents": inv["vat_cents"],
             "total_cents": inv["total_cents"], "paid_cents": 0}  # as issued: what is paid later shows in the app
