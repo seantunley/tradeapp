@@ -418,6 +418,7 @@ async def my_submissions_scope(current: dict) -> dict:
 
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user),
+                             cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
                              offset: int = Query(0, ge=0, le=10000)):
     from core.value_estimate import estimate
@@ -489,7 +490,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # Enrich with the highest cover offer + total count so the list UI
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
-    await _enrich_submissions_with_covers(visible)
+    await _enrich_submissions_with_covers(visible, activity=cover_activity)
     return {"submissions": visible, "truncated": truncated, "limit": page_size,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 

@@ -9,8 +9,6 @@ import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
-import { InfoIcon } from "../InfoIcon";
-import { NO_LABEL_BUBBLE } from "../InfoTip";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
@@ -98,10 +96,10 @@ export function StateCallout({ x }: { x: VehicleScreen }) {
 }
 
 export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
-  const [tip, setTip] = useState(false);
+  const [editing, setEditing] = useState(false);
   const hint = "Your purchase offer to the customer. You can include it in the Trust Report.";
   const offer = x.offer;
-  const save = <Btn small label={offer.flash ? "Saved" : "Save"} onPress={offer.save} disabled={!x.canEdit || x.outcome.saving || !offer.dirty}
+  const save = <Btn small label={offer.flash ? "Saved" : "Save"} onPress={async () => { if (await offer.save()) setEditing(false); }} disabled={!x.canEdit || x.outcome.saving || !offer.dirty}
     testID="save-my-offer" accessibilityLabel="Save My Offer" />;
   const field = (
     <Field testID="my-offer" prefix="R" value={offer.text.replace(/^R\s*/, "")} onChangeText={(t) => offer.onChange(t.replace(/\D/g, "") ? group(parseRand(t)!) : "")}
@@ -118,15 +116,17 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   return (
     <View style={s.myOffer}>
-      <Text style={sand}>My Offer</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="About My Offer" accessibilityHint={hint} {...NO_LABEL_BUBBLE}
-        onHoverIn={() => setTip(true)} onHoverOut={() => setTip(false)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
-        onPress={() => setTip((v) => !v)} hitSlop={8} style={{ padding: 6 }}>
-        <InfoIcon active={tip} />
-        {tip ? <Text role="tooltip" style={[s.tip, TYPE.textXs, body(400)]}>{hint}</Text> : null}
-      </Pressable>
-      <View style={{ width: 150 }}>{field}</View>
-      {save}
+      {x.canEdit && (editing || offer.dirty) ? <>
+        <Text style={sand}>My offer to customer</Text>
+        <View style={{ flexGrow: 1, minWidth: 115 }}>{field}</View>
+        <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
+        {save}
+      </> : <>
+        <Text style={[body(600), { fontSize: 16, color: C.paper }]}>My offer to customer</Text>
+        <Text testID="customer-offer" style={[body(700), { fontSize: 19, color: C.white }]}>{rand(offer.saved)}</Text>
+        {x.canEdit ? <Btn small kind="graphite" icon="edit" label="Edit" accessibilityLabel="Edit my offer to customer"
+          testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
+      </>}
     </View>
   );
 }
@@ -212,8 +212,7 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, zIndex: 5, minWidth: 0, flexShrink: 1 },
-  tip: { position: "absolute", bottom: 32, left: -60, width: 240, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.slate, borderWidth: 1, borderColor: C.mist, color: C.white },
+  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 42, paddingVertical: 4, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.mist },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
