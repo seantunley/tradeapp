@@ -155,6 +155,18 @@ A field-only read can use the trimmed `doc` only when `doc` holds exactly what `
 
 None of these returns wrong data. A trigger that someone has disabled or set to replica-only is left alone, and reads check the text. A new rule must get a new function name; never replace a function that triggers already use. Test: [test_raw_only.py](../../backend/tests_docstore/test_raw_only.py).
 
+### Looking up a long list of values
+
+`{"field": {"$in": [...]}}` takes one of three forms ([query.py](../../backend/docstore/query.py)):
+
+| List | SQL | Why |
+| --- | --- | --- |
+| On `_id` | `_id = ANY(array)` | The primary key |
+| Up to 10 values, or values that aren't all strings | One containment test per value, joined with OR | Uses the GIN index every table has |
+| More than 10 strings on a top-level field (#933) | One test against an array, for strings and for arrays holding one | One test per value made Postgres read each whole row once per value. 500 ids against 6,000 cars took 19 s |
+
+The long form doesn't use the GIN index. It uses a B-tree when [query_indexes.py](../../backend/query_indexes.py) lists the field, and otherwise reads the rows the rest of the filter leaves. Add the field there when long lists are looked up in a large table with nothing else to narrow the search. Test: [test_pushdown.py](../../backend/tests_docstore/test_pushdown.py).
+
 read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. The _lock_targets write path first selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
 
 ## 6. Logical data dictionary
@@ -255,7 +267,7 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | submissions | created_at, priced_at |
 | users | created_at |
 | dealerships | name, created_at |
-| cover_offers | created_at |
+| cover_offers | created_at, submission_id |
 | cover_declines | declined_at |
 | saved_cars | user_id |
 | report_orders | ordered_at, delivered_at |
@@ -396,4 +408,5 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-12 | 2.3 | Described the raw_only rule, its first start and rollback (#858); only that section was re-verified |
+| 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
 | 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |
