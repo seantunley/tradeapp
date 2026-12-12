@@ -375,7 +375,7 @@ function PhoneCars({ h }: { h: Home }) {
         <View style={coverList.cards}>
           {shown.map(t => (
             <VehicleListCard key={homeRowKey(t)} target="home" car={t.s} photo={photo(t.s)} plate={t.s.license_number}
-              status={worklistStatus(t)} feed={<CoverDeadline until={t.at} now={now} ended={feedState(t, now) === "out"} />}
+              status={worklistStatus(t)} feed={<CoverDeadline showFeedLabel until={t.at} now={now} ended={feedState(t, now) === "out"} />}
               footer={sub(t)} action={homeActions[t.k].label} testID={`home-row-${t.id}`}
               onPress={() => router.push(homeVehiclePath(t) as never)}>
               {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}

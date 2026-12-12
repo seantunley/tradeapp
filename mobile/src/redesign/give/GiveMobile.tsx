@@ -52,7 +52,7 @@ function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["ope
         return (
           <VehicleListCard key={c.id} target="cover_queue" car={{ ...giveVehicleIdentity(c), reference: c.reference, mileage: c.mileage }}
             photo={c.thumbnail} status={tag ?? { label: "Declined by you", tone: "dim" }} footer={[trade, c.dealership_province].filter(Boolean).join(" · ")}
-            feed={<CoverDeadline until={c.open_until} now={now} ended={!takesCovers(c)} />}
+            feed={<CoverDeadline showFeedLabel until={c.open_until} now={now} ended={!takesCovers(c)} />}
             onPress={() => open(c)} testID={`car-${c.id}`}>
             {c.has_trust_report === true ? <TrustReportBadge /> : null}
           </VehicleListCard>

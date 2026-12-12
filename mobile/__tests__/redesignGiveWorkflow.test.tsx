@@ -18,7 +18,7 @@ jest.mock("@/src/api", () => ({
   apiFetch: (path: string, init?: { method?: string; body?: string }) =>
     new Promise((resolve) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve }); }),
 }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => true }));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockWidth >= 960 }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
@@ -85,6 +85,17 @@ beforeEach(async () => {
     unavailable: [], forgetUnavailable: jest.fn(),
     reload: jest.fn(), flash: jest.fn(), flashText: null, unflash: jest.fn(),
   };
+});
+
+it("identifies the live feed as the countdown next to a standing cover on the phone", async () => {
+  mockWidth = 390;
+  mockG.tab = "given";
+  mockG.res = [car("a", { my_cover: { price_zar: 245000 }, open_until: new Date(Date.now() + 56 * 60000).toISOString() })];
+  await render(<GiveRedesign />);
+  const given = within(screen.getByTestId("car-a"));
+  expect(given.getByText("Your cover R 245 000")).toBeTruthy();
+  expect(given.getByText("Live feed")).toBeTruthy();
+  expect(given.getByLabelText("Live feed, 56m left")).toBeTruthy();
 });
 
 describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {

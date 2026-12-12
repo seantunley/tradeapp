@@ -10,7 +10,7 @@ import { body, tabular } from "./fonts";
 import { dayMonthTime, dayMonthYear, km } from "./format";
 import { Hatch } from "./Hatch";
 import { NavIcon } from "./NavIcon";
-import { C, radius } from "./tokens";
+import { C, radius, vehicleColors } from "./tokens";
 import type { VehicleListIdentity } from "./VehicleListName";
 
 type Vehicle = VehicleListIdentity & { mileage?: number | null; reference?: string | null };
@@ -60,18 +60,22 @@ export function localClock(value: unknown) {
 export const activityTime = (value: string, now: number) =>
   sastDay(value) === sastDay(now) ? localClock(value) : `${dayMonthTime(value)} SAST`;
 
-export function CoverDeadline({ until, now, ended, clock }: { until?: string | number | null; now: number; ended?: boolean; clock?: boolean }) {
+export function CoverDeadline({ until, now, ended, clock, showFeedLabel }: {
+  until?: string | number | null; now: number; ended?: boolean; clock?: boolean; showFeedLabel?: boolean;
+}) {
   const end = parseTime(until);
   if (!end || ended || end.getTime() <= now) return <Text style={s.secondary}>{ended || end ? "Feed ended" : "—"}</Text>;
   const minutes = Math.ceil((end.getTime() - now) / 60000);
   const hours = Math.floor(minutes / 60);
   const text = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
-  const color = "#ffb52f";
+  const urgent = end.getTime() - now < 3_600_000;
+  const color = urgent ? vehicleColors.feedUrgent : vehicleColors.feed;
   return (
-    <View style={s.stack}>
+    <View style={s.stack} accessible={showFeedLabel} accessibilityLabel={showFeedLabel ? `Live feed, ${text} left` : undefined}>
+      {showFeedLabel ? <Text style={s.secondary}>Live feed</Text> : null}
       <View style={s.countdown}>
         <NavIcon name="clock" color={color} size={14} />
-        <Text style={[s.strong, { color }]}>{text} left</Text>
+        <Text style={[s.strong, urgent && body(700), { color }]}>{text} left</Text>
       </View>
       {clock ? <Text style={s.secondary}>{localClock(end)}</Text> : null}
     </View>
@@ -82,8 +86,8 @@ type Status = { label: string; tone: "green" | "dim" | "line" | "amber" | "white
 
 export function CoverStatus({ label, tone }: Status) {
   return (
-    <View style={[s.badge, s[tone]]}>
-      <Text style={[s.badgeText, tone === "green" && { color: C.void }, tone === "amber" && { color: "#ffd084" }]}>{label}</Text>
+    <View style={[s.badge, { backgroundColor: vehicleColors.badge[tone] }]}>
+      <Text style={[s.badgeText, tone === "green" && { color: C.void }, tone === "amber" && { color: vehicleColors.badgeAmberText }]}>{label}</Text>
     </View>
   );
 }
@@ -99,7 +103,7 @@ export function OpenLabel({ expanded, label, testID }: { expanded?: boolean; lab
 }
 
 export function VehicleListCard({ status, feed, amount, footer, action, onPress, testID, ...vehicle }: VehicleProps & {
-  status: Status; feed?: React.ReactNode; amount?: string; footer?: string; action?: string; onPress: () => void; testID: string;
+  status: Status; feed?: React.ReactNode; amount?: { label: string; value: string }; footer?: string; action?: string; onPress: () => void; testID: string;
 }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="link" testID={testID} style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]}>
@@ -107,7 +111,12 @@ export function VehicleListCard({ status, feed, amount, footer, action, onPress,
       <View style={[s.between, s.metrics]}>
         <CoverStatus {...status} />
         {feed}
-        {amount ? <Text style={s.amount}>{amount}</Text> : null}
+        {amount ? (
+          <View style={s.figure} accessible accessibilityLabel={`${amount.label} ${amount.value}`}>
+            <Text style={s.secondary}>{amount.label}</Text>
+            <Text style={s.amount}>{amount.value}</Text>
+          </View>
+        ) : null}
       </View>
       <View style={s.between}>
         <Text style={[s.secondary, { flex: 1 }]}>{footer}</Text>
@@ -123,6 +132,7 @@ export const coverList = StyleSheet.create({
   countdown: { flexDirection: "row", alignItems: "center", gap: 5 },
   strong: { ...body(600), fontSize: 13, lineHeight: 18, color: C.white },
   secondary: { ...body(400), fontSize: 12, lineHeight: 17, color: C.paper },
+  figure: { alignItems: "flex-end", gap: 2 },
   amount: { ...body(700), ...tabular, fontSize: 15, lineHeight: 21, color: C.white, textAlign: "right" },
   identity: { flexDirection: "row", gap: 12, alignItems: "center", alignSelf: "stretch" },
   tight: { gap: 9 },
@@ -134,18 +144,13 @@ export const coverList = StyleSheet.create({
   small: { width: 96, height: 64 },
   badge: { maxWidth: "100%", paddingVertical: 5, paddingHorizontal: 8, borderRadius: 5 },
   badgeText: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white, textAlign: "center" },
-  green: { backgroundColor: "#88efbd" },
-  dim: { backgroundColor: "#374b4c" },
-  line: { backgroundColor: "#393d40" },
-  white: { backgroundColor: C.fog },
-  amber: { backgroundColor: "#513b23" },
   open: { alignSelf: "stretch", flexDirection: "row", gap: 7, minHeight: 36, paddingHorizontal: 9, alignItems: "center", justifyContent: "center",
-    borderRadius: radius.nav, backgroundColor: "#303437", borderWidth: 1, borderColor: "#606669",
-    ...(Platform.OS === "web" && { backgroundImage: "linear-gradient(170deg,#454a4d,#24282a 85%)", boxShadow: "0 4px 8px #0006" }) },
+    borderRadius: radius.nav, backgroundColor: vehicleColors.button, borderWidth: 1, borderColor: vehicleColors.buttonBorder,
+    ...(Platform.OS === "web" && { backgroundImage: vehicleColors.buttonGradient, boxShadow: vehicleColors.buttonShadow }) },
   cards: { gap: 10 },
-  card: { padding: 11, gap: 10, borderRadius: 9, borderWidth: 1, borderColor: "#40474a", backgroundColor: "#191c1d",
-    ...(Platform.OS === "web" && { backgroundImage: "linear-gradient(135deg,#1f2223,#141718)" }) },
+  card: { padding: 11, gap: 10, borderRadius: 9, borderWidth: 1, borderColor: vehicleColors.cardBorder, backgroundColor: vehicleColors.surface,
+    ...(Platform.OS === "web" && { backgroundImage: vehicleColors.cardGradient }) },
   between: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 6 },
-  metrics: { borderTopWidth: 1, borderTopColor: "#3b4143", paddingTop: 10 },
+  metrics: { borderTopWidth: 1, borderTopColor: vehicleColors.divider, paddingTop: 10 },
 });
 const s = coverList;

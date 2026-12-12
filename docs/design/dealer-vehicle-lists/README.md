@@ -1,23 +1,13 @@
 # Dealer vehicle lists
 
-The left side of each comparison shows the approved study. The right side shows the web export with synthetic vehicles and stock photos. The phone captures use a narrow browser viewport. Home and History are scrolled to the list.
+[PR #942](https://github.com/seantunley/tradeapp/pull/942) links the initial study comparisons and the wide-screen correction. The screenshots use synthetic vehicles and stock photos. Phone captures use a narrow browser viewport. Home and History are scrolled to the list.
 
-| Screen | 1440 × 900 | 1280 × 720 | 390 × 844 |
-| --- | --- | --- | --- |
-| My Valuations | [Desktop](mine-1440.webp) | [Laptop](mine-1280.webp) | [Phone](mine-390.webp) |
-| Get cover | [Desktop](get-1440.webp) | [Laptop](get-1280.webp) | Scanner unchanged |
-| Give cover | [Desktop](give-1440.webp) | [Laptop](give-1280.webp) | [Phone](give-390.webp) |
-| History, My cars | [Desktop](past-1440.webp) | [Laptop](past-1280.webp) | [Phone](past-390.webp) |
-| Home worklist | [Desktop](home-1440.webp) | [Laptop](home-1280.webp) | [Phone](home-390.webp) |
-
-### My Valuations on wide screens
-
-The [2160 px comparison](mine-wide.webp) shows the original pull request above the corrected table. The Vehicle column previously took all spare width. It now occupies 377 px including padding on wide screens and 293 px on laptops. The six data columns share the remaining space, with a smaller share for Covers. Open keeps its existing width.
+The Vehicle column in My Valuations occupies 377 px including padding on wide screens and 293 px on laptops. The six data columns share the remaining space, with a smaller share for Covers. Highest cover is right-aligned. List view offers TA number, plate and mileage under More sorts. Blocks offers all sort options.
 
 ## Differences from the study
 
-- The app retains the dealer sidebar, navigation, controls, layout preference, action labels and filter counts. The study’s screen selector and label comparison controls are excluded. Table height follows the available space. Long lists scroll below the fixed heading.
-- My Valuations keeps the existing status labels, including Off feed for a closed valuation. The phone amount remains the sale price for a completed sale when available. Desktop shows the highest cover. Earlier years show a date with the year. All times use SAST.
+- Phone countdowns identify the live feed, with stronger amber in the last hour. The app retains the dealer sidebar, navigation, controls, layout preference, action labels and filter counts. The study’s screen selector and label comparison controls are excluded. Table height follows the available space. Long lists scroll below the fixed heading.
+- My Valuations keeps the existing status labels, including Off feed for a closed valuation. The phone labels the amount Sold for when a completed sale has a price and Highest cover otherwise. Desktop shows the highest cover. Earlier years show a date with the year. All times use SAST.
 - At laptop widths the photos and text shrink. Home and My Valuations omit the plate from compact rows unless sorting by plate. Search still matches plates. The sort menu keeps TA number, mileage and plate available.
 - Home keeps the activity panel and worklist priority. The sample includes both owned and cover-queue vehicles. Phone cards retain cover activity and the relevant next action.
 - Get cover keeps the scan and manual entry controls above the current valuations. Phone users still go straight to the scanner. Give cover keeps its Waiting swipe feed on phones. The phone comparison shows the Given list with the agent's cover and province. Give cover can expand inline on desktop.

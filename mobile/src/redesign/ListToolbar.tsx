@@ -5,13 +5,14 @@ import { NavIcon } from "./NavIcon";
 import { C, radius } from "./tokens";
 import { Field } from "./ui";
 
-export function ListToolbar({ filters, beforeSearch, search, children }: {
+export function ListToolbar({ filters, beforeSearch, search, children, flexibleSearch }: {
+  flexibleSearch?: boolean;
   filters?: React.ReactNode; beforeSearch?: React.ReactNode; search: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <View style={s.toolbar}>
-      {filters ? <View style={s.filters}>{filters}</View> : null}
-      <View style={[s.searchAndActions, !!beforeSearch && s.wrappingActions]}>
+      {filters ? <View style={[s.filters, flexibleSearch && { flexGrow: 0 }]}>{filters}</View> : null}
+      <View style={[s.searchAndActions, flexibleSearch && s.flexibleSearch, !!beforeSearch && s.wrappingActions]}>
         {beforeSearch}
         {search}
         {children}
@@ -36,6 +37,8 @@ const s = StyleSheet.create({
   toolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 },
   filters: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   searchAndActions: { flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto", maxWidth: "100%" },
+  // Let the input shrink beside the layout switch before moving both controls to a new row.
+  flexibleSearch: { flexGrow: 1, flexBasis: 300, justifyContent: "flex-end" },
   wrappingActions: { flexWrap: "wrap", justifyContent: "flex-end" },
   search: { width: 300, minWidth: 0, flexShrink: 1, justifyContent: "center" },
   fluidSearch: { width: "100%" },

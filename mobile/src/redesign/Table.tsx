@@ -15,7 +15,7 @@ import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 import { body } from "./fonts";
 import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
-import { C, radius } from "./tokens";
+import { C, radius, vehicleColors } from "./tokens";
 
 export type Col<T> = {
   key: string;
@@ -236,17 +236,17 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
 
 const s = StyleSheet.create({
   block: { flex: 1, minHeight: 0, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, overflow: "hidden" },
-  vehicleBlock: { borderColor: "#464d50", backgroundColor: "#141718" },
-  vehicleHead: { backgroundColor: "#292d2f", borderBottomColor: "#464d50",
-    ...(Platform.OS === "web" && { backgroundImage: "linear-gradient(155deg,#33373a,#222527)" }) },
+  vehicleBlock: { borderColor: vehicleColors.border, backgroundColor: vehicleColors.base },
+  vehicleHead: { backgroundColor: vehicleColors.header, borderBottomColor: vehicleColors.border,
+    ...(Platform.OS === "web" && { backgroundImage: vehicleColors.headGradient }) },
   vehicleHeading: { paddingVertical: 12, justifyContent: "center" },
   vehicleText: { fontSize: 13, lineHeight: 19, color: C.white },
   vehicleCell: { paddingVertical: 8, alignSelf: "stretch" },
-  vehicleRow: { borderBottomColor: "#42484b" },
-  vehicleSurface: { backgroundColor: "#191c1d",
-    ...(Platform.OS === "web" && { backgroundImage: "linear-gradient(150deg,#1d2021,#141718 75%,#191c1d)" }) },
+  vehicleRow: { borderBottomColor: vehicleColors.rowLine },
+  vehicleSurface: { backgroundColor: vehicleColors.surface,
+    ...(Platform.OS === "web" && { backgroundImage: vehicleColors.rowGradient }) },
   focused: { outlineStyle: "solid", outlineWidth: 1, outlineColor: C.green, outlineOffset: -1 },
-  divider: { position: "absolute", left: 0, top: "20%", bottom: "20%", width: 1, backgroundColor: "#3b4143" },
+  divider: { position: "absolute", left: 0, top: "20%", bottom: "20%", width: 1, backgroundColor: vehicleColors.divider },
   flat: { flex: 1, minHeight: 0 },
   header: { flexShrink: 0 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },

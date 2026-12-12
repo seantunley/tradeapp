@@ -331,7 +331,8 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
           <View style={row.cards}>
             {h.shown.map(({ raw: r, status, needsCheck }) => (
               <VehicleListCard key={r.id} target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
-                amount={rand(r.highest_cover_zar || null)} footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
+                amount={{ label: "Highest cover", value: rand(r.highest_cover_zar || null) }}
+                footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
                 onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`}>
                 {needsCheck ? <SubmissionAttention /> : null}
               </VehicleListCard>
