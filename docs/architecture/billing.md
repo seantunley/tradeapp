@@ -37,14 +37,14 @@ Nothing here is on `main` until those PRs merge. Billing is **off** unless `BILL
 
 ```mermaid
 flowchart LR
-    app["TradeAPP app<br/>web and phone"] --> api["TradeAPP API<br/>(Railway)"]
-    api -- "charge row, same write<br/>as the delivery" --> db[("Postgres<br/>billing_* tables")]
-    db --> sync["Sync loop<br/>(one server, lease)"]
-    sync -- "customers, plans,<br/>usage events" --> lago["Lago<br/>(own Railway project)"]
-    lago -- "signed invoice webhooks<br/>via Cloudflare" --> api
-    api --> jobs["Billing jobs loop<br/>(one server, lease)"]
+    app["TradeAPP app · web and phone"] --> api["TradeAPP API (Railway)"]
+    api -- "charge row, same write as the delivery" --> db[("Postgres · billing_* tables")]
+    db --> sync["Sync loop (one server, lease)"]
+    sync -- "customers, plans, usage events" --> lago["Lago (own Railway project)"]
+    lago -- "signed invoice webhooks via Cloudflare" --> api
+    api --> jobs["Billing jobs loop (one server, lease)"]
     jobs -- "mark paid" --> lago
-    jobs --> pdf["Tax invoice PDF<br/>sealed, stored in R2"]
+    jobs --> pdf["Tax invoice PDF · sealed, stored in R2"]
     jobs --> mail["Email outbox"]
 ```
 
