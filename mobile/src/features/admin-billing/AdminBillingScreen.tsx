@@ -86,10 +86,10 @@ export default function AdminBillingScreen() {
   }, [clients.data]);
 
   const syncNow = useCallback(async () => {
-    const before = (live ?? status.data)?.last_pass_at ?? null;
     setSyncing(true);
+    let asked: string;
     try {
-      await send("/sync", "POST");
+      asked = ((await send("/sync", "POST")) as { requested_at: string }).requested_at;
       toast.success("Sync started", "Lago is sent what is waiting.");
     } catch (e) {
       setSyncing(false);
@@ -103,14 +103,23 @@ export default function AdminBillingScreen() {
         const st = (await apiFetch(`${BASE}/status`)) as SyncStatus;
         if (closed.current) return;
         setLive(st);
-        if (st.last_pass_at && st.last_pass_at !== before) { setSyncing(false); return; }
+        // Done only when a pass that started after the request has finished (server times, same format).
+        if (st.last_pass_at && st.last_pass_at >= asked && st.last_done_at && st.last_done_at >= st.last_pass_at) {
+          setSyncing(false);
+          if (st.last_pass_ok === false) toast.warning("The sync failed", st.last_error || undefined);
+          return;
+        }
       } catch { /* a failed read is tried again below */ }
       if (closed.current) return;
-      if (tries >= POLL_TRIES) { setSyncing(false); return; }
+      if (tries >= POLL_TRIES) {
+        setSyncing(false);
+        toast.info("The sync hasn't finished yet", "Its result shows here when you reopen Billing.");
+        return;
+      }
       timer.current = setTimeout(poll, POLL_MS);
     };
     timer.current = setTimeout(poll, POLL_MS);
-  }, [live, status.data]);
+  }, []);
 
   if (status.error && !status.data) {
     return (

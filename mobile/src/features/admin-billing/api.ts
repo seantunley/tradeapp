@@ -29,7 +29,8 @@ export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; paym
 export type OverdueRow = Invoice & { days_overdue: number; hold_on?: string | null; on_hold: boolean };
 export type Overdue = { invoices: OverdueRow[]; holds: Hold[] };
 export type SyncStatus = {
-  enabled: boolean; last_pass_at?: string | null; last_pass_ok?: boolean | null; circuit?: string; last_error?: string | null;
+  enabled: boolean; last_pass_at?: string | null; last_done_at?: string | null; last_pass_ok?: boolean | null; circuit?: string;
+  last_error?: string | null;
   sent?: number; duplicates?: number; rejected?: number; reconciled?: number; pending?: number; rejected_now?: number;
   last_reconciled_at?: string | null;
 };

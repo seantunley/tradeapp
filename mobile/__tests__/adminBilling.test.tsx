@@ -43,6 +43,7 @@ jest.mock("@/src/api", () => ({
       if (mockStatusOff) throw Object.assign(new Error("Not Found"), { status: 404 });
       return mockStatus;
     }
+    if (method === "POST" && p === "/sync") return { ok: true, requested_at: "2026-12-11T08:00:00+00:00" };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
     if (p === "/clients") return CLIENTS();
@@ -197,7 +198,7 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("POST", "/payers/grp-g1/suspend")).toHaveLength(1));
   });
 
-  test("Sync now re-reads only the status, and stops once the sync has run", async () => {
+  test("Sync now re-reads only the status, until the pass it asked for has finished, and shows that pass's result", async () => {
     await open();
     jest.useFakeTimers();
     await fireEvent.press(screen.getByTestId("billing-sync-now"));
@@ -206,11 +207,16 @@ describe("cockpit Billing", () => {
     const first = statusReads();
     await act(async () => { jest.advanceTimersByTime(3000); });
     await waitFor(() => expect(statusReads()).toBe(first + 1)); // not run yet: asks again
-    mockStatus = { ...mockStatus, last_pass_at: "2026-12-11T08:05:00Z" };
+    // The pass has started (new start time) but still shows the previous pass's success: not done yet.
+    mockStatus = { ...mockStatus, last_pass_at: "2026-12-11T08:05:00+00:00", last_done_at: "2026-12-11T07:00:00+00:00", last_pass_ok: true };
     await act(async () => { jest.advanceTimersByTime(3000); });
     await waitFor(() => expect(statusReads()).toBe(first + 2));
+    mockStatus = { ...mockStatus, last_done_at: "2026-12-11T08:05:09+00:00", last_pass_ok: false, last_error: "LagoError: HTTP 503" };
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    await waitFor(() => expect(statusReads()).toBe(first + 3));
     await act(async () => { jest.advanceTimersByTime(30000); });
-    expect(statusReads()).toBe(first + 2); // stopped
+    expect(statusReads()).toBe(first + 3); // stopped, on the failed result
+    expect(screen.getByTestId("billing-sync-result")).toHaveTextContent("Failed");
     expect(mockCalls.every((c) => c.method !== "GET" || c.path.endsWith("/status") || c.path.endsWith("/items"))).toBe(true);
   });
 });
