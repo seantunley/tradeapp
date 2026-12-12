@@ -12,7 +12,13 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 | #890 | Admin screens: Billing in the cockpit | Merged (`0aade102`) |
 | #908 | This document and the rule change in `CLAUDE.md` | Merged (`55946026`) |
 
-**Merged is not switched on.** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. On 12 December 2026 `BILLING_ENABLED` was not set on the development server, and no check against a live Lago had been run.
+**On in development, for testing only (#927).** Billing is **off** unless `BILLING_ENABLED=true` and both Lago settings are valid; while it is off, the app behaves exactly as before. It was switched on for the hosted development server on 12 December 2026. There is no production environment yet.
+
+- **Checked that day against the live Lago (v1.57.0), with a throwaway client that was removed afterwards:** prices, starting a client, one charged report, a price change, stopping the client, the final invoice (pro-rata subscription and 15% VAT), its sealed PDF, and a payment marked in Lago. The same run was made from a developer's machine with a test database, not through the hosted screens.
+- **Checked on the hosted server:** the billing routes answer, an unsigned delivery is refused (401), TradeAPP's webhook is registered in Lago, and a real signed delivery from Lago through Cloudflare was accepted (200).
+- **Test details on invoices:** the seller is "TradeAPP TEST, not a real invoice", with made-up VAT, registration and bank numbers. The real details are needed before production.
+- **Emails are not sent yet:** the development server has no email sender settings (`RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`). A queued billing email is tried 10 times, then given up on.
+- **What starts a charge:** nothing is charged before an admin starts a client. Starting a client activates its subscription at the configured monthly price, even if all report items are off. Usage charges apply only to enabled billable items. For a zero-cost test, check the effective subscription price, including client overrides, before starting. To get an invoice without waiting for the 1st, stop the client: Lago invoices the days used at once.
 
 ## 1. What the owner decided (11 December 2026)
 
