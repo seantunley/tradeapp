@@ -60,17 +60,24 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const [manage, setManage] = useState<{ id?: string; name?: string; archived: boolean } | null>(null);
   const [reload, setReload] = useState(0);
   const request = useRef(0);
-  const inFlight = useRef(false);
+  const filterKey = JSON.stringify([user?.id, tab, search, province, group, status]);
+  const [pages, setPages] = useState<{ key: string; cursors: (string | number)[] }>({ key: "", cursors: [] });
+  const cursors = pages.key === filterKey ? pages.cursors : [];
+  const cursor = cursors[cursors.length - 1] ?? null;
+  const go = (history: (string | number)[]) => {
+    setRows([]); setNext(null);
+    setPages({ key: filterKey, cursors: history });
+  };
+  useEffect(() => { setPages(p => p.key === filterKey ? p : { key: filterKey, cursors: [] }); }, [filterKey]);
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
-  const load = useCallback(async (cursor: string | number | null = null) => {
+  const load = useCallback(async () => {
     if (!admin && !regional) return;
-    if (cursor !== null && inFlight.current) return;
     const generation = ++request.current;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    inFlight.current = true; setLoading(true); setError("");
-    if (cursor === null) setNext(null);
+    setLoading(true); setError("");
+    setNext(null);
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (search) params.set("q", search);
@@ -88,19 +95,15 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
       const res = await apiFetch(path + "?" + params.toString(), { signal: controller.signal });
       if (generation !== request.current) return;
       const page: Row[] = res.dealerships ?? res.applications ?? res.groups ?? [];
-      setRows(old => {
-        if (cursor === null) return page;
-        const seen = new Set(old.map(r => r.id));
-        return [...old, ...page.filter(x => !seen.has(x.id))];
-      });
+      setRows(page);
       setNext(res.next_after ?? res.next_offset ?? null);
     } catch (e: any) { if (generation === request.current) setError(e?.message || "Could not load dealer directory"); }
-    finally { if (generation === request.current) { inFlight.current = false; setLoading(false); } }
-  }, [admin, regional, tab, search, province, group, status]);
+    finally { if (generation === request.current) { setLoading(false); } }
+  }, [admin, regional, tab, search, province, group, status, cursor]);
   useFocusEffect(useCallback(() => {
     if (manage) return;
     void load();
-    return () => { request.current++; pending.current?.abort(); inFlight.current = false; };
+    return () => { request.current++; pending.current?.abort(); };
   }, [load, reload, manage, user?.id]));
   const closeManagement = () => { setManage(null); setReload(n => n + 1); };
   if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
@@ -147,6 +150,11 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
     {error ? <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text><Button label="Retry" onPress={() => { void load(); }} /></View> : null}
     <FlatList data={rows} keyExtractor={r => r.id} renderItem={row} refreshing={loading && rows.length > 0} onRefresh={() => { void load(); }}
       ListEmptyComponent={loading ? <ActivityIndicator color={c.primary} /> : <Text style={{ color: c.textSecondary, padding: 20 }}>{error ? "Directory unavailable" : "No matching records"}</Text>}
-      ListFooterComponent={next !== null ? <Button label="Load more" loading={loading} onPress={() => { void load(next); }} /> : null} />
+      />
+    {(next !== null || cursors.length > 0) && <View style={{ flexDirection: "row", paddingVertical: 10, gap: 10, alignItems: "center" }}>
+      <Button label="Previous" disabled={loading || !cursors.length} onPress={() => go(cursors.slice(0, -1))} />
+      <Text style={{ color: c.textSecondary }}>Page {cursors.length + 1}</Text>
+      <Button label="Next" disabled={loading || next === null} onPress={() => { if (next !== null) go([...cursors, next]); }} />
+    </View>}
   </AdminPage>;
 }

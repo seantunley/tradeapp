@@ -26,5 +26,19 @@ Open gates: review every added endpoint, real PostgreSQL regression tests and ac
 
 Only new direct grants require live dealerships. A suspended dealership can remain assigned while unrelated grants change. It grants no access until reactivated. Checking the difference avoids loading every retained dealership on each save. Regional sessions can renew while the user works and record the actor on refusals and sign-out.
 
+## Removing dealerships from a group
+
+The [group editor API](../../backend/routes/dealer_groups.py) counts distinct reporting accounts, including users based at the departing branch and group, province and direct readers. The count includes assigned users who are suspended or awaiting invitation. Confirmation rechecks membership, affected identities and assignment versions under the group lock. The transaction records account IDs in batches of 200 to fit the audit sanitiser. Reinstating the dealership allows dynamic group and province rules to match again. Home reporting and removed direct grants require explicit reassignment.
+
+```mermaid
+flowchart LR
+  Preview --> Count[Distinct affected accounts]
+  Count --> Confirm{Confirm removal?}
+  Confirm -->|No| Stop[Keep membership]
+  Confirm -->|Yes| Lock[Recheck under group lock]
+  Lock -->|Changed| Preview
+  Lock -->|Unchanged| Commit[Commit membership, reporting and audit together]
+```
+
 ## Dealer management centre
 Directory pages use name and ID cursors, 50 rows per request (max 100), server-side name/province/group/status filters and page-local user counts computed by PostgreSQL. Name searches use literal substrings, with optional trigram indexes when pg_trgm is already available. Archived users and archived dealerships have separate tabs. The group picker uses the paginated searchable hierarchy. Applications are an admin-only separate projection of pending access requests (never draft tokens or encrypted fields). Approval remains the separately reviewed workflow (#724); no automatic activation. Admins can open the established management tools and individual dealership write modals; the per-dealership drill-down limits account reads to the selected dealership while preserving lifetime submission counts for removal decisions. The global legacy tool remains available for continuity, with its existing caps. No regional user ever mounts write modals. Native and web share the new directory; regional login routing follows in the next PR.
