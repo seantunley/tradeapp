@@ -13,6 +13,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
+from core import business_events
 from core.auth import end_sessions, get_current_user, hash_password, require_admin
 from core.util import now_utc
 from core.db import db
@@ -103,7 +104,7 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
     if user_id == current["id"]:
         raise HTTPException(400, "You cannot change your own role")
     await docstore.prepare(db, ["users", "dealerships", "dealer_groups", "audit_events"])
-    async with docstore.transaction(db):
+    async with business_events.change():
         # Group deletion uses the same advisory locks. No group row lock is acquired after a user row.
         if payload.group_id:
             await docstore.lock("dealer-group:" + payload.group_id)
@@ -121,7 +122,6 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
         changes = await assignment(target, payload)
         if home := payload.home:
             from core.auth import is_manager, is_cover_agent
-            from core import business_events
             if is_regional(target) or not home.dealership_id or home.dealership_id != target.get("dealership_id"):
                 raise HTTPException(400, "Home dealership required")
             if (home.previous_manager, home.previous_cover) != (is_manager(target), is_cover_agent(target)):
