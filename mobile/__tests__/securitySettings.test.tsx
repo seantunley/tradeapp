@@ -79,6 +79,48 @@ describe("sign-in security settings", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Sign-in method removed", undefined);
   });
 
+  test("a saved change whose re-read fails: says it once, offers a reload, and never repeats the change", async () => {
+    let reads = 0;
+    let down = false;
+    mockApi.mockImplementation(async (path: string, options: { method?: string } = {}) => {
+      if (options.method === "DELETE") { down = true; return { ok: true, token: "renewed" }; }
+      if (path === "/api/auth/passkeys") return { passkeys: [] };
+      reads += 1;
+      if (down) throw new Error("No connection");
+      return { required: false, totp: reads === 1, recovery_codes_left: 10, passkeys: 0 };
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    await fireEvent.press(await screen.findByText("Remove"));
+    await fireEvent.press(screen.getByText("Tap to confirm"));
+    expect(await screen.findByTestId("security-stale")).toBeTruthy();
+    expect(mockToastSuccess.mock.calls).toEqual([["Sign-in method removed", undefined]]);
+    expect(screen.queryByTestId("security-error")).toBeNull(); // the change did not fail
+    await fireEvent.press(screen.getByText("Remove")); // the list is old: nothing can be removed from it
+    expect(screen.queryByText("Tap to confirm")).toBeNull();
+
+    down = false;
+    await fireEvent.press(screen.getByTestId("security-reload"));
+    expect(await screen.findByText("Not set up")).toBeTruthy();
+    expect(screen.queryByTestId("security-stale")).toBeNull();
+    const changes = mockApi.mock.calls.filter(([, o]: any[]) => o?.method);
+    expect(changes).toEqual([["/api/auth/mfa/totp", { method: "DELETE" }]]);
+    expect(mockToastSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  test("an answer that arrives after signing out keeps no session and says nothing", async () => {
+    server({ required: false, totp: true, recovery_codes_left: 10, passkeys: 0 }, {
+      "/api/auth/mfa/totp": () => { require("@/src/context/authGeneration").bumpAuthGeneration(); return { ok: true, token: "renewed" }; },
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    await fireEvent.press(await screen.findByText("Remove"));
+    await fireEvent.press(screen.getByText("Tap to confirm"));
+    await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/api/auth/mfa/totp", { method: "DELETE" }));
+    expect(mockStore.secureSet).not.toHaveBeenCalled();
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
   test("a rejected session passes the server's reason to the sign-out handler", async () => {
     const api = jest.requireActual<typeof import("@/src/api")>("@/src/api");
     const reasons: (string | undefined)[] = [];

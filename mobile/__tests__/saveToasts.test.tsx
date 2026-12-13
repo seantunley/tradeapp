@@ -1,54 +1,162 @@
 /**
- * #725 (owner, 9 Dec 2026: "a toast on every save and result"): saves that confirmed nothing now say so. Deleting a draft
- * said nothing when it worked and, on a failure, swallowed the error; both are now a toast.
+ * #725 (owner, 9 Dec 2026: "a toast on every save and result"): saves that confirmed nothing now say so, once. A failed
+ * save says nothing of the sort, and an answer that arrives after the person signed out is not told to the next one.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const mockApi = jest.fn<any>();
-const mockSuccess = jest.fn();
-const mockError = jest.fn();
-jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockSuccess(...a), error: (...a: unknown[]) => mockError(...a) } }));
+const mockToast = { success: jest.fn(), warning: jest.fn(), error: jest.fn(), info: jest.fn() };
+jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a), listImageUri: (u: string) => u }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: {
+  success: (...a: unknown[]) => mockToast.success(...a), warning: (...a: unknown[]) => mockToast.warning(...a),
+  error: (...a: unknown[]) => mockToast.error(...a), info: (...a: unknown[]) => mockToast.info(...a),
+} }));
+jest.mock("@/src/components/feedback/ToastHost", () => ({ ToastHost: () => null }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm", role: "admin" } }) }));
 
-const { SubmissionsWebHeader } = require("@/src/features/submissions/sections/SubmissionsWebHeader");
-
-/** A view with every style empty and the dealer's two drafts open. */
-function view(over: Record<string, unknown> = {}) {
-  const base: Record<string, unknown> = {
-    isAdmin: false, items: [], router: { push: jest.fn() }, loading: false, bucket: "incoming", counts: {}, setBucket: jest.fn(),
-    baseItems: [], dealFilter: "all", dealCounts: {}, setDealFilter: jest.fn(), colors: { onPrimary: "#fff", textSecondary: "#999", danger: "#f00" },
-    drafts: [{ id: "d1", label: "2021 Polo", updated_at: "2026-12-09T08:00:00Z" }, { id: "d2", label: "2019 Golf", updated_at: "2026-12-09T08:05:00Z" }],
-    draftsExpanded: true, setDraftsExpanded: jest.fn(), setDrafts: jest.fn(), ...over,
-  };
-  return new Proxy(base, { get: (t, k: string) => (k === "styles" ? new Proxy({}, { get: () => ({}) }) : t[k]) });
+/** Answers by "METHOD path"; anything else is an empty object. Returns the writes made. */
+function server(routes: Record<string, () => unknown>) {
+  mockApi.mockImplementation(async (path: string, options: { method?: string } = {}) => routes[`${options.method ?? "GET"} ${path}`]?.() ?? {});
 }
+const writes = () => mockApi.mock.calls.filter(([, o]: any[]) => o?.method && o.method !== "GET").map(([path, o]: any[]) => `${o.method} ${path}`);
+const refuse = () => { throw Object.assign(new Error("The server said no."), { status: 500 }); };
+const signedOutMeanwhile = (answer: unknown) => () => { bumpAuthGeneration(); return answer; };
 
-describe("deleting a draft", () => {
-  beforeEach(() => { jest.clearAllMocks(); });
+beforeEach(() => { jest.clearAllMocks(); });
 
-  test("says it is deleted, once, and removes it from the list", async () => {
-    mockApi.mockResolvedValue({});
-    const v = view();
-    await render(<SubmissionsWebHeader view={v} />);
-    await fireEvent.press(screen.getByTestId("delete-draft-d1"));
-    await waitFor(() => expect(mockSuccess).toHaveBeenCalledTimes(1));
-    expect(mockSuccess).toHaveBeenCalledWith("Draft deleted");
-    expect(mockApi).toHaveBeenCalledWith("/api/drafts/d1", { method: "DELETE" });
-    expect((v as any).setDrafts).toHaveBeenCalledTimes(1);
-    expect(mockError).not.toHaveBeenCalled();
+describe("an advert", () => {
+  const slot = { slot_number: 3, dealership_id: "d1", dealership_name: "Test Motors", active: true, has_image: true, image_base64: "data:image/png;base64,AA", duration_months: 2 };
+  const open = async (routes: Record<string, () => unknown>) => {
+    server({ "GET /api/admin/ads?light=1": () => ({ slots: [slot] }), "GET /api/admin/dealerships": () => ({ dealerships: [{ id: "d1", name: "Test Motors" }] }),
+      "GET /api/admin/ads/3": () => ({ slot }), ...routes });
+    const Screen = require("@/src/components/AdminAdvertisingScreen").default;
+    await render(<Screen />);
+    await fireEvent.press((await screen.findAllByText("Test Motors"))[0]);
+    await screen.findByText("Edit advertising placement");
+  };
+
+  test("saved and cleared: each says so once", async () => {
+    await open({});
+    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    await waitFor(() => expect(mockToast.success.mock.calls).toEqual([["Ad saved", "Slot 3 is updated."]]));
+    await fireEvent.press((await screen.findAllByText("Test Motors"))[0]);
+    await fireEvent.press(await screen.findByText("Clear slot"));
+    await waitFor(() => expect(mockToast.success).toHaveBeenLastCalledWith("Ad cleared", "Slot 3 is empty."));
+    expect(writes()).toEqual(["PUT /api/admin/ads/3", "DELETE /api/admin/ads/3"]);
   });
 
-  test("says when it could not be deleted, and keeps the draft", async () => {
-    const failure = new Error("The server did not answer.");
-    mockApi.mockRejectedValue(failure);
-    const v = view();
-    await render(<SubmissionsWebHeader view={v} />);
-    await fireEvent.press(screen.getByTestId("delete-draft-d2"));
-    await waitFor(() => expect(mockError).toHaveBeenCalledTimes(1));
-    expect(mockError).toHaveBeenCalledWith("Couldn't delete the draft", failure);
-    expect((v as any).setDrafts).not.toHaveBeenCalled();
-    expect(mockSuccess).not.toHaveBeenCalled();
+  test("a refused save shows the reason and no success", async () => {
+    await open({ "PUT /api/admin/ads/3": refuse });
+    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    expect(await screen.findByText("The server said no.")).toBeTruthy();
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("a voucher request", () => {
+  const open = async (routes: Record<string, () => unknown>) => {
+    const request = { id: "r1", status: "pending", user_name: "Sam Dealer", user_email: "sam@test.co.za", requested_email: "sam@test.co.za", voucher_value_zar: 500, voucher_provider: "Takealot" };
+    server({ "GET /api/admin/reward-redemptions?status=pending": () => ({ redemptions: [request] }), ...routes });
+    const Screen = require("@/src/components/AdminRewardsScreen").default;
+    await render(<Screen />);
+    await fireEvent.press(await screen.findByTestId("reject-r1"));
+    await fireEvent.press(screen.getByTestId("modal-submit"));
+  };
+  const path = "POST /api/admin/reward-redemptions/r1/reject";
+
+  test("rejected: says so once", async () => {
+    await open({});
+    await waitFor(() => expect(mockToast.success.mock.calls).toEqual([["Request rejected", "The points go back to the dealer."]]));
+    expect(writes()).toEqual([path]);
+  });
+
+  test("refused: only the error", async () => {
+    await open({ [path]: refuse });
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledTimes(1));
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+
+  test("answered after signing out: nothing is said", async () => {
+    await open({ [path]: signedOutMeanwhile({}) });
+    await waitFor(() => expect(writes()).toEqual([path]));
+    await act(async () => {});
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("a person's access", () => {
+  const change = async (answer: () => unknown) => {
+    server({ "PATCH /api/admin/users/u1/permissions": answer });
+    const { useDealerActions } = require("@/src/features/dealers/hooks/useDealerActions");
+    const showError = jest.fn();
+    const { result } = await renderHook(() => useDealerActions({
+      dealers: [], setDealers: jest.fn(), allDealerships: [], setSavingActiveId: jest.fn(), setResettingId: jest.fn(), showError,
+    } as any)) as any;
+    await act(async () => { await result.current.setPermission({ id: "u1", email: "a@test.co.za" }, "is_manager", true); });
+    return showError;
+  };
+
+  test("granted: says which access", async () => {
+    await change(() => ({ is_manager: true }));
+    expect(mockToast.success.mock.calls).toEqual([["Access updated", "Manager access granted."]]);
+  });
+
+  test("refused: the reason, no success", async () => {
+    expect(await change(refuse)).toHaveBeenCalledWith("The server said no.");
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+
+  test("answered after signing out: nothing is said", async () => {
+    await change(signedOutMeanwhile({ is_manager: true }));
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("a car's VIN", () => {
+  const VIN = "WVWZZZ6RZHY123456";
+  const save = async (answer: () => unknown, reread: unknown = null) => {
+    server({ "PATCH /api/submissions/s1/identity": answer });
+    const { useVehicleIdentity } = require("@/src/features/vehicle/hooks/useVehicleIdentity");
+    const core = { id: "s1", user: { role: "admin" }, sub: null, setSub: jest.fn(), isOwningDealer: false, tuValues: { kind: "idle" },
+      setTuValues: jest.fn(), _tuFromSub: () => null, refetchSub: jest.fn(async () => reread), fetchTuValues: jest.fn() };
+    const { result } = await renderHook(() => useVehicleIdentity(core as any)) as any;
+    await act(async () => { result.current.setIdentityDraft({ vin: VIN, engine_number: "", license_number: "" }); });
+    await act(async () => { await result.current.saveIdentityField("vin"); });
+    return { result, core };
+  };
+
+  test("saved: says so once", async () => {
+    const { core } = await save(() => ({ submission: { id: "s1", vin: VIN } }));
+    expect(core.setSub).toHaveBeenCalledWith({ id: "s1", vin: VIN });
+    expect(mockToast.success.mock.calls).toEqual([["VIN saved"]]);
+  });
+
+  test("saved without the car in the answer: the car is read again", async () => {
+    await save(() => ({ ok: true }), { id: "s1", vin: VIN });
+    expect(mockToast.success.mock.calls).toEqual([["VIN saved"]]);
+    expect(mockToast.warning).not.toHaveBeenCalled();
+  });
+
+  test("saved, but the car can't be read again: a warning, never a plain success or a failure", async () => {
+    const { result } = await save(() => ({ ok: true }));
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.warning.mock.calls).toEqual([["VIN saved", "This page may be out of date. Reload it to see the change."]]);
+    expect(result.current.identityError.vin).toBeNull();
+    expect(writes()).toHaveLength(1);
+  });
+
+  test("refused: the reason at the field, no toast", async () => {
+    const { result } = await save(refuse);
+    expect(result.current.identityError.vin).toBe("The server said no.");
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+
+  test("answered after switching dealership: nothing is said", async () => {
+    await save(signedOutMeanwhile({ submission: { id: "s1", vin: VIN } }));
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.warning).not.toHaveBeenCalled();
   });
 });

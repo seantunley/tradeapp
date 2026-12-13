@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { type KredoHistory, type CoverOffer } from "@/src/features/vehicle/vehicleTypes";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import { withoutSource } from "@/src/utils/dataSources";
@@ -87,12 +88,15 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
       if (!_identityValid(field, draft)) return;
       setIdentitySaving((s) => ({ ...s, [field]: true }));
       setIdentityError((e) => ({ ...e, [field]: null }));
+      const asked = authGeneration();
+      const saved = `${field === "vin" ? "VIN" : field === "engine_number" ? "Engine number" : "Licence number"} saved`;
       try {
         const resp: any = await apiFetch(`/api/submissions/${id}/identity`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [field]: draft }),
         });
+        let shown = true; // the page shows the saved value
         const next = resp?.submission || resp;
         if (next && typeof next === "object" && next.id) {
           setSub(next as any);
@@ -102,9 +106,11 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
             fetchTuValues();
           }
         } else {
-          await refetchSub();
+          shown = !!(await refetchSub()); // null when the car could not be read again
         }
-        toast.success(`${field === "vin" ? "VIN" : field === "engine_number" ? "Engine number" : "Licence number"} saved`);
+        if (asked !== authGeneration()) return; // signed out or switched meanwhile: nothing to tell whoever is here now
+        if (shown) toast.success(saved);
+        else toast.warning(saved, "This page may be out of date. Reload it to see the change.");
       } catch (err: any) {
         const detail =
           (typeof err?.data?.detail === "string" && err.data.detail) ||

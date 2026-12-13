@@ -11,6 +11,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
@@ -217,6 +218,7 @@ export default function AdminRewardsScreen() {
     }
     setSubmitting(true);
     try {
+      const asked = authGeneration();
       const path = `/api/admin/reward-redemptions/${actionModal.r.id}/${actionModal.type}`;
       await apiFetch(path, {
         method: "POST",
@@ -225,6 +227,7 @@ export default function AdminRewardsScreen() {
           admin_note: adminNote.trim() || undefined,
         }),
       });
+      if (asked !== authGeneration()) return; // signed out meanwhile: the code and the message are not for whoever is here now
       // If this was a FULFILL action, pop open WhatsApp with a
       // pre-populated message containing the voucher code so the admin
       // just needs to tap send. `wa.me` accepts any URL-encoded text;

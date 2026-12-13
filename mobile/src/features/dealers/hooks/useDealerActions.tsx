@@ -3,6 +3,7 @@ import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { type Dealer } from "@/src/features/dealers/model";
 import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";
@@ -42,6 +43,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
   const [savingPricingAgentId, setSavingPricingAgentId] = useState<string | null>(null);
   const setPermission = async (dealer: Dealer, key: "is_manager" | "is_cover_agent", next: boolean) => {
     setSavingPricingAgentId(dealer.id);
+    const asked = authGeneration();
     try {
       const res = await apiFetch(`/api/admin/users/${dealer.id}/permissions`, {
         method: "PATCH",
@@ -54,7 +56,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
             : d,
         ),
       );
-      toast.success("Access updated", `${key === "is_manager" ? "Manager access" : "Give Cover access"} ${next ? "granted" : "removed"}.`);
+      if (asked === authGeneration()) toast.success("Access updated", `${key === "is_manager" ? "Manager access" : "Give Cover access"} ${next ? "granted" : "removed"}.`);
     } catch (e: any) {
       showError(e.message || "Could not update access");
     } finally {
