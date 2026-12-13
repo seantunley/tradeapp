@@ -136,6 +136,27 @@ def test_dealer_reporting_never_extends_operational_tenancy(monkeypatch):
         route = "/api/admin/dealer-directory"
         page = await api.get(route, headers=auth(token))
         assert [d["id"] for d in page.json()["dealerships"]] == ["DA", "DB"]
-        assert (await api.patch("/api/admin/dealer-groups/one", headers=admin, json={"dealership_ids": ["DB"]})).is_success
+        path = "/api/admin/dealer-groups/one"
+        assert (await api.get(route, headers=admin, params={"group_id": "bad\x00"})).status_code == 422
+        body = {"dealership_ids": ["DB"]}
+        assert (await api.patch(path, headers=admin, json=body)).status_code == 409
+        preview = path + "/reporting-impact?removed=DA"
+        assert (await api.get(preview, headers=auth(token))).status_code == 403
+        impact = (await api.get(preview, headers=admin)).json()
+        assert impact["affected"] == 1 and "ua" not in impact
+        await db.users.update_one({"id": "ub"}, {"$set": {"reporting_group_id": "one", "reporting_mode": "direct",
+                                                          "managed_dealership_ids": ["DA", "DB"]}})
+        assert (await api.patch(path, headers=admin, json=body, params={"confirmation": impact["confirmation"]})).status_code == 409
+        impact = (await api.get(preview, headers=admin)).json()
+        assert impact["affected"] == 2
+        assert (await api.patch(path, headers=admin, json=body, params={"confirmation": impact["confirmation"]})).is_success
+        event = await db[governance.AUDIT_COLLECTION].find_one({"event": "dealer_group.reporting_removed"})
+        assert event["details"]["affected_user_ids"] == ["ua", "ub"]
+        assert (await db.users.find_one({"id": "ub"}))["managed_dealership_ids"] == ["DB"]
+        assert (await api.delete(path, headers=admin)).status_code == 409
+        impact = (await api.get(path + "/reporting-impact", headers=admin)).json()
+        assert impact["affected"] == 1
+        assert (await api.delete(path, headers=admin, params={"confirmation": impact["confirmation"]})).is_success
+        assert not (await db.users.find_one({"id": "ub"})).get("reporting_group_id")
         assert (await api.get(route, headers=auth(token))).status_code == 403
     run(monkeypatch, scenario)

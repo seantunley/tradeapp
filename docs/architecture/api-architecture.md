@@ -486,6 +486,8 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 
 [Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
 
+GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
+
 ## Revision history
 
 | Date | Version | Change |

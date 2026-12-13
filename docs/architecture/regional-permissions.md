@@ -25,3 +25,17 @@ Administrators replace assignments on eligible users through `PUT /api/admin/use
 Open gates: review every added endpoint, real PostgreSQL regression tests and access-matrix coverage, validate indexes and realistic dataset performance, dedicated account provisioning/reversion policy, client integration, analytics and approved applicant-review lifecycle. Do not extend the allowlist to legacy broad reads without a new scope and sensitive-field review.
 
 Only new direct grants require live dealerships. A suspended dealership can remain assigned while unrelated grants change. It grants no access until reactivated. Checking the difference avoids loading every retained dealership on each save. Regional sessions can renew while the user works and record the actor on refusals and sign-out.
+
+## Removing dealerships from a group
+
+The [group editor API](../../backend/routes/dealer_groups.py) counts distinct reporting accounts, including users based at the departing branch and group, province and direct readers. The count includes assigned users who are suspended or awaiting invitation. Confirmation rechecks membership, affected identities and assignment versions under the group lock. The transaction records account IDs in batches of 200 to fit the audit sanitiser. Reinstating the dealership allows dynamic group and province rules to match again. Home reporting and removed direct grants require explicit reassignment.
+
+```mermaid
+flowchart LR
+  Preview --> Count[Distinct affected accounts]
+  Count --> Confirm{Confirm removal?}
+  Confirm -->|No| Stop[Keep membership]
+  Confirm -->|Yes| Lock[Recheck under group lock]
+  Lock -->|Changed| Preview
+  Lock -->|Unchanged| Commit[Commit membership, reporting and audit together]
+```
