@@ -1,0 +1,100 @@
+# Advertising placements and image lifecycle
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
+
+## 1. Module architecture and current commercial boundary
+
+[Advertising routes](../../backend/routes/ads.py), [ad image adapter](../../backend/core/ad_images.py), [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx), [media architecture](media-architecture.md). Ten fixed home advertising positions, assigned by an admin to a dealership, image and duration. Billing was removed in December 2026; no advertising charge, automatic refund or entitlement provider is implemented by these routes. Old clear-route comment about prepaid placement is historical, not an active payment policy. No click/impression attribution, auction or dynamic campaign engine established by this source.
+
+```mermaid
+flowchart LR
+ A[Admin cockpit] --> R[Slot write API]
+ R --> D[(advertising_slots)]
+ R --> M[Photo preparation and staged storage]
+ M --> B[(Photo blobs or sealed R2)]
+ D --> H[Signed-in home active list]
+ H --> G[Path-bound photo grant]
+ G --> I[Authorized image route]
+ I --> B
+ D --> T[Trash on clear]
+ T --> B
+```
+
+| Configuration | Source contract |
+| --- | --- |
+| AD_SLOT_COUNT | 10, slot_number 1–10 |
+| AD_MAX_IMAGE_BYTES | 3 MiB decoded image |
+| AD_RECOMMENDED_WIDTH / HEIGHT | 1600 × 1000 |
+| AD_ASPECT_LABEL | 16:10 landscape; recommendation not proof enforced image dimensions |
+| duration_months | integer 1–60 per request; extension adds to previous total |
+| MEDIA_STORE / PHOTOS_OFF_RECORD | Shared storage flags and staged marker, see media reference |
+| PHOTO_GRANT_HOURS | shared photo grant default12h, capped by session |
+| AD_CACHE_CONTROL | origin private,no-cache; edge v12 currently forces API no-store |
+
+## 2. Slot record and timing
+
+advertising_slots record contains slot_number, dealership_id, dealership_name snapshot, image_content_type, image_bytes, duration_months, starts_at, ends_at, created_at, updated_at, updated_by, legacy image_base64 and/or image_ref, image_ref_at. No schema-level foreign key observed. Public list serialization includes slot identity, dealer label, times, active, has_image and content type, not editor's original bytes by default when light flag used. Active = assigned in serializer and valid future end; active route filters image presence and ends_at>UTC now. No separate start scheduler; writes start immediately. Month = fixed 30 days, not calendar months. End computed starts_at+30×total months. Same dealership on still-active slot extends from existing starts_at and adds duration; expired/different dealership starts anew. Slot replacement preserves original created_at when row already exists. Per-request 60-month limit does not bound cumulative extensions.
+
+```mermaid
+stateDiagram-v2
+ [*] --> Empty
+ Empty --> Active: Admin assigns
+ Active --> Active: Extend same advertiser
+ Active --> Active: Replace advertiser and start
+ Active --> Expired: Time reaches ends_at
+ Expired --> Active: New placement
+ Active --> Trash: Clear
+ Expired --> Trash: Clear
+ Trash --> Active: Restore if still within dates
+ Trash --> Expired: Restore after expiry
+```
+
+Expired slots may remain in database; active list excludes them. Clearing moves complete record into shared trash, preserving media references; not a direct permanent deletion or refund. Restore must consider slot uniqueness and current date; collision should use generic trash restore conflict handling.
+
+## 3. API and media contracts
+
+| Method/path (under /api) | Authorization and result |
+| --- | --- |
+| GET /admin/ads?light=1 | Admin, 10 slots including empty placeholders, image URLs, recommended image spec |
+| GET /admin/ads/{slot_number} | Admin editor reads full original |
+| PUT /admin/ads/{slot_number} | Admin, dealership_id, image_base64, duration_months; returns slot metadata, added_months, extended_from_active |
+| DELETE /admin/ads/{slot_number} | Admin, trash move, returns ok and slot number |
+| GET /ads/active?light=1 | Signed-in user, active image/label/end list sorted by slot |
+| GET /ads/images/{image_hash} | Current session or exact path grant; admin any referenced slot, ordinary user only currently active slot; conditional image response |
+
+PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB else413, declared type JPEG/PNG/WebP else400, dealer exists else404. Base64 decoding permissive validate=False; normalization re-encodes canonical bytes. Actual image content validation depends on preparation phase; don't claim strict MIME authentication in all legacy cases. Image prep off event loop once refs_on (recorded sweep v2). Existing slot metadata read before write transaction; then transaction upserts row first, calls store_blobs with sweep lock. When refs_on, stamp image_ref_at=updated_at; stale ref not served. Compatible phase retains inline, off_record removes it. Before v2 marker keeps inline only and clears refs. External R2 writes not rolled back by database transaction, use orphan sweep. Same slot concurrent duration extensions can compute from stale prior read; do not assert serializable extension or PUT idempotency. Repeating a successful PUT for active same dealer adds months again.
+
+```mermaid
+sequenceDiagram
+ participant C as Signed-in home
+ participant A as Ads list
+ participant I as Image route
+ participant D as Current slot and auth
+ C->>A: GET active light
+ A-->>C: Image URL with scoped grant
+ C->>I: GET image with optional If-None-Match
+ I->>D: Authenticate and find current authorized reference
+ alt No current active ref
+   I-->>C: 404
+ else ETag matches
+   I-->>C: 304
+ else Authorized image
+   I-->>C: WebP bytes
+ end
+```
+
+Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
+
+## 4. Observability, recovery and future work
+
+Check active count, end timestamps, slot refs/image bytes, actor and audit history; use storage reference-aware sweep, not arbitrary deletes. Backup must cover slot and trash metadata plus encrypted images and keys. No dedicated campaign performance metrics or paid-placement reconciliation confirmed. If product introduces billing, scheduled starts, campaign targeting or impression analytics, define separate payment/entitlement state and privacy model, idempotent mutation key, unique campaign and slot overlap rules and explicit metric contracts; do not overload current duration logic.
+
+Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day calculation, expiry boundary, same image across active and expired slots, unauthorized hash and stale ref, conditional304 after session revoke, old/new storage flags, concurrent overwrite/extension, failed blob write, clear/restore and sweep race. [test_ad_images.py](../../backend/tests_docstore/test_ad_images.py) is inspected inventory evidence; tests not executed. Review all actual API paths and route guards before adding public advertising. See [audit](audit-and-logging.md), [data governance](data-governance.md), [billing](billing-architecture.md).
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |

@@ -1,0 +1,52 @@
+# Database collection register — source-derived inventory
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**v3.0 | 2026-12-09 | main 7f4dd8cc**. This register records names explicitly prepared in startup TX_COLLECTIONS, not a dump of live tables. Some optional or legacy collections may not exist. Add collections as code and live inventory evolve.
+
+| Domain | Startup-prepared collections |
+| --- | --- |
+| Identity and tenant | users, dealerships, dealer_groups, access_requests, user_mfa, passkeys, session_families, login_failures, login_lock_notices |
+| Trading | submissions, cover_offers, submission_drafts, saved_cars, saved_searches |
+| Vehicle data | vehicle_specs, catalogue_previews, catalogue_versions, market_estimate_history, market_listings |
+| Report integrations | report_orders, vin_report_orders, cartrust_callback_deliveries, cartrust_unmatched_callbacks |
+| Media | photo_blobs, photo_uploads, r2_copies, stored_documents, submission_media, user_media, advertising_slots |
+| Rewards | reward_ledger, reward_redemptions |
+| AI | ai_result_claims, ai_usage, report_ai_jobs |
+| Security and audit | audit_events, audit_seal_checkpoint, log_scan_pending, security_approvals, security_events, system_logs, trash |
+| Notifications and scan | notify_outbox, scan_event_quota, scan_events, scan_links, support_feedback_quota |
+| Operational | migrations, operations_settings, partner_api_clients |
+
+Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
+
+## Database objects that are not collections
+
+| Object | Purpose |
+| --- | --- |
+| Schema `docstore_internal` | Holds functions shared by every collection table, outside the application schema, so dropping or moving that schema never removes them |
+| Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
+| Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
+| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933) |
+| Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
+
+The rule itself is in [database architecture](database-architecture.md).
+
+## Source-only register boundary
+
+The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
+
+## Panel records (#948, in review)
+
+Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 2.0 | Startup transaction inventory |
+| 2026-12-09 | 3.0 | Historical reconciliation superseded by public-safe source register |
+| 2026-12-12 | 3.1 | Added the shared schema, function and trigger behind raw_only (#858); only that section was re-verified |
+| 2026-12-12 | 3.2 | Added the query indexes (#933); only that row was re-verified |
+| 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
+| 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |

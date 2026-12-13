@@ -6,7 +6,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
-import { type PhotoKey, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { type PhotoKey, panelCostTotal, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
@@ -100,7 +100,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setOverallCondition,
     setExtrasFitted,
     setExtrasOther,
+    markedPanels,
     setMarkedPanels,
+    setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -138,6 +140,19 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setPhotos((p) => ({ ...p, [key]: b64 }));
     uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
   };
+  const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
+    const photo = await pickForThisForm(source);
+    if (!photo) return;
+    setPanelPhotos(previous => ({ ...previous, [panel]: photo }));
+    uploadInBackground(photo);
+  };
+  const removePanelPhoto = (panel: string) => {
+    setPanelPhotos(previous => {
+      const next = { ...previous };
+      delete next[panel];
+      return next;
+    });
+  };
   const addReconItem = () =>
     setReconItems((r) => [...r, { category: null, amount: "", photos: [] }]);
   const updateReconItem = (
@@ -165,7 +180,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   // Recon amounts are stored as user-typed strings (with commas for
   // display) — strip them before parseFloat so totals & validation are
   // correct.
-  const reconTotal = useMemo(() => reconItems.reduce((s, r) => s + (parseFloat((r.amount || "").replace(/,/g, "")) || 0), 0), [reconItems]);
+  const reconTotal = useMemo(() => unseen ? 0 : reconItems.reduce(
+    (sum, row) => sum + (parseFloat((row.amount || "").replace(/,/g, "")) || 0), panelCostTotal(markedPanels)
+  ), [reconItems, markedPanels, unseen]);
   /** The first problem in one part of the form: 1 vehicle, 2 service history, 3 condition and photos, 4 recon (the
    * redesigned Submit's four steps, #211). */
   const validateStep = (step: 1 | 2 | 3 | 4): string | null => {
@@ -233,7 +250,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
     setBodyType(null); setOverallCondition(null);
-    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]);
+    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
@@ -244,6 +261,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
 
   return {
     pickPhoto,
+    pickPanelPhoto,
+    removePanelPhoto,
     addReconItem,
     updateReconItem,
     removeReconItem,

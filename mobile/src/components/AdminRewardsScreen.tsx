@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useState, useMemo } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ScrollView, TextInput, ActivityIndicator, Linking, Platform } from "react-native";
+import { View, Text, StyleSheet, ScrollView, TextInput, Linking, Platform } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
@@ -303,7 +304,7 @@ export default function AdminRewardsScreen() {
       {/* Redemption inbox — rendered BEFORE the leaderboard so any
           incoming request is visible above the fold. */}
       {loading ? (
-        <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
+        <TradeAppLoading style={{ marginTop: spacing.xl }} color={colors.primary} />
       ) : redemptions.length === 0 ? (
         <View style={styles.emptyBox}>
           <Ionicons name="checkmark-done-outline" size={24} color={colors.textDisabled} />
@@ -412,7 +413,7 @@ export default function AdminRewardsScreen() {
         </TouchableOpacity>
         {leaderOpen ? (
           leaderLoading ? (
-            <ActivityIndicator style={{ marginVertical: spacing.md }} color={colors.primary} />
+            <TradeAppLoading style={{ marginVertical: spacing.md }} color={colors.primary} />
           ) : (() => {
             const rows = (leaderboard?.[leaderTab] || []) as LeaderRow[];
             if (rows.length === 0) {
@@ -505,7 +506,7 @@ export default function AdminRewardsScreen() {
                 onPress={submit}
                 disabled={submitting}
               >
-                {submitting ? <ActivityIndicator color={actionModal.type === "fulfill" ? colors.onPrimary : "#FFFFFF"} /> : (
+                {submitting ? <TradeAppLoading color={actionModal.type === "fulfill" ? colors.onPrimary : "#FFFFFF"} /> : (
                   <Text style={actionModal.type === "fulfill" ? styles.modalBtnPrimaryText : styles.modalBtnDangerText}>
                     {actionModal.type === "fulfill" ? "Send" : "Reject"}
                   </Text>
@@ -553,7 +554,7 @@ export default function AdminRewardsScreen() {
                 />
                 <ScrollView style={styles.userList} nestedScrollEnabled>
                   {grantLoading ? (
-                    <ActivityIndicator style={{ marginVertical: spacing.md }} color={colors.primary} />
+                    <TradeAppLoading style={{ marginVertical: spacing.md }} color={colors.primary} />
                   ) : (
                     grantUsers
                       .filter((u) => {
@@ -645,7 +646,7 @@ export default function AdminRewardsScreen() {
                 disabled={grantSubmitting || !grantSelected || !grantPoints.trim() || !grantReason.trim()}
               >
                 {grantSubmitting ? (
-                  <ActivityIndicator color={colors.onPrimary} />
+                  <TradeAppLoading color={colors.onPrimary} />
                 ) : (
                   <Text style={styles.modalBtnPrimaryText}>Apply</Text>
                 )}

@@ -121,6 +121,10 @@ def test_a_recent_search_from_the_app_names_the_site_and_is_reused(sites):
     # ... without the catalogue's production years (the #371 development check: "Ranger 2007 - 2022" found nothing).
     ranger = {**SUB, "make_name": "FORD", "model_name": "RANGER 2007 - 2022"}
     assert ll.site_names(ranger, "webuycars", CRITERIA) == ("Ford", "Ranger")
+    # ... and a model naming two is the one the derivative names (#867), as the app reads it.
+    cruiser = {**SUB, "make_name": "Toyota", "model_name": "LAND CRUISER / LEXUS",
+               "derivative_name": "LAND CRUISER 200 V8 4.5D VX-R A/T"}
+    assert ll.site_names(cruiser, "webuycars", CRITERIA) == ("Toyota", "Land Cruiser")
     live = asyncio.run(ll.estimate_comparables(SUB, user_id="u-cached"))
     assert reads["autotrader"] == 0 and live[0]["fetched_at"] == READ_AT
     assert "Live listings read from AutoTrader at 2025-12-05 14:00 SAST" in _context(live)

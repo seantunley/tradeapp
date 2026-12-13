@@ -12,7 +12,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
-  View, Text, StyleSheet, Modal, ScrollView, ActivityIndicator } from "react-native";
+  View, Text, StyleSheet, Modal, ScrollView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -47,6 +48,7 @@ export type AssignSuppliersModalProps = {
   visible: boolean;
   onClose: () => void;
   submissionId: string;
+  conditionRevision?: number;
   reconItems: ReconLineForAssignment[];
   colors: Palette;
   // Called after a supplier is assigned/cleared so the parent can
@@ -59,6 +61,7 @@ export default function AssignSuppliersModal({
   visible,
   onClose,
   submissionId,
+  conditionRevision = 0,
   reconItems,
   colors,
   onAssignmentsChanged,
@@ -87,7 +90,7 @@ export default function AssignSuppliersModal({
         `/api/submissions/${submissionId}/reconditioning/${lineIndex}/supplier`,
         {
           method: "POST",
-          body: JSON.stringify({ supplier_id: supplierId }),
+          body: JSON.stringify({ supplier_id: supplierId, condition_revision: conditionRevision }),
         },
       );
       onAssignmentsChanged();
@@ -123,12 +126,12 @@ export default function AssignSuppliersModal({
 
           {loading ? (
             <View style={styles.loadingBox}>
-              <ActivityIndicator color={colors.textSecondary} size="small" />
+              <TradeAppLoading color={colors.textSecondary} size="small" />
             </View>
           ) : reconItems.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>
-                No reconditioning items captured on this submission.
+                No reconditioning items captured for this valuation.
               </Text>
             </View>
           ) : (
@@ -174,7 +177,7 @@ export default function AssignSuppliersModal({
                           style={styles.clearBtn}
                         >
                           {saving === item.index ? (
-                            <ActivityIndicator size="small" color={colors.textSecondary} />
+                            <TradeAppLoading size="small" color={colors.textSecondary} />
                           ) : (
                             <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
                           )}

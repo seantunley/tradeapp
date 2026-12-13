@@ -26,6 +26,27 @@ describe("the estimate tag", () => {
     expect(NO_LABEL_BUBBLE).toEqual({ dataSet: { tooltipOff: "1" } });
   });
 
+  it("draws the ⓘ quietly (16px, thin ring, no disc, in sand) and brighter to white while its tooltip is open (owner: subtle)", async () => {
+    const { toJSON } = await render(<EstimateTag />);
+    const svg = JSON.stringify(toJSON());
+    expect(svg).toContain('"width":16');                       // 16 px, not the bold 20
+    expect(svg).toContain('"strokeWidth":1.7');                // a thin ring...
+    expect(svg).toContain('"fill":null,"stroke"');             // ...with no filled disc
+    expect(svg).toContain('"strokeOpacity":0.8');              // slightly softened at rest
+    const sandPayload = JSON.stringify(toJSON()).match(/"stroke":\{"type":0,"payload":(\d+)\}/)?.[1];
+    await fireEvent.press(screen.getByTestId("estimate-info"));
+    const open = JSON.stringify(toJSON());
+    expect(open).toContain('"strokeOpacity":1');               // full strength while open...
+    expect(open.match(/"stroke":\{"type":0,"payload":(\d+)\}/)?.[1]).not.toBe(sandPayload); // ...and white, not sand
+  });
+
+  it("keeps a 44px touch target around the small icon", async () => {
+    await render(<EstimateTag />);
+    const box = screen.getByTestId("estimate-info");
+    expect(box.props.style).toMatchObject({ padding: 6 });     // 16 + 12 = 28...
+    expect(box.props.hitSlop).toBe(8);                         // ...+ 16 = 44
+  });
+
   it("opens on focus and closes on blur, for the keyboard", async () => {
     await render(<EstimateTag />);
     await fireEvent(screen.getByTestId("estimate-info"), "focus");

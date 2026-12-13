@@ -1,6 +1,8 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useDialog } from "@/src/components/feedback/dialog";
+import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
+import { offerUnfinished, takeUnfinished } from "@/src/features/session/unfinished";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -11,7 +13,9 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const uid = useAuth().user?.id;
   const dlg = useDialog(); // closed with the screen and on a session change
+  const [loadedWizardStep, setLoadedWizardStep] = useState<unknown>(null);
   const {
     setMake,
     setFuelType,
@@ -46,6 +50,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
+    setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
@@ -62,7 +67,17 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     resetAll,
     collectDraftPayload,
     bumpForm,
+    licenseDiskInfo,
+    setLicenseDiskInfo,
+    manualLicenseNumber,
+    setManualLicenseNumber,
+    licenseDiskPhoto,
+    unseen,
+    manualEntry,
+    resubmitFromId,
+    resubmitFromRef,
   } = prev;
+  const [blank] = useState(() => JSON.stringify(collectDraftPayload())); // the form before anything is filled in
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
@@ -105,7 +120,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     // so old drafts still load without losing data.
     setReconItems(
       Array.isArray(d.recon_items)
-        ? d.recon_items.map((r: any) => {
+        ? d.recon_items.filter((r: any) => !r?.body_panel).map((r: any) => {
             const category = (RECON_CATEGORIES as readonly string[]).includes(r?.category)
               ? (r.category as ReconCategory)
               : null;
@@ -130,6 +145,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars
     setExtrasOther(typeof d.extras_other === "string" ? d.extras_other : "");
     setMarkedPanels(Array.isArray(d.marked_panels) ? d.marked_panels : []);
+    const panelPhotos = Object.fromEntries(
+      Object.entries(d.panel_photos ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]),
+    );
+    setPanelPhotos(panelPhotos);
+    Object.values(panelPhotos).forEach(uploadInBackground);
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"
@@ -147,21 +167,50 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         : null,
     );
   }, [bumpForm]);
+  // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts). A draft holds
+  // most of it; the rest is what a draft leaves out. The dealership is chosen again, as with a draft.
+  useEffect(() => offerUnfinished(() => {
+    const draft = collectDraftPayload();
+    if (!uid || (JSON.stringify(draft) === blank && !manualLicenseNumber)) return null;
+    return { uid, data: { draft, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+      manualLicenseNumber, unseen, manualEntry } };
+  }), [uid, blank, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+    manualLicenseNumber, unseen, manualEntry]);
+  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
+  const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
+  useEffect(() => {
+    const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
+    if (!kept) return;
+    applyDraft(kept.draft);
+    setLoadedDraftId(kept.loadedDraftId);
+    setResubmitFromId(kept.resubmitFromId);
+    setResubmitFromRef(kept.resubmitFromRef);
+    setLicenseDiskInfo(kept.licenseDiskInfo);
+    setLicenseDiskPhoto(kept.licenseDiskPhoto);
+    setManualLicenseNumber(kept.manualLicenseNumber);
+    setUnseen(kept.unseen);
+    setManualEntry(kept.manualEntry);
+    toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
+  }, [uid, asked, applyDraft]);
   // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
   useEffect(() => {
     const id = params?.draft;
     if (!id || typeof id !== "string") return;
+    const request = new AbortController();
     (async () => {
       try {
-        const res = await apiFetch(`/api/drafts/${id}`);
+        const res = await apiFetch(`/api/drafts/${encodeURIComponent(id)}`, { signal: request.signal });
+        if (request.signal.aborted) return;
         if (res?.draft?.data) {
           applyDraft(res.draft.data);
+          setLoadedWizardStep(res.draft.data.wizard_step ?? null);
           setLoadedDraftId(res.draft.id);
         }
       } catch {
-        toast.warning("Draft not found", "This draft may have been deleted.");
+        if (!request.signal.aborted) toast.warning("Draft not found", "This draft may have been deleted.");
       }
     })();
+    return () => request.abort();
   }, [params?.draft, applyDraft]);
   // Edit & Re-submit — when navigated to with ?resubmit_from=<sub_id>,
   // fetch the original submission, prefill every editable field, and
@@ -190,6 +239,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
           setResubmitLoading(false);
           return;
         }
+        // Panel prices travel on marked_panels. Copying the derived rows would charge twice.
         // Map the submission's `reconditioning_items` shape into the
         // draft's `recon_items` shape so `applyDraft` can reuse its
         // existing normalisation logic (categories, photo migration,
@@ -197,7 +247,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         const draftShape = {
           ...sub,
           recon_items: Array.isArray(sub.reconditioning_items)
-            ? sub.reconditioning_items.map((r: any) => ({
+            ? sub.reconditioning_items.filter((r: any) => !r?.body_panel).map((r: any) => ({
                 category: r?.category ?? r?.label ?? null,
                 amount: r?.amount_zar != null ? String(r.amount_zar) : "",
                 area: r?.area ?? "",
@@ -263,11 +313,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     }
   }, [dlg, loadedDraftId, reloadDrafts]);
   /** Save the current in-progress form as a draft and then reset the form. */
-  const saveAsDraft = useCallback(async () => {
+  const saveAsDraft = useCallback(async (wizardStep?: number) => {
     setSavingDraft(true);
     setResetPromptOpen(false);
     try {
-      const body: any = { data: collectDraftPayload() };
+      const body: any = { data: { ...collectDraftPayload(), ...(wizardStep === undefined ? {} : { wizard_step: wizardStep }) } };
       if (loadedDraftId) body.id = loadedDraftId;
       await apiFetch(`/api/drafts`, {
         method: "POST",
@@ -276,7 +326,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
       reloadDrafts();
-      toast.success("Saved", "Your progress has been saved as a draft. You can pick it up from the Drafts card at the top of this screen.");
+      toast.success("Draft saved", "You can resume this valuation from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
       toast.error("Couldn't save the draft", e);
@@ -305,6 +355,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
 
   return {
     applyDraft,
+    loadedWizardStep,
     openDraft,
     deleteDraft,
     saveAsDraft,

@@ -183,6 +183,83 @@ describe("hardening (the review of PR #717)", () => {
   });
 });
 
+describe("renewals that don't get through (the 12 Dec review of PR #717)", () => {
+  /** An hour's window; `online()` decides whether a renewal reaches the server. */
+  async function startWith(online: () => boolean) {
+    mockApi.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/session") return info(60, 60);
+      if (path === "/api/auth/renew") { if (!online()) throw new Error("offline"); return { token: "t-new", ...info(60, 60) }; }
+      return {};
+    });
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+    await pass(1);
+    await pass(1, { touch: true });                                    // one touch at minute 1, then nobody
+  }
+
+  it("offline since one touch: warned at 56 minutes, signed out by 61, and nothing is asked after that", async () => {
+    await startWith(() => false);
+    await pass(53);                                                    // minute 55
+    expect(renewals()).toBeGreaterThan(50);
+    expect(screen.queryByTestId("session-warning")).toBeNull();
+    await pass(2);                                                     // minute 57
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    expect(mockExpire).not.toHaveBeenCalled();
+    await pass(5);                                                     // minute 62
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+    expect(mockExpire).toHaveBeenCalledWith(IDLE_NOTICE);
+    const tried = renewals();
+    await pass(60);
+    expect(renewals()).toBe(tried);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("back online before the warning: renewed, and still ends an hour after that touch", async () => {
+    let online = false;
+    await startWith(() => online);
+    await pass(38);
+    online = true;
+    await pass(5);
+    const tried = renewals();
+    await pass(8);                                                     // renewed once: nothing more to renew
+    expect(renewals()).toBe(tried);
+    expect(mockRenewSession).toHaveBeenCalledTimes(1);
+    await pass(5);
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    await pass(5);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("back online during the warning: Stay signed in works, and the question closes at once", async () => {
+    let online = false;
+    await startWith(() => online);
+    await pass(56);
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    online = true;
+    await fireEvent.press(screen.getByTestId("session-stay"));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId("session-warning")).toBeNull();
+    expect(mockRenewSession).toHaveBeenCalledTimes(1);
+    await pass(50);
+    expect(mockExpire).not.toHaveBeenCalled();
+  });
+
+  it("someone working all along is never warned or ended by the app, however long it is offline", async () => {
+    await startWith(() => false);
+    await pass(120, { touch: true });
+    expect(screen.queryByTestId("session-warning")).toBeNull();
+    expect(mockExpire).not.toHaveBeenCalled();
+  });
+
+  it("a computer that slept past the end: the first touch back finds the session ended, it doesn't revive it", async () => {
+    await start(30);
+    jest.setSystemTime(Date.now() + 3 * 60 * MIN);                     // asleep: the timers did not run
+    await fireEvent(screen.getByTestId("session-keeper"), "touchStart");
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+    expect(renewals()).toBe(0);
+  });
+});
+
 describe("the window comes from the server", () => {
   it("an admin's shorter window is used: warned at 25 minutes of a 30-minute window", async () => {
     await start(30);

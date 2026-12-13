@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, SectionList, RefreshControl, ActivityIndicator, Switch } from "react-native";
+import { View, Text, SectionList, RefreshControl, Switch } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { DealersVM } from "@/src/features/dealers/useDealers";
@@ -29,7 +30,7 @@ export function DealerList({ view }: { view: DealersVM }) {
     <>
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
+          <TradeAppLoading color={colors.primary} />
         </View>
       ) : dealers.length === 0 ? (
         <View style={styles.center}>

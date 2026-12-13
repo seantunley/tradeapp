@@ -6,6 +6,7 @@ import { storage } from "@/src/utils/storage";
 import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
+import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
 import { getPasskey } from "@/src/utils/webauthn";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
@@ -40,8 +41,9 @@ type AuthContextType = {
   loading: boolean;
   /** Why the app was signed out (the server's reason), shown on the sign-in screen. */
   notice: string | null;
-  /** Null when signed in; a SecondStep when a code is needed first. */
-  login: (email: string, password: string) => Promise<SecondStep | null>;
+  /** Null when signed in; a SecondStep when a code is needed first. `headers`: extra request headers, the web
+   *  sign-in form's security check token (#895). */
+  login: (email: string, password: string, headers?: Record<string, string>) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
   /** Store a session the server issued (after the code step) and enter the app. */
   finishSignIn: (data: { token: string; user: User }) => Promise<void>;
@@ -52,6 +54,10 @@ type AuthContextType = {
   expireSession: (reason: string) => void;
   refreshUser: () => Promise<void>;
 };
+
+const KEPT = "Your unfinished valuation is kept: sign in on this screen and open New valuation to continue.";
+/** The reason for the sign-in screen; an unfinished valuation is kept first, and the reason says so. */
+const endedNotice = (reason?: string | null) => [reason, holdUnfinished() ? KEPT : null].filter(Boolean).join(" ") || null;
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
@@ -121,7 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
-        const data = await apiFetch("/api/auth/me");
+        const data = await apiFetch("/api/auth/me?startup=1");
         registerForPush();
         return { user: data.user };
       } catch (e: any) {
@@ -143,8 +149,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // Session expired or revoked while the app is open: drop it and return to the login screen.
     setUnauthorizedHandler((reason) => {
+      const said = endedNotice(reason);
       void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
-      setNotice(reason || null);
+      setNotice(said);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
@@ -152,14 +159,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
     await keepSession(data.token);
+    dropUnfinished(data.user.id);
     setNotice(null);
     setUser(data.user);
     registerForPush();
   }, [registerForPush]);
 
-  const login = useCallback(async (email: string, password: string): Promise<SecondStep | null> => {
+  const login = useCallback(async (email: string, password: string, headers?: Record<string, string>): Promise<SecondStep | null> => {
     const data = await apiFetch("/api/auth/login", {
       method: "POST",
+      headers,
       body: JSON.stringify({ email, password }),
     });
     if (data.mfa_required) return { method: data.method, ticket: data.ticket };
@@ -187,6 +196,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [registerForPush]);
 
   const logout = useCallback(async () => {
+    dropUnfinished();
     // Release this device first, so a shared phone stops receiving the previous user's notifications. Uses the
     // token and secret remembered at registration, whatever the permission or the session is now. If it can't
     // be done now (offline), it is kept and retried at the next launch. Never blocks logout. A browser (#178) is
@@ -226,8 +236,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // One stable object, so screens that read the session re-render only when it changes, not every time this
   // provider's parent renders.
   const expireSession = useCallback((reason: string) => {
+    const said = endedNotice(reason);
     void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
-    setNotice(reason);
+    setNotice(said);
     setUser(null);
   }, []);
 

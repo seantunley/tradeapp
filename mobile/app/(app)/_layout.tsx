@@ -8,20 +8,25 @@ import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/D
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
-import { TopBar } from "@/src/redesign/TopBar";
+import { DealerSidebar } from "@/src/redesign/DealerSidebar";
+import { DealerContextMenu } from "@/src/redesign/DealerContextMenu";
+import { DealerDialogs } from "@/src/redesign/DealerDialogs";
 import { TabBar } from "@/src/redesign/TabBar";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
+import { desktopViewport } from "@/src/redesign/ScrollRegion";
+import { TradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
 export default function AppLayout() {
   const colors = useThemeColors();
-  const { user, logout } = useAuth();
+  const { user, loading } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
   const isAdmin = user?.role === "admin";
 
-  // Dealers always get the Car Feed (#476; the only dealer UI since #622): the top bar and full window on the desktop
+  // Dealers always get the Car Feed (#476; the only dealer UI since #622): the left sidebar and full window on the desktop
   // (from 960 wide; no centred column), the five-tab bar on the phone. Admin screens are unchanged.
   const redesign = isDealer;
   const isWebDealerWide =
@@ -40,21 +45,27 @@ export default function AppLayout() {
     );
   }
 
-  // The fonts are bundled, so this is a moment at most; it keeps a fallback font from flashing up first.
-  if (redesign && !fontsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  // Mount the navigator after we know its shell. Switching from the classic wrapper to the dealer
+  // wrapper during session bootstrap remounts the tabs and can drop the incoming deep link.
+  if (loading || (redesign && !fontsReady)) return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
   // Kredo, Give Cover, Advertising) is surfaced as flip-tiles on the home
   // screen — see /app/(app)/index.tsx for the tile grid.
   return (
-    <View style={{ flex: 1, ...(redesign ? { backgroundColor: t.bg } : {}) /* the design's background fills the window */ }}>
-      <DealershipSwitcher />
+    <TradingDeskAccess>
+    <DealerDialogs enabled={isWebDealerWide}>
+    {redesign && Platform.OS === "web" ? <DealerContextMenu /> : null}
+    <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
+      {isWebDealerWide ? null : <DealershipSwitcher />}
       {redesign ? <SkipLink /> : null}
-      {redesign && isWebDealerWide ? <TopBar /> : null}
-      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && layoutStyles.column] : { flex: 1 }}>
+      <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+      {redesign && isWebDealerWide ? <DealerSidebar /> : null}
+      <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
+        backBehavior={redesign && Platform.OS === "web" ? "history" : undefined}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,
@@ -149,19 +160,24 @@ export default function AppLayout() {
         <Tabs.Screen name="partner-api" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="covers/[id]" options={{ href: null }} />
+        <Tabs.Screen name="trading-desk" options={{ href: null }} />
         <Tabs.Screen name="get-cover" options={{ href: null }} />
+        <Tabs.Screen name="saved-drafts" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
         <Tabs.Screen name="since" options={{ href: null }} />
       </Tabs>
       </Area>
+      </View>
     </View>
+    </DealerDialogs>
+    </TradingDeskAccess>
   );
 }
 
 /**
- * Redesign: every dealer page sits in the top bar's 1600 column (each page sets its own side padding); the
+ * Redesign: every dealer page sits beside the desktop sidebar (each page sets its own side padding); the
  * background still fills the window.
  */
 const layoutStyles = StyleSheet.create({
-  column: { width: "100%" },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
 });

@@ -1,26 +1,32 @@
 /** Dealer navigation (README §3): the desktop menu, the phone tab bar and the phone "More" list. */
 import type { IconName } from "./NavIcon";
 
-export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more";
+export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
 
 const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label, icon: key, to });
+const home = item("home", "Home", "/");
+const giveCover = item("giveCover", "Give cover", "/cover");
+const submissions = item("submissions", "My Valuations", "/submissions");
+const history = item("history", "History", "/history");
 
 export const MENU: NavItem[] = [
-  item("home", "Home", "/"),
+  home,
+  item("tradingDesk", "Trading desk", "/trading-desk"),
   item("getCover", "Get cover", "/get-cover"),
-  item("giveCover", "Give cover", "/cover"),
-  item("submissions", "Submissions", "/submissions"),
-  item("history", "History", "/history"),
+  giveCover,
+  submissions,
+  history,
   item("vinReports", "VIN reports", "/vin-reports"),
   item("rewards", "Rewards", "/rewards"),
 ];
 
-export const TABS: NavItem[] = [MENU[0], MENU[3], MENU[2], MENU[4], item("more", "More", "/more")];
+export const TABS: NavItem[] = [home, submissions, giveCover, history, item("more", "More", "/more")];
 
 /** The phone's "More" list, in the prototype's order and icons (app.js vMore, #485); Sign out is added by the screen. */
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Get cover", to: "/get-cover", icon: "getCover" },
+  { label: "Trading desk", to: "/trading-desk", icon: "tradingDesk" },
   { label: "VIN reports", to: "/vin-reports", icon: "info" },
   { label: "Rewards", to: "/rewards", icon: "rewards" },
   { label: "Profile", to: "/profile", icon: "user" },
@@ -31,12 +37,13 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
 ];
 
 /** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
-export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean }): T[] {
-  return items.filter((i) => features.rewards || i.to !== "/rewards");
+export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean; tradingDesk?: boolean }): T[] {
+  return items.filter(({ to }) => (features.rewards || to !== "/rewards") && (features.tradingDesk || to !== "/trading-desk"));
 }
 
 const SECTIONS: [string, NavKey][] = [
   ["/get-cover", "getCover"],
+  ["/saved-drafts", "getCover"],
   ["/submit", "getCover"],
   ["/scan", "getCover"],
   ["/covers", "getCover"],
@@ -47,6 +54,7 @@ const SECTIONS: [string, NavKey][] = [
   ["/history", "history"],
   ["/vin-reports", "vinReports"],
   ["/rewards", "rewards"],
+  ["/trading-desk", "tradingDesk"],
   ["/more", "more"],
   ["/profile", "more"],
   ["/suppliers", "more"],
@@ -71,5 +79,5 @@ export function hidesTabBar(pathname: string): boolean {
 /** The phone tab for a path: sections without a tab of their own sit under More. */
 export function activeTab(pathname: string): NavKey | "" {
   const key = activeKey(pathname);
-  return key === "getCover" || key === "vinReports" || key === "rewards" ? "more" : key;
+  return key === "getCover" || key === "vinReports" || key === "rewards" || key === "tradingDesk" ? "more" : key;
 }

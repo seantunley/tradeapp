@@ -48,7 +48,7 @@ export function SubmitVehicleDetails({ view }: { view: SubmitVehicleVM }) {
               <View style={styles.manualBanner} testID="manual-entry-banner">
                 <Ionicons name="create-outline" size={16} color={colors.warning} />
                 <Text style={styles.manualBannerText}>
-                  Manual entry — this submission won&apos;t carry an M&amp;M code and will be tagged for admin review.
+                  Manual entry — this valuation won&apos;t carry an M&amp;M code and will be tagged for admin review.
                 </Text>
               </View>
               <ManualTextField styles={styles} colors={colors} label="Make" value={make} onChange={setMake} testID="pick-make" hint="e.g. Ferrari" />

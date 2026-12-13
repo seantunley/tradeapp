@@ -23,7 +23,7 @@ import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { lastActivityAt, markActivity } from "./activity";
-import { clockFrom, formatLeft, IDLE_NOTICE, merge, nextStep, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
+import { clockFrom, formatLeft, idleEnd, IDLE_NOTICE, merge, nextStep, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
 import { readShared, SHARED_KEY, writeShared } from "./sharedClock";
 
 const LOOK_EVERY_MS = 10_000;
@@ -36,6 +36,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const clock = useRef<SessionClock | null>(null);
   const lastRenew = useRef(0);
   const lastTry = useRef(0);
+  const ended = useRef(false); // this keeper signed the person out: nothing more to ask until the next sign-in
   const family = useRef<string | null>(null); // the server's id for this sign-in: what the tabs' shared clock is keyed on
   // The generation each call was made under, so a new sign-in is never held off by an old call still on its way.
   const renewing = useRef<number | null>(null);
@@ -105,7 +106,10 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     }
   }, [adopt]);
 
-  const look = useCallback(() => {
+  /** `publish` false: another tab has just told this one something, so it only listens. Writing back would wake that tab
+   *  again, and the two would answer each other (review of PR #717). */
+  const look = useCallback((publish = true) => {
+    if (ended.current) return;
     // the other tabs of this browser: whoever renewed or worked last speaks for all of them
     if (clock.current && uid) {
       const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared(), Date.now());
@@ -124,26 +128,39 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     if (!c) { void learn(); return; }
     const t = Date.now();
     const step = nextStep(c, t, lastActivityAt(), lastRenew.current, requestsInFlight() > 0);
-    if (step === "renew") { if (t - lastTry.current >= RETRY_AFTER_MS) void renew(); }
-    else if (step === "end") {
+    if (step === "renew") {
       setWarn(null);
+      if (t - lastTry.current >= RETRY_AFTER_MS) void renew();
+    } else if (step === "end") {
+      setWarn(null);
+      ended.current = true;
       clock.current = null;
       expireSession(IDLE_NOTICE); // (endSession clears the tabs' shared clock)
-    } else if (step === "warn") setWarn({ until: c.expiresAt, uid });
+    } else if (step === "warn") setWarn({ until: idleEnd(c, lastActivityAt(), lastRenew.current), uid });
     else setWarn(null);
-    if (clock.current && uid) writeShared({ uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
+    if (publish && clock.current && uid) writeShared({ uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
     setNow(t);
   }, [renew, learn, expireSession, uid]);
+
+  /** Work, unless the time had already run out (a computer that slept with this page in front): then the first click back
+   *  finds the session ended, it doesn't quietly revive it. */
+  const work = useCallback(() => {
+    const c = clock.current;
+    if (c && requestsInFlight() === 0 && Date.now() >= idleEnd(c, lastActivityAt(), lastRenew.current)) look();
+    else markActivity();
+  }, [look]);
 
   // when signed in (or as someone else): learn when the session ends; when signed out: forget it
   useEffect(() => {
     clock.current = null;
+    ended.current = false;
     if (!uid || COOKIE_SESSION) return; // cookie sessions are not renewed yet (the server refuses): no keeper
     markActivity();
     lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
     void learn();
     // and again whenever the credentials change under it (a new sign-in, another dealership)
     return subscribeAuthGeneration(() => {
+      if (ended.current) return;
       clock.current = null;
       lastRenew.current = lastActivityAt();
       setWarn(null);
@@ -153,39 +170,39 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!signedIn || COOKIE_SESSION) return;
-    const mark = () => markActivity();
-    const timer = setInterval(look, LOOK_EVERY_MS);
+    const now = () => look();
+    const timer = setInterval(now, LOOK_EVERY_MS);
     const subs: (() => void)[] = [];
     if (Platform.OS === "web" && typeof document !== "undefined") {
-      for (const e of WEB_ACTIVITY) document.addEventListener(e, mark, true);
+      for (const e of WEB_ACTIVITY) document.addEventListener(e, work, true);
       const back = () => { if (document.visibilityState === "visible") look(); };
       // another tab's change to the shared clock: look at once. Its removal is a sign-out in that tab (the token is gone for
       // every tab), so this one follows rather than keep showing the person a session that no longer exists.
       const shared = (e: StorageEvent) => {
         if (e.key !== SHARED_KEY && e.key !== null) return;
         if (e.newValue === null) expireSession(SIGNED_OUT_ELSEWHERE);
-        else look();
+        else look(false);
       };
       document.addEventListener("visibilitychange", back);
-      window.addEventListener("focus", look);
+      window.addEventListener("focus", now);
       window.addEventListener("storage", shared);
       subs.push(() => {
-        for (const e of WEB_ACTIVITY) document.removeEventListener(e, mark, true);
+        for (const e of WEB_ACTIVITY) document.removeEventListener(e, work, true);
         document.removeEventListener("visibilitychange", back);
-        window.removeEventListener("focus", look);
+        window.removeEventListener("focus", now);
         window.removeEventListener("storage", shared);
       });
     } else {
       // a phone: typing shows and hides the keyboard, and every change saved counts too (src/api.ts)
       for (const e of ["keyboardDidShow", "keyboardDidHide"] as const) {
-        const k = Keyboard.addListener(e, mark);
+        const k = Keyboard.addListener(e, work);
         subs.push(() => k.remove());
       }
     }
     const app = AppState.addEventListener("change", (s) => { if (s === "active") look(); });
     subs.push(() => app.remove());
     return () => { clearInterval(timer); subs.forEach((f) => f()); };
-  }, [signedIn, look, expireSession]);
+  }, [signedIn, look, work, expireSession]);
 
   // the warning's countdown
   useEffect(() => {
@@ -195,12 +212,14 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   }, [warnUntil]);
 
   const stay = useCallback(() => {
-    markActivity();
+    work();
+    if (!clock.current) return; // it had already run out
+    setWarn(null);
     void renew();
-  }, [renew]);
+  }, [work, renew]);
 
   return (
-    <View style={{ flex: 1 }} testID="session-keeper" onTouchStart={() => markActivity()}>
+    <View style={{ flex: 1 }} testID="session-keeper" onTouchStart={work}>
       {children}
       <Modal visible={signedIn && warnUntil != null} transparent animationType="fade" onRequestClose={stay}>
         <View style={s.scrim}>

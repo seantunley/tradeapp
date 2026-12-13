@@ -3,7 +3,7 @@
 import { describe, expect, it } from "@jest/globals";
 
 import {
-  clockFrom, formatLeft, merge, nextStep, RENEW_EVERY_MS, SHARED_FRESH_MS, URGENT_MS, type SessionClock, type Shared,
+  clockFrom, formatLeft, idleEnd, merge, nextStep, RENEW_EVERY_MS, SHARED_FRESH_MS, URGENT_MS, type SessionClock, type Shared,
 } from "@/src/features/session/keeperRules";
 
 const MIN = 60_000;
@@ -18,9 +18,9 @@ describe("someone who is working (work since the last renewal)", () => {
     expect(nextStep(at(50 * MIN), 0, -1000, -10 * MIN, false)).toBe("renew");
   });
 
-  it("is renewed at once when little is left, never warned and never ended", () => {
+  it("is renewed at once when the server's end is near, never warned and never ended", () => {
     expect(URGENT_MS).toBe(2 * MIN);
-    for (const left of [URGENT_MS - 1, MIN, 1000, 0, -MIN]) {
+    for (const left of [URGENT_MS - 1, MIN, 1000, 0, -MIN]) {        // even past it: the last work was a second ago
       expect(nextStep(at(left), 0, -1000, -5000, false)).toBe("renew");
       expect(nextStep(at(left), 0, -1000, -5000, true)).toBe("renew");
     }
@@ -36,10 +36,37 @@ describe("someone who is working (work since the last renewal)", () => {
   });
 });
 
+describe("someone who worked, then walked away while no renewal gets through (review of PR #717)", () => {
+  // a 60-minute window from minute 0, one click at minute 1, every renewal refused or offline since
+  const step = (minute: number, busy = false) => nextStep(at(60 * MIN), minute * MIN, MIN, 0, busy);
+
+  it("is warned and signed out a window after that click, like anyone else", () => {
+    expect(step(2)).toBe("renew");
+    expect(step(55)).toBe("renew");                                                  // still tried, until the warning
+    expect(step(56)).toBe("warn");
+    expect(step(60)).toBe("warn");
+    expect(step(61)).toBe("end");
+    expect(step(121)).toBe("end");
+    expect(step(61, true)).toBe("none");                                             // a save on its way still finishes
+  });
+
+  it("a renewal that gets through late doesn't give the empty screen another hour", () => {
+    const renewedAt40 = at(100 * MIN);                                               // the server now says minute 100
+    expect(idleEnd(renewedAt40, MIN, 40 * MIN)).toBe(61 * MIN);
+    expect(nextStep(renewedAt40, 50 * MIN, MIN, 40 * MIN, false)).toBe("none");
+    expect(nextStep(renewedAt40, 56 * MIN, MIN, 40 * MIN, false)).toBe("warn");
+    expect(nextStep(renewedAt40, 61 * MIN, MIN, 40 * MIN, false)).toBe("end");
+  });
+
+  it("the server's end counts when it is sooner, on a page opened on a session already running out", () => {
+    expect(nextStep(at(4 * MIN), 0, 0, 0, false)).toBe("warn");
+  });
+});
+
 describe("someone who has gone quiet (no work since the last renewal)", () => {
   it("is left alone while there is plenty of time", () => {
     expect(nextStep(at(40 * MIN), 0, -20 * MIN, -20 * MIN, false)).toBe("none");
-    expect(nextStep(at(5 * MIN + 1), 0, -55 * MIN, -55 * MIN, false)).toBe("none");
+    expect(nextStep(at(5 * MIN + 1), 0, -55 * MIN + 1, -55 * MIN + 1, false)).toBe("none");
   });
 
   it("is asked 'Stay signed in?' in the warning window, then ended only when it has run out", () => {

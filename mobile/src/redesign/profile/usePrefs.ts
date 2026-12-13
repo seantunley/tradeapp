@@ -7,7 +7,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
-import { toast } from "@/src/components/feedback/toast";
 
 type Prefs = Record<string, boolean>;
 const URL = "/api/notifications/preferences";
@@ -15,6 +14,10 @@ const URL = "/api/notifications/preferences";
 export function usePrefs() {
   const [catalog, setCatalog] = useState<Record<string, { label: string }>>({});
   const [shown, setShown] = useState<Prefs>({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [saveErrors, setSaveErrors] = useState<Record<string, boolean>>({});
   const saved = useRef<Prefs>({});
   const wanted = useRef<Prefs>({});
   const busy = useRef(new Set<string>());
@@ -22,18 +25,20 @@ export function usePrefs() {
 
   useEffect(() => {
     mounted.current = true;
-    apiFetch(URL).then(
+    const controller = new AbortController();
+    apiFetch(URL, { signal: controller.signal }).then(
       (r: any) => {
-        if (!mounted.current) return;
+        if (controller.signal.aborted) return;
         saved.current = { ...r.preferences };
         wanted.current = { ...r.preferences };
         setCatalog(r.catalog || {});
         setShown({ ...r.preferences });
+        setLoading(false);
       },
-      (e) => toast.error("Couldn't load notification settings", e),
+      () => { if (!controller.signal.aborted) { setLoadError(true); setLoading(false); } },
     );
-    return () => { mounted.current = false; };
-  }, []);
+    return () => { mounted.current = false; controller.abort(); };
+  }, [attempt]);
 
   const save = async (key: string) => {
     busy.current.add(key);
@@ -45,11 +50,11 @@ export function usePrefs() {
         try {
           await apiFetch(URL, { method: "PUT", body: JSON.stringify({ preferences: { [key]: value } }) });
           saved.current[key] = value;
-        } catch (e) {
+        } catch {
           wanted.current[key] = saved.current[key];
           if (mounted.current) {
             setShown((s) => ({ ...s, [key]: saved.current[key] }));
-            toast.error("Couldn't change the notification setting", e);
+            setSaveErrors(errors => ({ ...errors, [key]: true }));
           }
         }
       }
@@ -62,9 +67,11 @@ export function usePrefs() {
     if (!(key in saved.current)) return; // not loaded yet
     const next = !wanted.current[key];
     wanted.current[key] = next;
+    setSaveErrors(errors => ({ ...errors, [key]: false }));
     setShown((s) => ({ ...s, [key]: next }));
     if (!busy.current.has(key)) void save(key);
   };
 
-  return { catalog, shown, flip };
+  return { catalog, shown, flip, loading, loadError, saveErrors,
+    retry: () => { setLoadError(false); setLoading(true); setAttempt(n => n + 1); } };
 }

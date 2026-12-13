@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, ActivityIndicator, Platform } from "react-native";
+import { View, Text, StyleSheet, Platform } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useRouter, useLocalSearchParams } from "expo-router";
@@ -249,7 +250,7 @@ function ScanScreen() {
   if (!permission) {
     return (
       <SafeAreaView style={styles.safe}>
-        <ActivityIndicator color={colors.primary} />
+        <TradeAppLoading color={colors.primary} />
       </SafeAreaView>
     );
   }
@@ -311,7 +312,7 @@ function ScanScreen() {
             disabled={uploading}
           >
             {uploading ? (
-              <ActivityIndicator color={forceWebFallback ? "#000" : colors.primary} />
+              <TradeAppLoading color={forceWebFallback ? "#000" : colors.primary} />
             ) : forceWebFallback ? (
               <Text style={styles.permBtnText}>Choose photo</Text>
             ) : (
@@ -385,7 +386,7 @@ function ScanScreen() {
             disabled={uploading}
           >
             {uploading ? (
-              <ActivityIndicator color="#fff" />
+              <TradeAppLoading color="#fff" />
             ) : (
               <>
                 <Ionicons name="image-outline" size={20} color="#fff" />

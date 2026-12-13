@@ -1,0 +1,137 @@
+# Deployment, CI/CD and release management
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## Delivery architecture
+
+```mermaid
+flowchart LR
+  D[Branch and PR] --> C[CI and container checks]
+  C --> R[Review and merge]
+  R --> B[Provider builds]
+  B --> W[Vercel web]
+  B --> A[Railway API]
+  A --> H[Live and readiness]
+  W --> T[Smoke checks]
+  H --> T
+  T -->|Failure| X[Controlled rollback]
+```
+
+Repository workflow files: [ci.yml](../../.github/workflows/ci.yml), [container.yml](../../.github/workflows/container.yml), [release-please.yml](../../.github/workflows/release-please.yml), [uptime.yml](../../.github/workflows/uptime.yml). Existing [deployment foundation](../deployment/development-foundation.md) and [hosted architecture](hosted-development-2026-12-04.md) contain environment details. Do not infer current branch protections or provider deployment triggers from names alone.
+
+Release checklist: record reviewed commit and check results; identify migration ordering and rollback compatibility; confirm provider environment variable names without values; deploy in approved environment; inspect readiness, TLS, auth, one synthetic submission and media/report path; monitor error rates and latency; document deployment IDs and rollback decision. Frontend and backend compatibility must survive staggered release. Never run a destructive migration solely to roll back app code. Actual CI runs and live release configuration not checked for this reference.
+
+
+## 2. Reproducible build and actual hosting state
+| Layer | Repository evidence | Provider observation |
+| --- | --- | --- |
+| API | backend/Dockerfile Python 3.11 slim-bookworm, copies backend and image assets, uvicorn server:app --workers 1 --no-proxy-headers | Railway builder RAILPACK, V3 build environment; Dockerfile path variable present but value redacted |
+| API resources | Admission default 200 and bounded DB pool | Actual sizing and region recorded privately |
+| Health | /api/operations/live and /ready | readiness path, 300 s timeout |
+| Web | mobile/vercel.json yarn build:web, Expo export dist, WASM check | Vercel Node 26.x; framework null; build overrides unavailable |
+| CI | Python 3.11, Node 22, yarn frozen lockfile | Actual PR checks not run by this docs commit |
+| Release | release-please workflow | Confirm actual release/tag automation and provider Git deployment SHA |
+[hosting snapshot](hosting-configuration-2026-12-09.md) records the public-safe architecture; exact deployment settings are private. Main HEAD differs from latest successful API commit. Do not assume merge means deploy. Backend Dockerfile includes make-logos and light logo; verify watch patterns include all build inputs. CI container validation builds image, verifies non-root Chromium, verified PostgreSQL TLS, boot in dev/prod, vulnerability scan.
+
+## 3. Environment and release procedure
+Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to Vercel build target and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).
+
+```mermaid
+sequenceDiagram
+ participant G as GitHub
+ participant C as CI
+ participant R as Railway
+ participant V as Vercel
+ participant O as Operator
+ G->>C: Reviewed PR
+ C-->>G: Tests and container/security gates
+ G->>R: Merge and matching watch paths
+ G->>V: Merge and frontend build
+ R-->>O: Deployment ID, readiness
+ V-->>O: Deployment ID, assets
+ O->>O: Compare actual SHA and smoke checks
+```
+Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
+
+
+## 4. Build artefact and runtime contract
+
+[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
+
+[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
+
+## 5. Exact CI execution and gating
+
+```mermaid
+flowchart TD
+  P[PR or main push] --> D[changes job]
+  D -->|backend needed| S[4 backend shards each isolated PG18]
+  D -->|app-only except assets| B[Stable backend result]
+  S --> B
+  P --> M[Mobile checks]
+  P --> G[Secrets scan]
+  P --> A[Python and mobile audit]
+  P --> C[Container validation]
+  B --> R[Review and branch rules]
+  M --> R
+  G --> R
+  A --> R
+  C --> R
+```
+
+[CI workflow](../../.github/workflows/ci.yml) declares required checks backend, mobile, secrets, audit-python, audit-mobile in comments; actual branch ruleset not re-read here. Concurrency ci-ref cancels prior in-progress run. changes job computes PR diff, skips backend only if every changed file under mobile/ and none under mobile/assets/. Main push, manual, unknown/empty diff fail closed to backend. Stable backend job requires changes successful and legitimate skip or all shards successful. 4 shards (0..3), each PostgreSQL18 service, Ubuntu, 30min job, pytest step 20min. Collect with pytest --collect-only; unique sorted file names, every fourth file to shard; empty shard/failed collection refuses. Each shard parallel tests via -n 4 --dist loadfile, serial test_ai_*.py plus test_log_scans.py, test_operations_store_checks.py, test_ops_alerts_hardening.py run separately; both must pass. Compileall, pyflakes undefined names/crash check, app import with CI-only TLS/secret placeholders. Import does not establish DB connection. 300s faulthandler, durations list. Do not mistake app-only green aggregate for backend tests actually executed.
+
+Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Its rules include one that refuses `onPress` on a `<Link asChild>`, which makes a browser reload the page (#949). Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
+
+Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
+
+[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
+
+### Desktop browser check (run by hand)
+
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+
+### Home dashboard verification (#941)
+
+The desktop fixture now enters through the monthly ring (`dashboard-deals`) and opens
+`dashboard-worklist` before running the existing table, local scrolling and cover navigation
+checks. See [the browser fixture](../../scripts/check_dealer_desktop.py) and the
+[targeted component tests](../../mobile/__tests__/redesignHome.test.tsx). At phone width
+check the two rows of counters and scroll to the activity strip. With a synthetic dealer
+confirm the month total matches its outcome lists, opening a vehicle uses the right dealer
+scope and returning to Worklist still exposes filters. Do not submit a paid lookup as a smoke test.
+
+This frontend depends on the today-only ticker contract from #812. Integrate that change
+first and recheck the combined revision. The dashboard adds no schema or environment
+change. A frontend rollback to the ticker revision restores the worklist as the default.
+
+## 6. Deployment verification, rollback, monitoring
+
+1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
+2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
+3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
+4. Synthetic test login, scoped read/write, upload/read PDF, callbacks and version compatibility. Never send vendor-billable production request as a probe. Record actual runtime evidence, not just code presence.
+5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
+
+[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
+## Body panel assets (#948, in review)
+
+Build the backend image from the repository root. Both `mobile/assets/images/body-panels.json` and `body-panels.webp` must reach `/app/mobile/assets/images/`. Release API support for `recon_zar` before enabling price entry. Confirm a priced panel appears once in the recon total on submission, editing and resubmission. Smoke-test a Trust Report with a marked panel to exercise asset loading.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-12 | 3.1 | Added the vehicle page browser check (#884); only that paragraph was re-verified |
+| 2026-12-12 | 3.2 | Added the desktop browser check (#891); only that section was re-verified |
+| 2026-12-12 | 3.3 | Updated the vehicle browser check for deferred report generation in review (#940). Only that paragraph was checked. |
+| 2026-12-12 | 3.4 | Added the dashboard entry path and verification steps (#941). No live deployment inspected. |
+| 2026-12-12 | 3.5 | Added the lint rule for links to the mobile checks (#949); only that sentence was re-verified |
+| 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |

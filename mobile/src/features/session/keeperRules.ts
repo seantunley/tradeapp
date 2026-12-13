@@ -6,10 +6,10 @@
  * This file is the rule, with no timers or screens: what to do now, given when the session ends, when the person last did
  * something, when it was last renewed, and whether a write is still on its way. SessionKeeper.tsx runs it.
  *
- * TRUE inactivity (the review of PR #717): the end is `window` after the last renewal, and a renewal follows any work
- * within a minute, so the end is always at least a whole window after the last work, never earlier (before, a person
- * who worked at minute 14 of a 30-minute window and stopped was ended at minute 30, 16 minutes after their last click).
- * A warning appears only when there has been NO work since the last renewal, never over someone who is working.
+ * TRUE inactivity (the reviews of PR #717): this screen's end is a whole window after the last WORK (idleEnd), whether or
+ * not the renewal that follows work gets through. So a person who worked at minute 14 of a 30-minute window is ended at
+ * minute 44, not minute 30; and one who walked away with the network down is still warned and signed out on time, instead of
+ * the failed renewal being tried for ever on an open screen. Someone who is working is never warned or ended here.
  */
 
 /** A session as the app tracks it: when it ends (this device's clock, from the server's), the idle window and the
@@ -33,18 +33,24 @@ export const URGENT_MS = 2 * 60_000;
 
 export type Step = "none" | "renew" | "warn" | "end";
 
+/** When this screen signs the person out if they do nothing more: a whole window after their last work. With no work since
+ *  the last renewal the server's end counts too, when it is sooner (a page opened on a session that was already running out).
+ *  With work not yet renewed it doesn't: that renewal moves it, and someone working is not cut off while it is retried. */
+export const idleEnd = (s: SessionClock, lastActivity: number, lastRenew: number): number =>
+  lastActivity > lastRenew ? lastActivity + s.idleMs : Math.min(s.expiresAt, lastActivity + s.idleMs);
+
 /**
- * - Work since the last renewal: renew (once a minute, or at once when little is left). Never a warning, never an end:
- *   a renewal that fails is simply tried at the next look.
- * - No work since the last renewal, time left: nothing, until the warning time, then the "Stay signed in?" question.
- * - No work and it has run out: end it; but never under a write that is still being answered (`busy`): the end waits
- *   for the next look.
+ * - Run out: end it, whatever happened to the renewals; but never under a write that is still being answered (`busy`,
+ *   which src/api.ts bounds): the end waits for the next look.
+ * - In the warning time: the "Stay signed in?" question. Failed renewals are not retried from here on: only the person
+ *   (the button, or any work) can keep the session now.
+ * - Work since the last renewal: renew, once a minute, or at once when the server's end is near.
  */
 export function nextStep(s: SessionClock, now: number, lastActivity: number, lastRenew: number, busy: boolean): Step {
-  const left = s.expiresAt - now;
-  if (lastActivity > lastRenew) return left < URGENT_MS || now - lastRenew >= RENEW_EVERY_MS ? "renew" : "none";
+  const left = idleEnd(s, lastActivity, lastRenew) - now;
   if (left <= 0) return busy ? "none" : "end";
-  return left <= s.warnMs ? "warn" : "none";
+  if (left <= s.warnMs) return "warn";
+  return lastActivity > lastRenew && (s.expiresAt - now < URGENT_MS || now - lastRenew >= RENEW_EVERY_MS) ? "renew" : "none";
 }
 
 /** "4:32": the countdown in the warning. */

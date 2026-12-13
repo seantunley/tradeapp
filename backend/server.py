@@ -203,10 +203,13 @@ from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.submission_edits import router as submission_edits_router
+from routes.deal_log import router as deal_log_router
+from routes.submission_condition import router as submission_condition_router
 from routes.drafts import router as drafts_router
 from routes.submissions import PHOTO_CACHE_CONTROL, router as submissions_router
 from routes.account import router as account_router
 from routes.app_info import router as app_info_router
+from routes.trading_desk import router as trading_desk_router
 from routes.ads import AD_CACHE_CONTROL, AD_IMAGE_PATH, router as ads_router
 from routes.rewards import router as rewards_router
 from routes.cartrust_reports import router as cartrust_reports_router
@@ -242,10 +245,13 @@ api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
 api_router.include_router(submission_edits_router)
+api_router.include_router(deal_log_router)
+api_router.include_router(submission_condition_router)
 api_router.include_router(drafts_router)
 api_router.include_router(submissions_router)
 api_router.include_router(account_router)
 api_router.include_router(app_info_router)
+api_router.include_router(trading_desk_router)
 api_router.include_router(ads_router)
 api_router.include_router(rewards_router)
 api_router.include_router(kredo_router)
@@ -322,8 +328,10 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     # Only what the apps send (SEC-13). Accept and Content-Language are always allowed by browsers.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11).
-    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport", "X-Session-Family"],
+    # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
+    # the anti-bot token the web app's sign-in forms send (#895).
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
+                   "X-Session-Family", "X-Turnstile-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -365,6 +373,7 @@ async def _no_cache_for_authed_api(request, call_next):
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
+    h.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive")  # nothing the API sends is for search engines (#436)
     if h.get("content-type", "").startswith("application/json"):
         h.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
     if IS_PRODUCTION:
@@ -585,6 +594,11 @@ async def shutdown_db_client():
     await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
     await client._pool.close()
+
+
+if os.environ.get("BILLING_ENABLED", "").strip().lower() == "true":  # billing on Lago (#862): routes and the sync loop
+    from billing import install as _billing  # noqa: E402
+    _billing(app, _BACKGROUND_TASKS)
 
 
 # ============ Web app ============
