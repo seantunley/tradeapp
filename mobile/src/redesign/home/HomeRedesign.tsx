@@ -398,15 +398,16 @@ function PhoneCars({ h }: { h: Home }) {
 export function HomeRedesign() {
   const { view } = useLocalSearchParams<{ view?: string }>();
   const worklist = view === "worklist";
-  return <HomeView key={worklist ? "worklist" : "dashboard"} worklist={worklist} />;
+  return <HomeView key={worklist ? "worklist" : "dashboard"} worklist={worklist} coversView={view === "covers"} />;
 }
 
-function HomeView({ worklist }: { worklist: boolean }) {
+function HomeView({ worklist, coversView }: { worklist: boolean; coversView: boolean }) {
   const router = useRouter();
   const h = useHome(worklist);
   useScreenPerformance("home", !!h.data, !!h.error);
   const desk = useDesk();
-  if (!worklist) return <DealerDashboard key={h.scope} h={h} worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
+  if (!worklist) return <DealerDashboard key={h.scope} h={h} coversView={coversView}
+    worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
   const Worklist = desk ? Desktop : Phone;
   return <Worklist h={h} back={() => router.replace("/")} />;
 }

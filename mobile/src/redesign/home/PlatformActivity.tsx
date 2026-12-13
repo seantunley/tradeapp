@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Pause from "lucide-react-native/icons/pause";
+import Activity from "lucide-react-native/icons/activity";
 import Play from "lucide-react-native/icons/play";
 import { useFocusEffect, useRouter } from "expo-router";
 
@@ -133,8 +134,8 @@ export function PlatformActivity() {
           <Pressable {...focus} accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
             accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
             style={({ pressed }) => [styles.label, !wide && styles.grow, pressed && styles.pressed]}>
-            <ActivityLight ready={!!today && !manual} failed={!!error} />
-            <Text style={styles.title}>{error ? "Activity paused" : manual ? "Today on TradeApp" : "Live on TradeApp"}</Text>
+            {wide ? <Activity size={19} color={error ? C.amber : C.green} /> : <ActivityLight ready={!!today && !manual} failed={!!error} />}
+            <Text style={styles.title}>{error ? "Activity paused" : manual || wide ? "Today on TradeApp" : "Live on TradeApp"}</Text>
           </Pressable>
           {!wide && controls()}
         </View>

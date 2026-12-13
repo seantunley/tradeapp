@@ -47,12 +47,13 @@ jest.mock("react-native-safe-area-context", () => {
 });
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockSetParams = jest.fn();
 let mockView: string | undefined;
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
     useLocalSearchParams: () => ({ view: mockView }),
-    useRouter: () => ({ push: mockPush, replace: mockReplace }),
+    useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
     useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
   };
 });
@@ -280,6 +281,52 @@ describe("Home dashboard", () => {
     expect(receiving.due.rows.map(r => r.id)).toEqual(["none", "many"]);
     expect(giving).toMatchObject({ total: 3, first: { rows: [{ id: "seen" }] }, second: { rows: [{ id: "new" }] } });
     expect(giving.due.rows.map(r => r.id)).toEqual(["seen"]);
+  });
+
+  it("pairs the desktop shortcuts with the existing lists and opens the lookup only on demand", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    try {
+      await render(<HomeRedesign />);
+      await answer(1, 2);
+      const calls = mockApiFetch.mock.calls.length;
+      for (const [id, path] of [["action-get", "/get-cover"], ["action-give", "/cover"], ["link-submissions", "/submissions"]]) {
+        await fireEvent.press(screen.getByTestId("dashboard-" + id));
+        expect(mockPush).toHaveBeenLastCalledWith(path);
+      }
+      expect(screen.getByTestId("dashboard-action-tu")).toBeTruthy();
+      expect(mockApiFetch.mock.calls.some(([p]) => p.includes("tu-values"))).toBe(false);
+      await fireEvent.press(screen.getByTestId("dashboard-link-cover"));
+      expect(screen.getByTestId("dashboard-details")).toBeTruthy();
+      expect(screen.getByText("Open history")).toBeTruthy();
+      expect(mockApiFetch.mock.calls).toHaveLength(calls);
+    } finally {
+      desk.mockRestore();
+    }
+  });
+
+  it("limits the My Covers sidebar destination to cover agents", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    mockView = "covers";
+    try {
+      const page = await render(<HomeRedesign />);
+      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
+      mockView = undefined;
+      await page.rerender(<HomeRedesign />);
+      await answer(0, 0);
+      expect(screen.getByTestId("dashboard-details")).toBeTruthy();
+      mockView = "covers";
+      mockUser = { id: "other", role: "dealer", is_cover_agent: false };
+      await page.rerender(<HomeRedesign />);
+      await answer(0, 0);
+      expect(screen.queryByTestId("dashboard-details")).toBeNull();
+      expect(screen.queryByTestId("dashboard-action-give")).toBeNull();
+      expect(screen.queryByTestId("dashboard-link-cover")).toBeNull();
+      expect(screen.queryByTestId("dashboard-viewed")).toBeNull();
+      expect(screen.getByTestId("dashboard-action-get")).toBeTruthy();
+      expect(screen.getByTestId("dashboard-link-submissions")).toBeTruthy();
+    } finally {
+      desk.mockRestore();
+    }
   });
 
   it("opens each desktop summary on the correct side of the desk without fetching a new list", async () => {
