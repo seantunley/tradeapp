@@ -106,6 +106,14 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 
 Restore the matching backend release and its two bundled body panel assets together. Build a fresh report from a test record with several marked panels. Compare the numbered findings to the restored record and check access to a private capture separately through the owning dealer account.
 
+## Sessions after a restore (#714, in review)
+
+Every request checks the sign-in's row in `session_families`. After a restore to an earlier point, anyone who signed in
+after that point has no row and must sign in again. A sign-out made after that point is lost too, so its token could work
+until that row's own end, at most one idle window after the recovery point. If the restore follows a stolen account or
+key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
+`JWT_PREVIOUS_SECRETS`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -116,3 +124,4 @@ Restore the matching backend release and its two bundled body panel assets toget
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
+| 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |

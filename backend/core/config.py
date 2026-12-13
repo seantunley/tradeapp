@@ -116,8 +116,35 @@ if IS_PRODUCTION:
     if len({hashlib.sha256(k.encode()).hexdigest()[:8] for k in _signing}) != len(_signing):  # core.jwt_keys.kid
         raise RuntimeError("In production JWT_SECRET and JWT_PREVIOUS_SECRETS must all be different keys (two share a "
                            "key id).")
-# Admin, manager and group-manager sessions: 12 hours, a working day (SEC-05). Never longer than JWT_EXPIRES_IN.
-ADMIN_SESSION_SECONDS = min(int(os.environ.get("ADMIN_SESSION_SECONDS", "43200")), JWT_EXPIRES_IN)
+# Sessions slide (owner, 9 Dec 2026): a token lasts the IDLE window, and the app renews it (POST /auth/renew) while the
+# person is working, so someone busy is never signed out, and someone idle is, after a warning (the app asks "Stay signed
+# in?" SESSION_WARN_SECONDS before). Before, a token was fixed at 12 hours (admins) or 7 days (dealers) from sign-in,
+# however busy they were, and ended mid-work. Dealers: 1 hour idle. Admin, manager and group-manager (SEC-05, they can
+# change every dealer's data): 30 minutes. Never longer than JWT_EXPIRES_IN, which remains the ceiling of any token.
+def _seconds(name: str, raw: str, default: int, low: int = 120) -> int:
+    """A session length from the environment: a whole number of seconds, at least `low` (so a mistyped 0, a negative or
+    text can't make every session end at once or never): otherwise the default, said in the log."""
+    raw = (raw or "").strip()
+    try:
+        n = int(raw) if raw else default
+    except ValueError:
+        n = 0
+    if n < low:
+        logging.getLogger(__name__).warning("%s=%r is not a whole number of seconds of at least %s: using %s", name, raw, low, default)
+        n = default
+    return n
+
+
+# Browser cookie sessions are NOT renewed yet (POST /auth/renew refuses them: a late Set-Cookie could put an older session back, and
+# the app's session keeper does not run there). With sessions now lasting only the idle window, switching them on would sign
+# everyone out an hour after sign-in however busy they were, so the server refuses to start with it on until that is built.
+if os.environ.get("WEB_SESSION_COOKIE", "").strip().lower() in ("1", "true", "yes", "on"):
+    raise RuntimeError("WEB_SESSION_COOKIE is on, but cookie sessions cannot be renewed yet (sessions last the idle window). "
+                       "Unset it: the web app uses a bearer token, as the phone apps do.")
+SESSION_IDLE_SECONDS = min(_seconds("SESSION_IDLE_SECONDS", os.environ.get("SESSION_IDLE_SECONDS", ""), 3600), JWT_EXPIRES_IN)
+ADMIN_SESSION_SECONDS = min(_seconds("ADMIN_SESSION_SECONDS", os.environ.get("ADMIN_SESSION_SECONDS", ""), 1800), JWT_EXPIRES_IN)
+# The "stay signed in?" warning comes this long before the end, never more than half the shortest window.
+SESSION_WARN_SECONDS = min(_seconds("SESSION_WARN_SECONDS", os.environ.get("SESSION_WARN_SECONDS", ""), 300, low=30), min(SESSION_IDLE_SECONDS, ADMIN_SESSION_SECONDS) // 2)
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@tradeapp.co.za')
 # Where dealer access requests and Support feedback are emailed (#211; today's address, owner's decision).
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "dave@fourbuy.co.za")

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useDialog } from "@/src/components/feedback/dialog";
+import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
+import { offerUnfinished, takeUnfinished } from "@/src/features/session/unfinished";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
@@ -11,6 +13,7 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
+  const uid = useAuth().user?.id;
   const dlg = useDialog(); // closed with the screen and on a session change
   const [loadedWizardStep, setLoadedWizardStep] = useState<unknown>(null);
   const {
@@ -64,7 +67,17 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     resetAll,
     collectDraftPayload,
     bumpForm,
+    licenseDiskInfo,
+    setLicenseDiskInfo,
+    manualLicenseNumber,
+    setManualLicenseNumber,
+    licenseDiskPhoto,
+    unseen,
+    manualEntry,
+    resubmitFromId,
+    resubmitFromRef,
   } = prev;
+  const [blank] = useState(() => JSON.stringify(collectDraftPayload())); // the form before anything is filled in
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
@@ -154,6 +167,31 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         : null,
     );
   }, [bumpForm]);
+  // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts). A draft holds
+  // most of it; the rest is what a draft leaves out. The dealership is chosen again, as with a draft.
+  useEffect(() => offerUnfinished(() => {
+    const draft = collectDraftPayload();
+    if (!uid || (JSON.stringify(draft) === blank && !manualLicenseNumber)) return null;
+    return { uid, data: { draft, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+      manualLicenseNumber, unseen, manualEntry } };
+  }), [uid, blank, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+    manualLicenseNumber, unseen, manualEntry]);
+  // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
+  const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
+  useEffect(() => {
+    const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
+    if (!kept) return;
+    applyDraft(kept.draft);
+    setLoadedDraftId(kept.loadedDraftId);
+    setResubmitFromId(kept.resubmitFromId);
+    setResubmitFromRef(kept.resubmitFromRef);
+    setLicenseDiskInfo(kept.licenseDiskInfo);
+    setLicenseDiskPhoto(kept.licenseDiskPhoto);
+    setManualLicenseNumber(kept.manualLicenseNumber);
+    setUnseen(kept.unseen);
+    setManualEntry(kept.manualEntry);
+    toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
+  }, [uid, asked, applyDraft]);
   // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
   useEffect(() => {
     const id = params?.draft;
