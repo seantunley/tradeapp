@@ -26,3 +26,27 @@ test("a bounded intent is consumed once, superseded, expired or fenced", () => {
     expect(cancelled).toHaveBeenCalledTimes(3);
   } finally { attempts.clear(); jest.useRealTimers(); }
 });
+
+test("a click with a key held starts no timing and leaves the one under way alone", async () => {
+  const previous = process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED;
+  process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED = "true";
+  jest.useFakeTimers();
+  try {
+    await jest.isolateModulesAsync(async () => {
+      const { beginNavigation, takeNavigation } = require("@/src/utils/navigationPerformance");
+      for (const key of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) {
+        beginNavigation("/submissions", { [key]: true });
+        expect(takeNavigation("submissions")).toBeNull();
+      }
+      beginNavigation("/submissions", { ctrlKey: false });
+      beginNavigation("/", { ctrlKey: true });
+      expect(takeNavigation("submissions")).toMatchObject({ target: "submissions" });
+      beginNavigation("/", { nativeEvent: {} }); // a native press has no keys
+      expect(takeNavigation("home")).toMatchObject({ target: "home" });
+    });
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED;
+    else process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED = previous;
+    jest.useRealTimers();
+  }
+});
