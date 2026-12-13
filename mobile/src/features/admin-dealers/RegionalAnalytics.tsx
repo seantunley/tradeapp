@@ -51,7 +51,7 @@ export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
       <Card title="Dealership activity" description={"Top 20 by valuations. " + data.dealerships_with_activity + " dealerships recorded activity."}>
         {data.dealerships.map(d => <View key={d.id} style={{ gap: 6, borderBottomWidth: 1, borderColor: c.border, paddingVertical: 12 }}>
           <Text style={{ color: c.text, fontWeight: "600" }}>{d.name}</Text>
-          <Text style={{ color: c.textSecondary }}>{d.submissions} valuations · {d.deals_done} deals · {d.unanswered} without an outcome</Text>
+          <Text style={{ color: c.textSecondary }}>{d.submissions} {d.submissions === 1 ? "valuation" : "valuations"} · {d.deals_done} {d.deals_done === 1 ? "deal" : "deals"} · {d.unanswered} without an outcome</Text>
           <View style={{ height: 5, backgroundColor: c.border, borderRadius: 3 }}><View style={{ width: (100 * d.submissions / Math.max(1, data.current.submissions)) + "%" as `${number}%`, height: 5, backgroundColor: c.primary, borderRadius: 3 }} /></View>
         </View>)}
         {!data.dealerships.length && <Text style={{ color: c.textSecondary }}>No activity in this period.</Text>}

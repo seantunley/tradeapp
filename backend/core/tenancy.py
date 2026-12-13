@@ -48,11 +48,15 @@ async def attach_regional(user: dict, acting: Optional[str], writing: bool) -> N
     user.pop("home_dealership_id", None)
 
 
+def has_reporting(user: dict) -> bool:
+    return user.get("role") == "dealer" and bool(user.get("reporting_group_id")) and user.get("reporting_mode") in ("province", "direct", "group")
+
+
 def capabilities(user: dict) -> dict:
     """UI hints only; routes and tenancy remain the authority."""
     admin = user.get("role") == "admin"
     regional = is_regional(user)
-    return {"dealer_directory_read": admin or regional, "dealer_directory_write": admin,
+    return {"dealer_directory_read": admin or regional or has_reporting(user), "dealer_directory_write": admin,
             "hierarchy_manage": admin, "read_only": regional}
 
 

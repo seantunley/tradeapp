@@ -27,11 +27,11 @@ The existing hosting stack is unchanged. Browser/PWA uses the web bundle; native
 
 ![Role hierarchy without inheritance](regional-dealer-management-assets/02-hierarchy.svg)
 
-Administrative reach and operating authority are independent. Regional Managers do not inherit admin or dealer write rights. Scope is a union of assignments and may overlap between managers.
+Administrative reach and operating authority are independent. Regional Managers do not inherit admin or dealer write rights. Each assignment is limited to one dealer group. Operational accounts retain their role when granted additional read-only reporting.
 
 | Capability | Admin | Regional Manager | Group Manager | Dealer |
 |---|---|---|---|---|
-| Directory | All | Scoped live | Existing legacy rules | Existing legacy rules |
+| Directory | All | Scoped live | Assigned reporting only | Assigned reporting only |
 | Business writes | Existing | Denied | Chosen dealership, existing rules | Own, existing rules |
 | Hierarchy changes | Yes | No | No | No |
 | Pending applications | Yes | No | No | No |
@@ -54,22 +54,23 @@ Business writes have additional protection through `owns(write=True)` and locked
 
 ## 5. Persistence and assignment lifecycle
 
-![Data model and scope union](regional-dealer-management-assets/04-scope.svg)
+[Current reporting flow and access editor](regional-permissions.md). The original global province design has been retired.
 
 | Field (users collection) | Meaning / limit |
 |---|---|
 | role | `regional_manager` |
-| managed_group_ids | Up to 50 groups, current memberships resolved dynamically |
-| managed_dealership_ids | Up to 500 direct dealership IDs, validated live on assignment |
+| reporting_group_id | One current group, independent of operational group membership |
+| reporting_mode | none, group, province or direct |
+| managed_dealership_ids | Up to 200 direct dealership IDs, validated live on assignment |
 | managed_provinces | Up to nine existing South African provinces |
 | scope_version | Incremented when replacing grants or removing a deleted group. A stale edit returns HTTP 409. |
 | session_gen / sessions_valid_from | Existing session revocation controls |
 
-No separate region entity or permission database. Union group members, direct assignments and matching provinces, deduplicate, exclude suspended/archived/deleted dealerships. Scope ceiling 10,000 live IDs, explicit 503 on overflow.
+Intersect live group members with the selected provinces and named exceptions. Entire group includes every live member. Direct includes only named members. An absent group or off mode grants nothing. The service ceiling is 10,000 live IDs.
 
 Assignment transaction: lock selected groups in stable order, lock administrator and target user rows in sorted order, recheck admin and target role/state, validate group and dealership IDs, replace scope and revoke sessions, record the governance event within the transaction. Group deletion removes regional grants so a trash restore does not silently restore reach.
 
-Only dedicated regional accounts accept assignment changes. Existing dealer accounts retain their operational role. A new account starts with zero scope, and clearing scope retains the restricted role.
+Administrators can assign a dedicated regional account or a dealer based in the same group. Existing dealer accounts retain their operational role. A new account starts with zero scope, and clearing scope retains the restricted role.
 
 ## 6. API contracts
 
@@ -77,7 +78,8 @@ All routes below are prefixed by `/api`.
 
 | Method / path | Access and result |
 |---|---|
-| GET /admin/people | Admin only. Search accounts by role, state and name or email. |
+| GET /admin/access-network | Admin only. Search group and branch names or select unassigned regional users. |
+| GET /admin/people | Admin only. Select a group or independent dealership, filter by branch, search and sort a page of users. |
 | PUT /admin/regional-managers/{user_id}/status | Admin with recent strong authentication. Suspend or restore an account. |
 | GET /admin/dealer-directory | Admin/regional: cursor page of dealership name, province, status, user counts and group badges |
 | GET /admin/dealer-directory/hierarchy | Admin/regional: offset page of groups, dealership IDs intersected with regional scope |
@@ -85,7 +87,7 @@ All routes below are prefixed by `/api`.
 | GET /admin/dealer-directory/analytics | Admin/regional: aggregates, days = 30/60/90 |
 | GET /admin/dealer-directory/applications | Admin only: new/pending/under_review application contact projection; no drafts or encrypted fields |
 | GET /admin/regional-managers | Admin only: paginated regional accounts and assignments |
-| POST /admin/regional-managers | Admin + recent step-up: create dedicated account with no scope |
+| POST /admin/regional-managers | Admin + recent step-up: create a dedicated group office account with reporting off |
 | POST /admin/regional-managers/preview | Admin. Count distinct live dealerships in the proposed assignment. |
 | PUT /admin/users/{user_id}/regional-scope | Admin with recent strong authentication. Require the current scope_version, replace grants and end sessions. |
 | POST /auth/regional-sign-out | Regional Manager. End all own sessions. |
@@ -109,17 +111,17 @@ The directory avoids eagerly loading the global legacy list. Established admin t
 
 ## 8. Regional workspace and account assignment
 
-![Illustrative regional directory and assignment panel](regional-dealer-management-assets/06-workspace.svg)
+The current [Users and permissions view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
 
 Regional users have a standalone read-only layout on mobile/web, including app deep links; the admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
 
 ### Assign a Regional Manager
 
-1. As an administrator, open Users & permissions and select Invite regional manager. Existing accounts have a Manage access action. Regional accounts are separate customer logins. The preview lists all matching assignments for each active dealership.
+1. In Users & permissions, select the group. Choose Add user then Invite regional manager for a separate office login. For a dealership user, choose Edit access on the existing row and continue to step 3.
 2. Enter a unique work email and name and complete the strong authentication prompt. The new account has zero scope. Its one-time password setup link expires after 30 minutes.
-3. Select provinces, groups and individual dealerships. Preview the live dealership count and confirm the assignments. If the version changed, reload and review the new grants before retrying.
+3. Choose By province, Specific dealerships or Entire group. Only members of this group qualify. Preview the live dealership count and confirm the assignments. If the version changed, reload and review the new grants before retrying.
 4. The manager sets a password and completes MFA. Check the visible network and account controls.
-5. Clear all assignments and confirm to revoke reach and end sessions while retaining read-only role.
+5. Select Off and confirm to remove reporting and end sessions. This preserves the account and any operational dealer rights.
 
 ## 9. Network performance
 

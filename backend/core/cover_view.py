@@ -358,7 +358,7 @@ _SUBMISSION = _obj(
     registered_after_discontinued=_bool, manual_entry=_bool,
     variant_manufacture_range=_obj(min=_YEAR, max=_YEAR), photos=photos,
     reconditioning_items=_list(_obj(body_panel=_enum(*PANELS), category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
-                                    amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30),
+                                    amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30 + len(PANELS)),
     reconditioning_total_zar=_ZAR,
     # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
     body_type=_enum(*BODY_TYPES), dealership_province=_enum(*PROVINCES), open_until=_date,

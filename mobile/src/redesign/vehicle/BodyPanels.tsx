@@ -2,14 +2,14 @@ import React, { useEffect, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
-import { PANELS, type MarkedPanel } from "@/src/features/submit/options";
+import { PANELS, photographedParts, photoSlots, type MarkedPanel } from "@/src/features/submit/options";
 import { photoUri } from "@/src/utils/vehicle-detail";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { body, TYPE } from "../fonts";
 import { dayMonthTime } from "../format";
 import { PhotoFailed } from "../PhotoStage";
 import { Sheet } from "../Sheet";
-import { InteractivePanelDiagram, PanelDiagram, PanelReadings } from "../submit/PanelMap";
+import { InteractivePanelDiagram, PanelDiagram, PanelReadings, ViewSwitcher, viewFor, type ConditionView } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Row } from "../ui";
 import { EditPanelsSheet } from "./ConditionEditor";
@@ -27,7 +27,24 @@ function PanelPhoto({ uri, name }: { uri: string; name: string }) {
 }
 
 /** Fetch the owner's existing photo links only after choosing to view a photo. */
+type Captures = Record<string, { at: string; take_on: boolean }>;
+
+function Photos({ slots, photos, name, captures, compact }: {
+  slots: string[]; photos: Record<string, string>; name: string; captures: Captures; compact?: boolean;
+}) {
+  const items = slots.map(key => {
+    const capture = captures[key];
+    return <View key={key} style={compact ? s.tile : { flex: 1, minWidth: 95, gap: 4 }}>
+      {photos[key] ? <PanelPhoto uri={photoUri(photos[key])} name={name} />
+        : <Text style={s.note}>The photo is unavailable.</Text>}
+      <Text style={s.note}>{capture && !capture.take_on ? "Added " + dayMonthTime(capture.at) : "At take-on"}</Text>
+    </View>;
+  });
+  return compact ? <>{items}</> : <View style={s.thumbs}>{items}</View>;
+}
+
 function usePhotoLinks(photoSubId?: string) {
+  const [captures, setCaptures] = useState<Captures>({});
   const [requested, setRequested] = useState(false);
   const [photos, setPhotos] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState(false);
@@ -35,25 +52,29 @@ function usePhotoLinks(photoSubId?: string) {
     if (!photoSubId || !requested || photos || error) return;
     const request = new AbortController();
     apiFetch(`/api/submissions/${encodeURIComponent(photoSubId)}/panel-photos`, { signal: request.signal }).then(
-      result => { if (!request.signal.aborted) setPhotos(result.panel_photos ?? {}); },
+      result => {
+        if (!request.signal.aborted) {
+          setCaptures(result.panel_captures ?? {});
+          setPhotos(result.panel_photos ?? {});
+        }
+      },
       () => { if (!request.signal.aborted) setError(true); },
     );
     return () => request.abort();
   }, [requested, photos, error, photoSubId]);
 
-  return { requested, photos, error, setError, setRequested };
+  return { requested, captures, photos, error, setError, setRequested };
 }
 
 function OwnerPanelEditor({ owner, photoIds, photoSubId, onClose }: {
   owner: ConditionOwner; photoIds: string[]; photoSubId?: string; onClose: () => void;
 }) {
-  const { photos, error, setError, setRequested, requested } = usePhotoLinks(photoSubId);
+  const { photos, captures, error, setError, setRequested, requested } = usePhotoLinks(photoSubId);
   return <EditPanelsSheet owner={owner} onClose={onClose} photoIds={photoSubId ? photoIds : []}
-    photo={(id, name) => {
-      if (!photoSubId || !photoIds.includes(id)) return null;
-      const uri = photos?.[id];
-      if (uri) return <PanelPhoto key={id} uri={photoUri(uri)} name={name} />;
-      if (photos) return <Text style={s.note}>The photo is unavailable.</Text>;
+    photo={(id, name, saved) => {
+      const slots = photoSlots(id).filter(key => saved.includes(key));
+      if (!photoSubId || !slots.length) return null;
+      if (photos) return <Photos compact slots={slots} photos={photos} name={name} captures={captures} />;
       return <Btn small kind="graphite" icon="camera" disabled={requested && !error}
         label={error ? "Retry photo" : requested ? "Loading photo…" : "View captured photo"}
         onPress={() => { setRequested(true); setError(false); }} />;
@@ -64,37 +85,46 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
   marks: MarkedPanel[]; editedAt?: string; photoIds: string[]; photoSubId?: string; desk: boolean;
 }) {
   const [selected, select] = useState<string | null>(null);
-  const { photos, error, setError, setRequested } = usePhotoLinks(photoSubId);
+  const { photos, captures, error, setError, setRequested } = usePhotoLinks(photoSubId);
   const panelName = PANELS.find(([key]) => key === selected)?.[1];
   const canView = !!photoSubId && photoIds.length > 0;
-  const selectedPhoto = selected ? photos?.[selected] : undefined;
-  const choose = (panel: string) => { select(panel); if (canView && photoIds.includes(panel)) setRequested(true); };
+  const pins = photographedParts(photoIds);
+  const [view, setView] = useState<ConditionView>(() => viewFor(marks[0]?.panel));
+  const slots = selected ? photoSlots(selected).filter(key => photoIds.includes(key)) : [];
+  const choose = (panel: string) => {
+    setView(viewFor(panel));
+    select(panel);
+    if (canView && pins.includes(panel)) setRequested(true);
+  };
   const photo = panelName && selected ? <View style={s.photoBlock}>
     <Text accessibilityRole="header" style={s.heading}>{panelName}</Text>
-    {selectedPhoto ? <PanelPhoto key={selected} uri={photoUri(selectedPhoto)} name={panelName} />
-      : !photoIds.includes(selected) ? <Text style={s.note}>No photo attached to this panel.</Text>
+    {!slots.length ? <Text style={s.note}>No photo attached to this panel.</Text>
       : error ? <Btn small kind="graphite" label="Try loading photos again" onPress={() => setError(false)} />
-      : photos ? <Text style={s.note}>The photo is unavailable.</Text>
+      : photos ? <Photos slots={slots} photos={photos} name={panelName} captures={captures} />
       : <View style={s.loading}><TradeAppLoading size="small" /><Text style={s.note}>Loading panel photo…</Text></View>}
   </View> : null;
 
-  if (canView && !desk && selected && photoIds.includes(selected)) {
+  if (canView && !desk && selected && pins.includes(selected)) {
     return <View style={s.stacked}>
       <Btn small kind="graphite" icon="back" label="Back to panel map" onPress={() => select(null)} />
       {canView ? photo : null}
     </View>;
   }
 
-  return <View style={desk ? s.sideBySide : s.stacked}>
-    {canView ? <InteractivePanelDiagram marks={marks} selected={selected} photoPanels={photoIds} centered={!desk}
-      onSelect={choose} />
-      : <PanelDiagram marks={marks} selected={selected} centered={!desk} />}
-    <View style={s.readings}>
-      <Text accessibilityRole="header" style={s.heading}>{editedAt ? "Current body panel details" : "Recorded when the vehicle was added"}</Text>
-      {editedAt ? <Text style={s.note}>Updated {dayMonthTime(editedAt)}</Text> : null}
-      <PanelReadings marks={marks} selected={selected} onSelect={choose} empty={editedAt ? "No panels marked." : "No panels were marked during capture."} />
-      {canView && !selected ? <Text style={s.note}>{desk ? "Click" : "Tap"} a panel with a camera pin to see its photo.</Text> : null}
-      {canView ? photo : null}
+  const openDash = () => { select(null); setView("dashboard"); };
+  return <View style={s.stacked}>
+    <ViewSwitcher view={view} change={next => { select(null); setView(next); }} />
+    <View style={desk ? s.sideBySide : s.stacked}>
+      {canView ? <InteractivePanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} photoPanels={pins} centered={!desk}
+        onSelect={choose} />
+        : <PanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} centered={!desk} />}
+      <View style={s.readings}>
+        <Text accessibilityRole="header" style={s.heading}>{editedAt ? "Current vehicle condition" : "Recorded when the vehicle was added"}</Text>
+        {editedAt ? <Text style={s.note}>Updated {dayMonthTime(editedAt)}</Text> : null}
+        <PanelReadings marks={marks} selected={selected} onSelect={choose} empty={editedAt ? "No panels marked." : "No panels were marked during capture."} />
+        {canView && !selected ? <Text style={s.note}>{desk ? "Click" : "Tap"} a panel with a camera pin to see its photo.</Text> : null}
+        {canView ? photo : null}
+      </View>
     </View>
   </View>;
 }
@@ -113,18 +143,18 @@ export function BodyPanels({ panels, unseen, compact, owner, editedAt, photoIds 
 
   return (
     <>
-      <Row compact={compact} label="Body panels" testID="recon-panels" value={
+      <Row compact={compact} label="Vehicle condition" testID="recon-panels" value={
         <View style={s.action}>
           <Text style={s.summary}>{summary}</Text>
-          <Btn small kind="graphite" icon="eye" label="View panels" onPress={() => setOpen(true)} testID="view-body-panels" />
+          <Btn small kind="graphite" icon="eye" label="View condition" onPress={() => setOpen(true)} testID="view-body-panels" />
         </View>
       } />
       {editing && owner ? <OwnerPanelEditor key={owner.id} owner={owner} photoIds={photoIds} photoSubId={photoSubId} onClose={() => setEditing(false)} /> : (
-        <Sheet open={open} onClose={() => setOpen(false)} title="Body panel details" width={1000} accent={C.sky} testID="body-panel-details"
-          actions={owner ? <Btn kind="graphite" icon="edit" label="Edit panels" onPress={() => setEditing(true)} /> : undefined}>
+        <Sheet open={open} onClose={() => setOpen(false)} title="Vehicle condition" width={1000} accent={C.sky} testID="body-panel-details"
+          actions={owner ? <Btn kind="graphite" icon="edit" label="Edit condition" onPress={() => setEditing(true)} /> : undefined}>
           {open && (marks || (photoSubId && photoIds.length)) ? (
             <CapturedPanels key={photoSubId} marks={marks ?? []} editedAt={editedAt} photoSubId={photoSubId} photoIds={photoIds} desk={desk} />
-          ) : open ? <Text style={s.note}>No body panel details were captured for this vehicle.</Text> : null}
+          ) : open ? <Text style={s.note}>No condition details were captured for this vehicle.</Text> : null}
         </Sheet>
       )}
     </>
@@ -140,7 +170,9 @@ const s = StyleSheet.create({
   heading: { ...body(700), fontSize: 16, lineHeight: 23, color: C.white },
   note: { ...TYPE.textMd, color: C.sand },
   photoBlock: { gap: 8, borderTopWidth: 1, borderColor: C.mist, paddingTop: 10, marginTop: 10 },
-  photo: { width: "100%", height: 225, borderRadius: 8, backgroundColor: C.void, overflow: "hidden" },
+  tile: { width: "31%", minWidth: 78, gap: 4 },
+  thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  photo: { width: "100%", aspectRatio: 1.5, maxHeight: 225, borderRadius: 8, backgroundColor: C.void, overflow: "hidden" },
   waiting: { alignItems: "center", justifyContent: "center" },
   loading: { flexDirection: "row", alignItems: "center", gap: 8 },
 });

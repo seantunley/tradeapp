@@ -12,7 +12,7 @@ from core.car_fields import car_fields
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panels, panel_recon_lines
+from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, panel_recon_lines
 
 router = APIRouter()
 RECON = photo_store.RECON
@@ -20,7 +20,7 @@ FIELDS = ("overall_condition", "service_history", "extras_fitted", "extras_other
 RECON_FIELDS = ("body_panel", "category", "label", "area", "description", "amount_zar")
 RECON_EDIT_FIELDS = ("category", "area", "amount_zar")
 PROJECTION = car_fields(*FIELDS, RECON, "reconditioning_total_zar", "reference", "condition_revision",
-                        "condition_edited_at", "body_panels_edited_at", "retracted", "deleted_at")
+                        "condition_edited_at", "body_panels_edited_at", "panel_photo_ids", "retracted", "deleted_at")
 
 
 class ReconLine(BaseModel):
@@ -60,6 +60,13 @@ class ConditionEdit(BaseModel):
     extras_other: str | None = None
     marked_panels: list[dict] = Field(default_factory=list)
     reconditioning_items: list[ReconLine] = Field(default_factory=list)
+    panel_photos: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_attachments(self):
+        # Adding evidence uses the complete current selection, even on a photo-only save.
+        clean_panel_photos(self.panel_photos, self.marked_panels, allow_upload=True)
+        return self
 
     _extras = field_validator("extras_fitted", mode="before")(clean_extras)
     _extras_other = field_validator("extras_other", mode="before")(clean_extras_other)
@@ -81,6 +88,7 @@ def line_details(item):
 
 def snapshot(sub):
     return {
+        "panel_photo_ids": sub.get("panel_photo_ids") or [],
         "revision": sub.get("condition_revision") or 0,
         **{key: sub.get(key) for key in FIELDS},
         RECON: [line_details(row) for row in sub.get(RECON) or []],
@@ -99,7 +107,7 @@ def recon_changes(before, lines, *, editing_panels):
         update = line.model_dump(include=set(RECON_EDIT_FIELDS), exclude_unset=True)
         if index is not None and before[index].get("body_panel") and update:
             if editing_panels:
-                raise HTTPException(422, "Edit this repair cost in Body panels.")
+                raise HTTPException(422, "Edit this repair cost in Vehicle condition.")
             # Older editors send the generated rows as editable lines. Keep the source index
             # for duplicate checks but take the amount only from the stored panel.
             update = {}
@@ -154,6 +162,17 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
     """Save condition changes and their named audit entry in one transaction."""
     car = await db.submissions.find_one({"id": sub_id}, car_fields("deleted_at", "retracted"))
     await editable(current, car)
+    prepared = None
+    if payload.panel_photos:
+        # Resolve and process only additions before taking the dealership lock.
+        await photo_store.tables()
+        media = {photo_store.PANEL_PHOTOS: payload.panel_photos}
+        try:
+            uploads = await photo_store.uploaded(media, current["id"], car.get("dealership_id"))
+            prepared = await photo_store.prepare(media, uploads)
+            await photo_store.stamp_panel_photos(prepared, current["id"], take_on=False)
+        except photo_store.UploadRefused as exc:
+            raise HTTPException(400, str(exc)) from None
     await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         sub = next(iter(await db.submissions.find_locked({"id": sub_id}, PROJECTION)), None)
@@ -183,10 +202,18 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 before.update({RECON: audit_recon(old_lines), "reconditioning_total_zar": sub.get("reconditioning_total_zar")})
                 after.update({RECON: audit_recon(new_lines), "reconditioning_total_zar": float(total)})
                 moved_lines = {str(index): source for index, source in enumerate(sources) if index != source}
+        if prepared:
+            try:
+                ids = await photo_store.append_panel_photos(sub_id, old["panel_photo_ids"], prepared)
+            except photo_store.UploadRefused as exc:
+                raise HTTPException(400, str(exc)) from None
+            update["panel_photo_ids"] = ids
+            before["panel_photo_ids"] = old["panel_photo_ids"]
+            after["panel_photo_ids"] = ids
         if update:
             now = datetime.now(timezone.utc).isoformat()
             update.update(condition_revision=old["revision"] + 1, condition_edited_at=now)
-            if "marked_panels" in update:
+            if "marked_panels" in update or prepared:
                 update["body_panels_edited_at"] = now
             async with business_events.change():
                 await db.submissions.update_one({"id": sub_id}, {"$set": update})

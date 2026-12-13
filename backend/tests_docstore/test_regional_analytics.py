@@ -8,7 +8,10 @@ def test_analytics_is_scoped_read_only_and_uses_recorded_outcomes(monkeypatch):
         now = datetime.now(timezone.utc)
         recent = (now - timedelta(days=2)).isoformat()
         older = (now - timedelta(days=35)).isoformat()
-        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "managed_dealership_ids": ["DB"]}})
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DB"]})
+        await db.dealerships.update_many({}, {"$set": {"province": "Gauteng"}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "reporting_group_id": "G",
+                                                           "reporting_mode": "province", "managed_provinces": ["Gauteng"]}})
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": recent, "status": "priced",
             "priced_at": (now - timedelta(days=2, hours=-1)).isoformat(), "deal": {"done": True, "sold": True}}})
         await db.submissions.insert_many([
@@ -79,7 +82,8 @@ def test_analytics_empty_scope_and_time_boundaries(monkeypatch):
         empty = await performance_report(db, manager, previous, start, now)
         assert empty["active_users"] == empty["current"]["submissions"] == 0
         assert empty["dealerships"] == []
-        manager["managed_dealership_ids"] = ["DB", "DB"]
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DB"]})
+        manager.update(reporting_group_id="G", reporting_mode="direct", managed_dealership_ids=["DB", "DB"])
         result = await performance_report(db, manager, previous, start, now)
         assert result["current"]["submissions"] == result["previous"]["submissions"] == 1
         assert result["current"]["unanswered"] == 1
@@ -112,27 +116,44 @@ def test_auto_expiry_does_not_change_conversion(monkeypatch):
 
 
 def test_report_disconnect_stops_database_work(monkeypatch):
+    """Send a real disconnect through the app's HTTP middleware during an asyncpg statement."""
     import asyncio
-    from fastapi import HTTPException
+    import docstore
+    import server
     from routes import regional_managers as routes
 
-    async def scenario():
-        stopped = asyncio.Event()
+    async def scenario(api, tokens, db):
+        started, stopped = asyncio.Event(), asyncio.Event()
 
         async def report(*args):
-            try:
-                await asyncio.Event().wait()
-            finally:
-                stopped.set()
-
-        class Closed:
-            async def is_disconnected(self):
-                return True
+            async with docstore._acquire(await db.users._conn_pool()) as conn:
+                started.set()
+                try:
+                    await conn.execute("SELECT pg_sleep(10)")
+                except asyncio.CancelledError:
+                    stopped.set()
+                    raise
 
         monkeypatch.setattr(routes, "performance_report", report)
+        path = "/api/admin/dealer-directory/analytics"
+        headers = [(k.lower().encode(), v.encode()) for k, v in auth(tokens["admin"]).items()]
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET",
+                 "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+                 "headers": [(b"host", b"t"), *headers], "client": ("127.0.0.1", 80), "server": ("t", 80)}
+        events = asyncio.Queue()
+        events.put_nowait({"type": "http.request", "body": b"", "more_body": False})
+
+        async def send(message):
+            pass
+
+        task = asyncio.create_task(server.app(scope, events.get, send))
         try:
-            await asyncio.wait_for(routes._connected_report(Closed(), {}, timedelta(days=30), datetime.now(timezone.utc)), timeout=3)
-        except HTTPException as error:
-            assert error.status_code == 499
-        assert stopped.is_set() and not routes._report_lock.locked()
-    asyncio.run(scenario())
+            await asyncio.wait_for(started.wait(), 3)
+            await asyncio.sleep(0.1)
+            events.put_nowait({"type": "http.disconnect"})
+            await asyncio.wait_for(task, 3)
+            assert stopped.is_set() and not routes._report_lock.locked()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    run(monkeypatch, scenario)

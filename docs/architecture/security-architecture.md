@@ -182,13 +182,15 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
-## Inspection field boundaries (#948, in review)
+## Inspection evidence access (#965)
 
 The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
+The condition endpoint checks ownership before preparing images and again under the write guard. Only empty slots on marked parts accept new images. Existing photos survive cost changes or clearing a mark. Capture stamps and signed photo links remain on the owner endpoint. The deal log summarises inspection photo changes without printing IDs, images or links.
+
 ## Regional access and directory reads
 
-[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. The target must already be a regional account. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
+[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. Only a regional account or a dealer with a home in the selected group can receive access. Legacy assignments without a group grant nothing. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
 
 ## Regional invitations and account settings
 
@@ -212,6 +214,7 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 | 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
 | 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
-| 2026-12-13 | 3.4 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.5 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.6 | Regional analytics read boundary (#751). |
+| 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
+| 2026-12-13 | 3.5 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.7 | Regional analytics read boundary (#751). |

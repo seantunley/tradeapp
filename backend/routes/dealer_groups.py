@@ -81,6 +81,18 @@ async def update_group(group_id: str, payload: GroupPatch, current: dict = Depen
         raise HTTPException(400, "Nothing to change")
     async with docstore.transaction(db):  # serialised with membership changes and deletion of this group
         await docstore.lock(_lock_key(group_id))
+        if "dealership_ids" in updates:
+            previous = await db.dealer_groups.find_one({"id": group_id})
+            removed = set((previous or {}).get("dealership_ids") or []) - set(updates["dealership_ids"])
+            if removed:
+                await db.users.update_many({"reporting_group_id": group_id, "role": "dealer",
+                                            "dealership_id": {"$in": sorted(removed)}},
+                                           {"$unset": {"reporting_group_id": "", "reporting_mode": "",
+                                                       "managed_dealership_ids": "", "managed_provinces": ""},
+                                            "$inc": {"scope_version": 1}})
+                await db.users.update_many({"reporting_group_id": group_id, "managed_dealership_ids": {"$in": sorted(removed)}},
+                                           {"$pull": {"managed_dealership_ids": {"$in": sorted(removed)}},
+                                            "$inc": {"scope_version": 1}})
         r = await db.dealer_groups.update_one({"id": group_id}, {"$set": {**updates, "updated_at": now_utc()}})
         if not r.matched_count:
             raise HTTPException(404, "Group not found")
@@ -96,8 +108,10 @@ async def delete_group(group_id: str, current: dict = Depends(require_admin)):
             raise HTTPException(404, "Group not found")
         await db.users.update_many({"dealer_group_id": group_id}, {"$unset": {"dealer_group_id": ""}})
         # A restored group must not silently restore regional authority.
-        await db.users.update_many({"role": "regional_manager", "managed_group_ids": group_id},
-                                   {"$pull": {"managed_group_ids": group_id}, "$inc": {"scope_version": 1}})
+        await db.users.update_many({"reporting_group_id": group_id},
+                                   {"$unset": {"reporting_group_id": "", "reporting_mode": "",
+                                               "managed_dealership_ids": "", "managed_provinces": ""},
+                                    "$inc": {"scope_version": 1}})
         await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
                                   reason="Removed by an admin")
         await governance.record("dealer_group.deleted", f"Dealer group {group['name']} deleted",

@@ -11,10 +11,34 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 EXTRAS = ("Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
           "Aftermarket sound", "Non-factory leather", "Sunroof")
 EXTRAS_OTHER_MAX = 60
-PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot", "rear_bumper",
+BODY_PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot", "rear_bumper",
           "left_front_fender", "left_front_door", "left_rear_door", "left_rear_quarter",
           "right_front_fender", "right_front_door", "right_rear_door", "right_rear_quarter")
-PANEL_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")  # "No damage" is a panel left unmarked
+BODY_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")
+LIGHT = ("Cracked", "Cloudy", "Moisture", "Not working", "Needs replacing")
+MIRROR = ("Cracked", "Scratches", "Broken", "Not working", "Needs replacing")
+SEAT = ("Torn", "Stained", "Worn", "Burn mark", "Needs replacing")
+TRIM = ("Scratches", "Broken", "Worn", "Missing", "Needs replacing")
+INTERIOR = {
+    "left_front_seat": SEAT, "right_front_seat": SEAT,
+    "left_front_trim": TRIM, "right_front_trim": TRIM,
+    "left_rear_trim": TRIM, "right_rear_trim": TRIM,
+    "rear_seats": SEAT, "boot_lining": ("Torn", "Stained", "Missing", "Needs replacing"),
+    "carpets": ("Stained", "Torn", "Missing", "Needs replacing"),
+    "dashboard": ("Cracked", "Scratches", "Worn", "Peeling", "Needs replacing"),
+    "steering_wheel": ("Worn", "Peeling", "Scratches", "Damaged trim", "Needs replacing"),
+    "centre_console": TRIM, "infotainment": ("Cracked", "Scratches", "Not working", "Needs replacing"),
+    "glovebox": TRIM, "roof_lining": ("Sagging", "Stained", "Torn", "Needs replacing"),
+}
+# Existing glass may already carry any legacy panel condition.
+PART_STATES = {
+    **dict.fromkeys(BODY_PANELS, BODY_STATES),
+    **dict.fromkeys(("windscreen", "rear_window"), (*BODY_STATES, "Chipped", "Cracked")),
+    "left_headlight": LIGHT, "right_headlight": LIGHT, "left_taillight": LIGHT, "right_taillight": LIGHT,
+    "left_mirror": MIRROR, "right_mirror": MIRROR, **INTERIOR,
+}
+PANELS = tuple(PART_STATES)
+PANEL_STATES = tuple(dict.fromkeys(state for states in PART_STATES.values() for state in states))
 PANEL_RECON_MAX = 10_000_000
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
 OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
@@ -57,14 +81,15 @@ def clean_panels(value) -> list[dict]:
             raise ValueError(f"marked panel {i + 1}: panel must be one of {', '.join(PANELS)}, each once")
         ids.add(p["panel"])
         state, microns = p.get("state"), p.get("microns")
-        if state is not None and state not in PANEL_STATES:
-            raise ValueError(f"marked panel {i + 1}: state must be one of {', '.join(PANEL_STATES)}")
+        allowed = PART_STATES[p["panel"]]
+        if state is not None and state not in allowed:
+            raise ValueError(f"marked panel {i + 1}: state must be one of {', '.join(allowed)}")
         additional = p.get("additional_states", [])
-        if (not isinstance(additional, list) or len(additional) > len(PANEL_STATES)
-                or any(item not in PANEL_STATES for item in additional)):
+        if (not isinstance(additional, list) or len(additional) > len(allowed)
+                or any(item not in allowed for item in additional)):
             raise ValueError(f"marked panel {i + 1}: additional states must be a list of known conditions")
         # Old builds replace only state, leaving stale or repeated additional choices behind.
-        choices = [item for item in PANEL_STATES if item == state or item in additional]
+        choices = [item for item in allowed if item == state or item in additional]
         state = choices[0] if choices else None
         additional = choices[1:]
         cost = p.get("recon_zar")
@@ -82,6 +107,8 @@ def clean_panels(value) -> list[dict]:
 
 
 def panel_name(key: str) -> str:
+    if key.endswith("_trim"):
+        return key.replace("_trim", "_door_trim").replace("_", " ").capitalize()
     return "Boot or tailgate" if key == "boot" else key.replace("_", " ").capitalize()
 
 
@@ -91,18 +118,18 @@ def panel_recon_lines(marks):
         if (isinstance(mark, dict) and mark.get("panel") in PANELS and type(mark.get("recon_zar")) is int
                 and 0 < mark["recon_zar"] <= PANEL_RECON_MAX):
             key = mark["panel"]
-            category = "Windscreen" if key == "windscreen" else "Bodywork"
+            category = "Interior / Trim" if key in INTERIOR else "Windscreen" if key == "windscreen" else "Bodywork"
             yield {"body_panel": key, "category": category, "label": category,
-                   "area": f"Panel · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
+                   "area": f"{'Interior' if key in INTERIOR else 'Panel'} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
 
 
 def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
-    """One optional uploaded image per marked panel. Never fetch a dealer-supplied URL."""
+    """The original slot keeps its name. Only two extra slots are legal per marked part."""
     from core.media_safety import check_image_value
 
     if not isinstance(value, dict):
         raise ValueError("Panel photos must be keyed by panel.")
-    marked = {mark["panel"] for mark in marks}
+    marked = {mark["panel"] + suffix for mark in marks for suffix in ("", "__2", "__3")}
     for panel, photo in value.items():
         if panel not in marked:
             raise ValueError("A panel photo must belong to a marked panel.")

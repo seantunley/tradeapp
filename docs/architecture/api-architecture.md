@@ -476,9 +476,11 @@ When dealer limits are exceeded, `partial` replaces the period and revision resu
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
-## Body panel inputs (#948, in review)
+## Vehicle condition inputs (#965)
 
 Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
+
+On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
 ## Regional access and directory reads
 
@@ -492,9 +494,9 @@ Applications omit emails that already have accounts and page newest first. The d
 
 ## Regional invitations and account settings
 
-GET /api/admin/people provides a sorted page of admin-only directory fields. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
 
-The [regional manager API](../../backend/routes/regional_managers.py) accepts an email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
+The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
 ## Regional network performance
 
@@ -512,7 +514,8 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts an
 | 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
-| 2026-12-13 | 3.6 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.7 | Dealer management centre (#745). |
-| 2026-12-13 | 3.8 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.9 | Regional network performance (#751). |
+| 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.8 | Dealer management centre (#745). |
+| 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.10 | Regional network performance (#751). |

@@ -1,153 +1,134 @@
-import React, { useEffect, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import React, { useState } from "react";
+import { Pressable, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Eye from "lucide-react-native/icons/eye";
+import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
-import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
-import { AdminPage, Badge, Button, Card, PageHeader, Tabs, useAdminUi } from "@/src/features/admin-shell/ui";
+import { ActionDialog } from "../admin-shell/ActionDialog";
+import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
 import { Field } from "../admin-users/Field";
-import { PROVINCES } from "./AdminDealersScreen";
+import { job, label, live, reasons, useRead, useSearch, type Mode, type Organisation, type Person, type Site, type Team } from "../admin-users/access";
 
-export type Manager = { id: string; email: string; scope_version: number; active?: boolean; invitation_pending?: boolean;
-  dealer_info?: { first_name?: string; last_name?: string }; labels?: Record<string, string>;
-  managed_group_ids?: string[]; managed_dealership_ids?: string[]; managed_provinces?: string[] };
-type Scope = { group_ids: string[]; dealership_ids: string[]; provinces: string[] };
-type Item = { id: string; name: string; via?: string[]; province?: string };
-type Section = keyof Scope | "preview";
-type Confirmation = { title: string; message: string; run: () => Promise<void> };
 const root = "/api/admin/regional-managers";
-const directory = "/api/admin/dealer-directory";
-const empty: Scope = { group_ids: [], dealership_ids: [], provinces: [] };
-const blank = { email: "", first_name: "", last_name: "" };
-const sections = { group_ids: "Groups", provinces: "Provinces", dealership_ids: "Dealerships", preview: "Access preview" } as const;
+const modes: Record<Mode, string> = { none: "Off", province: "By province", direct: "Specific dealerships", group: "Entire group" };
+const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id];
+const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
+const wrap = { ...row, flexWrap: "wrap", gap: 8 } as const;
+type Confirmation = { title: string; message: string; run: () => Promise<void> };
 
-function Choices({ section, scope, labels, pick }: {
-  section: Section; scope: Scope; labels: Record<string, string>; pick: (item: Item) => void;
+function Choice({ name, active, disabled, pick, radio }: {
+  name: string; active: boolean; disabled?: boolean; pick: () => void; radio?: boolean;
 }) {
   const { c } = useAdminUi();
-  const [term, setTerm] = useState("");
-  const [cursor, setCursor] = useState<string | number | null>(null);
-  const [data, setData] = useState<{ rows: Item[]; next?: string | number; total?: number } | null>(null);
-  const [error, setError] = useState("");
-  const [selectedOnly, setSelectedOnly] = useState(false);
-  const [width, setWidth] = useState(0);
-  const local = section === "provinces";
-  const preview = section === "preview";
-  const proposed = preview ? JSON.stringify({ ...scope, scope_version: 0 }) : "";
-  useEffect(() => {
-    if (local || selectedOnly) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const timer = setTimeout(async () => {
-      const params = new URLSearchParams({ limit: "40", q: term.trim() });
-      if (cursor !== null) params.set(section === "group_ids" ? "offset" : "after", String(cursor));
-      if (section === "dealership_ids") params.set("status", "active");
-      if (preview) params.set("details", "true");
-      const path = preview ? root + "/preview" : section === "group_ids" ? directory + "/hierarchy" : directory;
-      try {
-        const r = await apiFetch(path + "?" + params, preview ? { signal, method: "POST", body: proposed } : { signal });
-        if (signal.aborted) return;
-        const rows = r.groups ?? r.dealerships ?? [];
-        setData(old => ({ rows: cursor == null ? rows : [...(old?.rows ?? []), ...rows],
-          next: r.next_offset ?? r.next_after, total: r.dealership_count }));
-      } catch (e: any) { if (!signal.aborted) setError(e.message || "Could not load choices"); }
-    }, term ? 300 : 0);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [section, term, cursor, local, selectedOnly, proposed, preview]);
-  const selected = preview ? [] : scope[section];
-  const rows: Item[] = local ? PROVINCES.map(name => ({ name, id: name })) : selectedOnly
-    ? selected.map(id => ({ id, name: labels[id] || "Unavailable assignment" })) : data?.rows ?? [];
-  const count = preview ? 1 : Math.max(1, Math.min(3, Math.floor(width / 235)));
-  const chosen = new Set(selected);
-  return <View style={{ flex: 1, gap: 12 }} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-    {preview && data && <Text style={{ color: c.text, fontWeight: "600" }}>{data.total} active dealerships · Each appears once, with all matching assignments.</Text>}
-    {!preview && !local && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <TextInput accessibilityLabel="Search choices" placeholder="Search by name" value={term} maxLength={120}
-        placeholderTextColor={c.textDisabled} editable={!selectedOnly}
-        onChangeText={v => { setError(""); setData(null); setCursor(null); setTerm(v); }}
-        style={{ flex: 1, borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 10, color: c.text }} />
-      <Button label={selectedOnly ? "Show all" : "Selected (" + selected.length + ")"} onPress={() => {
-        setError(""); setData(null); setSelectedOnly(!selectedOnly); setCursor(null);
-      }} />
-    </View>}
-    {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
-    <FlatList key={count} numColumns={count} data={rows} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled"
-      ListEmptyComponent={<Text style={{ color: c.textSecondary }}>{error ? "" : !data && !selectedOnly ? "Loading…" :
-        preview ? "No active dealerships match these assignments." : "No matching entries"}</Text>}
-      renderItem={({ item }) => preview ? <View style={{ borderBottomWidth: 1, borderColor: c.border, gap: 4, paddingVertical: 12 }}>
-        <Text style={{ color: c.text, fontWeight: "600" }}>{item.name}</Text>
-        <Text style={{ color: c.textSecondary }}>Via {item.via?.join(" · ")}</Text>
-      </View> : <View style={{ width: (100 / count + "%") as `${number}%`, padding: 4 }}>
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: chosen.has(item.id) }} accessibilityLabel={item.name}
-          onPress={() => pick(item)} style={{ flexDirection: "row", alignItems: "center", gap: 10, borderWidth: 1,
-            minHeight: 54, padding: 12, flex: 1, borderRadius: 8, borderColor: chosen.has(item.id) ? c.ok : c.border,
-            backgroundColor: chosen.has(item.id) ? c.okBg : c.surface }}>
-          <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1, borderColor: chosen.has(item.id) ? c.ok : c.textDisabled, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: c.ok, fontWeight: "700" }}>{chosen.has(item.id) ? "✓" : ""}</Text></View>
-          <View style={{ flex: 1 }}><Text style={{ color: c.text }}>{item.name}</Text>
-            {!!item.province && <Text style={{ color: c.textSecondary, fontSize: 12 }}>{item.province}</Text>}</View>
-        </Pressable>
-      </View>}
-      ListFooterComponent={!selectedOnly && data?.next != null && data.next !== cursor
-        ? <Button label="Load more" onPress={() => setCursor(data.next ?? null)} /> : null} />
-  </View>;
+  return <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityLabel={name}
+    accessibilityState={{ checked: active, disabled }} onPress={pick} disabled={disabled}
+    style={[row, { flexGrow: 1, padding: 11, borderWidth: 1, borderRadius: 8, opacity: disabled ? 0.55 : 1,
+      borderColor: active ? c.ok : c.border, backgroundColor: active ? c.okBg : c.surface }]}>
+    <View style={{ width: 16, height: 16, backgroundColor: active ? c.ok : c.bg, borderWidth: 1, borderColor: active ? c.ok : c.textSecondary,
+      borderRadius: radio ? 9 : 3, alignItems: "center", justifyContent: "center" }}>
+      {active && <Text style={{ color: c.bg, fontSize: 11, fontWeight: "700" }}>{radio ? "●" : "✓"}</Text>}
+    </View><Text style={{ color: c.text, fontSize: 13, flexShrink: 1 }}>{name}</Text>
+  </Pressable>;
 }
 
-export function RegionalManagersPanel({ initial, onClose }: { initial: Manager | "new"; onClose: () => void }) {
+export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: {
+  org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void; manage: (site: Site) => void;
+}) {
   const { c } = useAdminUi();
-  const [user, setUser] = useState<Manager | null>(initial === "new" ? null : initial);
-  const [form, setForm] = useState(blank);
-  const [scope, setScope] = useState<Scope>({ group_ids: user?.managed_group_ids ?? [], dealership_ids: user?.managed_dealership_ids ?? [], provinces: user?.managed_provinces ?? [] });
-  const [labels, setLabels] = useState(user?.labels ?? {});
-  const [section, setSection] = useState<Section>("group_ids");
+  const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
+  const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
+  const [confirm, setConfirm] = useState<Confirmation>();
+  const [manager, setManager] = useState(!!user?.manager);
+  const [cover, setCover] = useState(!!user?.cover);
+  const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
+  const [selected, setSelected] = useState(user?.reporting_group_id ? user.provinces : []);
+  const [extra, setExtra] = useState(user?.reporting_group_id ? user.direct : []);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [width, setWidth] = useState(0);
+  const [find, setFind] = useState("");
+  const [chosen, setChosen] = useState<{ id: string; name: string }>();
+  const [start, setStart] = useState(0);
+  const search = useSearch(find);
+  const unassigned = org.kind === "unassigned";
+  const groups = useRead<{ groups: Organisation[]; next_offset: number | null }>(unassigned && !chosen ?
+    "/api/admin/dealer-directory/hierarchy?q=" + search + "&offset=" + start : "");
+  const team = useRead<Team>(chosen ? "/api/admin/people?limit=1&group_id=" + encodeURIComponent(chosen.id) : "");
+  const group = org.kind === "group" ? org : chosen;
+  const members = chosen ? team.data?.sites ?? [] : sites;
+  const home = user && !user.office ? sites.find(s => s.id === user.dealership_id) : undefined;
   const window = useWindowDimensions();
-  const wide = window.width >= 1050 && window.height >= 745;
-  const status = user?.active === false ? "Suspended" : user?.invitation_pending ? "Invited" : "Active";
-  const name = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].filter(Boolean).join(" ");
+  const wide = (width || window.width) > 885;
+  const suspended = user?.status === "suspended";
+  const lock = busy || suspended;
+  const provinces = mode === "province" ? selected : [];
+  const direct = mode === "direct" || mode === "province" ? extra : [];
+  const options = Array.from(new Set([...members.map(s => s.province).filter((p): p is string => !!p), ...selected]));
+  const matches = members.map(s => ({ ...s, via: reasons(s, { mode, direct, provinces }) })).filter(s => s.via.length);
+  const invalid = (mode === "province" && !provinces.length) || (mode === "direct" && !direct.length);
+  const dirty = user && (manager !== user.manager || cover !== user.cover || mode !== user.mode || group?.id !== user.reporting_group_id && user.office ||
+    direct.join() !== user.direct.join() || provinces.join() !== user.provinces.join());
+  const heading = { fontWeight: "700", fontSize: 16, color: c.text } as const;
+  const note = { fontSize: 13, lineHeight: 19, color: c.textSecondary };
+  const section = { borderColor: c.border, borderTopWidth: 1, padding: 18, gap: 12 };
+
   function invite() {
-    setConfirm({ title: "Confirm invitation", message: "Send a one-time invitation to " + form.email + "? This account starts without dealership access.",
+    setConfirm({ title: "Confirm invitation", message: "Invite " + form.email + " to " + org.name + " group office? Reporting starts off.",
       run: async () => {
-        const r = await apiFetch(root, { method: "POST", body: JSON.stringify(form) });
-        setUser({ ...r, invitation_pending: true, active: true, dealer_info: form });
-        setMessage(r.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose which dealerships this manager can see."
+        const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }) });
+        setUser({ ...result, name: form.first_name + " " + form.last_name, office: true, status: "invited", mode: "none", manager: false,
+          cover: false, provinces: [], direct: [], reporting_group_id: org.id, base: "Group office" });
+        setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
           : "Email delivery failed. Ask the manager to request a password reset from the sign-in screen.");
       } });
   }
-  function toggle(account: Manager) {
-    const active = account.active === false;
-    setConfirm({ title: active ? "Restore account" : "Suspend account",
-      message: active ? "Restore sign-in and existing assignments for " + account.email + "?" :
-        "End all sessions and block sign-in for " + account.email + "? Any pending invitation will be cancelled.",
+
+  function changeStatus(person: Person) {
+    setConfirm({ title: suspended ? "Restore account" : "Suspend account",
+      message: suspended ? "Restore sign-in and existing assignments for " + person.email + "?" :
+        "Sign out " + person.email + " and cancel any pending invitation?",
       run: async () => {
-        const r = await apiFetch(root + "/" + encodeURIComponent(account.id) + "/status",
-          { method: "PUT", body: JSON.stringify({ active, scope_version: account.scope_version ?? 0 }) });
-        setUser({ ...account, ...r });
-        setMessage(active ? (account.invitation_pending ? "Restored. Ask the manager to request a password reset." : "Account restored.") : "Account suspended.");
+        await apiFetch(root + "/" + encodeURIComponent(person.id) + "/status",
+          { method: "PUT", body: JSON.stringify({ active: suspended, scope_version: person.scope_version }) });
+        onClose();
       } });
   }
-  async function review(next: Scope) {
-    if (!user || busy) return;
+
+  async function review() {
+    if (!user || lock || invalid) return;
     setBusy(true); setError(""); setMessage("");
-    const body = JSON.stringify({ ...next, scope_version: user.scope_version ?? 0 });
+    const request = { group_id: group?.id, mode, provinces, dealership_ids: direct, scope_version: user.scope_version };
+    const update = home && (manager !== user.manager || cover !== user.cover) ? {
+      dealership_id: home.id, manager, cover, previous_manager: user.manager, previous_cover: user.cover,
+    } : undefined;
     try {
-      const preview = await apiFetch(root + "/preview", { method: "POST", body });
-      setConfirm({ title: "Confirm access", message: user.email + " will be able to view " + preview.dealership_count
-          + " active dealerships. Saving replaces their current assignments and signs them out.",
+      const preview = await apiFetch(root + "/preview", { method: "POST", body: JSON.stringify(request) });
+      if (preview.dealership_count !== matches.length) {
+        setError("The group changed. Go back and reopen this user to review current dealerships.");
+        return;
+      }
+      const changes = (update ? job(manager, cover) + " at " + home?.name + ". " : "") +
+        (group ? "Read-only reporting for " + label(matches.length, "dealership") + " in " + group.name + ". " : "");
+      setConfirm({ title: "Confirm access", message: user.email + " · " + changes + "Saving replaces current permissions and signs this person out.",
         run: async () => {
-          const r = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope", { method: "PUT", body });
-          setScope(next); setUser({ ...user, scope_version: r.scope_version }); setMessage("Access saved. Previous sessions have ended.");
+          const result = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope",
+            { method: "PUT", body: JSON.stringify({ ...request, home: update }) });
+          setUser({ ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version });
+          setMessage("Access saved. This user must sign in again.");
         } });
     } catch (e: any) { setError(e.message || "Could not preview access"); }
     finally { setBusy(false); }
   }
-  const lock = busy || user?.active === false;
-  return <AdminPage scroll={!user || window.height < 620} testID="regional-editor">
-    <PageHeader title={user ? name || user.email : "Invite regional manager"}
-      description={user ? (name ? user.email + " · " : "") + "Regional manager · Read-only" : "The manager sets their password by email and verifies their identity at first sign-in."}
-      actions={<Button label="Back to users" disabled={busy} onPress={onClose} />} />
-    {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.text, marginBottom: 10 }}>{message}</Text>}
+
+  return <AdminPage scroll testID="regional-editor">
+    <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ alignItems: "flex-start", marginBottom: 12 }}>
+      <Button label={"←  Back to " + org.name} variant="ghost" onPress={onClose} disabled={busy} />
+    </View>
+    <PageHeader title={user ? user.name || user.email : "Invite regional manager"}
+      description={user ? user.email + " · " + (user.office ? "Group office" : job(user.manager, user.cover)) : org.name + " · The manager sets their own password and verifies their identity."}
+      actions={user && <><Button label="Cancel" variant="ghost" disabled={busy} onPress={onClose} />
+        <Button label="Review changes" variant="primary" loading={busy} disabled={lock || invalid || !dirty || (unassigned && !team.data)} onPress={() => void review()} /></>} />
+    {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.ok, marginBottom: 12 }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
     {!user ? <Card title="Account details"><View style={{ gap: 16 }}>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 14 }}>
@@ -158,35 +139,82 @@ export function RegionalManagersPanel({ initial, onClose }: { initial: Manager |
       </View>
       <View style={{ alignItems: "flex-start" }}><Button label="Send invitation" variant="primary" onPress={invite}
         disabled={!form.email.trim() || !form.first_name.trim() || !form.last_name.trim()} /></View>
-    </View></Card> : <View style={{ flex: window.height < 620 ? undefined : 1, height: window.height < 620 ? 570 : undefined, gap: 14, flexDirection: wide ? "row" : "column" }}>
-      <View style={{ flex: 1 }}>
-        <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false}>
-          <Tabs label="Assignments" options={(Object.keys(sections) as Section[]).map(k => ({ value: k, label: sections[k] + (k === "preview" ? "" : " · " + scope[k].length) }))}
-            value={section} onChange={setSection} />
-        </ScrollView>
-        <Choices key={section} section={section} scope={scope} labels={labels} pick={item => {
-          if (lock || section === "preview") return;
-          setMessage(""); setLabels(l => ({ ...l, [item.id]: item.name }));
-          setScope(s => ({ ...s, [section]: s[section].includes(item.id) ? s[section].filter(id => id !== item.id) : [...s[section], item.id] }));
-        }} />
+    </View></Card> : <View style={{ flexDirection: wide ? "row" : "column", gap: 20 }}>
+      <View style={{ flex: wide ? 1.4 : undefined, minWidth: 0 }}>
+        <Card flush>
+          <View style={[row, { padding: 18 }]}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ ...heading, fontSize: 20 }}>{home?.name || "Group office"}</Text>
+              <Text style={note}>{home ? "Home dealership · " : ""}{group?.name || org.name}</Text>
+            </View>
+            <Badge label={user.status} tone={suspended ? "warn" : "ok"} />
+          </View>
+          {home && <View style={section}>
+            <Text style={heading}>Dealership permissions</Text>
+            <Text style={note}>{user.group_name ? "Operational group manager for " + user.group_name + ". Check group permissions before making changes." : "These apply only at " + home.name + "."}</Text>
+            {(["Manager", "Give Cover"] as const).map((name, i) => <View key={name} style={row}>
+              <View style={{ flex: 1, gap: 3 }}><Text style={{ ...heading, fontSize: 14 }}>{name}</Text>
+                <Text style={note}>{i ? "Give cover on behalf of this dealership." : "Manage the team’s valuations."}</Text></View>
+              <Switch accessibilityLabel={name} value={i ? cover : manager} disabled={lock} onValueChange={i ? setCover : setManager} />
+            </View>)}
+          </View>}
+          {unassigned && !chosen && <View style={section}>
+            <Text style={heading}>Choose a group office</Text>
+            <TextInput value={find} placeholder="Find a group" accessibilityLabel="Find a group" placeholderTextColor={c.textSecondary}
+              style={{ color: c.text, padding: 12, borderColor: c.border, borderWidth: 1 }} onChangeText={v => { setStart(0); setFind(v); }} />
+            {groups.data?.groups.map(g => <Button key={g.id} label={g.name} onPress={() => setChosen(g)} />)}
+            {!!groups.error && <Text style={note}>{groups.error}</Text>}
+            {start > 0 && <Button label="Previous" onPress={() => setStart(start - 50)} />}
+            {groups.data?.next_offset != null && <Button label="Next" onPress={() => setStart(start + 50)} />}
+          </View>}
+          {group && <View style={section}>
+            <View style={wrap}><Text style={[heading, { flexGrow: 1 }]}>Regional reporting</Text><Badge label="Read-only" tone="info" /></View>
+            <Text style={note}>Choose which {group.name} dealerships this person can view.</Text>
+            {chosen && <Button label="Change group" disabled={!!user.reporting_group_id} onPress={() => { setChosen(undefined); setMode("none"); setExtra([]); setSelected([]); }} />}
+            {!!team.error && <Text style={note}>{team.error}</Text>}
+            <View style={wrap}>{(Object.keys(modes) as Mode[]).map(key =>
+              <Choice radio key={key} name={modes[key]} active={mode === key} disabled={lock} pick={() => setMode(key)} />)}</View>
+            {mode === "province" && <>
+              <Text style={{ ...heading, fontSize: 14 }}>Provinces within {group.name}</Text>
+              <View style={wrap}>{options.map(p => <Choice key={p} name={p} active={selected.includes(p)} disabled={lock}
+                pick={() => setSelected(toggle(selected, p))} />)}</View>
+              {!options.length && <Text style={note}>No branches have a province yet. Choose specific dealerships.</Text>}
+            </>}
+            {(mode === "province" || mode === "direct") && <>
+              <Text style={{ ...heading, fontSize: 14 }}>{mode === "direct" ? "Select dealerships" : "Additional dealerships"}</Text>
+              <View style={wrap}>
+                {members.filter(s => !provinces.includes(s.province || "") || extra.includes(s.id)).map(s =>
+                  <Choice key={s.id} name={s.name + (live(s) ? "" : " (inactive)")} active={extra.includes(s.id)}
+                    disabled={lock || (!live(s) && !user.direct.includes(s.id))} pick={() => setExtra(toggle(extra, s.id))} />)}
+              </View>
+            </>}
+          </View>}
+          <View style={[section, { alignItems: "flex-start" }]}>
+            {home ? <Button label="Manage account" onPress={() => manage(home)} /> :
+              <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />}
+          </View>
+        </Card>
       </View>
-      <View style={{ width: wide ? 310 : undefined, gap: 12, paddingBottom: 14 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "space-between" }}>
-          <Badge label={status} tone={status === "Active" ? "ok" : "neutral"} />
-          <Button label={user.active === false ? "Restore account" : "Suspend account"} size="small" disabled={busy} onPress={() => toggle(user)} />
-        </View>
-        {wide && <Card title="Dealership access" description="A match in any category gives access. Group and province assignments follow changes in membership.">
-          <View style={{ gap: 12 }}>{(["group_ids", "provinces", "dealership_ids"] as const).map(k =>
-            <View key={k} style={{ gap: 4 }}>
-              <Text style={{ fontWeight: "600", color: c.text }}>{sections[k]} · {scope[k].length}</Text>
-              <Text style={{ color: c.textSecondary }} numberOfLines={2}>{scope[k].slice(0, 4).map(id => k === "provinces" ? id : labels[id] || "Unavailable").join(", ") || "None"}</Text>
-            </View>)}</View></Card>}
-        <Button label="Preview access" onPress={() => setSection("preview")} />
-        <Button label="Review and save" variant="primary" disabled={lock} loading={busy} onPress={() => void review(scope)} />
-        <Button label="Clear all assignments" variant="ghost" disabled={lock} onPress={() => void review(empty)} />
+      <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>
+        <Card flush>
+          <View style={[row, { padding: 18 }]}><Eye color={c.text} size={17} /><Text style={heading}>Access preview</Text></View>
+          {home && <View style={{ padding: 18, gap: 5 }}><Text style={heading}>{home.name}</Text>
+            <Text style={note}>Day-to-day access · {job(manager, cover)}</Text></View>}
+          {group && <><View style={[row, { padding: 16, backgroundColor: c.okBg }]}>
+            <Text style={{ ...heading, color: c.ok, fontSize: 32 }}>{suspended ? 0 : matches.length}</Text>
+            <View style={{ flex: 1 }}><Text style={{ ...heading, fontSize: 14 }}>Dealerships in reports</Text>
+              <Text style={note}>Read-only · {group.name}</Text></View>
+          </View>
+          {suspended ? <Text style={[note, { padding: 16 }]}>Suspended. Restoring this account will reinstate its reporting assignments.</Text> :
+            matches.map(s => <View key={s.id} style={[row, section]}>
+              <Check size={16} color={c.ok} />
+              <View style={{ flex: 1, gap: 4 }}><Text style={{ ...heading, fontSize: 14 }}>{s.name}</Text><Text style={note}>{s.via.join(" · ")}</Text></View>
+            </View>)}
+          <Text style={[note, section]}>Only {group.name} is included. Other groups and independent dealerships stay private.</Text></>}
+        </Card>
       </View>
     </View>}
     {confirm && <ActionDialog visible title={confirm.title} testPrefix="regional-confirm"
-      message={confirm.message} run={confirm.run} onClose={() => setConfirm(null)} />}
+      message={confirm.message} run={confirm.run} onClose={() => setConfirm(undefined)} />}
   </AdminPage>;
 }
