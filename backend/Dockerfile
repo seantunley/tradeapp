@@ -31,6 +31,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
 # Keep the application directory and all code root-owned and non-writable.
 # The mutable catalogue and its backups live in a dedicated data directory.
 COPY backend/ /app/backend/
+COPY mobile/assets/images/condition-interior.webp mobile/assets/images/condition-dashboard.webp /app/mobile/assets/images/
 COPY mobile/assets/images/body-panels.json mobile/assets/images/body-panels.webp /app/mobile/assets/images/
 COPY mobile/assets/images/logo-tradeapp.png mobile/assets/images/logo-tradeapp-on-light.png /app/mobile/assets/images/
 COPY mobile/assets/make-icons/ /app/mobile/assets/make-icons/

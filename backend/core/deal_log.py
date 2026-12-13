@@ -64,7 +64,8 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "reconditioning_items": ("Recon items", _NONE),
     "extras_fitted": ("Extras fitted", _NONE),
     "extras_other": ("Other extras", _NONE),  # typed by the dealer: summarised, never printed (#831 review)
-    "marked_panels": ("Body panels", _NONE),
+    "marked_panels": ("Vehicle condition", _NONE),
+    "panel_photo_ids": ("Inspection photos", _NONE),
     "reconditioning_total_zar": ("Recon total", _ZAR),
     "stock_number": ("Stock number", _NONE),  # typed by the dealer: summarised, never printed (#831 review)
     "list_until": ("In the live feed until", _DATE),

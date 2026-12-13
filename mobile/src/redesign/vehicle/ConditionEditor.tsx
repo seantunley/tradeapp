@@ -1,15 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, type MarkedPanel } from "@/src/features/submit/options";
+import { authGeneration } from "@/src/context/authGeneration";
+import { pickImage } from "@/src/features/submit/hooks/usePhotosAndRecon";
+import { uploadInBackground } from "@/src/utils/photoUploads";
+import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { Box, Pill, PillRow, Select } from "../submit/controls";
 import { OVERALL } from "../submit/model";
-import { PanelEditor } from "../submit/PanelMap";
+import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Field } from "../ui";
 import { useConditionEdit, type ConditionOwner, type ConditionPatch } from "./useConditionEdit";
@@ -37,7 +40,7 @@ function LoadState({ error }: { error: string }) {
     : <View style={s.loading}><TradeAppLoading size="small" /><Text style={s.note}>Loading details…</Text></View>;
 }
 
-type PanelPhotos = { photoIds?: string[]; photo?: (panel: string, name: string) => React.ReactNode };
+type PanelPhotos = { photoIds?: string[]; photo?: (panel: string, name: string, slots: string[]) => React.ReactNode };
 
 export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos & { owner: ConditionOwner; onClose: () => void }) {
   const editor = useConditionEdit(owner);
@@ -45,15 +48,48 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
   const desk = useDesk();
   const initial = editor.initial?.marked_panels ?? [];
   const marks = draft ?? initial;
-  const dirty = !!draft && (marks.length !== initial.length || marks.some((mark, i) => {
+  const navigation = useConditionNavigation(marks, initial[0]?.panel);
+  const [staged, setStaged] = useState<Record<string, string>>({});
+  const [picking, setPicking] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const saved = editor.initial?.panel_photo_ids ?? photoIds ?? [];
+  const additions = photosOfMarkedPanels(staged, marks);
+  const hasPhotos = Object.keys(additions).length > 0;
+  const pick = async (slot: string, source?: "gallery") => {
+    if (picking || editor.saving || editor.stale || editor.generation !== authGeneration()) return;
+    setPicking(true);
+    setPhotoError("");
+    try {
+      const uri = await pickImage(source);
+      if (uri && mounted.current && editor.generation === authGeneration()) {
+        setStaged(previous => ({ ...previous, [slot]: uri }));
+        // The background upload endpoint is dealer-only. Admin edits send the image with the PATCH.
+        if (!owner.admin) uploadInBackground(uri);
+      }
+    } catch {
+      if (mounted.current && editor.generation === authGeneration()) setPhotoError("Couldn’t open the camera or gallery. Try again.");
+    } finally {
+      if (mounted.current) setPicking(false);
+    }
+  };
+  const remove = (slot: string) => setStaged(previous => {
+    const next = { ...previous };
+    delete next[slot];
+    return next;
+  });
+  const dirty = hasPhotos || !!draft && (marks.length !== initial.length || marks.some((mark, i) => {
     const old = initial[i];
     return mark.panel !== old.panel || mark.microns !== old.microns || mark.recon_zar !== old.recon_zar
       || panelConditions(mark).join() !== panelConditions(old).join();
   }));
   const save = async () => {
-    if (await editor.save({ marked_panels: marks })) onClose();
+    if (await editor.save({ marked_panels: marks, ...(hasPhotos ? { panel_photos: additions } : {}) })) onClose();
   };
-  return <Sheet open onClose={() => !editor.saving && onClose()} title="Body panels" width={1040}
+  return <Sheet open onClose={() => !editor.saving && onClose()} title="Vehicle condition" width={1040}
+    headerControl={desk && editor.initial ? <View style={{ flex: 1.8, alignItems: "flex-start" }}>
+      <ViewSwitcher view={navigation.view} change={navigation.change} /></View> : null}
     titleDetail={editor.initial ? marks.length + " marked" : undefined} testID="edit-body-panels"
     actions={editor.initial ? <View style={[s.panelFooter, !desk && { flexDirection: "column" }]}>
       <View style={s.audit}>
@@ -63,13 +99,22 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
       <View style={s.panelButtons}>
         <Btn small={!desk} kind="graphite" label="Cancel" disabled={editor.saving} onPress={onClose} />
         <Btn small={!desk} kind="success" label={editor.saving ? "Saving…" : "Save changes"} icon="check"
-          disabled={!dirty || editor.saving || editor.stale} onPress={() => void save()} />
+          disabled={!dirty || editor.saving || editor.stale || picking} onPress={() => void save()} />
       </View>
     </View> : undefined}>
     {editor.initial ? <>
       {editor.error ? <Text accessibilityRole="alert" style={s.error}>{editor.error}</Text> : null}
       <View pointerEvents={editor.saving ? "none" : "auto"}>
-        <PanelEditor inSheet marks={marks} setMarks={setDraft} desk={desk} photoPanels={photoIds} attachment={photo} />
+        {photoError ? <Text accessibilityRole="alert" style={s.error}>{photoError}</Text> : null}
+        <PanelEditor inSheet navigation={navigation} marks={marks} setMarks={setDraft} desk={desk}
+          photoPanels={photographedParts([...saved, ...Object.keys(additions)])}
+          attachment={(panel, name) => {
+            const existing = photo?.(panel, name, saved);
+            return marks.some(mark => mark.panel === panel)
+              ? <PartPhotos panel={panel} name={name} saved={saved} existing={existing}
+                photos={additions} pick={pick} remove={remove} busy={picking} />
+              : existing;
+          }} />
       </View>
     </> : <LoadState error={editor.error} />}
   </Sheet>;
@@ -159,7 +204,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
       }} />
     </View>
     {linked.length ? <View style={s.line}>
-      <Text style={s.note}>Included automatically. Edit these costs in Body panels.</Text>
+      <Text style={s.note}>Included automatically. Edit these costs in Vehicle condition.</Text>
       {linked.map(line => <View key={line.body_panel} style={s.reconHeader}>
         <Text style={s.item}>{line.area}</Text>
         <Text style={s.item}>{reconRand(line.amount_zar ?? 0)}</Text>

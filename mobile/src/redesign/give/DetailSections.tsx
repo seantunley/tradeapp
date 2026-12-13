@@ -110,7 +110,7 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     ["Last service", sub?.last_service_date ? dayMonth(sub.last_service_date) : "—"],
     ["Warranty · plans", compact && plans.every(plan => plan === "—") ? "—" : plans.join(" · ")],
     ["Extras fitted", extrasText(sub) || "—"],
-    ["Body panels", panelsText(sub) || "—"],
+    ["Vehicle condition", panelsText(sub) || "—"],
   ];
   if (compact) {
     const summary = details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");

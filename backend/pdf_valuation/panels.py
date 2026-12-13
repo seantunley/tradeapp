@@ -21,10 +21,17 @@ _ASSETS = Path(__file__).resolve().parents[2] / "mobile" / "assets" / "images"
 
 
 @lru_cache(maxsize=1)
-def _art():
+def _layout():
+    return json.loads((_ASSETS / "body-panels.json").read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=3)
+def _art(view):
     """Decode once inside the PDF build worker. Cache only public artwork, never a car's findings."""
-    layout = json.loads((_ASSETS / "body-panels.json").read_text(encoding="utf-8"))
-    with Image.open(_ASSETS / "body-panels.webp") as source:
+    layout = _layout()
+    filename = "body-panels.webp" if view == "panels" else f"condition-{view}.webp"
+    with Image.open(_ASSETS / filename) as source:
+        source = source.convert("RGBA")
         source.thumbnail((680, 680), Image.Resampling.LANCZOS)
         matte = Image.new("RGB", source.size, "#151515")
         matte.paste(source, mask=source.getchannel("A"))
@@ -44,15 +51,16 @@ def _badge(canvas, x, y, number, color):
 
 
 class _PanelMap(Flowable):
-    def __init__(self, marks):
+    def __init__(self, marks, view, offset):
         super().__init__()
         self.marks = marks
+        self.view, self.offset = view, offset
         self.width = CONTENT_W_MM * mm
         self.height = max(226, len(marks) * 29 + 6)
 
     def draw(self):
         c = self.canv
-        layout, jpeg = _art()
+        layout, jpeg = _art(self.view)
         side = 208
         scale = side / layout["size"]
         bottom = (self.height - side) / 2
@@ -63,13 +71,14 @@ class _PanelMap(Flowable):
         c.setFont("Helvetica-Bold", 6.5)
         for label, x, y in (("FRONT", 112, bottom + side), ("REAR", 112, bottom - 4),
                             ("L", 7, bottom + side / 2), ("R", 217, bottom + side / 2)):
-            c.drawCentredString(x, y, label)
+            if self.view != "dashboard":
+                c.drawCentredString(x, y, label)
 
         # The app and PDF read the same paths. SVG measures y from the top.
         y = self.height - 14
-        for number, mark in enumerate(self.marks, 1):
+        for number, mark in enumerate(self.marks, self.offset + 1):
             key = mark["panel"]
-            shape = layout["panels"][key]
+            shape = layout[self.view][key]
             color = HexColor(layout["colors"][mark["state"] or "reading"])
             overlay = Drawing(side, side)
             overlay.translate(0, side)
@@ -101,4 +110,12 @@ def add_panels(ctx):
         logging.getLogger(__name__).warning("Omitting invalid stored panel map from Trust Report")
         return
     if marks:
-        ctx.story.append(KeepTogether([section("BODY PANELS", note=f"{len(marks)} marked"), _PanelMap(marks)]))
+        layout = _layout()
+        offset = 0
+        for view, title in (("panels", "BODY PANELS"), ("interior", "INTERIOR"), ("dashboard", "FRONT CABIN")):
+            group = [mark for mark in marks if mark["panel"] in layout[view]]
+            # Bound each indivisible block even when every part has a finding.
+            for start in range(0, len(group), 12):
+                rows = group[start:start + 12]
+                ctx.story.append(KeepTogether([section(title, note=f"{len(group)} marked"), _PanelMap(rows, view, offset)]))
+                offset += len(rows)
