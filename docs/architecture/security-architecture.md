@@ -178,6 +178,10 @@ The covering dealer projection restricts secondary conditions to known names, `b
 
 The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
 
+## Regional analytics read boundary
+
+The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the network analytics path. The [report query](../../backend/core/regional.py) derives its live dealership set from authenticated grants or administrator authority. It returns counts, conversion and turnaround statistics and up to 20 dealership summaries. Callers cannot provide arbitrary dealership IDs or receive vehicle records. The endpoint disables caching and performs no outcome updates.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -191,3 +195,4 @@ The [account settings screen](../../mobile/src/features/admin-dealers/AdminDeale
 | 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.4 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.5 | Regional analytics read boundary (#751). |
