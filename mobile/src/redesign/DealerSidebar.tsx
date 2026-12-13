@@ -91,18 +91,16 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
-        {links.map(item => {
-          // Home has prominent Get and Give actions. Keep the direct links on every other screen.
-          if (home && (item.key === "getCover" || item.key === "giveCover")) return null;
-          return <React.Fragment key={item.key}>
+        {links.map(item => (
+          <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
               active={active === item.key} testID={`web-nav-${item.key}`} />
             {canGive && item.key === "submissions" && (
               <SidebarLink href={{ pathname: "/", params: { view: "covers" } }} label="My Covers"
                 icon={ShieldCheck} active={coversActive} testID="web-nav-my-covers" />
             )}
-          </React.Fragment>;
-        })}
+          </React.Fragment>
+        ))}
         <View style={s.spacer} />
         <DadJoke />
         {showDialog ? (
