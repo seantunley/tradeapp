@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, View } from "react-native";
 import { sastLocaleString } from "@/src/utils/sast";
 import Plus from "lucide-react-native/icons/plus";
 import { useAuth } from "@/src/context/AuthContext";
@@ -106,7 +106,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
   if (admin && manage) return <LegacyManagement key={manage.id || "all"} name={manage.name} dealershipId={manage.id} archived={manage.archived} close={closeManagement} />;
   const chips = (items: { id: string; name: string }[], value: string, change: (v: string) => void) =>
-    <Tabs label={items[0]?.name || "Filter"} value={value} onChange={change} options={items.map(item => ({ value: item.id, label: item.name }))} />;
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}><Tabs label={items[0]?.name || "Filter"} value={value} onChange={change} options={items.map(item => ({ value: item.id, label: item.name }))} /></ScrollView>;
   const row = ({ item }: { item: Row }) => <View style={{ borderBottomWidth: 1, borderColor: c.border, paddingVertical: 14, gap: 8, alignItems: "flex-start" }}>
     {"dealership" in item ? <>
       <Text style={{ fontWeight: "600", color: c.text, fontSize: 16 }}>{item.dealership}</Text>
@@ -135,7 +135,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
     {admin && <Button label="Management tools" variant="primary" onPress={() => setManage({ archived: tab === "archived" || tab === "archivedUsers" })} />}
   </>} />
     {regional && <Badge label="Regional Manager · Read-only" tone="info" />}
-    <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { setRows([]); setTab(v as Tab); setQuery(""); setSearch(""); setGroup(""); setProvince(""); setStatus("all"); })}</View>
+    <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { if (v === tab) return; setRows([]); setTab(v as Tab); setQuery(""); setSearch(""); setGroup(""); setProvince(""); setStatus("all"); })}</View>
     <View style={{ gap: 6, marginBottom: 12 }}>
       <TextInput accessibilityLabel="Search dealer directory" placeholder={tab === "hierarchy" ? "Search groups" : tab === "applications" ? "Search applications" : "Search dealership name"} placeholderTextColor={c.textDisabled}
         value={query} onChangeText={setQuery} maxLength={120} style={{ borderWidth: 1, borderColor: c.border, color: c.text, padding: 12, borderRadius: 8 }} />
