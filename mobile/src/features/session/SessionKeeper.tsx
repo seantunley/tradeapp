@@ -189,6 +189,9 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     const stop = subscribeAuthGeneration(() => {
       if (ended.current) return;
       known.current = false;
+      // This tab's own new sign-in (confirming with a passkey starts one) is already a change of generation: forget the old
+      // one, so learning its id isn't taken for a second change, which would drop what the person is doing just now (#725).
+      family.current = null;
       reads.current = { tries: 0, next: 0 };
       void learn();
     });

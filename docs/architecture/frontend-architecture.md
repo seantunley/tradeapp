@@ -33,6 +33,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | Features | src/features/admin-*, auth, groups, home, operations, scan, submit, submissions, vehicle | Domain screens and hooks |
 | Dealer redesign | src/redesign | Desktop/mobile view components, design system, scoped data hooks |
 | Shared feedback | src/components/feedback | Toasts, dialogs, error boundary |
+| Save messages | src/components/feedback/toast.ts | A save says so once, after the server confirmed it (#725). A re-read that fails afterwards is a separate warning ("saved, but this may be out of date") whose retry only reads. An answer that arrives after a sign-out or a dealership switch says nothing |
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
@@ -299,3 +300,4 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-13 | 3.17 | Documented desktop Home spacing and the expanded Analytics fit check (#963). |
 | 2026-12-13 | 3.18 | Verified sorting across the five dealer vehicle tables and documented the header controls (#956). |
 | 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
+| 2026-12-13 | 3.20 | Added how a save reports its result (#725). Only that row was checked. |
