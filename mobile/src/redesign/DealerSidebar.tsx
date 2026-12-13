@@ -39,7 +39,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
       onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[s.link, active && s.selected]}>
-      <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+      <Icon size={22} color={active ? C.green : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
   );
@@ -155,7 +155,7 @@ function AccountMenu({ name, userName }: { name: string; userName?: string }) {
           {items.map(({ key, label, icon: Icon, to, onPress }) => (
             <Pressable key={key} role={key === "vinReports" ? "link" : "button"} accessibilityLabel={label} testID={`web-nav-${key}`} onPress={choose(onPress)}
               aria-current={path === to ? "page" : undefined} style={({ hovered }) => [s.link, path === to ? s.selected : hovered && s.hover]}>
-              <Icon size={19} color={key === "sign-out" ? C.red : C.paper} strokeWidth={1.6} aria-hidden />
+              <Icon size={22} color={key === "sign-out" ? C.red : C.paper} strokeWidth={1.6} aria-hidden />
               <Text style={[s.label, path === to && s.labelActive]}>{label}</Text>
             </Pressable>
           ))}
@@ -197,14 +197,14 @@ const s = StyleSheet.create({
   menu: { flex: 1, minHeight: 0 },
   items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 8, gap: 3 },
   brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 80, flexShrink: 0, textDecorationLine: "none" },
-  welcome: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 14, gap: 3 },
+  welcome: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 14, gap: 3 },
   greeting: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
-  welcomeName: { ...body(700), fontSize: 23, lineHeight: 28, color: C.white },
+  welcomeName: { ...body(700), fontSize: 22, lineHeight: 27, color: C.white },
   welcomeDealer: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
-  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 38, paddingHorizontal: 12, borderRadius: radius.nav, textDecorationLine: "none" },
+  link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 14, minHeight: 38, paddingHorizontal: 14, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },
   hover: { backgroundColor: C.slate },
-  label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
+  label: { ...body(400), color: C.paper, fontSize: 15, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
   spacer: { flexGrow: 1, minHeight: 6 },
   switcher: { paddingHorizontal: 6, marginBottom: 9, gap: 4 },
