@@ -323,6 +323,42 @@ describe("Home dashboard", () => {
     expect(mockApiFetch.mock.calls).toHaveLength(calls);
   });
 
+  it.each([
+    ["dashboard-mine", "dashboard-car-early"],
+    ["dashboard-hasCover", "dashboard-car-early"],
+    ["dashboard-month", "dashboard-period-0"],
+    ["analytics-waiting", "followup-sheet"],
+    ["View all activity today", "Close Today on TradeApp"],
+  ])("lets %s take over while the My Covers shortcut waits for history", async (button, expected) => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    mockView = "covers";
+    try {
+      const page = await render(<HomeRedesign />);
+      const requests = mockPending.splice(0);
+      const history = requests.find(p => p.path.includes("all=1"))!;
+      await act(async () => {
+        requests.filter(p => p !== history).forEach(p => p.resolve({
+          submissions: p.path.startsWith("/api/submissions/my") ? [car("early", 1)] : [],
+        }));
+      });
+      expect(screen.queryByTestId("dashboard-details")).toBeNull();
+      const calls = mockApiFetch.mock.calls.length;
+      const control = (key: string) => key.includes(" ") ? screen.getByLabelText(key) : screen.getByTestId(key);
+      await fireEvent.press(control(button));
+      expect(control(expected)).toBeTruthy();
+      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
+      await act(async () => { history.resolve({ submissions: [] }); });
+      expect(control(expected)).toBeTruthy();
+      mockView = undefined;
+      await page.rerender(<HomeRedesign />);
+      expect(control(expected)).toBeTruthy();
+      expect(screen.queryByText("Open history")).toBeNull();
+      expect(mockApiFetch.mock.calls).toHaveLength(calls);
+    } finally {
+      desk.mockRestore();
+    }
+  });
+
   it("discards the shortcut when the acting dealership changes", async () => {
     mockView = "covers";
     const page = await render(<HomeRedesign />);

@@ -110,8 +110,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const desk = useDesk();
   const { width: w, height } = useWindowDimensions();
   const now = useNow();
-  const [localFilter, open] = useState<Filter | null>(null);
-  const filter = coversView ? "covered" : localFilter;
+  const [localFilter, setLocalFilter] = useState<Filter | null>(null);
+  // A newer selection wins even before the router finishes clearing the shortcut.
+  const filter = localFilter ?? (coversView ? "covered" : null);
+  function clearShortcut() {
+    if (coversView) router.setParams({ view: undefined });
+  }
+  function open(next: Filter | null) {
+    clearShortcut();
+    setLocalFilter(next);
+  }
   const [lookup, showLookup] = useState(false);
   const [period, showPeriod] = useState(false);
   const [offset, select] = useState(0);
@@ -144,7 +152,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
   const total = count(breakdown.deals.length, dealsCut);
-  const buttons = { get, give, tu: () => showLookup(true) };
+  const buttons = { get, give, tu: () => { clearShortcut(); showLookup(true); } };
 
   const myValuations = () => router.push("/submissions" as never);
   const myCovers = () => open("covered");
@@ -208,7 +216,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     <Surface />
     <View style={[s.inline, { gap: 6, flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={[s.bold, { marginRight: "auto", fontSize: desk ? 17 : 19 }]}>Deals done</Text>
-      <Card id="dashboard-month" tone="dark" label={"Change deal month, " + monthName(month)} onPress={() => showPeriod(true)}
+      <Card id="dashboard-month" tone="dark" label={"Change deal month, " + monthName(month)} onPress={() => { clearShortcut(); showPeriod(true); }}
         style={{ ...s.button, paddingHorizontal: 9, minHeight: desk ? 31 : 42 }}>
         <Text style={s.label}>{offset ? monthName(month) : "This month"}</Text>
         <NavIcon name="down" size={16} color={C.white} />
@@ -310,8 +318,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </>}
     {!agent && <Text style={s.muted}>{NO_AGENT}</Text>}
     <HomeAnalytics key={h.scope} now={now} month={month} mine={cars.mine} ready={!!data}
-      cut={cut.mine} gap={gap} {...analytics} />
-    <PlatformActivity />
+      cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
+    <PlatformActivity onOpenDetails={clearShortcut} />
     {period && <Sheet open title="Deal month" onClose={() => showPeriod(false)}>
       {Array.from({ length: 6 }, (_, i) => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
         accessibilityState={{ selected: offset === i }} style={[s.segment, { minHeight: 46 }]} onPress={() => { select(i); showPeriod(false); }}>
@@ -323,10 +331,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <Lookup onClose={() => showLookup(false)} />
     </React.Suspense>}
     {data && filter && !(filter === "covered" && data.detailsPending) && <DashboardDetails key={filter} filter={filter}
-      onClose={() => {
-        open(null);
-        if (coversView) router.setParams({ view: undefined });
-      }}
+      onClose={() => open(null)}
       title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${monthName(month)}`}
       rows={selected?.rows ?? (metric ? cars[metric.key] : filter === "deals" ? breakdown.deals : group?.rows ?? [])}
       active={cars.active} standingCut={data.standingCut} partial={selected?.partial ?? (metric ? cut[metric.key] : !full)} />}

@@ -42,7 +42,8 @@ function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   </>;
 }
 
-export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle }: {
+export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails }: {
+  onOpenDetails?: () => void;
   now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
   expanded: boolean | null; toggle: () => void;
   snapshot: Summary | null; error: string | null; reload: () => void;
@@ -64,7 +65,7 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
       const ok = k === "revisions" ? !!full : ready;
       const n = rows[k].length;
       return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok}
-        onPress={() => show(k)} style={({ pressed, hovered }) =>
+        onPress={() => { onOpenDetails?.(); show(k); }} style={({ pressed, hovered }) =>
           [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
         <View style={[s.flex, { gap: 3 }]}>
           <Text style={s.label}>{labels[k]}</Text>

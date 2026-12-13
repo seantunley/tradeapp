@@ -42,7 +42,7 @@ function ActivityLight({ ready, failed }: { ready: boolean; failed: boolean }) {
   );
 }
 
-export function PlatformActivity() {
+export function PlatformActivity({ onOpenDetails }: { onOpenDetails?: () => void }) {
   const router = useRouter();
   const wide = useDesk();
   const reduce = useReduceMotion();
@@ -109,8 +109,12 @@ export function PlatformActivity() {
     fade.start();
     return () => fade.stop();
   }, [line, reduce, opacity]);
+  function showActivity() {
+    onOpenDetails?.();
+    setOpen(true);
+  }
   const visit = (e?: Entry) => {
-    if (!e?.submission_id) { setOpen(true); return; }
+    if (!e?.submission_id) { showActivity(); return; }
     setOpen(false);
     router.push(`/vehicle/${encodeURIComponent(e.submission_id)}` as never);
   };
@@ -121,7 +125,7 @@ export function PlatformActivity() {
         accessibilityLabel={paused ? "Resume activity rotation" : "Pause activity rotation"} onPress={() => setPaused(v => !v)}>
         <View style={styles.key}><Icon size={16} color={C.white} /></View>
       </Pressable>}
-      <Pressable {...focus} accessibilityRole="button" style={styles.button} accessibilityLabel="View all activity today" onPress={() => setOpen(true)}>
+      <Pressable {...focus} accessibilityRole="button" style={styles.button} accessibilityLabel="View all activity today" onPress={showActivity}>
         <View style={styles.key}><NavIcon name="chevron" size={16} color={C.white} /></View>
       </Pressable>
     </View>;
@@ -132,7 +136,7 @@ export function PlatformActivity() {
         <LinearGradient colors={["#26292F", "#191B20", "#121317"]} pointerEvents="none" style={StyleSheet.absoluteFill} />
         <View style={[styles.controls, wide && styles.divider]}>
           <Pressable {...focus} accessibilityRole="button" accessibilityLabel="Show today’s platform activity"
-            accessibilityState={{ expanded: open }} onPress={() => setOpen(true)}
+            accessibilityState={{ expanded: open }} onPress={showActivity}
             style={({ pressed }) => [styles.label, !wide && styles.grow, pressed && styles.pressed]}>
             {wide ? <Activity size={19} color={error ? C.amber : C.green} /> : <ActivityLight ready={!!today && !manual} failed={!!error} />}
             <Text style={styles.title}>{error ? "Activity paused" : manual || wide ? "Today on TradeApp" : "Live on TradeApp"}</Text>

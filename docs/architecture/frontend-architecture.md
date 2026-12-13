@@ -237,8 +237,9 @@ The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint
 giving with blue. Each action has a text label, icon and visible keyboard focus.
 My Covers opens the current month's covered vehicles with access to History. The sidebar
 uses `/?view=covers` and highlights My Covers while that route is active. Home checks
-cover-agent access and waits for the covered vehicles to load. Closing the list, changing
-dealer scope or losing access clears the shortcut. The link grants no permissions.
+cover-agent access and waits for the covered vehicles to load. A dealer can still open
+another list or dialog during that wait. Doing so clears the shortcut, as does closing
+the list, changing dealer scope or losing access. The link grants no permissions.
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
