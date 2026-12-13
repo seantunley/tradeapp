@@ -58,6 +58,11 @@ sequenceDiagram
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
 
+A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
+browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
+memory of its own tab and returns only when the same person signs in there again. It is never written to the device, so
+closing or reloading the tab loses it. A saved draft is on the server and is not affected.
+
 Release verification: install on Android and iOS, test first load and repeat load, offline shell and reconnect, no-store/API cache exclusion, expired sessions, logout/login as another user, worker update, push tap and offline release. Measure cold start separately from screen navigation and API latency; avoid relaxing security to hide a spinner.
 
 Sources: [worker](../../mobile/public/sw.js), [manifest](../../mobile/public/manifest.webmanifest), [registration](../../mobile/src/pwa/pwa.ts), [root layout](../../mobile/app/_layout.tsx), [auth context](../../mobile/src/context/AuthContext.tsx), [API](../../mobile/src/api.ts). Update for worker/cache, install, auth, notification or offline changes.
@@ -157,3 +162,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |

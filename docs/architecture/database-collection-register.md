@@ -35,6 +35,13 @@ The rule itself is in [database architecture](database-architecture.md).
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
+## Session families (#714)
+
+`session_families` holds one row per sign-in, written by [session_family.py](../../backend/core/session_family.py): whose it is, the
+current token's id and the one before it, how the person signed in, when the session ends and whether it was ended early.
+It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
+sign-in once they are a day past their end.
+
 ## Panel records (#948, in review)
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
