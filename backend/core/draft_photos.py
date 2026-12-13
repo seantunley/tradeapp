@@ -32,14 +32,15 @@ DRAFTS = "submission_drafts"
 DISC = ("license_disk_data", "license_disk_photo")
 # What a drafts list leaves out: the photos, the disc and the recon lines (which hold photos); no list screen shows them.
 LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "data.photos": 0, "data.recon_items": 0,
-                   **{f"data.{k}": 0 for k in DISC}}
+                   "data.panel_photos": 0, **{f"data.{k}": 0 for k in DISC}}
 
 
 def spots(data) -> list:
     """[(path, value)] of every place in a draft's data that can hold a photo, with a value long enough to be one."""
     if not isinstance(data, dict):
         return []
-    out = [(["photos", k], v) for k, v in data["photos"].items()] if isinstance(data.get("photos"), dict) else []
+    out = [([field, k], v) for field in ("photos", photo_store.PANEL_PHOTOS)
+           if isinstance(data.get(field), dict) for k, v in data[field].items()]
     out += [([k], data[k]) for k in DISC if k in data]
     for i, item in enumerate(data["recon_items"] if isinstance(data.get("recon_items"), list) else []):
         if isinstance(item, dict):

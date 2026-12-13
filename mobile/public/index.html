@@ -23,19 +23,58 @@
       body { overflow: hidden; margin: 0; background: #000; }
       #root { display: flex; height: 100%; flex: 1; }
       /* Shown until the app has loaded (React replaces #root's content): no blank page on a slow first visit. */
-      .boot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+      .boot { --floor: rgba(34,199,138,.22); --glare: rgba(255,255,255,.22); --accent: #22C78A;
+              flex: 1; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column;
+              align-items: center; justify-content: center; gap: 18px; padding: 16px;
               background: #000; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #A1A1AA; }
-      .boot img { width: 96px; height: 96px; border-radius: 22px; }
-      .boot .bar { width: 120px; height: 3px; border-radius: 3px; background: #27272A; overflow: hidden; }
-      .boot .bar::after { content: ""; display: block; width: 40%; height: 100%; background: #FAFAFA; border-radius: 3px;
-                          animation: boot 1.1s ease-in-out infinite; }
+      /* A restrained perspective swing, with a solid edge, reflection and a grounded shadow. */
+      .boot .stage { perspective: 560px; display: flex; flex-direction: column; align-items: center; gap: 15px; }
+      .boot .tile { position: relative; width: 104px; height: 104px; border-radius: 24px; overflow: hidden;
+                    background: #101412; box-shadow: 0 1px 0 #37413C, 0 3px 0 #202824, 0 5px 0 #141B17;
+                    animation: boot-turn 3.6s ease-in-out infinite; }
+      .boot .tile img { display: block; width: 100%; height: 100%; }
+      .boot .tile::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
+                           background: linear-gradient(105deg, transparent 38%, var(--glare) 50%, transparent 62%);
+                           animation: boot-glare 3.6s ease-in-out infinite; }
+      .boot .floor { width: 88px; height: 12px; border-radius: 50%;
+                     background: radial-gradient(ellipse, var(--floor), transparent 70%);
+                     animation: boot-floor 3.6s ease-in-out infinite; }
+      @keyframes boot-turn { 0%, 100% { transform: none; }
+                             25% { transform: translateY(-5px) rotateY(-22deg) rotateX(5deg); }
+                             50% { transform: translateY(-9px) rotateY(0deg) rotateX(-4deg); }
+                             75% { transform: translateY(-5px) rotateY(22deg) rotateX(5deg); } }
+      @keyframes boot-glare { 0%, 20% { transform: translateX(-130%); } 55%, 100% { transform: translateX(130%); } }
+      @keyframes boot-floor { 0%, 100% { transform: scale(1); opacity: .95; } 50% { transform: scale(.7); opacity: .45; } }
+      .boot .bar { width: 112px; height: 3px; border-radius: 3px; background: #27272A; overflow: hidden; }
+      .boot .bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); border-radius: 3px;
+                          animation: boot 1.5s ease-in-out infinite; }
       @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      /* Grid keeps the longest message in flow, even on narrow screens or at increased text size.
+         The first line is visible immediately and remains the fallback without CSS animation. */
+      .boot .lines { display: grid; width: 100%; max-width: 300px; text-align: center; overflow-wrap: anywhere; }
+      .boot .lines span { grid-area: 1 / 1; align-self: center; opacity: 0; animation: boot-line 13.2s ease-in-out infinite; }
+      .boot .lines span:first-child { opacity: 1; animation-delay: -.33s; }
+      .boot .lines span:nth-child(2) { animation-delay: 1.87s; }
+      .boot .lines span:nth-child(3) { animation-delay: 4.07s; }
+      .boot .lines span:nth-child(4) { animation-delay: 6.27s; }
+      .boot .lines span:nth-child(5) { animation-delay: 8.47s; }
+      .boot .lines span:nth-child(6) { animation-delay: 10.67s; }
+      @keyframes boot-line { 0% { opacity: 0; transform: translateY(3px); } 2.5%, 14.5% { opacity: 1; transform: none; }
+                             16.666%, 100% { opacity: 0; transform: translateY(-3px); } }
+      .boot .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @media (prefers-color-scheme: light) {
         body, .boot { background: #FFF; color: #52525B; }
+        .boot { --floor: rgba(0,0,0,.30); --glare: rgba(255,255,255,.35); --accent: #087A53; }
         .boot .bar { background: #E4E4E7; }
-        .boot .bar::after { background: #0A0A0A; }
       }
-      @media (prefers-reduced-motion: reduce) { .boot .bar::after { animation: none; width: 100%; } }
+      /* Static indeterminate indicator, flat logo and a single message. */
+      @media (prefers-reduced-motion: reduce) {
+        .boot .tile, .boot .tile::after, .boot .floor { animation: none; }
+        .boot .tile::after { display: none; }
+        .boot .bar::after { animation: none; transform: translateX(75%); }
+        .boot .lines span { animation: none; }
+        .boot .lines span:first-child { opacity: 1; }
+      }
     </style>
     <!-- Web polish. react-native-web renders every Pressable as role="button" (links, tabs and switches likewise) and
          strips the browser's focus outline; these rules give the web what a native web app has. -->
@@ -72,9 +111,17 @@
     <noscript>TradeAPP needs JavaScript. Turn it on in your browser's settings, then reload.</noscript>
     <div id="root">
       <div class="boot" role="status" aria-live="polite">
-        <img src="/icons/icon-192.png" alt="TradeAPP" />
+        <div class="stage" aria-hidden="true">
+          <div class="tile"><img src="/icons/icon-192.png" width="104" height="104" alt="" /></div>
+          <div class="floor"></div>
+        </div>
         <div class="bar" aria-hidden="true"></div>
-        <span>Loading TradeAPP…</span>
+        <span class="sr">Loading TradeAPP</span>
+        <div class="lines" aria-hidden="true">
+          <span>Loading TradeAPP…</span><span>Kicking the tyres…</span>
+          <span>Haggling with the numbers…</span><span>Polishing the bonnet…</span>
+          <span>Checking the spare wheel…</span><span>Warming up the showroom…</span>
+        </div>
       </div>
     </div>
   </body>

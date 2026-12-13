@@ -56,6 +56,16 @@ describe("Submit photo tiles", () => {
 });
 
 describe("Recon line photo buttons", () => {
+  it("shows a panel cost once without asking for a second price", async () => {
+    const vm = { ...line([]), markedPanels: [{ panel: "bonnet", state: "Dents", recon_zar: 2350 }],
+      reconItems: [], reconTotal: 2350 };
+    await render(<StepRecon vm={vm} narrow />);
+    expect(screen.getByTestId("recon-panel-bonnet")).toBeTruthy();
+    expect(screen.getByText("Bonnet")).toBeTruthy();
+    expect(screen.queryByTestId("recon-amount-0")).toBeNull();
+    expect(screen.getByText("+ Add other repair")).toBeTruthy();
+  });
+
   const line = (photos: string[], addReconPhoto = jest.fn()) =>
     ({ unseen: false, reconItems: [{ category: null, amount: "", area: "", photos }], reconTotal: 0, addReconPhoto,
       updateReconItem: jest.fn(), removeReconItem: jest.fn(), removeReconPhoto: jest.fn(), addReconItem: jest.fn() }) as any;

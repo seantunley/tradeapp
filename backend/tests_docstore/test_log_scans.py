@@ -823,6 +823,94 @@ def test_every_other_kind_of_finding_is_raised_by_what_it_looks_for(monkeypatch)
     assert kinds == expected | FOUND_IN_OTHER_TESTS
 
 
+def test_restarts_with_nothing_to_do_add_no_finding_and_real_changes_still_do(monkeypatch):
+    """#934: start-up's two clean-ups recorded maintenance at every restart, whether or not they changed anything."""
+    async def scenario(db, governance):
+        from core import audit_integrity
+        from routes import access_requests
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(access_requests, "db", db)
+        await db.users.insert_one({"id": "u1", "email": "u1@example.com", "sa_id_number": "x", "role": "dealer"})
+        await db.dealerships.insert_one({"id": "d1", "name": "D1"})
+        await scans.scan(db, NOW)
+        for _ in range(2):  # two restarts
+            await db.users.update_one({"id": "u1"}, {"$set": {"phone": uuid.uuid4().hex}})
+            assert await governance.scrub_history(db) == 0 and await access_requests.purge_expired() == 0
+        await scans.scan(db, NOW + timedelta(minutes=5))
+        quiet = await db.audit_findings.find({"rule": "trail_maintenance"}, {"_id": 0}).to_list(None)
+        events = await db.audit_events.count_documents({"event": "audit.maintenance"})
+        # An entry from before the redaction, and one past its retention, are still changed, recorded and found.
+        await db.audit_events.insert_one({"id": "old", "at": at(1), "collection": "users", "op": "update",
+                                          "changes": {"sa_id_number": [None, "8001015009087"]}})
+        scrubbed = await governance.scrub_history(db)
+        removed = await audit_integrity.remove_entries(db, {"id": "old"}, "retention: test")
+        await scans.scan(db, NOW + timedelta(minutes=10))
+        return quiet, events, scrubbed, removed, await titles(db, rule="trail_maintenance")
+
+    quiet, events, scrubbed, removed, after = run(monkeypatch, scenario)
+    assert quiet == [] and events == 0
+    assert (scrubbed, removed) == (1, 1) and after == ["trail_maintenance"] * 2
+
+
+def test_a_missing_seal_key_is_one_finding_and_any_other_gap_is_its_own(monkeypatch):
+    async def scenario(db, governance):
+        from core import audit_integrity
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.trail_integrity,))
+
+        async def check(hours: int, *problems):
+            now = NOW + timedelta(hours=hours)
+            monkeypatch.setitem(audit_integrity.STATE, "last_verify", {
+                "status": "incomplete", "ok": False, "at": now.isoformat(), "checked": 1, "problems": list(problems)})
+            return len((await scans.scan(db, now))["new"])
+        return [await check(0, audit_integrity.UNSIGNED), await check(2, audit_integrity.UNSIGNED),
+                await check(26, audit_integrity.UNSIGNED),
+                await check(28, "3 entries are overdue for a seal", audit_integrity.UNSIGNED),
+                await check(30, "3 entries are overdue for a seal")]
+
+    assert run(monkeypatch, scenario) == [1, 0, 0, 1, 1]
+
+
+def test_notices_that_fail_the_same_way_are_one_finding_a_day(monkeypatch):
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.undelivered_notices,))
+
+        async def fail(key: str, hours: int, channel: str = "email", error: str = "sender said no"):
+            await db.notify_outbox.insert_one({"id": key, "channel": channel, "status": "dead", "dead_at": at(0), "last_error": error})
+            return len((await scans.scan(db, NOW + timedelta(hours=hours)))["new"])
+        new = [await fail("a", 0), await fail("b", 2), await fail("c", 3, error="mailbox full"), await fail("d", 4, channel="sms"),
+               await fail("e", 24)]
+        return new, await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+
+    new, findings = run(monkeypatch, scenario)
+    assert new == [1, 0, 1, 1, 1]  # the same reason again the same day: added to the first; the next day: its own
+    assert [f["count"] for f in findings] == [2, 1, 1, 1] and findings[0]["evidence"]["keys"] == ["a", "b"]
+
+
+def test_a_days_undelivered_notices_are_all_counted_on_one_finding(monkeypatch):
+    """#936 review: 4 failures and then 3 more showed as 3, and the first 4 were already marked seen."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.undelivered_notices,))
+
+        async def fail(hours: int, *keys: str):
+            for k in keys:
+                await db.notify_outbox.insert_one({"id": k, "channel": "email", "status": "dead", "dead_at": at(0), "last_error": "no"})
+            await scans.scan(db, NOW + timedelta(hours=hours))
+            return [(f["evidence"]["count"], f["evidence"]["keys"], f["count"], f["detail"]) for f in
+                    await db.audit_findings.find({}, {"_id": 0}).sort("first_seen", 1).to_list(None)]
+        return (await fail(0, "a", "b", "c", "d"), await fail(1, "e", "f", "g"), await fail(2),
+                await fail(3, *(f"n{i}" for i in range(30))), await fail(24, "z"))
+
+    first, second, idle, many, tomorrow = run(monkeypatch, scenario)
+    assert [f[:3] for f in first] == [(4, list("abcd"), 1)]
+    assert [f[:3] for f in second] == [(7, list("abcdefg"), 2)] and "gave up on 7 notice(s) today" in second[0][3]
+    assert idle == second                                                     # nothing new: nothing changes
+    assert many[0][0] == 37 and many[0][1] == [f"n{i}" for i in range(10, 30)]  # the total is whole, the ids a sample
+    assert tomorrow[0] == many[0] and [f[:3] for f in tomorrow[1:]] == [(1, ["z"], 1)]
+
+
 def test_a_trail_never_verified_since_start_is_a_finding_once_the_server_has_been_up_a_while(monkeypatch):
     async def scenario(db, governance):
         scans = setup(monkeypatch, db)  # last_verify is None

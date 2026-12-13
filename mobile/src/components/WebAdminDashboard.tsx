@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { View, Text, ScrollView, Image, TextInput, Modal, Pressable, Animated } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
@@ -13,6 +14,7 @@ import AdminCatalogueScreen from "@/src/components/AdminCatalogueScreen";
 import AdminAiScreen from "@/src/features/admin-ai/AdminAiScreen";
 import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
 import AdminRatingScreen from "@/src/features/admin-rating/AdminRatingScreen";
+import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen";
 import VinHistoryCompareModal from "@/src/components/VinHistoryCompareModal";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
@@ -104,6 +106,10 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         <View style={{ flex: 1 }}>
           <AdminUsersScreen />
         </View>
+      ) : view === "billing" ? (
+        <View style={{ flex: 1 }}>
+          <AdminBillingScreen />
+        </View>
       ) : (
       <View style={styles.body}>
         {/* Left: list */}
@@ -111,7 +117,11 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
 
         {/* Right: the open submission */}
         <View style={styles.rightPane}>
-          {!selected ? (
+          {screen.selectionLoading ? (
+            <TradeAppLoading size="large" accessibilityLabel="Loading vehicle" style={{ flex: 1 }} />
+          ) : !selected && screen.selectedId ? (
+            <EmptyState icon={Car} title="Vehicle unavailable" detail="Choose another vehicle or reopen this one to try again." />
+          ) : !selected ? (
             <EmptyState icon={Car} title="Select a submission" detail="Pick one from the list to see the car, its reports and the price panel." />
           ) : (
             <SubmissionDetail screen={screen} />

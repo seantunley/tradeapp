@@ -249,7 +249,12 @@ def run_as_dealer_a(monkeypatch, scenario):
 # owner's private data, and may place or decline a cover on it. The submitter's name and dealership, and the paid
 # vehicle data, stay visible to cover agents (client decisions, 1 December 2026).
 AGENT_MAY = {("GET", "/api/submissions/{sub_id}"), ("GET", "/api/submissions/{sub_id}/covers"),
+             # The separately rendered, agent-redacted PDF uses the same coverable-car access check.
+             ("GET", "/api/cover/submissions/{sub_id}/trust-report.pdf"),
+             ("PUT", "/api/cover/views/{sub_id}"),
              ("GET", "/api/cover/submissions/{sub_id}"), ("POST", "/api/cover/submissions/{sub_id}/decline"),
+             # only {history_arriving}, under the same coverable-car check as the detail above (#839)
+             ("GET", "/api/cover/submissions/{sub_id}/history-arriving"),
              ("DELETE", "/api/cover/submissions/{sub_id}/decline"), ("POST", "/api/submissions/{sub_id}/covers"),
              # the owner's vehicle reports, viewable to price the cover (client decision, 1 December 2026)
              ("GET", "/api/submissions/{sub_id}/reports"), ("GET", "/api/submissions/{sub_id}/reports/{report_type}.pdf"),
@@ -327,6 +332,53 @@ def test_ticker_is_anonymous_across_dealerships(monkeypatch):
     assert others and all(e["first_name"] == "A dealer" and not e["dealership_name"] for e in others)
     assert MARK not in json.dumps(entries) and SUB_B not in json.dumps(entries)
 
+
+
+def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
+    from routes import submissions
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2030, 1, 2, 0, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    path = "/api/dealer/recent-submissions-ticker?today=true"
+    start = "2030-01-01T22:00:00+00:00"
+    yesterday = "2030-01-01T21:59:59+00:00"
+
+    async def scenario(api, tokens, db):
+        assert (await api.get(path)).status_code == 401
+        # FastAPI reads each route's types on the first request: the fake clock waits until after it (#955)
+        monkeypatch.setattr(submissions, "datetime", Clock)
+        car = {"dealership_id": "DB", "year": 2022, "make_name": "Ford", "model_name": "Ranger",
+               "dealer_first_name": MARK, "company_name": MARK, "seeking_cover": True}
+        await db.submissions.insert_many([
+            {**car, "id": "private-foreign", "created_at": start},
+            {**car, "id": "old", "created_at": yesterday},
+            {**car, "id": "future", "created_at": "2030-01-02T22:00:00+00:00"},
+            {**car, "id": "removed", "created_at": start, "retracted": True},
+            {**car, "id": "legacy", "dealership_id": "DA", "submitted_at": start, "company_name": "Fourbuy",
+             "dealer_first_name": "Dave"},
+        ])
+        for key, stamp in [("fresh", "2030-01-01T22:23:00+00:00"), ("old", yesterday)]:
+            await db.public_submissions.insert_one({"id": key, "created_at": stamp,
+                                                    "vehicle": {"year": 2020, "make": "Kia", "model": "Rio"}})
+            await db.cover_offers.insert_one({"id": key, "submission_id": key, "agent_user_id": "ub",
+                                              "created_at": stamp, "price_zar": 345678})
+        response = await api.get(path, headers=auth(tokens["a"]))
+        response.raise_for_status()
+        return response.json()
+
+    feed = run_as_dealer_a(monkeypatch, scenario)
+    assert feed["day"] == "2030-01-02" and feed["covers_today"] == 1
+    assert len(feed["entries"]) == 3
+    assert feed["change_version"] and feed["server_time"]
+    assert feed["entries"][0]["action"] == "evaluation"
+    assert feed["entries"][0]["created_at"] == start
+    assert all("derivative" not in e for e in feed["entries"])
+    assert {e["first_name"] for e in feed["entries"]} == {"Dave", "Someone", "A dealer"}
+    assert [e["submission_id"] for e in feed["entries"] if "submission_id" in e] == ["legacy"]
+    assert all(private not in json.dumps(feed) for private in [MARK, "private-foreign", "345678"])
 
 
 def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):

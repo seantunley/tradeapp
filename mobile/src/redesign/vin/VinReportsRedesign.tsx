@@ -5,15 +5,16 @@
  * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear } from "../format";
 import { NavIcon } from "../NavIcon";
-import { Columns, Main, Page, PageHead, Rail } from "../Page";
+import { Page, PageControls, PageHead } from "../Page";
+import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
-import { C, radius, railWidth, useDesk } from "../tokens";
+import { C, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
@@ -33,7 +34,7 @@ const failText = (o: Order) => (o.status === "failed" && o.error ? withoutSource
 /** A ready report's button: as in the prototype (`viewreport`), it opens the report sheet, which has the PDF. */
 function Pdf({ o, v }: { o: Order; v: VinReports }) {
   if (o.status !== "completed") return null;
-  return <Btn small label="Download PDF" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`Download PDF: ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
+  return <Btn small label="View report" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`View ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
 }
 
 const GONE = "This report isn't available.";
@@ -93,9 +94,9 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   };
   const btn = desk ? { minWidth: 140 } : null;
   const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
-  const get = ready ? <Btn key="pdf" kind="primary" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
+  const get = ready ? <Btn key="pdf" kind="info" icon="download" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
   return (
-    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet"
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" accent={C.sky} icon="vinReports"
       actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
       <View style={{ gap: 12 }}>
         {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
@@ -132,22 +133,20 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
 
 /** `.dtab` columns: Car and VIN, Report (ordered on), Status, Download PDF. */
 const columns = (v: VinReports): Col<Order>[] => [
-  // `.th.dthumb`: an order keeps the make and VIN, not the car's photo, so the slate the prototype shows for a VIN without one.
-  { key: "photo", label: "", width: 72, render: () => <View style={[s.th, { height: 48, borderRadius: 8 }]} /> },
-  { key: "car", label: "Car and VIN", flex: 1.3, render: (o) => (
+  { key: "car", label: "Car and VIN", flex: 1.3, sortValue: o => `${o.make ?? ""} ${o.vin}`, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 18, marginBottom: 2, color: C.white }]}>{o.make || "Vehicle"}</Text>
       <Text style={sand}>{o.vin}</Text>
     </View>
   ) },
-  { key: "report", label: "Report", flex: 1.1, render: (o) => (
+  { key: "report", label: "Report", flex: 1.1, sortValue: reportOf, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text style={[TYPE.textSm, { color: C.white }]}>{reportOf(o)}</Text>
       {o.ordered_at ? <Text style={sand}>{`Ordered ${dayMonthYear(o.ordered_at)}`}</Text> : null}
       {failText(o) ? <Text style={[TYPE.textSm, { color: C.red }]}>{failText(o)}</Text> : null}
     </View>
   ) },
-  { key: "status", label: "Status", width: 96, render: (o) => <Tag {...statusOf(o)} /> },
+  { key: "status", label: "Status", width: 96, sortValue: o => statusOf(o).label, render: (o) => <Tag {...statusOf(o)} /> },
   { key: "pdf", label: "", width: 130, align: "right", render: (o) => <Pdf o={o} v={v} /> },
 ];
 
@@ -166,9 +165,9 @@ function Card({ o, v, last }: { o: Order; v: VinReports; last: boolean }) {
   );
 }
 
-function Reports({ v, q, desk }: { v: VinReports; q: string; desk: boolean }) {
-  const shown = matching(v.orders, q);
-  const none = q.trim() ? "No reports match. Try a make or part of the VIN." : "No reports yet. Order your first one with New VIN report.";
+function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boolean; status?: string }) {
+  const shown = matching(v.orders, q).filter(order => !status || order.status === status);
+  const none = q.trim() || status ? "No reports match. Try a make or part of the VIN." : "No reports yet. Order your first one with New VIN report.";
   return (
     <>
       {v.refreshError ? (
@@ -184,7 +183,7 @@ function Reports({ v, q, desk }: { v: VinReports; q: string; desk: boolean }) {
           <Btn small label="Retry" onPress={v.reload} testID="vin-list-retry" />
         </Empty>
       ) : desk ? (
-        <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} testID="vin-table" style={s.hug}
+        <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} onOpen={o => v.open(o.id)} testID="vin-table" style={s.hug}
           empty={v.loading ? null : <Empty text={none} />} />
       ) : (
         <View>
@@ -199,6 +198,12 @@ function Reports({ v, q, desk }: { v: VinReports; q: string; desk: boolean }) {
 /** The make list: a select drawn as `.input` with its chevron on the web; the wheel sheet on iOS and Android. */
 function MakeSelect({ v, bad }: { v: VinReports; bad: boolean }) {
   const desk = useDesk();
+  if (v.makesError) return <View style={s.inline}>
+    <Text role="alert" style={[sand, { flexShrink: 1 }]}>Couldn’t load vehicle makes.</Text>
+    <Btn small label="Retry" onPress={v.retryMakes} testID="vin-makes-retry" />
+  </View>;
+  if (v.makesLoading) return <Text role="status" style={sand}>Loading vehicle makes…</Text>;
+  if (!v.makes.length) return <Text style={sand}>No vehicle makes are available.</Text>;
   if (Platform.OS !== "web") return <Select title="Make" value={v.make || null} options={v.makes} onChange={v.setMake} placeholder="Choose a make" testID="vin-make" />;
   return (
     <View style={{ justifyContent: "center" }}>
@@ -208,7 +213,7 @@ function MakeSelect({ v, bad }: { v: VinReports; bad: boolean }) {
           value: v.make, "data-testid": "vin-make", "aria-label": "Make", "aria-invalid": bad || undefined,
           onChange: (e: { target: { value: string } }) => e.target.value && v.setMake(e.target.value),
           style: {
-            height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${bad ? C.red : C.mist}`, backgroundColor: C.ink,
+            height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${bad ? C.red : C.fog}`, backgroundColor: C.ink,
             color: C.white, fontFamily: TYPE.textMd.fontFamily, fontSize: 16, padding: "0 40px 0 14px", width: "100%", minWidth: 0,
             appearance: "none", WebkitAppearance: "none", colorScheme: "dark", cursor: "pointer",
           },
@@ -284,30 +289,49 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
 }
 
 /** Keyed by user and acting dealership: a change starts afresh (form, pending order, the old list). */
-export function VinReportsRedesign() {
-  return <Screen key={useScopeKey()} />;
+export function VinReportsRedesign({ orderPage = false }: { orderPage?: boolean } = {}) {
+  return <Screen key={useScopeKey()} orderPage={orderPage} />;
 }
 
-function Screen() {
+const filters = [["", "All reports"], ["completed", "Ready"], ["pending", "Pending"], ["failed", "Failed"]] as const;
+function Screen({ orderPage }: { orderPage: boolean }) {
   const v = useVinReports();
   const desk = useDesk();
-  const { width } = useWindowDimensions();
   const [q, setQ] = useState("");
-  const search = (
-    <Field value={q} onChangeText={setQ} placeholder="Search car, VIN or report" accessibilityLabel="Search car, VIN or report"
-      autoCorrect={false} testID="vin-search" style={desk ? { maxWidth: 420 } : null} />
-  );
+  const [status, setStatus] = useState("");
+  const [ordering, setOrdering] = useState(orderPage && !v.openId);
+  const searchLabel = "Search car, VIN or report";
   if (desk) {
+    const report = v.reports.find(item => item.id === v.pick);
+    const header = <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
+      right={ordering ? <Btn small label="Back to VIN reports" onPress={() => setOrdering(false)} disabled={v.busy} />
+        : <Btn small kind="primary" label="Order report" onPress={() => setOrdering(true)} />} />;
     return (
-      <Page fit>
-        <Columns style={{ gap: 40 }}>
-          <Main>
-            <PageHead title="VIN reports" sub={SUB} />
-            {search}
-            <Reports v={v} q={q} desk />
-          </Main>
-          <Rail width={width >= 1200 ? 400 : railWidth(width)}><Form v={v} desk /></Rail>
-        </Columns>
+      <Page fit={!ordering} testID="vin-desktop">
+        {ordering ? (
+          <>
+          {header}
+          <View style={s.orderLayout}>
+            <View style={s.orderForm}><Form v={v} desk /></View>
+            <Panel title="Order summary" style={s.orderSummary}>
+              <Rows>
+                <Row label="VIN" value={v.vin || "—"} />
+                <Row label="Make" value={v.make || "—"} />
+                <Row label="Report" value={report?.label || "—"} />
+              </Rows>
+            </Panel>
+          </View>
+          </>
+        ) : (
+          <>
+            <PageControls>
+              {header}
+              <ListToolbar search={<ListSearch value={q} onChangeText={setQ} placeholder={searchLabel} testID="vin-search" />}
+                filters={<Chips>{filters.map(([value, label]) => <Chip key={value} label={label} on={status === value} onPress={() => setStatus(value)} />)}</Chips>} />
+            </PageControls>
+            <Reports v={v} q={q} desk status={status} />
+          </>
+        )}
         <ReportSheet id={v.openId} v={v} />
       </Page>
     );
@@ -315,7 +339,7 @@ function Screen() {
   return (
     <Page>
       <PageHead title="VIN reports" sub={SUB} />
-      {search}
+      <Field value={q} onChangeText={setQ} placeholder={searchLabel} accessibilityLabel={searchLabel} autoCorrect={false} testID="vin-search" />
       <Reports v={v} q={q} desk={false} />
       <Form v={v} desk={false} />
       <ReportSheet id={v.openId} v={v} />
@@ -324,6 +348,9 @@ function Screen() {
 }
 
 const s = StyleSheet.create({
+  orderLayout: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 14 },
+  orderForm: { flex: 1, minWidth: 350 },
+  orderSummary: { flexBasis: 285, flexGrow: 0 },
   card: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 16 },
   line: { borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { width: 72, backgroundColor: C.slate },

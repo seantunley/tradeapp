@@ -1,0 +1,127 @@
+# Background processing and asynchronous work
+
+> **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
+
+**Living reference — v3.0 | 2026-12-09**  
+**Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
+
+## Execution and durability
+
+```mermaid
+flowchart TD
+  A[Business change] --> D[(Committed data)]
+  D --> O[Durable notification outbox]
+  O --> J[Job execution]
+  J --> P[Provider]
+  P -->|Success| S[Delivery recorded]
+  P -->|Failure| R[Retry or visible failure]
+  R --> J
+  J --> L[Job health and logs]
+```
+
+The repo has shared job_loop, notify_outbox, ops_outbox and ops_jobs modules, plus log scans and weekly summaries. The existing audit document records that repeating jobs run through job_loop and report passes. Distinguish durable queued work from in-memory retries; an attempted notification is not delivery. Verify each job's lock/claim, retry, dedupe, concurrency and crash semantics before adding replicas.
+
+For each job record trigger, owner, input/output, persistence, idempotency key, retry cap and backoff, failure escalation, recovery command and cost. Proposed verification: process restart between claim and completion, duplicate worker, provider timeout and exhaustion, poison item and queue backlog. Sources: [job loop](../../backend/core/job_loop.py), [outbox](../../backend/core/notify_outbox.py), [ops outbox](../../backend/core/ops_outbox.py), [audit](audit-and-logging.md). Live worker count and queue state not verified.
+
+
+## 2. Durable notification queue protocol
+[notify_outbox](../../backend/core/notify_outbox.py) record: _id=id=event key, channel, to, payload, status, attempts, next_at, lease_token, lease_until, created_at. enqueue uses savepoint and unique key; duplicate is no-op; after_commit nudges worker. Caller must enqueue inside the business transaction for atomicity; kick is only best-effort.
+```mermaid
+stateDiagram-v2
+ [*] --> pending: enqueue
+ pending --> pending: lease claim
+ pending --> sent: provider success and fenced mark
+ pending --> pending: retry with backoff
+ pending --> failed: permanent refusal
+ pending --> dead: retry limit
+```
+Batch 20, lease 120 s, send timeout 30 s, max 10 attempts, normal sweep 15 s. Backoff starts 30 s, doubles to 1 h. Deferred feature pause does not count as failure. Delivery at least once, not exactly once; provider may accept then process dies before mark. Retry may narrow push recipient payload. No recipients/unconfigured provider can count as done, not proof delivery. Dead row retained and support emailed once; no dedicated admin dead-row list at baseline.
+
+## 3. Scheduling and operations queue
+job_loop.run_tracked records attempt/success/error/next run; logs failure and continues. shared schedule in economy mode wakes every 6 h, activity schedule follows writes within 60 s, always retains interval; next_wait may calculate deadline; event can wake. Source core/economy.py, core/job_loop.py, core/ops_jobs.py. Operations alerts use separate SQL outbox with claim token, batch 10, deadline 15 s, max 12 attempts; replay is explicit and idempotency namespace stable. It is independent from business notifications only if OPS_DATABASE_URL configured.
+
+| Work family | Source | Failure/recovery |
+| --- | --- | --- |
+| Notification delivery | core/notify_outbox.py | Retry/dead state, reconcile provider outcome |
+| Audit/log scans | governance, core/log_scans.py, audit_integrity.py | Track backlog, seal and findings; preserve evidence |
+| Cover expiry / weekly summary | core/deals.py, weekly_summary.py | Idempotent state and notices; verify time boundaries |
+| Catalogue/startup migration | core/startup.py | Version marker, readiness, no silent destructive reseed |
+| Media/PDF cleanup | photo_store.py, stored_documents.py | Sweep locks, retained references, trash |
+| Supplier retry | routes/cartrust.py | Delivery lease and fenced status |
+| Operations alerts | core/ops_outbox.py | Due SQL index, claim/replay, independent store |
+
+Variables APP_ECONOMY_MODE, SUPPORT_EMAIL, provider credentials, OPS_DATABASE_URL, OPS_ALERT_WEBHOOK_URL/TOKEN, retention settings in register. For each added job document exact trigger/interval, claim scope, durable vs process-local state, dedupe, retries, next run, failure visibility and shutdown behavior. Test crash after claim, after provider success before mark, concurrent workers, exhausted retry and restart. One replica currently; don't infer all jobs are replica-safe.
+
+
+## 4. Durable notification outbox: physical record and worker state machine
+
+Source [notify_outbox.py](../../backend/core/notify_outbox.py), [job_loop.py](../../backend/core/job_loop.py), [economy.py](../../backend/core/economy.py). The collection notify_outbox is in the observed application schema. Do not confuse durable notification delivery with transient asyncio tasks.
+
+| Field | Purpose |
+| --- | --- |
+| _id / id | Same caller-supplied event key; physical uniqueness on _id |
+| channel | Registered sender name (push/email plus registered business senders) |
+| to / payload | Delivery target and content; potentially sensitive, do not dump |
+| status | pending, sent, failed, dead |
+| attempts | Counted at claim; deferrals give attempt back |
+| next_at | UTC ISO scheduled due time |
+| lease_token / lease_until | Compare-and-set ownership and expiration |
+| created_at | UTC creation time |
+| sent_at / failed_at / dead_at | Terminal transition timestamp |
+| last_error | Failure/defer diagnostic, truncated for exceptions; protect private content |
+
+```mermaid
+stateDiagram-v2
+ [*] --> pending: Same business transaction
+ pending --> leased: Due and lease CAS
+ leased --> sent: Sender true
+ leased --> pending: Retry or timeout plus backoff
+ leased --> pending: Defer and refund attempt
+ leased --> failed: Permanent refusal
+ leased --> dead: Attempts exhausted
+ leased --> pending: Lease expires after crash
+ sent --> [*]
+ failed --> [*]
+ dead --> [*]
+```
+
+Enqueue inserts within a nested docstore transaction/savepoint. Duplicate event key -> false, caller transaction survives. after_commit(_nudge) wakes worker only on commit. kick() adds an opportunistic drain; periodic sweep is durable fallback. A pass reads pending due rows with missing/expired lease, sorts next_at, max batch 20. Each claim compares old token and pending status and assigns fresh token/120s lease, increments attempts. Sender called outside transaction, wait_for 30s. Final write guarded by lease token. Attempts up to 10; backoff 30 × 2^(attempt-1) capped at 3600s. Failed marks permanently refused; dead sends support one direct best-effort notice, logs if support notification itself fails; no dead-notice admin list in inspected implementation. Defer defaults 3600s, gives back attempt; retry may narrow push payload to only failed devices. No target/no device may count as done, so sent is not necessarily human receipt. A provider accepted message followed by crash or timeout can duplicate delivery. Do not market exactly-once. Crash during repeated claims can consume attempts; inspect stuck rows and reconcile before manual replay.
+
+### Ops alert outbox (separate SQL schema)
+
+[ops_outbox.py](../../backend/core/ops_outbox.py) operates on ops.alert_events, not notify_outbox. Lifecycle event created with incident transition; dispatch picks earliest outstanding event per incident and orders across incidents by severity/id. SELECT FOR UPDATE SKIP LOCKED claim, token, next_attempt lease 60s and attempts increment; dead-letter expired attempts >=12. Max batch 10, HTTP client timeout 3s, no redirects, 15s whole dispatch deadline, 2s pool acquisition. Send Authorization Bearer and Idempotency-Key with ID built from ops.meta namespace, event row ID and created_at microseconds. Payload: id, event, incident, service, severity, message, instance, sequence, occurred_at, replayed. 2xx means receiver accepted; downstream idempotency still required. Successful and failed updates token-fenced, untried batch members release claim and refund count. Backoff same 30s exponential cap 3600s. Replay dead rows oldest first resets attempts, marks replayed_at; receiver must apply increasing sequence not blindly overwrite current state with replay. health returns pending/dead counts and oldest age in seconds. No native ops schema ordinary tables observed in inspected main Neon database; actual ops database configuration remains unverified.
+
+### Repeating job scheduler
+
+job_loop.run_tracked records start/finish via ops_jobs, attributes writes to named system actor, catches normal exceptions and logs, then continues; cancellation terminates via finally. Each job declares shared/activity/always scheduling, optional next_wait and wake event. In economy mode shared wake boundaries 00:00, 06:00, 12:00, 18:00 UTC with early window 60s; routine daily jobs still daily (interval rounds to shared boundary), activity jobs wake following writes with settle min(60s, ordinary interval), always jobs retain own schedule. A custom deadline wins; its failure is recorded as job failure rather than healthy. Outbox next_wait looks at earliest pending row, max(EVERY_S=15s,due), capped by shared wake. Idle economy mode reduces unnecessary DB wake; actual APP_ECONOMY_MODE withheld. Economy pool min0, idle 60s, connection budget 10s, diagnostic budget default cold 15s; does not change APP_ENV/security.
+
+### Restart and failure validation
+
+| Failure injection (isolated DB/mock provider) | Required result |
+| --- | --- |
+| Business transaction rollback | Neither mutation nor outbox survives |
+| Same event enqueued twice | One row, caller transaction not poisoned |
+| Worker crashes before send | Expired lease eligible for new claim |
+| Worker dies after accepted send | Possible duplicate; stable ID when receiver supports it |
+| Provider timeout/permanent refusal | Backoff or terminal failed, not false delivery |
+| Deferral because module disabled | No attempt consumed |
+| Concurrent workers | Only current lease token marks state |
+| Dead ops event replay | Receiver respects stable id/sequence and replay marker |
+| Next deadline lookup fails | Job visibly failing and retries ordinary interval |
+| Economy idle and new work | Work wake correctly; no unnecessary periodic DB reads |
+| Shutdown with pending jobs | Persistent work survives; transient work identified separately |
+
+Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.py); do not assume each in-memory job is durable or multi-instance leader-elected. Add a job's trigger, persistence, lock, retry, failure visibility, replay and recovery evidence to this reference in the same PR.
+
+## Dedicated module contracts
+
+[AI job and claim lifecycle](ai-processing-architecture.md); [Rewards outbox and ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
+| 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
+| 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |

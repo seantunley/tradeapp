@@ -6,10 +6,11 @@ import hashlib
 import json as _json
 import re
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from core.config import logger
+from core.util import parse_iso
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_summary
 
 
@@ -150,6 +151,24 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
         fields["ownership_status"] = status
     return fields
+
+
+# Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
+HISTORY_WAIT = timedelta(minutes=90)
+HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
+                       "90 minutes of ordering.")
+
+
+def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None) -> bool:
+    """The ownership report is still arriving (#838): ordered, or delivered without owner details, less than
+    HISTORY_WAIT ago. The report arrives in parts, the owners often last. A failed report, one with owners and one
+    ordered longer ago are final: the reports open with what has arrived."""
+    if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
+        return False
+    at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
+    if at is not None and at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at is not None and (now or datetime.now(timezone.utc)) - at < HISTORY_WAIT
 
 
 def needs_ownership(report: dict) -> bool:

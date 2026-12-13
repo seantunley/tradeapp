@@ -31,6 +31,7 @@ export function GiveRedesign() {
   const [place, setPlace] = useState<GiveCar | null>(null);
   // Cars given or declined since the detail opened: Previous / Next skip them before the reload drops them.
   const [done, setDone] = useState<string[]>([]);
+  const [draftAmounts, setDraftAmounts] = useState<Record<string, number | null | undefined>>({});
   // Each opening of the detail is a session; its loads and writes are ignored once another starts.
   const [opened, setOpened] = useState(0);
   // Another user or acting dealership: the open car belongs to the old one, so the detail closes.
@@ -41,12 +42,14 @@ export function GiveRedesign() {
     setSel(null);
     setPlace(null);
     setDone([]);
+    setDraftAmounts({});
     setOpened((n) => n + 1);
   }
   // Another list: the car open in the table belonged to the last one.
-  const [seenTab, setSeenTab] = useState(g.tab);
-  if (seenTab !== g.tab) {
-    setSeenTab(g.tab);
+  const view = wide && g.savedOnly ? "saved" : g.tab;
+  const [seenTab, setSeenTab] = useState(view);
+  if (seenTab !== view) {
+    setSeenTab(view);
     setSel(null);
   }
   const queue = useMemo(() => g.res.filter((c) => !done.includes(c.id)), [g.res, done]);
@@ -84,6 +87,7 @@ export function GiveRedesign() {
    */
   const processedRow = (id: string, message: string, from: string) => {
     if (`${from}:${id}` !== shownRow.current) return;
+    setDraftAmounts(amounts => ({ ...amounts, [id]: undefined }));
     g.flash(message);
     const next = after(id);
     setDone((d) => [...d, id]);
@@ -97,7 +101,8 @@ export function GiveRedesign() {
     <>
       {wide ? (
         <GiveDesktop g={g} flash={g.flashText} onFlashX={g.unflash} onPing={setPing} openId={selCar?.id ?? null} onSelect={select}
-          renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.tab} session={session} onProcessed={processedRow} saved={g.savedCars} />} />
+          renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.savedOnly ? (c.declined_at ? "declined" : c.my_cover ? "given" : "waiting") : g.tab} session={session} onProcessed={processedRow} saved={g.savedCars}
+            draft={{ amount: draftAmounts[c.id], edit: change => setDraftAmounts(amounts => ({ ...amounts, [c.id]: change(amounts[c.id]) })) }} />} />
       ) : (
         <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />
       )}

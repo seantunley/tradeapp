@@ -56,29 +56,41 @@ class DealerPhotoUpload(BaseModel):
 
 # ============ Admin dealership management ============
 @router.get("/admin/dealerships")
-async def admin_list_dealerships(dealership_id: Optional[str] = None, current: dict = Depends(require_admin)):
+async def admin_list_dealerships(dealership_id: Optional[str] = None, brief: bool = False,
+                                  current: dict = Depends(require_admin)):
     """List every dealership with its user and submission counts."""
     query = {"id": dealership_id} if dealership_id else {}
-    dships = await db.dealerships.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
-    tallies = await _submission_tallies("dealership_id", {"dealership_id": dealership_id} if dealership_id else None)
-    user_counts: dict = {}
-    async for u in db.users.find({"role": "dealer", **({"dealership_id": dealership_id} if dealership_id else {})}, {"_id": 0, "dealership_id": 1}):
-        user_counts[u.get("dealership_id")] = user_counts.get(u.get("dealership_id"), 0) + 1
+    fields = {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1}
+    if not brief:
+        fields.update({k: 1 for k in ("address_lines", "province", "accounts_contact", "company_reg_no",
+                                      "vat_no", "created_at", "bank_account_no_last4", "archived_at")})
+    dships = await db.dealerships.find(query, fields).sort("created_at", -1).limit(500).to_list(None)
+    if brief:
+        return {"dealerships": dships}
+    ids = [d["id"] for d in dships]
+    tallies = await _submission_tallies("dealership_id", ids)
+    user_counts = await _counts(db.users, "dealership_id", ids, dealers=True)
     for d in dships:
-        t = tallies.get(d["id"], {})
         d["user_count"] = user_counts.get(d["id"], 0)
-        d["submission_count"] = t.get("submissions", 0)
+        d["submission_count"] = tallies.get(d["id"], 0)
         field_crypto.present(d, "bank_account_no")  # SEC-03: masked, never the sealed value
     return {"dealerships": dships}
 
 
-async def _submission_tallies(key: str, query: Optional[dict] = None) -> dict:
-    """Submission counts per dealership or dealer in ONE read of one field, instead of a query per row (DEAL-9)."""
-    out: dict = {}
-    async for s in db.submissions.find(query or {}, {"_id": 0, key: 1}):
-        t = out.setdefault(s.get(key), {"submissions": 0})
-        t["submissions"] += 1
-    return out
+async def _counts(collection, key: str, ids: list[str], *, dealers: bool = False) -> dict:
+    if not ids:
+        return {}
+    if key not in ("dealer_id", "dealership_id"):
+        raise ValueError("Unknown grouping key")
+    role = "AND doc->>'role' = 'dealer'" if dealers else ""
+    sql = f"""SELECT (doc->>'{key}') COLLATE "C" AS id, count(*) AS n FROM {collection._tbl}
+              WHERE (doc->>'{key}') COLLATE "C" = ANY($1::text[]) {role} GROUP BY 1"""
+    async with docstore._acquire(await collection._conn_pool()) as conn:
+        return {r["id"]: r["n"] for r in await conn.fetch(sql, ids)}
+
+
+async def _submission_tallies(key, ids):
+    return await _counts(db.submissions, key, ids)
 
 
 @router.post("/admin/dealerships")
@@ -101,7 +113,9 @@ async def admin_create_dealership(
     doc = {
         "id": dealership_id,
         "name": name,
-        "address": (payload.address or "").strip(),
+        "address": payload.address_lines.joined() if payload.address_lines else (payload.address or "").strip(),
+        **({"address_lines": payload.address_lines.cleaned()} if payload.address_lines else {}),
+        **({"province": payload.province} if payload.province else {}),
         "company_reg_no": (payload.company_reg_no or None),
         "vat_no": (payload.vat_no or None),
         "active": bool(payload.active),
@@ -157,6 +171,10 @@ async def admin_update_dealership(
     updates = {k: v for k, v in payload.dict(exclude_none=True).items()}
     if not updates:
         raise HTTPException(400, "No fields to update")
+    if payload.address_lines is not None:  # the lines, and the one-line address every reader uses (#834)
+        updates["address_lines"], updates["address"] = payload.address_lines.cleaned(), payload.address_lines.joined()
+    # An older caller's one-line address replaces the lines too: lines kept beside it would be stale (#837 review).
+    stale_lines = {"address_lines": ""} if payload.address is not None and payload.address_lines is None else {}
     # Fold accounts_contact_* fields into a nested `accounts_contact`
     # subdocument so downstream consumers (billing PDFs, list rows,
     # dealer-profile screen) can read the block with a single lookup.
@@ -172,7 +190,7 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
-    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03
+    unset = {**field_crypto.take(updates, "bank_account_no", last4=True), **stale_lines}  # SEC-03
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
@@ -214,11 +232,13 @@ async def admin_add_user_to_dealership(
         raise HTTPException(409, "Email already registered")
     await validate_new_password(payload.password)
 
-    # SA ID — 13 digits + valid date of birth + Luhn checksum.
-    ok, msg = validate_sa_id(payload.sa_id_number)
-    if not ok:
-        raise HTTPException(400, msg)
-    sa_id_clean = "".join(ch for ch in payload.sa_id_number if ch.isdigit())
+    # SA ID: optional (#834); when given, 13 digits + valid date of birth + Luhn checksum.
+    sa_id_clean = ""
+    if (payload.sa_id_number or "").strip():
+        ok, msg = validate_sa_id(payload.sa_id_number)
+        if not ok:
+            raise HTTPException(400, msg)
+        sa_id_clean = "".join(ch for ch in payload.sa_id_number if ch.isdigit())
 
     # Referred-by lookup — if the admin keyed a code from another dealer's
     # share link, look up the referrer so we can persist the link. We only
@@ -251,7 +271,7 @@ async def admin_add_user_to_dealership(
         "active": payload.active,
         "archived_at": None,
         "dealer_info": payload.dealer_info.dict(),
-        "sa_id_number_enc": field_crypto.seal(sa_id_clean, "sa_id_number"),  # SEC-03: never stored plain
+        "sa_id_number_enc": field_crypto.seal(sa_id_clean, "sa_id_number") if sa_id_clean else None,  # SEC-03: never stored plain
         "referral_code": referral_code,
         "referred_by_user_id": referred_by_user_id,
         "referred_by_code": referred_by_code_clean,
@@ -291,20 +311,25 @@ async def admin_list_dealers(
         query["archived_at"] = None
     dealers = await db.users.find(
         query,
-        {"_id": 0, "password_hash": 0},
-    ).sort("created_at", -1).to_list(2000)
-    tallies = await _submission_tallies("dealer_id", {"dealership_id": dealership_id} if dealership_id else None)
+        {"_id": 0, "id": 1, "email": 1, "active": 1, "created_at": 1, "archived_at": 1,
+         "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1, "dealer_info.job_title": 1,
+         "company_info.company_name": 1, "company_info.company_address": 1, "dealer_group_id": 1, "dealership_id": 1,
+         "is_manager": 1, "is_pricing_agent": 1, "is_cover_agent": 1, "referred_by_user_id": 1},
+    ).sort("created_at", -1).limit(2000).to_list(None)
+    if not dealers:
+        return {"dealers": []}
+    # Removal depends on the user's entire history, including other dealerships.
+    tallies = await _submission_tallies("dealer_id", [d["id"] for d in dealers])
     for d in dealers:
-        t = tallies.get(d["id"], {})
         d["active"] = d.get("active", True)
         d["archived_at"] = d.get("archived_at")
-        d["submission_count"] = t.get("submissions", 0)
+        d["submission_count"] = tallies.get(d["id"], 0)
     # Enrich with the dealership doc (name + active) so the frontend can group
     # rows without needing a second call.
     ds_ids = list({d.get("dealership_id") for d in dealers if d.get("dealership_id")})
     ds_map: dict = {}
     if ds_ids:
-        ds_docs = await db.dealerships.find({"id": {"$in": ds_ids}}, {"_id": 0}).to_list(len(ds_ids))
+        ds_docs = await db.dealerships.find({"id": {"$in": ds_ids}}, {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1}).to_list(None)
         ds_map = {ds["id"]: ds for ds in ds_docs}
     for d in dealers:
         ds = ds_map.get(d.get("dealership_id") or "")
@@ -328,6 +353,10 @@ async def admin_list_dealers(
             {"id": {"$in": rb_ids}},
             {"_id": 0, "id": 1, "dealer_info": 1, "dealership_id": 1, "referral_code": 1},
         ).to_list(len(rb_ids))
+        other_ids = {u.get("dealership_id") for u in rb_docs} - ds_map.keys() - {None, ""}
+        if other_ids:
+            async for other in db.dealerships.find({"id": {"$in": list(other_ids)}}, {"_id": 0, "id": 1, "name": 1}):
+                ds_map[other["id"]] = other
         for u in rb_docs:
             info = u.get("dealer_info") or {}
             first = (info.get("first_name") or "").strip()
@@ -336,9 +365,6 @@ async def admin_list_dealers(
             rb_dship_name = None
             if u.get("dealership_id") and u["dealership_id"] in ds_map:
                 rb_dship_name = ds_map[u["dealership_id"]].get("name")
-            elif u.get("dealership_id"):
-                dsx = await db.dealerships.find_one({"id": u["dealership_id"]}, {"_id": 0, "name": 1})
-                rb_dship_name = (dsx or {}).get("name")
             rb_map[u["id"]] = {
                 "name": name,
                 "dealership": rb_dship_name,
@@ -353,24 +379,18 @@ async def admin_list_dealers(
     from core.config import rewards_enabled
     if not rewards_enabled():
         return {"dealers": dealers}
-    balances: dict[str, int] = {}
-    lifetime_earned: dict[str, int] = {}
-    async for e in db.reward_ledger.find(
-        {"user_id": {"$in": [d["id"] for d in dealers]}} if dealership_id else {}, {"_id": 0, "user_id": 1, "delta": 1, "type": 1}
-    ):
-        uid = e.get("user_id")
-        if not uid:
-            continue
-        delta = int(e.get("delta") or 0)
-        balances[uid] = balances.get(uid, 0) + delta
-        # All-time earned counts positive earn/adjust events (bonus grants also
-        # add to lifetime; admin debits do NOT reduce it — lifetime is history).
-        if delta > 0 and e.get("type") in ("earn", "adjust"):
-            lifetime_earned[uid] = lifetime_earned.get(uid, 0) + delta
+    ledger = db.reward_ledger
+    sql = f"""
+        SELECT (doc->>'user_id') COLLATE "C" AS uid, sum((doc->>'delta')::bigint) AS balance,
+            sum(greatest((doc->>'delta')::bigint, 0)) FILTER (WHERE doc->>'type' IN ('earn','adjust')) AS earned
+        FROM {ledger._tbl} WHERE (doc->>'user_id') COLLATE "C" = ANY($1::text[]) GROUP BY 1
+    """
+    async with docstore._acquire(await ledger._conn_pool()) as conn:
+        rewards = {r["uid"]: r for r in await conn.fetch(sql, [d["id"] for d in dealers])}
     for d in dealers:
-        d["reward_balance"] = max(0, balances.get(d["id"], 0))
-        d["reward_lifetime_earned"] = lifetime_earned.get(d["id"], 0)
-
+        totals = rewards.get(d["id"], {})
+        d["reward_balance"] = max(0, int(totals.get("balance") or 0))
+        d["reward_lifetime_earned"] = int(totals.get("earned") or 0)
     return {"dealers": dealers}
 
 

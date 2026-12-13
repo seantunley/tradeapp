@@ -1,0 +1,22 @@
+name: Documentation visibility audit
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visibility:
+    # Only trusted main; no provider credentials, exports, issue writes or PR execution.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Report unavailable observations until private collectors are authorized
+        run: python scripts/documentation/check_drift.py --previous docs/provider-snapshots/reviewed.json --output "$RUNNER_TEMP/drift.json"
+      - name: Safe visibility summary
+        if: always()
+        run: echo 'Live provider collectors are not configured. See docs/documentation-runbook.md; a failed visibility audit is not evidence of deleted resources.' >> "$GITHUB_STEP_SUMMARY"

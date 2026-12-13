@@ -21,7 +21,7 @@ import { FontGate, useWide } from "./parts";
 export const POINTS: [string, string, number][] = [
   ["Trade with confidence.", "A TransUnion trade value, then covers from verified dealers. You see every number and who gave it; they never see each other's.", require("@/assets/images/stock/ranger.jpg")],
   ["Verified dealers", "Every dealership is checked before it can trade.", require("@/assets/images/stock/x3.jpg")],
-  ["TransUnion valuation", "Every car is valued at its TransUnion trade value when you submit it.", require("@/assets/images/stock/polo.jpg")],
+  ["TransUnion reference figures", "See available TransUnion trade and retail figures alongside the covers dealers place.", require("@/assets/images/stock/polo.jpg")],
   ["Private covers", "Dealers bid without seeing each other. You see them all.", require("@/assets/images/stock/merc.jpg")],
   ["Know the vehicle", "VIN-linked accident, ownership and recall checks.", require("@/assets/images/stock/swift.jpg")],
 ];

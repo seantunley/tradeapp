@@ -1,9 +1,11 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { View, Text, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import type { DealersVM } from "@/src/features/dealers/useDealers";
+import { ADDRESS_LINES, PROVINCES } from "@/src/features/dealers/addressLines";
 
 /** Form for creating a new dealership. */
 export function CreateDealershipModal({ view }: { view: DealersVM }) {
@@ -45,9 +47,39 @@ export function CreateDealershipModal({ view }: { view: DealersVM }) {
                 Create a new dealership record. You&apos;ll be prompted to add its first
                 user immediately after.
               </Text>
+              {[["Dealership Name", "name", "e.g. Hatfield Ford Bryanston"], ...ADDRESS_LINES.map(([key, label, hint]) => [label, key, hint])].map(([label, key, placeholder]) => (
+                <View key={key} style={styles.modalField}>
+                  <Text style={styles.modalLabel}>{label}</Text>
+                  <TextInput
+                    style={styles.modalInput}
+                    value={(newDealershipForm as any)[key]}
+                    onChangeText={(v) => setNewDealershipForm((f) => ({ ...f, [key]: v }))}
+                    autoCapitalize={key === "postal_code" ? "none" : "words"}
+                    keyboardType={key === "postal_code" ? "number-pad" : "default"}
+                    placeholder={placeholder}
+                    placeholderTextColor={colors.textDisabled}
+                    testID={`new-dealership-${key}`}
+                    returnKeyType="next"
+                  />
+                </View>
+              ))}
+              <View style={styles.modalField}>
+                <Text style={styles.modalLabel}>Province</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }} accessibilityRole="radiogroup">
+                  {PROVINCES.map((p) => {
+                    const on = newDealershipForm.province === p;
+                    return (
+                      <TouchableOpacity key={p} testID={`new-dealership-province-${p}`} accessibilityRole="radio" accessibilityState={{ checked: on }}
+                        onPress={() => setNewDealershipForm((f) => ({ ...f, province: on ? "" : p }))}
+                        style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 999, borderWidth: 1,
+                          borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}>
+                        <Text style={{ fontSize: 12, fontWeight: "700", color: on ? colors.onPrimary : colors.textSecondary }}>{p}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
               {[
-                ["Dealership Name", "name", "e.g. Hatfield Ford Bryanston"],
-                ["Address (optional)", "address", "e.g. 123 Main Rd, Bryanston"],
                 ["Company Reg No (optional)", "company_reg_no", "e.g. 2020/123456/07"],
                 ["VAT No (optional)", "vat_no", "e.g. 4520123456"],
                 // Accounts contact — the person who will receive monthly
@@ -64,7 +96,7 @@ export function CreateDealershipModal({ view }: { view: DealersVM }) {
                     value={(newDealershipForm as any)[key]}
                     onChangeText={(v) => setNewDealershipForm((f) => ({ ...f, [key]: v }))}
                     autoCapitalize={
-                      key === "name" || key === "address" || key === "accounts_contact_name"
+                      key === "accounts_contact_name"
                         ? "words"
                         : key === "accounts_contact_email"
                           ? "none"
@@ -100,7 +132,7 @@ export function CreateDealershipModal({ view }: { view: DealersVM }) {
                   disabled={newDealershipSubmitting}
                 >
                   {newDealershipSubmitting ? (
-                    <ActivityIndicator color={colors.onPrimary} />
+                    <TradeAppLoading color={colors.onPrimary} />
                   ) : (
                     <Text style={styles.modalBtnPrimaryText}>Create &amp; Add User</Text>
                   )}

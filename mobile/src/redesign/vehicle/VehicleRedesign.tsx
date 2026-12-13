@@ -2,12 +2,22 @@
 import React from "react";
 
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
+import { useVehicleSupport } from "../dealerDialogContext";
 import { useDesk } from "../tokens";
+import { OwnerTrustReport } from "./OwnerTrustReport";
+import { OwnershipHistorySheet } from "./Sheets";
 import { useVehicleScreen } from "./useVehicleScreen";
 import { VehicleDesktop } from "./VehicleDesktop";
 import { VehicleMobile } from "./VehicleMobile";
 
-export function VehicleRedesign({ view }: { view: VehicleDetailView }) {
-  const screen = useVehicleScreen(view);
-  return useDesk() ? <VehicleDesktop s={screen} /> : <VehicleMobile s={screen} />;
+export function VehicleRedesign({ view, backToDesk }: { view: VehicleDetailView; backToDesk?: () => void }) {
+  const desk = useDesk();
+  const screen = useVehicleScreen(view, desk);
+  useVehicleSupport(screen.reference, "Valuation details");
+  return <>
+    {desk ? <VehicleDesktop s={screen} backToDesk={backToDesk} /> : <VehicleMobile s={screen} backToDesk={backToDesk} />}
+    {screen.ownershipOpen ? <OwnershipHistorySheet report={view.cartrust} car={screen.title} vin={screen.sub?.vin}
+      onClose={screen.closeOwnership} /> : null}
+    {screen.trustReportOpen && screen.sub?.id ? <OwnerTrustReport key={screen.sub.id} screen={screen} /> : null}
+  </>;
 }
