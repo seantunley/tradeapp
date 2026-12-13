@@ -8,7 +8,7 @@ import { useTokens } from "../tokens";
 import { Btn } from "../ui";
 import type { Give } from "./useGiveCover";
 
-export function ListStatus({ g }: { g: Give }) {
+export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: boolean }) {
   const t = useTokens();
   const line = (text: string, testID: string, color = t.muted) => <Text testID={testID} style={[body(400), s.l13, { color }]}>{text}</Text>;
   return (
@@ -27,7 +27,7 @@ export function ListStatus({ g }: { g: Give }) {
           <Btn label="Remove" kind="link" size={13} onPress={g.forgetUnavailable} testID="give-saved-forget" />
         </View>
       ) : null}
-      {manualMonitoring() && !g.error ? (
+      {!headerRefresh && manualMonitoring() && !g.error ? (
         <View style={s.row}>
           {line("Automatic refresh is off (economy mode).", "give-economy")}
           <Btn label="Refresh now" kind="link" size={13} onPress={g.reload} testID="give-refresh" />

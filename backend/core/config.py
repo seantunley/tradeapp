@@ -166,7 +166,7 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 
 # ============ Helpers ============
 # How many days after a submission is CREATED before it archives (moves
-# to read-only history + PDF gets a red "SUBMISSION EXPIRED" banner).
+# to read-only history + PDF gets a red "VALUATION EXPIRED" banner).
 # The clock runs from `created_at` (raw submission date) not `priced_at`,
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
@@ -188,6 +188,10 @@ def rewards_enabled() -> bool:
     `features`); points and redemptions already recorded are left as they are. Read on every call, so the setting
     takes effect without a code change."""
     return os.environ.get("REWARDS_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
+def trading_desk_enabled() -> bool:
+    return os.environ.get("TRADING_DESK_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
 

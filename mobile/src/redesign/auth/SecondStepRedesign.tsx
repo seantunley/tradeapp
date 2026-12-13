@@ -3,8 +3,9 @@
  * useSecondStep does the work), drawn with the sign-in form's fields, buttons and links. The code field's visible
  * label and its accessible name are both "Authenticator or recovery code".
  */
-import React from "react";
-import { ActivityIndicator, Linking, Platform, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Linking, Platform, Text, View } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import * as Clipboard from "expo-clipboard";
 import { SvgXml } from "react-native-svg";
 
@@ -52,6 +53,7 @@ function SetupBlock({ setup }: { setup: TotpSetup }) {
 
 export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondStep; phone?: boolean; onCancel: () => void; onDone: () => void }) {
   const { code: value, changeCode, busy, error, setup, session, submit, savedCodes, cancel } = useSecondStep(step, onDone, onCancel);
+  const [copyResult, setCopyResult] = useState<"copied" | "failed" | null>(null);
 
   if (session) {
     const codes: string[] = session.recovery_codes;
@@ -63,11 +65,16 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
           {codes.map((c) => <Text key={c} style={code} selectable>{c}</Text>)}
         </View>
         <View style={{ alignItems: "flex-start" }}>
-          <TextLink label="Copy all" onPress={() => Clipboard.setStringAsync(codes.join("\n"))} />
+          <TextLink label="Copy all" onPress={async () => {
+            setCopyResult(null);
+            try { setCopyResult(await Clipboard.setStringAsync(codes.join("\n")) ? "copied" : "failed"); }
+            catch { setCopyResult("failed"); }
+          }} />
+          {copyResult ? <Text role="status" style={sub}>{copyResult === "copied" ? "Codes copied" : "Select and copy the codes manually."}</Text> : null}
         </View>
         {error ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]} testID="mfa-error">{error}</Text> : null}
         <Btn kind="primary" block onPress={savedCodes} disabled={busy} testID="recovery-codes-done"
-          accessibilityLabel="I've saved them" label={busy ? <ActivityIndicator color={C.void} /> : "I've saved them"} />
+          accessibilityLabel="I've saved them" label={busy ? <TradeAppLoading color={C.void} /> : "I've saved them"} />
       </View>
     );
   }
@@ -77,7 +84,7 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
       {step.method === "enrol" ? (
         <>
           <Text style={text}>Your account needs a second sign-in step. Set up an authenticator app to continue.</Text>
-          {setup ? <SetupBlock setup={setup} /> : !error ? <ActivityIndicator color={C.white} style={{ alignSelf: "flex-start" }} /> : null}
+          {setup ? <SetupBlock setup={setup} /> : !error ? <TradeAppLoading color={C.white} style={{ alignSelf: "flex-start" }} /> : null}
           <Text style={sub}>Then enter the 6-digit code it shows.</Text>
         </>
       ) : (
@@ -91,7 +98,7 @@ export function SecondStepRedesign({ step, onCancel, onDone }: { step: SecondSte
       </Labelled>
       {error ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]} testID="mfa-error">{error}</Text> : null}
       <Btn kind="primary" block onPress={submit} disabled={busy} testID="mfa-submit"
-        accessibilityLabel="Verify" label={busy ? <ActivityIndicator color={C.void} /> : "Verify"} />
+        accessibilityLabel="Verify" label={busy ? <TradeAppLoading color={C.void} /> : "Verify"} />
       <View style={{ alignItems: "flex-start" }}>
         <TextLink label="Back to sign in" onPress={cancel} testID="mfa-back" />
       </View>

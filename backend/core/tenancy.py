@@ -26,7 +26,6 @@ def live(d: Optional[dict]) -> bool:
 
 REGIONAL_ROLE = "regional_manager"
 REGIONAL_SCOPE_LIMIT = 10000
-REGIONAL_DEALERSHIP_FIELDS = {"_id": 0, "id": 1, "active": 1, "archived_at": 1, "deleted_at": 1}
 
 
 def is_regional(user: dict) -> bool:
@@ -36,36 +35,15 @@ def is_regional(user: dict) -> bool:
 async def regional_scope(user: dict) -> frozenset[str]:
     """Resolve current assignments, without caching across requests or trusting an acting header."""
     from core.db import db
-    from models.registration import PROVINCES
-    group_ids = user.get("managed_group_ids") or []
-    direct = set(user.get("managed_dealership_ids") or [])
-    provinces = [p for p in (user.get("managed_provinces") or []) if p in PROVINCES]
-    if group_ids:
-        async for g in db.dealer_groups.find({"id": {"$in": group_ids}}, {"_id": 0, "dealership_ids": 1, "deleted_at": 1, "archived_at": 1}):
-            if not g.get("deleted_at") and not g.get("archived_at"):
-                direct.update(g.get("dealership_ids") or [])
-    clauses = []
-    if direct:
-        clauses.append({"id": {"$in": sorted(direct)}})
-    if provinces:
-        clauses.append({"province": {"$in": provinces}})
-    if not clauses:
-        return frozenset()
-    ids = set()
-    async for d in db.dealerships.find({"$or": clauses}, REGIONAL_DEALERSHIP_FIELDS):
-        if live(d):
-            ids.add(d["id"])
-            if len(ids) > REGIONAL_SCOPE_LIMIT:
-                raise HTTPException(503, "Regional scope exceeds the current service limit. Contact TradeAPP.")
-    return frozenset(ids)
+    from core.regional import network_ids
+    return await network_ids(db, user)
 
 
 async def attach_regional(user: dict, acting: Optional[str], writing: bool) -> None:
-    ids = await regional_scope(user)
-    if acting not in (None, "", "all") and acting not in ids:
+    # Resolve membership only for business reads or an explicit acting header.
+    if acting not in (None, "", "all") and acting not in await dealership_scope(user):
         raise HTTPException(403, "That dealership is outside your assigned scope.")
-    user.update(dealership_ids=sorted(ids), view_all=True, _writing=writing, _regional_attached=True)
-    # A retained historical home dealership never grants authority.
+    user.update(view_all=True, _writing=writing)
     user.pop("dealership_id", None)
     user.pop("home_dealership_id", None)
 
@@ -80,6 +58,7 @@ def capabilities(user: dict) -> dict:
 
 # Explicitly allow only reviewed regional business reads and own-account security operations.
 REGIONAL_REQUESTS = frozenset({
+    ("POST", "/api/auth/regional-sign-out"),
     ("GET", "/api/auth/me"), ("GET", "/api/auth/mfa"), ("GET", "/api/auth/passkeys"),
     ("POST", "/api/auth/step-up"), ("POST", "/api/auth/change-password"),
     ("POST", "/api/auth/mfa/totp/setup"), ("POST", "/api/auth/mfa/totp/confirm"),
@@ -105,7 +84,7 @@ async def dealership_scope(user: dict) -> Optional[frozenset[str]]:
     if user.get("role") == "admin":
         return None
     if is_regional(user):
-        return frozenset(user["dealership_ids"]) if user.get("_regional_attached") else await regional_scope(user)
+        return await regional_scope(user)
     if user.get("dealership_ids"):
         return frozenset(user["dealership_ids"])
     own = await _get_user_dealership_id(user)

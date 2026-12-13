@@ -22,18 +22,21 @@ export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef(0);
+  const request = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
-    const id = ++request.current;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
     setLoading(true); setData(null); setError("");
     try {
-      const r = await apiFetch("/api/admin/dealer-directory/analytics?days=" + days);
-      if (id === request.current) setData(r);
-    } catch (e: any) { if (id === request.current) setError(e?.message || "Performance report unavailable"); }
-    finally { if (id === request.current) setLoading(false); }
+      const r = await apiFetch("/api/admin/dealer-directory/analytics?days=" + days, { signal });
+      if (!signal.aborted) setData(r);
+    } catch (e: any) { if (!signal.aborted) setError(e?.message || "Performance report unavailable"); }
+    finally { if (!signal.aborted) setLoading(false); }
   }, [days]);
-  useFocusEffect(useCallback(() => { void load(); return () => { request.current++; }; }, [load]));
-  return <AdminPage><PageHeader title="Network performance" description="Read-only analytics for your authorised dealership network." actions={<><Button label="Back to directory" onPress={onClose} /><Button label="Refresh" loading={loading} onPress={() => { void load(); }} /></>} />
+  useFocusEffect(useCallback(() => { void load(); return () => { request.current?.abort(); }; }, [load]));
+  return <AdminPage><PageHeader title="Network performance" description="Read-only analytics for your authorised dealership network." actions={<><Button label="Back to directory" onPress={onClose} /><Button label="Refresh" disabled={loading} loading={loading} onPress={() => { void load(); }} /></>} />
     <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>{([30, 60, 90] as const).map(n => <Button key={n} label={n + " days"} variant={days === n ? "primary" : "secondary"} onPress={() => setDays(n)} />)}</View>
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text> : null}
     {loading ? <ActivityIndicator color={c.primary} /> : null}
@@ -45,7 +48,7 @@ export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{metrics.map(m =>
         <Card key={m.key} style={{ flex: 1, minWidth: 160 }}><Text style={{ color: c.textSecondary }}>{m.label}</Text><Text style={{ color: c.text, fontSize: 24, fontWeight: "700" }}>{format(data.current[m.key], m.suffix)}</Text><Text style={{ color: c.textSecondary, marginTop: 6 }}>Previous: {format(data.previous[m.key], m.suffix)}</Text></Card>)}</View>
-      <Card title="Dealership activity" description={"Top 20 by submissions; " + data.dealerships_with_activity + " dealerships recorded activity."}>
+      <Card title="Dealership activity" description={"Top 20 by submissions. " + data.dealerships_with_activity + " dealerships recorded activity."}>
         {data.dealerships.map(d => <View key={d.id} style={{ gap: 6, borderBottomWidth: 1, borderColor: c.border, paddingVertical: 12 }}>
           <Text style={{ color: c.text, fontWeight: "600" }}>{d.name}</Text>
           <Text style={{ color: c.textSecondary }}>{d.submissions} submissions · {d.deals_done} deals · {d.sold} sold</Text>
@@ -53,7 +56,7 @@ export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
         </View>)}
         {!data.dealerships.length && <Text style={{ color: c.textSecondary }}>No activity in this period.</Text>}
       </Card>
-      <Text style={{ color: c.textSecondary, lineHeight: 19 }}>Conversion = completed deals divided by recorded yes/no decisions. Sold counts completed deals marked sold. Turnaround measures creation to pricing for priced submissions with valid timestamps ({data.current.turnaround_samples} samples). These are submission cohorts, not accounting sales totals. Outcomes reflect their current recorded state. No dealer records are changed by this report.</Text>
+      <Text style={{ color: c.textSecondary, lineHeight: 19 }}>Conversion = completed deals divided by recorded yes/no decisions. Sold counts completed deals marked sold. Turnaround measures creation to pricing for priced submissions with valid timestamps ({data.current.turnaround_samples} samples). Figures group vehicles by submission date and use their latest recorded outcomes. No dealer records are changed by this report.</Text>
     </ScrollView>}
   </AdminPage>;
 }

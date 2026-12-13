@@ -97,7 +97,7 @@ async def delete_group(group_id: str, current: dict = Depends(require_admin)):
         await db.users.update_many({"dealer_group_id": group_id}, {"$unset": {"dealer_group_id": ""}})
         # A restored group must not silently restore regional authority.
         await db.users.update_many({"role": "regional_manager", "managed_group_ids": group_id},
-                                   {"$pull": {"managed_group_ids": group_id}})
+                                   {"$pull": {"managed_group_ids": group_id}, "$inc": {"scope_version": 1}})
         await trash.move_to_trash(db, "dealer_groups", {"id": group_id}, label=f"Dealer group {group['name']}",
                                   reason="Removed by an admin")
         await governance.record("dealer_group.deleted", f"Dealer group {group['name']} deleted",

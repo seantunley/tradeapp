@@ -10,7 +10,8 @@
 // the pre-computed `canEdit`/`readOnly` state via props.
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, ActivityIndicator, TextInput } from "react-native";
+import { View, Text, TextInput } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import type { DealInfo, DealProfit } from "@/src/types/vehicle";
@@ -247,7 +248,7 @@ export function DealTrackingCard({
           onPress={onDownloadReconPdf}
         >
           {downloadingRecon ? (
-            <ActivityIndicator size="small" color={colors.text} />
+            <TradeAppLoading size="small" color={colors.text} />
           ) : (
             <>
               <Ionicons name="construct-outline" size={16} color={colors.text} />
@@ -347,7 +348,7 @@ export function DealTrackingCard({
           accessibilityLabel="Save deal tracking details"
         >
           {dealSaving ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <TradeAppLoading size="small" color="#fff" />
           ) : dealFinancialsDirty ? (
             <>
               <Ionicons name="save-outline" size={16} color="#fff" />
@@ -417,7 +418,7 @@ export function DealTrackingCard({
               onPress={onDownloadProfitPdf}
             >
               {dealPdfDownloading ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <TradeAppLoading size="small" color="#fff" />
               ) : (
                 <>
                   <Ionicons name="download-outline" size={16} color="#fff" />

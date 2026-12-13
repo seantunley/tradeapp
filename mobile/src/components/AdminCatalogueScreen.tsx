@@ -5,10 +5,10 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
   TextInput,
   Platform,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -206,7 +206,7 @@ export default function AdminCatalogueScreen() {
   if (loading) {
     return (
       <View style={styles.centre}>
-        <ActivityIndicator color={colors.primary} />
+        <TradeAppLoading color={colors.primary} />
         <Text style={styles.centreText}>Loading catalogue…</Text>
       </View>
     );

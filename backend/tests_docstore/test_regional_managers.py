@@ -14,10 +14,18 @@ def test_regional_scope_and_default_deny(monkeypatch):
         admin = auth(tokens["admin"])
         group = (await api.post("/api/admin/dealer-groups", headers=admin,
                                 json={"name": "North", "dealership_ids": ["DA", "DB"]})).json()["group"]
+        path = "/api/admin/users/ua/regional-scope"
+        payload = {"scope_version": 0, "dealership_ids": ["DB"]}
+        assert (await api.put(path, headers=admin, json=payload)).status_code == 404
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager"}})
+        stale = server.sign_token("adm", "admin@example.com", "admin", amr=("pwd", "otp"), auth_time=1)
+        assert (await api.put(path, headers=auth(stale), json=payload)).status_code == 403
         assigned = await api.put("/api/admin/users/ua/regional-scope", headers=admin,
-                                 json={"group_ids": [group["id"]], "dealership_ids": ["DB"], "provinces": ["Western Cape"]})
+                                 json={"scope_version": 0, "group_ids": [group["id"]], "dealership_ids": ["DB"], "provinces": ["Western Cape"]})
         assert assigned.status_code == 200, assigned.text
         assert (await api.get("/api/auth/me", headers=auth(tokens["a"]))).status_code == 401
+        assert assigned.json()["scope_version"] == 1
+        assert (await api.put(path, headers=admin, json=payload)).status_code == 409
         fresh = await db.users.find_one({"id": "ua"})
         from core.auth import _epoch
         token = server.sign_token("ua", fresh["email"], "regional_manager", amr=("pwd", "otp"), epoch=_epoch(fresh))
@@ -25,7 +33,8 @@ def test_regional_scope_and_default_deny(monkeypatch):
         me = await api.get("/api/auth/me", headers=headers)
         assert me.status_code == 200, me.text
         assert me.json()["user"]["capabilities"]["read_only"]
-        assert me.json()["user"]["dealership_ids"] == ["DA", "DB", "DC"]
+        assert me.json()["user"]["dealership_count"] == 3
+        assert "dealership_ids" not in me.json()["user"]
         route = "/api/admin/dealer-directory"
         page = await api.get(route, headers=headers, params={"limit": 2})
         assert page.status_code == 200, page.text
@@ -49,7 +58,7 @@ def test_regional_scope_and_default_deny(monkeypatch):
         assert not await owns(fresh, {"dealership_id": "DE"}, write=False)
         await db.dealer_groups.update_one({"id": group["id"]}, {"$set": {"dealership_ids": ["DB"]}})
         assert (await api.get(route, headers=headers)).json()["dealerships"][0]["id"] == "DB"
-        assert (await api.put("/api/admin/users/ua/regional-scope", headers=admin, json={})).status_code == 200
+        assert (await api.put("/api/admin/users/ua/regional-scope", headers=admin, json={"scope_version": 1})).status_code == 200
         assert (await api.get(route, headers=headers)).status_code == 401
         fresh = await db.users.find_one({"id": "ua"})
         assert await dealership_scope(fresh) == frozenset()

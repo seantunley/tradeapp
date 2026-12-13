@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ScrollView, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, ScrollView, TextInput } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import type { ProfileVM } from "@/src/features/profile/useProfile";
 
@@ -143,7 +144,7 @@ export function InvoiceDetailsSheet({ view }: { view: ProfileVM }) {
                 testID="profile-invoice-save"
               >
                 {invoiceSaving ? (
-                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                  <TradeAppLoading size="small" color={colors.onPrimary} />
                 ) : (
                   <Text style={styles.modalPrimaryBtnText}>Save</Text>
                 )}

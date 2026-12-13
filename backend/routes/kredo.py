@@ -371,7 +371,7 @@ async def _run_market_values_fetch(sub_id: str, failures: int = 0, claimed_at: O
     (#551); `claimed_at`: the placeholder this fetch claimed."""
     sub = await db.submissions.find_one({"id": sub_id}, _MV_FETCH_FIELDS)
     if not sub:
-        return {"status": "error", "error": "Submission not found", "fetched_at": now_utc()}
+        return {"status": "error", "error": "Valuation not found", "fetched_at": now_utc()}
 
     mileage = sub.get("mileage") or 0
     try:

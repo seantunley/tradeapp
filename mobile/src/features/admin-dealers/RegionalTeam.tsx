@@ -14,19 +14,27 @@ export function RegionalTeam({ dealership, onClose }: { dealership: Dealership; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
+  const pending = useRef<AbortController | null>(null);
   const load = useCallback(async (after = "") => {
     const id = ++request.current;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
     setBusy(true); setError("");
     if (!after) { setRows([]); setNext(null); }
     try {
-      const r = await apiFetch("/api/admin/dealer-directory/team?" + new URLSearchParams({ dealership_id: dealership.id, after }).toString());
+      const r = await apiFetch("/api/admin/dealer-directory/team?" + new URLSearchParams({ dealership_id: dealership.id, after }).toString(), { signal: controller.signal });
       if (id !== request.current) return;
-      setRows(prev => after ? [...prev, ...(r.users || []).filter((m: Member) => !prev.some(p => p.id === m.id))] : r.users || []);
+      setRows(prev => {
+        if (!after) return r.users ?? [];
+        const seen = new Set(prev.map(m => m.id));
+        return [...prev, ...(r.users ?? []).filter((m: Member) => !seen.has(m.id))];
+      });
       setNext(r.next_after ?? null);
     } catch (e: any) { if (id === request.current) { setRows([]); setNext(null); setError(e?.message || "Team unavailable"); } }
     finally { if (id === request.current) setBusy(false); }
   }, [dealership.id]);
-  useFocusEffect(useCallback(() => { void load(); return () => { request.current++; }; }, [load]));
+  useFocusEffect(useCallback(() => { void load(); return () => { request.current++; pending.current?.abort(); }; }, [load]));
   return <AdminPage><PageHeader title={dealership.name} description="Read-only team directory" actions={<Button label="Back to directory" onPress={onClose} />} />
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text> : null}
     <FlatList data={rows} keyExtractor={x => x.id} refreshing={busy} onRefresh={() => { void load(); }} renderItem={({ item }) =>

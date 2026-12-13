@@ -89,7 +89,7 @@ def add_market_values(ctx: PdfContext) -> None:
     listed = _num(sub.get("tu_values_list_price"))
     mm = sub.get("tu_values_mm_code") if sub.get("tu_values_mm_code") not in (None, "", "[]", "0") else None
     no_price = _no_price_note(sub)
-    est = estimate(sub)  # a cover agent's copy carries no latest answer: it goes by the stored values, as their app does
+    est = sub.get("value_estimate") if ctx.cover_agent else estimate(sub)
     if no_price is None and trade is None and retail is None and listed is None and est is None:
         return
     story.append(section("MARKET VALUES"))

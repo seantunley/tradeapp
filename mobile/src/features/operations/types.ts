@@ -72,6 +72,7 @@ export type Snapshot = {
   modules: Record<string, { requests: number; errors: number }>;
   /** Per route over the last minute (core/ops_telemetry.py). */
   endpoints?: MeterRow[];
+  client_performance?: { enabled: boolean; scope: string; rows: MeterRow[] };
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */

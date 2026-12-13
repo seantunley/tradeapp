@@ -311,14 +311,14 @@ async def transfer_to_stock(
         "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "dealership_name", "year", "make_name", "model_name",
         "derivative_name", "market_values.mm_code", "mileage", "vin", "colour", "condition_score"))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
 
     # Caller must be managerial on this dealership (or admin).
     if current.get("role") != "admin":
         if not is_manager(current):
             raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
         if not await owns(current, sub):
-            raise HTTPException(403, "You can only transfer submissions from your dealership.")
+            raise HTTPException(403, "You can only transfer valuations from your dealership.")
 
     # Rule 1 — must have a committed price we can transfer against.
     # Aug 2026 update: either TradeAPP's price OR a dealer-committed
@@ -333,14 +333,14 @@ async def transfer_to_stock(
     if not sub.get("priced_at") and _dealer_offer_int <= 0:
         raise HTTPException(
             400,
-            "This submission has not been fully valued yet — enter your "
+            "This valuation has not been fully valued yet — enter your "
             "own dealer offer or wait for TradeAPP to price the vehicle "
             "before transferring to stock.",
         )
 
     # Rule 3 — already transferred?
     if sub.get("stock_item_id"):
-        raise HTTPException(400, "This submission is already in the stock list.")
+        raise HTTPException(400, "This valuation is already in the stock list.")
 
     # Rule 4 — stock-number uniqueness.
     stock_number = _norm_stock_number(body.stock_number)
@@ -431,11 +431,11 @@ async def untransfer_from_stock(
     """
     sub = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id"))  # #555
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
 
     stock_id = sub.get("stock_item_id")
     if not stock_id:
-        raise HTTPException(400, "This submission is not currently in the stock list.")
+        raise HTTPException(400, "This valuation is not currently in the stock list.")
 
     stock = await db.stock_items.find_one({"id": stock_id}, {"_id": 0})
 

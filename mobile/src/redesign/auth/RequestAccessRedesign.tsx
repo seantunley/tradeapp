@@ -4,17 +4,17 @@
  * dealership is verified (owner's decision). ?ref=CODE fills the referral code, as today's /register links do.
  */
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { apiFetch } from "@/src/api";
 import { body, TYPE } from "../fonts";
 import { Select } from "../submit/controls";
-import { PublicBar } from "../support/PublicBar";
+import { AccessLayout } from "./AccessLayout";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Field, Panel } from "../ui";
 import { FontGate, Labelled, TextLink, useWide } from "./parts";
+import { useSecurityCheck } from "./securityCheck";
 
 const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
 const ROLES = ["Dealer principal", "Used car manager", "Sales executive"];
@@ -40,17 +40,20 @@ function RequestAccess() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const set = (k: keyof typeof f) => (v: string) => { setF((x) => ({ ...x, [k]: v })); setError(null); };
+  const check = useSecurityCheck("access_request");
   const send = async () => {
+    if (busy || !check.ready) return; // the security check's token is still to come (web)
     const problem = requestProblem(f);
     if (problem) return setError(problem);
     setBusy(true);
     try {
-      await apiFetch("/api/access-requests", { method: "POST", body: JSON.stringify({ ...f, referral_code: f.referral_code.trim() || null }) });
+      await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify({ ...f, referral_code: f.referral_code.trim() || null }) });
       setDone(true);
     } catch (e: any) {
       setError(e?.message || "Couldn't send your request. Please try again.");
     } finally {
       setBusy(false);
+      check.reset(); // a token is good for one request
     }
   };
   const field = (k: keyof typeof f, label: string, extra: object = {}) => (
@@ -60,7 +63,7 @@ function RequestAccess() {
   const pair = (a: React.ReactNode, b: React.ReactNode) => (wide
     ? <View style={s.pair}><View style={s.half}>{a}</View><View style={s.half}>{b}</View></View>
     : <>{a}{b}</>);
-  const pad = wide ? LAYOUT.gutterDesk : LAYOUT.gutter;
+  const pad = wide ? 0 : LAYOUT.gutter;
 
   const content = done ? (
     <View style={[s.done, { paddingHorizontal: pad }]} testID="ra-done">
@@ -74,22 +77,22 @@ function RequestAccess() {
       </View>
     </View>
   ) : (
-    <View style={[s.two, { paddingHorizontal: pad }, !wide && { flexDirection: "column", gap: 28 }]}>
-      <View style={wide ? { flex: 1.6, minWidth: 0 } : null}>
+    <View style={[s.two, { paddingHorizontal: pad }, wide && { gap: 16, paddingTop: 0 }]}>
+      <View style={{ width: "100%" }}>
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Request dealer access</Text>
         <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6, maxWidth: 520 }]}>
           TradeAPP is for verified South African dealerships. We check every request before switching on access.
         </Text>
-        <View style={s.steps}>
+        {!wide ? <View style={s.steps}>
           {STEPS.map(([title, line]) => (
             <View key={title} style={s.step}>
               <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{title}</Text>
               <Text style={[TYPE.textSm, { color: C.sand }]}>{line}</Text>
             </View>
           ))}
-        </View>
+        </View> : null}
       </View>
-      <Panel style={wide ? { flex: 1, minWidth: 0, gap: 14, paddingBottom: 22 } : { gap: 14 }} testID="ra-form">
+      <Panel flat={wide} style={wide ? { gap: 12, width: "100%" } : { gap: 14 }} testID="ra-form">
         {pair(field("first_name", "First name", { autoComplete: "given-name" }), field("surname", "Surname", { autoComplete: "family-name" }))}
         {field("dealership", "Dealership name", { placeholder: "As registered", autoComplete: "organization" })}
         {pair(field("email", "Work email", { placeholder: "you@example.com", autoCapitalize: "none", keyboardType: "email-address" }),
@@ -100,7 +103,8 @@ function RequestAccess() {
         )}
         {field("referral_code", "Referral code (optional)", { autoCapitalize: "characters" })}
         {error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="ra-error">{error}</Text> : null}
-        <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy} testID="ra-send" />
+        {check.widget}
+        <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy || !check.ready} testID="ra-send" />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
           {"By requesting access you agree to the "}
           <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
@@ -109,10 +113,9 @@ function RequestAccess() {
     </View>
   );
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-      <PublicBar signedOut right={done ? <View /> : <Btn small label="Sign in" onPress={() => router.replace("/(auth)/login")} testID="ra-bar-signin" />} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }} keyboardShouldPersistTaps="handled">{content}</ScrollView>
-    </SafeAreaView>
+    <AccessLayout phoneStyle={{ paddingBottom: 48 }} right={done ? <View /> : <Btn small label="Sign in" onPress={() => router.replace("/(auth)/login")} testID="ra-bar-signin" />}>
+      {content}
+    </AccessLayout>
   );
 }
 
@@ -121,7 +124,7 @@ export function RequestAccessRedesign() {
 }
 
 const s = StyleSheet.create({
-  two: { flexDirection: "row", alignItems: "flex-start", gap: 40, paddingTop: 32 },
+  two: { alignItems: "flex-start", gap: 28, paddingTop: 32 },
   done: { paddingTop: 56, alignItems: "flex-start" },
   pair: { flexDirection: "row", gap: 14 },
   half: { flex: 1, flexBasis: 0, minWidth: 0 },

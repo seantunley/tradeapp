@@ -29,6 +29,12 @@ def test_extras_and_panels_are_stored_validated_and_shown_to_covering_dealers(mo
             "two-line other": {"extras_other": "a\nb"},
             "unknown panel": {"marked_panels": [{"panel": "spoiler", "state": "Dents"}]},
             "unknown state": {"marked_panels": [{"panel": "roof", "state": "Melted"}]},
+            "unknown extra condition": {"marked_panels": [{"panel": "roof", "state": "Dents", "additional_states": ["other"]}]},
+            "wrong type": {"marked_panels": [{"panel": "roof", "additional_states": "Dents"}]},
+            "negative panel cost": {"marked_panels": [{"panel": "roof", "recon_zar": -1}]},
+            "panel cost limit": {"marked_panels": [{"panel": "roof", "recon_zar": 10_000_001}]},
+            "panel cost bool": {"marked_panels": [{"panel": "roof", "recon_zar": True}]},
+            "panel cost string": {"marked_panels": [{"panel": "roof", "recon_zar": "180"}]},
             "panel twice": {"marked_panels": [{"panel": "roof", "state": "Dents"}, {"panel": "roof", "state": "Resprayed"}]},
             "microns text": {"marked_panels": [{"panel": "roof", "microns": "180"}]},
             "microns too high": {"marked_panels": [{"panel": "roof", "microns": 5001}]},
@@ -45,6 +51,9 @@ def test_extras_and_panels_are_stored_validated_and_shown_to_covering_dealers(mo
     assert bad == {k: 422 for k in bad}
     agent = cover_view.for_cover_agent({**stored, "extras_fitted": ["Canopy", "typed offer"],
                                         "marked_panels": [*stored["marked_panels"], {"panel": "roof", "state": "R250 000"}]})
+    multi = cover_view.for_cover_agent({"marked_panels": [{"panel": "roof", "state": "Dents",
+                                                             "additional_states": ["Resprayed", "private text"]}]})
+    assert multi["marked_panels"] == [{"panel": "roof", "state": "Dents", "additional_states": ["Resprayed"]}]
     assert agent["extras_fitted"] == ["Canopy"] and agent["extras_other"] == "Spotlights ‹b›"
     assert agent["marked_panels"] == [{"panel": "bonnet", "state": "Scratches"}, {"panel": "left_front_door", "microns": 180},
                                       {"panel": "roof"}]
@@ -54,7 +63,7 @@ def test_draft_round_trip_validation_and_tenancy(monkeypatch):
     async def scenario(api, tokens, db):
         a, b = auth(tokens["a"]), auth(tokens["b"])
         data = {"make_name": "VW", "extras_fitted": ["Sunroof", "Canopy"], "extras_other": "Bull bar lights",
-                "marked_panels": [{"panel": "rear_bumper", "state": "Dents", "microns": 240}]}
+                "marked_panels": [{"panel": "rear_bumper", "state": "Dents", "additional_states": ["Resprayed"], "microns": 240, "recon_zar": 2350}]}
         saved = (await api.post("/api/drafts", headers=a, json={"data": data})).json()["draft"]
         back = (await api.get(f"/api/drafts/{saved['id']}", headers=a)).json()["draft"]["data"]
         bad = (await api.post("/api/drafts", headers=a, json={"data": {"extras_fitted": ["Jet pack"]}})).status_code
@@ -64,5 +73,31 @@ def test_draft_round_trip_validation_and_tenancy(monkeypatch):
 
     back, bad, other, overwrite = run(monkeypatch, scenario)
     assert back["extras_fitted"] == ["Canopy", "Sunroof"] and back["extras_other"] == "Bull bar lights"
-    assert back["marked_panels"] == [{"panel": "rear_bumper", "state": "Dents", "microns": 240}]
+    assert back["marked_panels"] == [{"panel": "rear_bumper", "state": "Dents", "additional_states": ["Resprayed"], "microns": 240, "recon_zar": 2350}]
     assert bad == 422 and other == 404 and overwrite == 404
+
+
+def test_old_clients_promote_and_deduplicate_conditions_and_never_convert_readings():
+    from models.submission import clean_panels
+    for primary in (None, "Dents", "Scratches"):
+        row = {"panel": "roof", "state": primary, "microns": 180, "additional_states": ["Dents", "Scratches", "Dents"]}
+        assert clean_panels([row]) == [{"panel": "roof", "state": "Scratches", "additional_states": ["Dents"], "microns": 180}]
+
+
+def test_panel_costs_are_derived_once_and_skip_unseen_valuations():
+    from models.submission import VehicleSubmission
+    marks = [{"panel": "bonnet", "recon_zar": 2350, "state": "Dents"}, {"panel": "windscreen", "recon_zar": 400}]
+    manual = {"category": "Valet", "amount_zar": 600}
+    form = {**SEEN, "marked_panels": marks, "reconditioning_items": [manual]}
+    rows = VehicleSubmission(**form).reconditioning_items
+    assert [r["amount_zar"] for r in rows] == [600, 2350, 400]
+    assert rows[-1]["category"] == "Windscreen"
+    from core.cover_view import for_cover_agent
+    shown = for_cover_agent({"marked_panels": marks, "reconditioning_items": rows})
+    assert shown["marked_panels"][0]["recon_zar"] == 2350
+    assert shown["reconditioning_items"][-1]["body_panel"] == "windscreen"
+    assert VehicleSubmission(**{**form, "reconditioning_items": rows}).reconditioning_items == rows
+    legacy = [{k: v for k, v in row.items() if k != "body_panel"} for row in rows]
+    assert VehicleSubmission(**{**form, "reconditioning_items": legacy}).reconditioning_items == rows
+    unseen = VehicleSubmission(**{**form, "unseen": True, "reconditioning_items": rows})
+    assert unseen.reconditioning_items == [rows[0]]

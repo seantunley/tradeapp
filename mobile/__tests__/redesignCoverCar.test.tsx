@@ -5,7 +5,7 @@
  * and dealers never reach the classic car page (admins keep it).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 type Pending = { path: string; method: string; body?: string; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -26,11 +26,14 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null }));
 let mockPdf: { args: unknown[]; reject: (e: unknown) => void }[] = [];
 jest.mock("@/src/utils/guardedPdf", () => ({
   openGuardedPdf: (...args: unknown[]) => new Promise((_ok, reject) => { mockPdf.push({ args, reject }); }),
 }));
 jest.mock("expo-router", () => ({
+  useIsFocused: () => true,
+  useFocusEffect: (effect: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(effect, [effect]),
   useRouter: () => mockRouter, useLocalSearchParams: () => mockParams,
   Redirect: ({ href }: { href: string }) => {
     const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -111,15 +114,32 @@ describe("the covering dealer's car page (#621)", () => {
   });
 
   it("shows the car, the TransUnion values and the cover form, and none of the owner's actions", async () => {
-    await open();
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, derivative_name: "GTI DSG" } });
     expect(screen.getByTestId("cover-car")).toBeTruthy();
-    expect(screen.getByText("2021 VW Polo")).toBeTruthy();
+    const header = within(screen.getByTestId("cover-vehicle-header"));
+    expect(header.getByText("2021 VW Polo")).toBeTruthy();
+    expect(header.getByText("GTI DSG")).toBeTruthy();
+    expect(header.getByTestId("vehicle-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
+    expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
+    const details = within(screen.getByTestId("cover-vehicle-details"));
+    expect(details.queryByText("VIN")).toBeNull();
+    await fireEvent.press(details.getByTestId("cover-identifiers"));
+    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy();
+    await fireEvent.press(details.getByTestId("cover-identifiers"));
+    expect(details.queryByText("VIN")).toBeNull();
+    expect(screen.getByText("Live listings")).toBeTruthy();
+    expect(screen.getByText("Condition & service")).toBeTruthy();
+    expect(screen.getByText("Reconditioning")).toBeTruthy();
+    expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
-    for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
+    for (const k of ["cover-value", "cover-give", "cover-skip"]) expect(screen.getByTestId(k)).toBeTruthy();
+    expect(screen.queryByTestId("cover-decline")).toBeNull();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
-    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Trust Report/, /Change outcome/, /Order/]) {
+    expect(screen.getByTestId("open-trust-report")).toBeTruthy();
+    for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /Order/]) {
       expect(screen.queryByText(owner)).toBeNull();
     }
   });
@@ -138,6 +158,84 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-report-pdf")).toBeTruthy();
   });
 
+  it.each([false, true])("opens the preferred report only after loading the stored-report flag (%s)", async hasTrustReport => {
+    mockParams = { id: "c1", tab: "reports" };
+    await render(<Route />);
+    expect(screen.queryByTestId("reports-sheet")).toBeNull();
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: hasTrustReport }));
+    if (hasTrustReport) {
+      expect(screen.queryByTestId("reports-sheet")).toBeNull();
+      expect(mockPdf[0]?.args[0]).toBe("/api/cover/submissions/c1/trust-report.pdf");
+      await fireEvent.press(screen.getByTestId("open-reports"));
+      expect(screen.getByTestId("vin-open-trust-report")).toBeTruthy();
+    } else {
+      expect(screen.getByText("BMW factory options")).toBeTruthy();
+      expect(mockPdf).toHaveLength(0);
+    }
+  });
+
+  it("holds the Trust Report while the vehicle history is still arriving (#839 review)", async () => {
+    mockParams = { id: "c1", tab: "reports" };
+    await render(<Route />);
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+    expect(mockPdf).toHaveLength(0); // the link to the report shows the VIN reports instead
+    expect(screen.getByTestId("reports-sheet")).toBeTruthy();
+    const inSheet = screen.getByTestId("vin-open-trust-report");
+    expect(inSheet.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(within(inSheet).getByText("Trust Report in progress")).toBeTruthy();
+    await fireEvent.press(inSheet);
+    expect(mockPdf).toHaveLength(0);
+    expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it("lifts the hold on the open page when the history arrives, keeping the draft cover (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await fireEvent.changeText(screen.getByTestId("cover-value"), "251000");
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      expect(gets().filter((p) => p.startsWith("/api/cover/submissions/c1"))).toEqual(["/api/cover/submissions/c1/history-arriving"]); // only the small read
+      await answer("/api/cover/submissions/c1/history-arriving", { history_arriving: false });
+      expect(screen.getByTestId("open-trust-report").props.accessibilityState?.disabled).not.toBe(true);
+      expect(screen.getByTestId("cover-value").props.value).toContain("251");
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(gets().filter((p) => p.startsWith("/api/cover/submissions/c1"))).toEqual([]); // ready: no more checks
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("stops checking when the held car leaves the feed, and after repeated failures (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      await failWith("/api/cover/submissions/c1/history-arriving", "This vehicle is no longer in the live feed.", 404);
+      await act(async () => { jest.advanceTimersByTime(120_000); });
+      expect(checks()).toEqual([]); // off the feed: no more checks
+      expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("gives up after five failures in a row (#839 re-review)", async () => {
+    jest.useFakeTimers();
+    const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      for (let i = 0; i < 5; i++) {
+        await act(async () => { jest.advanceTimersByTime(30_000); });
+        await failWith("/api/cover/submissions/c1/history-arriving", "Network error", 0);
+      }
+      await act(async () => { jest.advanceTimersByTime(120_000); });
+      expect(checks()).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {
     await open();
     await giveCover("251 000");
@@ -150,7 +248,44 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.queryByTestId("cover-give")).toBeNull();
   });
 
-  it("declines through the existing endpoint and goes back to Give cover", async () => {
+  it.each([
+    ["255000", "+R 5 000", "Confirm revised cover"],
+    ["245000", "−R 5 000", "Confirm revised cover"],
+    ["250000", "Same amount", "Confirm renewal"],
+  ])("reviews an updated amount of %s against the previous cover", async (amount, change, action) => {
+    await open("c1", detail("c1", { my_cover: { status: "active", price_zar: 250000 } }));
+    await fireEvent.press(screen.getByTestId("revise-cover"));
+    await fireEvent.changeText(screen.getByTestId("cover-value"), amount);
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByText(`Your previous cover R 250 000 · ${change}`)).toBeTruthy();
+    expect(screen.getByText(action)).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(posts().map(p => [p.path, JSON.parse(p.body!)])).toEqual([["/api/submissions/c1/covers", { price_zar: Number(amount) }]]);
+  });
+
+  it("skips to the next vehicle without posting a cover or a decline", async () => {
+    await open();
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "242300");
+    expect(screen.getByTestId("cover-difference")).toHaveTextContent(/↘\s+R 7 700 below trade/);
+    await fireEvent.press(screen.getByTestId("cover-skip"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
+    expect(posts()).toEqual([]);
+  });
+
+  it("distinguishes an estimated reference and checks the amount before posting", async () => {
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, tu_values_trade: null, tu_values_retail: null,
+      value_estimate: { trade: 250000, retail: 275000, answered: true } } });
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "251000");
+    expect(screen.getByTestId("cover-difference")).toHaveTextContent(/↗\s+R 1 000 above estimated trade/);
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByTestId("confirm-cover")).toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+
+  it("keeps the existing phone decline behaviour", async () => {
+    mockDesk = false;
     await open();
     await fireEvent.press(screen.getByTestId("cover-decline"));
     expect(posts().map((p) => p.path)).toEqual(["/api/cover/submissions/c1/decline"]);
@@ -251,6 +386,7 @@ describe("the covering dealer's car page (#621)", () => {
   });
 
   it("a decline that answers after the page closed goes nowhere", async () => {
+    mockDesk = false;
     const view = await open();
     await fireEvent.press(screen.getByTestId("cover-decline"));
     await view.unmount();

@@ -3,9 +3,9 @@ import { describe, expect, it } from "@jest/globals";
 import { activeKey, activeTab, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
 
 describe("redesign navigation", () => {
-  it("has the design's seven menu items and five tabs, in order", () => {
-    expect(MENU.map((i) => i.label)).toEqual(["Home", "Get cover", "Give cover", "Submissions", "History", "VIN reports", "Rewards"]);
-    expect(TABS.map((i) => i.label)).toEqual(["Home", "Submissions", "Give cover", "History", "More"]);
+  it("has the design's desktop menu and five phone tabs, in order", () => {
+    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "History", "VIN reports", "Rewards"]);
+    expect(TABS.map((i) => i.label)).toEqual(["Home", "My Valuations", "Give cover", "History", "More"]);
   });
 
   it("marks the section a page belongs to", () => {
@@ -24,7 +24,17 @@ describe("redesign navigation", () => {
   it("shows Rewards only while the rewards module is on (#440)", () => {
     expect(shownWith(MENU, { rewards: false }).map((i) => i.label)).not.toContain("Rewards");
     expect(shownWith(MORE_LIST, { rewards: false }).map((i) => i.to)).not.toContain("/rewards");
-    expect(shownWith(MENU, { rewards: true })).toEqual(MENU);
+    expect(shownWith(MENU, { rewards: true }).map((i) => i.to)).toContain("/rewards");
+  });
+
+  it("places the enabled Trading desk below Home and in More on the phone", () => {
+    for (const menu of [MENU, MORE_LIST]) {
+      expect(shownWith(menu, { rewards: true }).map((i) => i.to)).not.toContain("/trading-desk");
+      expect(shownWith(menu, { rewards: false, tradingDesk: true }).map((i) => i.to)).toContain("/trading-desk");
+    }
+    expect(shownWith(MENU, { rewards: true, tradingDesk: true })).toEqual(MENU);
+    expect(activeKey("/trading-desk")).toBe("tradingDesk");
+    expect(activeTab("/trading-desk")).toBe("more");
   });
 
   it("puts sections without a tab under More on the phone", () => {
