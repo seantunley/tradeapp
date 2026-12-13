@@ -25,11 +25,15 @@ type Tab = "archivedUsers" | "applications" | "active" | "archived" | "hierarchy
 type Row = Dealership | Application | Group;
 const labels: Record<Tab, string> = { applications: "Applications", active: "Active", archived: "Archived dealerships", archivedUsers: "Archived users", hierarchy: "Dealer groups" };
 
-export function LegacyManagement({ dealershipId, name, archived, close, backLabel }: { backLabel?: string; dealershipId?: string; name?: string; archived: boolean; close: () => void }) {
+export function LegacyManagement({ startInvite, dealershipId, name, archived, close, backLabel }: { startInvite?: boolean; backLabel?: string; dealershipId?: string; name?: string; archived: boolean; close: () => void }) {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [all, setAll] = useState(false);
   const enabled = !!dealershipId || all || groupsOpen;
   const view = useDealers(dealershipId, archived, enabled);
+  const { setInvitingDealership } = view;
+  useEffect(() => {
+    if (startInvite && dealershipId && name) setInvitingDealership({ id: dealershipId, name });
+  }, [startInvite, dealershipId, name, setInvitingDealership]);
   const create = () => {
     view.setNewDealershipError(null);
     view.setNewDealershipForm(emptyDealershipForm());
@@ -50,7 +54,8 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const { c } = useAdminUi();
   const wide = useWindowDimensions().width >= 960;
   const admin = user?.role === "admin";
-  const regional = user?.role === "regional_manager";
+  const dedicated = user?.role === "regional_manager";
+  const regional = dedicated || (user?.role === "dealer" && !!user.capabilities?.dealer_directory_read);
   const [tab, setTab] = useState<Tab>("active");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -160,11 +165,11 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const visibleTabs: Tab[] = admin ? ["active", "applications", "archivedUsers", "hierarchy", "archived"] : ["active", "hierarchy"];
   return <AdminPage testID="admin-dealers"><PageHeader title={regional ? "My dealerships" : "Dealer management"} description={regional ? "View teams and performance across your assigned dealerships." : "Manage dealerships and applications. For people and access, open Users & permissions."} actions={<>
     {onExit && <Button label="Back" onPress={onExit} />}
-    {regional && <Button label="Security" onPress={() => setSecurity(true)} />}
-    {regional && <Button label="Sign out" onPress={() => { void logout(); }} />}
+    {dedicated && <Button label="Security" onPress={() => setSecurity(true)} />}
+    {dedicated && <Button label="Sign out" onPress={() => { void logout(); }} />}
     {admin && <Button label="Management tools" variant="primary" onPress={() => setManage({ archived: tab === "archived" || tab === "archivedUsers" })} />}
   </>} />
-    {regional && <Badge label="Regional manager · Read-only" tone="info" />}
+    {regional && <Badge label="Regional reporting · Read-only" tone="info" />}
     <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { if (v === tab) return; setRows([]); setTab(v as Tab); setQuery(""); setSearch(""); setGroup(""); setProvince(""); setStatus("all"); })}</View>
     <View style={{ gap: 6, marginBottom: 12 }}>
       <TextInput accessibilityLabel="Search dealer directory" placeholder={tab === "hierarchy" ? "Search groups" : tab === "applications" ? "Search applications" : "Search dealership name"} placeholderTextColor={c.textDisabled}

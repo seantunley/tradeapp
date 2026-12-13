@@ -10,30 +10,45 @@ from core.tenancy import REGIONAL_SCOPE_LIMIT, is_regional
 from models.registration import PROVINCES
 
 
+def reporting_identity(user):
+    """Only directory/report handlers use this copy. Normal dealer tenancy never inherits it."""
+    if user.get("role") == "admin" or is_regional(user):
+        return user
+    if user.get("role") == "dealer" and user.get("reporting_group_id") and user.get("reporting_mode") in ("province", "direct", "group"):
+        home = user.get("home_dealership_id") or user.get("dealership_id")
+        if home:
+            return {**user, "role": "regional_manager", "reporting_home_id": home}
+    raise HTTPException(403, "Dealer directory access required")
+
+
 def grants(user):
     if not is_regional(user):
         raise HTTPException(403, "Regional account required")
-    return (user.get("managed_group_ids") or [], user.get("managed_dealership_ids") or [],
-            [p for p in user.get("managed_provinces") or [] if p in PROVINCES])
+    gid, mode = user.get("reporting_group_id"), user.get("reporting_mode")
+    if not gid or mode not in ("province", "direct", "group"):
+        return [], [], []
+    direct = user.get("managed_dealership_ids") or [] if mode != "group" else []
+    provinces = [p for p in user.get("managed_provinces") or [] if p in PROVINCES] if mode == "province" else []
+    return [gid, user.get("reporting_home_id") or "", mode], direct, provinces
 
 
 async def _network(db, user, *, count):
-    """One bounded union. Never expand memberships in the session or cache them across requests."""
+    """Resolve the current group before applying any direct or province grants."""
     groups, direct, provinces = grants(user)
-    if not (groups or direct or provinces):
+    if not groups:
         return 0 if count else frozenset()
     await docstore.prepare(db, ("dealer_groups", "dealerships"))
     sql = f"""
         WITH granted(id) AS (
-            SELECT unnest($2::text[])
-            UNION
             SELECT jsonb_array_elements_text(doc->'dealership_ids')
             FROM {db.dealer_groups._tbl}
-            WHERE (doc->>'id') COLLATE "C" = ANY($1::text[])
+            WHERE (doc->>'id') COLLATE "C" = ($1::text[])[1]
+              AND (($1::text[])[2] = '' OR (doc->'dealership_ids') ? ($1::text[])[2])
               AND coalesce(doc->>'archived_at', '') = '' AND coalesce(doc->>'deleted_at', '') = ''
         ), visible AS (
             SELECT DISTINCT doc->>'id' AS id FROM {db.dealerships._tbl}
-            WHERE ((doc->>'id') COLLATE "C" IN (SELECT id FROM granted)
+            WHERE (doc->>'id') COLLATE "C" IN (SELECT id FROM granted)
+              AND (($1::text[])[3] = 'group' OR (doc->>'id') COLLATE "C" = ANY($2::text[])
                    OR (doc->>'province') COLLATE "C" = ANY($3::text[]))
               AND doc->>'id' IS NOT NULL AND doc->'active' IS DISTINCT FROM 'false'::jsonb
               AND coalesce(doc->>'archived_at', '') = '' AND coalesce(doc->>'deleted_at', '') = ''
@@ -84,7 +99,7 @@ def next_cursor(rows, limit):
     return json.dumps([rows[limit - 1]["sort_key"], rows[limit - 1]["id"]], ensure_ascii=False) if len(rows) > limit else None
 
 
-async def directory_page(db, scope, q, province, group_id, status, after, limit):
+async def directory_page(db, scope, q, province, group_id, status, after, limit, reporting_group=None):
     """Count only the dealerships on this page. Never transfer individual user records."""
     if scope == frozenset():
         return {"dealerships": [], "next_after": None}
@@ -151,7 +166,7 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit)
     if page:
         fields = {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1}
         async for group in db.dealer_groups.find(
-            {"dealership_ids": {"$in": list(page)}, "deleted_at": None, "archived_at": None}, fields
+            {**({"id": reporting_group} if reporting_group else {}), "dealership_ids": {"$in": list(page)}, "deleted_at": None, "archived_at": None}, fields
         ):
             for key in group.get("dealership_ids") or []:
                 if key in page:

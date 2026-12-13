@@ -78,9 +78,9 @@ Before switching storage copy existing blobs/PDFs via r2_copy.py, compare refere
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Panel photos (#948, in review)
+## Vehicle condition photos (#965)
 
-The inspection reuses one optional photo per marked panel, keyed by panel ID. Replacing or removing a photo during capture uses the existing draft and upload path. The owner can view the original capture while editing conditions, using the signed links requested on demand. Editing conditions leaves the original media slots intact.
+The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. On resubmission, the server retains the previous capture details only when the same slot has the same original content key. New or replaced photos receive fresh details. Viewing an older image without metadata treats it as a take-on photo.
 
 ## Revision history
 
@@ -93,3 +93,4 @@ The inspection reuses one optional photo per marked panel, keyed by panel ID. Re
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added “Panel photos” (#948). Only this section was checked. |
+| 2026-12-13 | 3.3 | Updated vehicle condition photos for #965. Review limited to this section. |

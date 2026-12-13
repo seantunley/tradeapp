@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Modal, StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -63,6 +64,17 @@ const PROFILE_TABS = [
   { key: "security", label: "Security" },
 ];
 
+function Reporting() {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  if (user?.role !== "dealer" || !user.capabilities?.dealer_directory_read) return null;
+  if (!open) return <Btn small label="Regional reporting" onPress={() => setOpen(true)} />;
+  const Directory = require("@/src/features/admin-dealers/AdminDealersScreen").default;
+  return <Modal visible onRequestClose={() => setOpen(false)}>
+    <SafeAreaView style={{ flex: 1 }}><Directory onExit={() => setOpen(false)} /></SafeAreaView>
+  </Modal>;
+}
+
 function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
@@ -74,6 +86,7 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
         <PageHead title="Profile" sub={identity}
         right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
       )}
+      <Reporting />
       {tab === "billing" ? null : <HoldBanner account={v.account} />}
       <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
@@ -95,6 +108,7 @@ function Phone({ v }: { v: V }) {
     <Page testID="profile-phone">
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
       <HoldBanner account={v.account} />
+      <Reporting />
       {sections(v)}
       {v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       <Danger v={v} />

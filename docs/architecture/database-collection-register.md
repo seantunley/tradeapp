@@ -42,13 +42,15 @@ current token's id and the one before it, how the person signed in, when the ses
 It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
 sign-in once they are a day past their end.
 
-## Panel records (#948, in review)
+## Vehicle condition records (#965)
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
+`submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
+
 ## Regional access and directory reads
 
-Existing users hold managed_group_ids, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
+Existing users hold reporting_group_id, reporting_mode, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
 
 ## Dealer management centre
 
@@ -69,6 +71,7 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 | 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
-| 2026-12-13 | 3.6 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.7 | Dealer management centre (#745). |
-| 2026-12-13 | 3.8 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
+| 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.8 | Dealer management centre (#745). |
+| 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |

@@ -70,8 +70,9 @@ afterEach(async () => {
 });
 
 describe("app layout", () => {
-  test("Home groups the agent shortcut with My Valuations and keeps direct links on other pages", async () => {
+  test("the sidebar lists the same links on Home as on every other page", async () => {
     const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
+    const links = () => screen.getAllByTestId(/^web-nav-/).map((link) => link.props.testID);
     const page = await render(<DealerSidebar />);
     expect(screen.queryByText("My Covers")).toBeNull();
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
@@ -79,7 +80,14 @@ describe("app layout", () => {
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
     expect(screen.getByText("My Covers")).toBeTruthy();
-    expect(screen.queryByText("Give cover")).toBeNull();
+    const onHome = links();
+    expect(onHome).toEqual(expect.arrayContaining(["web-nav-getCover", "web-nav-giveCover", "web-nav-my-covers"]));
+    for (const path of ["/submissions", "/get-cover", "/cover", "/history", "/vehicle/v1"]) {
+      mockPath = path;
+      await page.rerender(<DealerSidebar />);
+      expect(links()).toEqual(onHome);
+    }
+    mockPath = "/";
     mockView = "covers";
     await page.rerender(<DealerSidebar />);
     expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBe("page");
@@ -88,8 +96,6 @@ describe("app layout", () => {
     await page.rerender(<DealerSidebar />);
     expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBeUndefined();
     expect(screen.getByTestId("web-nav-my-covers").props.href).toEqual({ pathname: "/", params: { view: "covers" } });
-    expect(screen.getByText("Give cover")).toBeTruthy();
-    expect(screen.getByText("Get cover")).toBeTruthy();
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
     expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();

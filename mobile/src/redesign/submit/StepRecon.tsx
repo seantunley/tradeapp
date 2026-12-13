@@ -34,7 +34,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
       <Label>Reconditioning costs</Label>
       <View style={{ gap: 8, marginTop: 6 }}>
         {priced.length > 0 ? <View style={{ gap: 8, marginBottom: 6 }}>
-          <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Body panels. Edit those costs there.</Text>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Vehicle condition. Edit those costs there.</Text>
           {priced.map(item => <View key={item.panel} style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
             testID={"recon-panel-" + item.panel}>
             <Text style={[TYPE.textMd, { color: C.paper, flex: 1 }]}>{item.name}</Text>

@@ -1,10 +1,26 @@
 # Regional permission architecture (draft)
 
-The existing admin and dealer/group-manager roles remain unchanged. Regional Manager is a separate read-only role, not an inherited admin. Tenancy resolves the union of assigned groups, direct dealership IDs and South African provinces in PostgreSQL for business reads. Only live dealerships qualify. Session restoration returns the count. Empty scope means zero, never all. The retained historical home dealership does not grant access. No cross-request scope cache or new service. Scope is bounded at 10,000 live dealerships (explicit failure, no silent truncation); 50 groups and 500 direct assignments per account. Directory endpoints use minimal projections, server-side filters and bounded pages. Groups use offset paging; dealership directory uses a name and ID cursor. No bank details, identity numbers, credentials or cross-scope user information in directory responses.
+Each reporting assignment is anchored to one live group. A dedicated Regional Manager belongs to its office and has read-only access. An existing dealer must belong to a dealership in that group. The reporting identity is created only for reviewed directory and analytics reads. Operational actions still use the original dealership and operational group permissions. Both kinds of reader follow the privileged MFA policy.
+
+```mermaid
+flowchart LR
+  A[Reporting reader] --> B{Assigned group and valid home?}
+  B -->|No| X[Empty scope]
+  B -->|Yes| C[Live group members]
+  C --> D{Mode}
+  D -->|Off| X
+  D -->|Group| E[Read only]
+  D -->|Province| F[Matching provinces plus named exceptions]
+  D -->|Direct| G[Named dealerships]
+  F --> E
+  G --> E
+```
+
+The [query](../../backend/core/regional.py) checks current group membership and live status on each read. Legacy unbound grants have no effect. The directory uses minimal projections and bounded pages, with a service limit of 10,000 dealerships.
 
 Security: MFA/passkey requirement, default-deny request allowlist, no acting dealership writes, deny in owns(write=True) and locked recheck_reach. Own-account authentication/factor operations are separate from business writes. Admin assignments lock relevant groups and user rows, recheck the administrator, audit and revoke sessions atomically. Group deletion clears regional grants to prevent restoration by trash recovery. Empty assignment retains the restricted role; it does not restore write access. Group membership changes take effect on the next request; already rendered data cannot be recalled. No regional changes-feed cache or download grants. Regional applications remain admin-only because applicants do not have verified dealership ownership.
 
-Administrators replace assignments on dedicated regional accounts through `PUT /api/admin/users/{user_id}/regional-scope`. Send the current `scope_version` (zero initially) with the group, dealership and province lists. A recent passkey or authenticator check is required. A stale version returns 409. Empty lists revoke reach. Each write audits the change and ends sessions. Group deletion also advances the version. Operational dealer accounts retain their original role.
+Administrators replace assignments on eligible users through `PUT /api/admin/users/{user_id}/regional-scope`. Send the current `scope_version` (zero initially) with group_id, mode (none, group, province or direct), dealership_ids and provinces. The group allows up to 200 members. A recent passkey or authenticator check is required. A stale version returns 409. Mode none revokes reach. Each write audits the change and ends sessions. Group deletion also advances the version. Operational dealer accounts retain their original role.
 
 Open gates: review every added endpoint, real PostgreSQL regression tests and access-matrix coverage, validate indexes and realistic dataset performance, dedicated account provisioning/reversion policy, client integration, analytics and approved applicant-review lifecycle. Do not extend the allowlist to legacy broad reads without a new scope and sensitive-field review.
 
@@ -16,26 +32,26 @@ Directory pages use ID cursors, 50 rows per request (max 100), server-side name/
 
 
 ## Dedicated regional workspace and provisioning
-Open Users & permissions, then choose Invite regional manager or Manage access beside a regional account. After recent strong authentication, the administrator invites a dedicated account by email. The one-time link expires after 30 minutes and uses the existing password setup page. Email delivery failure leaves an account with no assigned dealerships. Password recovery can issue a new link. First sign-in requires MFA. Administrators preview the distinct live dealership count before replacing assignments. Membership can change between preview and confirmation.
+Open Users & permissions, choose a dealer group, then Add user and Invite regional manager. Use Edit access on a row to update an existing account. After recent strong authentication, the administrator invites a dedicated account by email. The one-time link expires after 30 minutes and uses the existing password setup page. Email delivery failure leaves an account with no assigned dealerships. Password recovery can issue a new link. First sign-in requires MFA. Administrators preview the distinct live dealership count before replacing assignments. Membership can change between preview and confirmation.
 
 The regional workspace offers a scoped team list, password change, passkey and authenticator settings and a command to end all sessions. It skips push registration. Former staff remain visible with their names, job titles and archived status. Team records exclude group identifiers, contact details and identity numbers. A regional session cannot open the admin cockpit or dealer write tools.
 
-## One user directory
+## Users and permissions by dealership
 
-Admins can search a paged list of all accounts, filter by status and responsibility, and sort across pages. Dealer accounts keep their existing manager and Give Cover permissions. Administrators retain the protected security operator workflow. Regional accounts are dedicated customer accounts with read-only access. Group, province and individual choices are independent, and a dealership can match all three. The preview explains each match. Suspending a regional account revokes sessions and cancels outstanding password links. Restoration keeps previous assignments.
+[Dealers and users](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own users, or an individual branch to include active external reporting readers. Platform admins have a separate tab with protected security operator controls. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
+
+The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews live branches and all reasons for each. Saving compares the version and any edited home permissions, writes both changes in one transaction and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile. The existing operational group manager capability remains separate.
 
 ```mermaid
 flowchart LR
-  A[Users and permissions] --> B[Admin]
-  A --> C[Dealer or group manager]
-  A --> D[Regional manager]
-  B --> E[Security operator controls]
-  C --> F[Dealer permissions]
-  D --> G[Groups]
-  D --> H[Provinces]
-  D --> I[Direct dealerships]
-  G --> J[Distinct live dealerships]
-  H --> J
-  I --> J
-  J --> K[Review access and confirm]
+  A[Users and permissions] --> B[Platform admins]
+  A --> C[Dealer network]
+  C --> D[Group office]
+  C --> E[Home dealership]
+  D --> F[Read-only reporting within group]
+  E --> G[Manager and Give Cover]
+  E -->|Group member| F
+  F --> H[Preview live dealerships]
+  H --> I[Confirm and verify]
+  G --> I
 ```

@@ -3,8 +3,9 @@ from test_api_core import auth, pytestmark, run  # noqa: F401
 
 def test_team_scope_and_projection(monkeypatch):
     async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
         import server
-        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "managed_dealership_ids": ["DB"]}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "reporting_group_id": "G", "reporting_mode": "direct", "managed_dealership_ids": ["DB"]}})
         await db.users.update_one({"id": "ub"}, {"$set": {"sa_id_number_enc": "secret", "dealer_info": {"first_name": "B", "phone": "private"}}})
         headers = auth(server.sign_token("ua", "a@example.com", "regional_manager", amr=("pwd", "otp")))
         path = "/api/admin/dealer-directory/team"
@@ -22,6 +23,7 @@ def test_team_scope_and_projection(monkeypatch):
 
 def test_manager_invitation_and_access_preview(monkeypatch):
     async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
         import email_direct
         import governance
         import secrets
@@ -37,7 +39,7 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         monkeypatch.setattr(email_direct, "send_via_resend", send)
         path = "/api/admin/regional-managers"
         admin = auth(tokens["admin"])
-        details = {"email": "manager@example.com", "first_name": "Regional", "last_name": "Test"}
+        details = {"group_id": "G", "email": "manager@example.com", "first_name": "Regional", "last_name": "Test"}
         assert (await api.post(path, headers=admin, json={**details, "password": "unused"})).status_code == 422
         reply = await api.post(path, headers=admin, json=details)
         assert reply.status_code == 201, reply.text
@@ -45,7 +47,7 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         uid = reply.json()["id"]
         account = await db.users.find_one({"id": uid})
         assert account["invitation_pending"] and account["managed_dealership_ids"] == []
-        preview = await api.post(path + "/preview", headers=admin, json={"scope_version": 0, "dealership_ids": ["DA", "DA"]})
+        preview = await api.post(path + "/preview", headers=admin, json={"scope_version": 0, "mode": "direct", "group_id": "G", "dealership_ids": ["DA", "DA"]})
         assert preview.json() == {"dealership_count": 1}
         assert (await db.users.find_one({"id": uid}))["managed_dealership_ids"] == []
         token = mail[0]["html"].split("token=")[1].split('"')[0]
@@ -61,11 +63,12 @@ def test_manager_invitation_and_access_preview(monkeypatch):
 
 def test_people_directory_account_controls_and_access_reasons(monkeypatch):
     async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
         import governance
         import server
         monkeypatch.setattr(governance, "_db", db)
         admin = auth(tokens["admin"])
-        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "invitation_pending": True,
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "reporting_group_id": "G", "reporting_mode": "direct", "invitation_pending": True,
             "managed_dealership_ids": ["DB"], "scope_version": 0, "dealer_info": {"first_name": "Jill"}}})
         path = "/api/admin/regional-managers/ua"
         directory = "/api/admin/people"
@@ -76,7 +79,7 @@ def test_people_directory_account_controls_and_access_reasons(monkeypatch):
         assert "password_hash" not in page.text
         assert (await api.get(path, headers=admin)).json()["labels"]["DB"] == "B Motors"
         preview = await api.post("/api/admin/regional-managers/preview?details=true", headers=admin,
-                                 json={"scope_version": 0, "dealership_ids": ["DB"]})
+                                 json={"scope_version": 0, "mode": "direct", "group_id": "G", "dealership_ids": ["DB"]})
         assert preview.json()["dealerships"][0]["via"] == ["Direct assignment"]
         token = server.sign_token("ua", "a@example.com", "regional_manager", amr=("pwd", "otp"))
         stale = server.sign_token("adm", "admin@example.com", "admin", amr=("pwd", "otp"), auth_time=1)
@@ -87,4 +90,37 @@ def test_people_directory_account_controls_and_access_reasons(monkeypatch):
         assert (await api.put(path + "/status", headers=admin, json=data)).status_code == 409
         assert (await api.put(path + "/status", headers=admin, json={"active": True, "scope_version": 1})).is_success
         assert (await api.get("/api/auth/me", headers=auth(token))).status_code == 401
+    run(monkeypatch, scenario)
+
+
+def test_organisation_navigation_and_branch_readers(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core import business_events
+        from core.auth import is_manager, is_cover_agent
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(business_events, "db", db)
+        admin = auth(tokens["admin"])
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
+        await db.dealerships.insert_one({"id": "DC", "name": "Other", "province": "Gauteng"})
+        await db.dealerships.update_many({}, {"$set": {"province": "Gauteng"}})
+        network = "/api/admin/access-network"
+        assert (await api.get(network, headers=auth(tokens["a"]))).status_code == 403
+        assert [o["id"] for o in (await api.get(network, headers=admin)).json()["items"]] == ["G", "DC"]
+        assert (await api.get(network, headers=admin, params={"q": "B Motors"})).json()["items"][0]["id"] == "G"
+        a = await db.users.find_one({"id": "ua"})
+        data = {"scope_version": 0, "group_id": "G", "mode": "province", "provinces": ["Gauteng"],
+                "home": {"dealership_id": "DA", "manager": True, "cover": False,
+                         "previous_manager": is_manager(a), "previous_cover": is_cover_agent(a)}}
+        reply = await api.put("/api/admin/users/ua/regional-scope", headers=admin, json=data)
+        assert reply.is_success, reply.text
+        page = await api.get("/api/admin/people?group_id=G&branch_id=DB&sort=grouped", headers=admin)
+        assert page.status_code == 200, page.text
+        assert [(p["id"], p["external_reader"]) for p in page.json()["people"]] == [("ub", False), ("ua", True)]
+        assert len(page.json()["sites"]) == 2
+        assert page.json()["sites"][0]["users"] == 1
+        sorted_page = await api.get("/api/admin/people?group_id=G&sort=access&descending=true", headers=admin)
+        assert [p["id"] for p in sorted_page.json()["people"]] == ["ua", "ub"]
+        assert (await api.get("/api/admin/people?group_id=G&branch_id=DC", headers=admin)).status_code == 400
+        assert (await api.get("/api/admin/people?independent_id=DC", headers=admin)).json()["total"] == 0
     run(monkeypatch, scenario)

@@ -102,9 +102,9 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Restoring panel illustrations (#948, in review)
+## Restoring inspection evidence (#965)
 
-Restore the matching backend release and its two bundled body panel assets together. Build a fresh report from a test record with several marked panels. Compare the numbered findings to the restored record and check access to a private capture separately through the owning dealer account.
+Restore the matching server, the map JSON and all three WebP illustrations. Restore the submission, its `submission_media` manifest and the private objects together. Compare `panel_photo_ids` against the manifest and retrieve an original and a later addition through the owner account. Confirm a new report shows the findings while leaving the photos private.
 
 ## Sessions after a restore (#714, in review)
 
@@ -129,4 +129,5 @@ After restoring regional accounts, verify that [startup](../../backend/core/star
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
-| 2026-12-13 | 3.3 | Regional invitation storage at startup (#748). |
+| 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
+| 2026-12-13 | 3.4 | Regional invitation storage at startup (#748). |

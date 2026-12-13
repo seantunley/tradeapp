@@ -144,7 +144,7 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 ## Regional access and directory reads
 
-[Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. The union of live group, province and direct memberships is recalculated on demand. No previous dealership supplies fallback access.
+[Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
 
 ## Dealer management centre
 
