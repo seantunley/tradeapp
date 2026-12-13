@@ -342,11 +342,14 @@ def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
         def now(cls, tz=None):
             return datetime(2030, 1, 2, 0, 30, tzinfo=timezone.utc).astimezone(tz)
 
-    monkeypatch.setattr(submissions, "datetime", Clock)
+    path = "/api/dealer/recent-submissions-ticker?today=true"
     start = "2030-01-01T22:00:00+00:00"
     yesterday = "2030-01-01T21:59:59+00:00"
 
     async def scenario(api, tokens, db):
+        assert (await api.get(path)).status_code == 401
+        # FastAPI reads each route's types on the first request: the fake clock waits until after it (#955)
+        monkeypatch.setattr(submissions, "datetime", Clock)
         car = {"dealership_id": "DB", "year": 2022, "make_name": "Ford", "model_name": "Ranger",
                "dealer_first_name": MARK, "company_name": MARK, "seeking_cover": True}
         await db.submissions.insert_many([
@@ -362,7 +365,7 @@ def test_today_ticker_uses_sast_midnight_across_dealerships(monkeypatch):
                                                     "vehicle": {"year": 2020, "make": "Kia", "model": "Rio"}})
             await db.cover_offers.insert_one({"id": key, "submission_id": key, "agent_user_id": "ub",
                                               "created_at": stamp, "price_zar": 345678})
-        response = await api.get("/api/dealer/recent-submissions-ticker?today=true", headers=auth(tokens["a"]))
+        response = await api.get(path, headers=auth(tokens["a"]))
         response.raise_for_status()
         return response.json()
 
