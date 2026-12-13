@@ -5,7 +5,7 @@ import { apiFetch } from "@/src/api";
 import { AdminPage, Badge, Button, PageHeader, useAdminUi } from "@/src/features/admin-shell/ui";
 import type { Dealership } from "./AdminDealersScreen";
 
-type Member = { id: string; dealer_info?: { first_name?: string; last_name?: string; job_title?: string }; active?: boolean; archived_at?: string; dealer_group_id?: string };
+type Member = { id: string; dealer_info?: { first_name?: string; last_name?: string; job_title?: string }; active?: boolean; archived_at?: string };
 
 export function RegionalTeam({ dealership, onClose }: { dealership: Dealership; onClose: () => void }) {
   const { c } = useAdminUi();
@@ -41,7 +41,7 @@ export function RegionalTeam({ dealership, onClose }: { dealership: Dealership; 
       <View style={{ gap: 8, paddingVertical: 14, borderBottomWidth: 1, borderColor: c.border }}>
         <Text style={{ color: c.text, fontWeight: "600" }}>{[item.dealer_info?.first_name, item.dealer_info?.last_name].filter(Boolean).join(" ") || "Dealer user"}</Text>
         <Text style={{ color: c.textSecondary }}>{item.dealer_info?.job_title || "Dealer"}</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}><Badge label={item.archived_at ? "Archived" : item.active === false ? "Suspended" : "Active"} tone={item.archived_at ? "neutral" : item.active === false ? "warn" : "ok"} />{item.dealer_group_id && <Badge label="Group manager" />}</View>
+        <View style={{ flexDirection: "row", gap: 8 }}><Badge label={item.archived_at ? "Archived" : item.active === false ? "Suspended" : "Active"} tone={item.archived_at ? "neutral" : item.active === false ? "warn" : "ok"} /></View>
       </View>} ListEmptyComponent={!busy ? <Text style={{ color: c.textSecondary }}>No visible team members</Text> : null}
       ListFooterComponent={next ? <Button label="Load more" loading={busy} onPress={() => { void load(next); }} /> : null} />
   </AdminPage>;

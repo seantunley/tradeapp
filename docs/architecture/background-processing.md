@@ -46,6 +46,7 @@ job_loop.run_tracked records attempt/success/error/next run; logs failure and co
 | Audit/log scans | governance, core/log_scans.py, audit_integrity.py | Track backlog, seal and findings; preserve evidence |
 | Cover expiry / weekly summary | core/deals.py, weekly_summary.py | Idempotent state and notices; verify time boundaries |
 | Catalogue/startup migration | core/startup.py | Version marker, readiness, no silent destructive reseed |
+| Session family clean-up | core/session_family.py `begin` | Not a job: a person's old sign-ins (a day past their end) are removed inside their next sign-in, so nothing wakes the database for it |
 | Media/PDF cleanup | photo_store.py, stored_documents.py | Sweep locks, retained references, trash |
 | Supplier retry | routes/cartrust.py | Delivery lease and fenced status |
 | Operations alerts | core/ops_outbox.py | Due SQL index, claim/replay, independent store |
@@ -129,4 +130,5 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
-| 2026-12-13 | 3.2 | Regional invitation storage at startup (#748). |
+| 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
+| 2026-12-13 | 3.3 | Regional invitation storage at startup (#748). |

@@ -29,7 +29,9 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PUSH_IMAGE_URL` | Review classification | Private | Blank | Android push: the full-colour logo shown in the notification (a public https image URL, e.g. the web app's /icons/icon-192.png on a public address). Unset: no image; the status-bar icon is the app's white silhouette. |
 | `MFA_TEST_OFF` | Review classification | Private | Blank | Testing only: the accounts in MFA_TEST_OFF_EMAILS (comma-separated) sign in without two-factor. Locally an empty list means every account; the hosted development server (APP_STAGE=development) needs the list; the commercial service refuses to start with it. Unset it to put two-factor back for everyone at once. |
 | `MFA_TEST_OFF_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `ADMIN_SESSION_SECONDS` | Review classification | Private | 43200 | Admin, manager and group-manager sessions (seconds; default 12 hours) |
+| `SESSION_IDLE_SECONDS` | Review classification | Private | 3600 | How long a dealer's session may sit idle, in whole seconds of at least 120. Blank takes the default. |
+| `ADMIN_SESSION_SECONDS` | Review classification | Private | 1800 | The same for an admin, manager or group manager. It used to be a fixed 12 hours; an old 43200 now means 12 hours idle, so remove it. |
+| `SESSION_WARN_SECONDS` | Review classification | Private | 300 | How long before the end the app asks whether to stay signed in: at least 30, never more than half the shorter window. |
 | `SECRET_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `PUBLIC_PDF_SECRET` | Yes / protect | Private | Secret / withheld | Signs public valuation PDF links. Required in production (at least 32 random characters, or SECRET_KEY); start-up refuses without it. Changing it invalidates links issued before. |
 | `ADMIN_EMAIL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -43,7 +45,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. |
 | `TRADEAPP_ORIGIN_MODE` | Review classification | Private | off | See source and feature-specific reference. |
-| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. |
+| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. Not supported yet: the server refuses to start with it on (#714). |
 | `MIN_APP_VERSION` | Review classification | Private | 0.0.0 | See source and feature-specific reference. |
 | `IOS_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `ANDROID_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -207,3 +209,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |

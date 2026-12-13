@@ -2,7 +2,9 @@
 
 [PR #942](https://github.com/seantunley/tradeapp/pull/942) links the initial study comparisons and the wide-screen correction. The screenshots use synthetic vehicles and stock photos. Phone captures use a narrow browser viewport. Home and History are scrolled to the list.
 
-The Vehicle column in My Valuations occupies 377 px including padding on wide screens and 293 px on laptops. The six data columns share the remaining space, with a smaller share for Covers. Highest cover is right-aligned. List view offers TA number, plate and mileage under More sorts. Blocks offers all sort options.
+The Vehicle column in My Valuations occupies 376 px including padding on wide screens and 292 px on laptops. The six data columns share the remaining space, with a smaller share for Covers. Highest cover is right-aligned. List view offers TA number, plate and mileage under More sorts. Blocks offers all sort options.
+
+All five desktop vehicle lists show paired chevrons on sortable headings and a single arrow for the selected direction. Click anywhere in a heading or focus it and press Enter or Space. Select the same heading again to reverse the order.
 
 ## Differences from the study
 

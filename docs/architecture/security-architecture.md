@@ -89,7 +89,8 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Password | bcrypt cost 12; minimum 12 chars, maximum 72 UTF-8 bytes, dummy check for unknown users, opportunistic rehash; core/auth.py |
 | Login guard | 5 attempts/email and 20/IP per window; 8 concurrent hashes, 5 s queue wait, 200 admissions/min/process; core/login_guard.py |
 | JWT | HS256, kid, current plus previous keys, default expiry 604800 s; core/jwt_keys.py |
-| Privileged session | ADMIN_SESSION_SECONDS 43200 s capped by JWT_EXPIRES_IN |
+| Session length | The idle window, renewed while the person works: SESSION_IDLE_SECONDS 3600 s for a dealer, ADMIN_SESSION_SECONDS 1800 s for an admin, manager or group manager. Both capped by JWT_EXPIRES_IN; core/mfa.py `session_seconds` |
+| Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
 | Password reset | 30 min; max 3 requests/hour/email |
@@ -115,6 +116,21 @@ sequenceDiagram
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
+### Sliding sessions
+
+`POST /api/auth/renew` gives a new token for the same sign-in. It keeps the sign-in methods and the original step-up time, and
+needs the family's current token. The one before it still works for 120 s, so a second tab can recover. Anything older is
+treated as a replay and ends the family. A token with no family is refused wherever `APP_ENV` is production, so everyone signs
+in once more when this is deployed. The server refuses to start with `WEB_SESSION_COOKIE` on, because cookie sessions can't be
+renewed yet.
+
+The app decides when an open screen ends ([keeperRules.ts](../../mobile/src/features/session/keeperRules.ts)): one idle window
+after the person's last work, with a warning `SESSION_WARN_SECONDS` (300 s) before. A renewal that fails or arrives late does
+not move that time. The screen has this deadline from its first moment. The idle window comes with the user at sign-in and at
+launch (`session_window`; 30 minutes if it is missing). `GET /api/auth/session` then gives the server's own end. If that read
+fails or is never answered, the screen still warns and ends on time. The server's own limit is the idle window from the last renewal. If a renewal got through late and the
+device then died, the server would accept the token for up to one more window.
+
 JWT claims are not proof of current role or membership: reload the account, home dealership and session version. Factor changes, security actions and password changes can invalidate sessions. The server uses session cutoffs and generation counters; write_guard rechecks locked rows. Cookie transport only when both flags agree, with Secure/HttpOnly/SameSite Strict and custom header for CSRF. Native/legacy bearer mode uses platform storage. Web browser token storage is an XSS risk to account for; cookie mode not established live. Passkeys are bound to RP ID and origins; changing domain affects enrolled credentials.
 
 ## 6. Cryptographic key register
@@ -172,9 +188,11 @@ The covering dealer projection restricts secondary conditions to known names, `b
 
 ## Regional access and directory reads
 
-[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. The target must already be a regional account.
+[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. The target must already be a regional account. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
 
 ## Regional invitations and account settings
+
+Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
 
 The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
 
@@ -193,6 +211,7 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
 | 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
-| 2026-12-13 | 3.3 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.4 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.5 | Regional analytics read boundary (#751). |
+| 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
+| 2026-12-13 | 3.4 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.5 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.6 | Regional analytics read boundary (#751). |

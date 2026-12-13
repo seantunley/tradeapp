@@ -83,8 +83,9 @@ async def _counts(collection, key: str, ids: list[str], *, dealers: bool = False
     if key not in ("dealer_id", "dealership_id"):
         raise ValueError("Unknown grouping key")
     role = "AND doc->>'role' = 'dealer'" if dealers else ""
-    sql = f"""SELECT (doc->>'{key}') COLLATE "C" AS id, count(*) AS n FROM {collection._tbl}
-              WHERE (doc->>'{key}') COLLATE "C" = ANY($1::text[]) {role} GROUP BY 1"""
+    sql = f"""SELECT wanted.id, tally.n FROM unnest($1::text[]) AS wanted(id)
+              CROSS JOIN LATERAL (SELECT count(*) AS n FROM {collection._tbl}
+                                  WHERE (doc->>'{key}') COLLATE "C" = wanted.id {role}) AS tally"""
     async with docstore._acquire(await collection._conn_pool()) as conn:
         return {r["id"]: r["n"] for r in await conn.fetch(sql, ids)}
 

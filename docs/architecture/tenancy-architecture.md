@@ -76,6 +76,12 @@ sequenceDiagram
 ```
 recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
 
+An admin who grants or removes Manager or Give Cover access sees which access changed, after the server confirmed it (#725). The message changes no permission: the server decides on each request.
+
+
+The session family is checked before any dealership scope is worked out (#714). It proves only that the sign-in is still
+live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
+so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
 ## 3. Authoritative access evaluation and database locking
 
@@ -146,6 +152,8 @@ The admin drill-down narrows team records to one dealership. [The directory](../
 
 ## Regional invitations and account settings
 
+The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
+
 [Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
 
 ## Regional network performance
@@ -159,7 +167,9 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
-| 2026-12-13 | 3.1 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.2 | Dealer management centre (#745). |
-| 2026-12-13 | 3.3 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.4 | Regional network performance (#751). |
+| 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
+| 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
+| 2026-12-13 | 3.3 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.4 | Dealer management centre (#745). |
+| 2026-12-13 | 3.5 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.6 | Regional network performance (#751). |

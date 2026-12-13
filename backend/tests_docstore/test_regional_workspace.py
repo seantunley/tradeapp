@@ -11,6 +11,7 @@ def test_team_scope_and_projection(monkeypatch):
         allowed = await api.get(path, headers=headers, params={"dealership_id": "DB"})
         assert allowed.status_code == 200, allowed.text
         assert [u["id"] for u in allowed.json()["users"]] == ["ub"]
+        assert "dealer_group_id" not in allowed.text
         assert "secret" not in allowed.text and "private" not in allowed.text and "b@example.com" not in allowed.text
         assert (await api.get(path, headers=headers, params={"dealership_id": "DA"})).status_code == 404
         assert (await api.get("/api/admin/dealer-directory/applications", headers=headers)).status_code == 403
@@ -55,4 +56,35 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         login = await api.post("/api/auth/login", json={"email": details["email"], "password": body["new_password"]})
         assert login.json()["mfa_required"] and login.json()["method"] == "enrol"
 
+    run(monkeypatch, scenario)
+
+
+def test_people_directory_account_controls_and_access_reasons(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        import server
+        monkeypatch.setattr(governance, "_db", db)
+        admin = auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "invitation_pending": True,
+            "managed_dealership_ids": ["DB"], "scope_version": 0, "dealer_info": {"first_name": "Jill"}}})
+        path = "/api/admin/regional-managers/ua"
+        directory = "/api/admin/people"
+        assert (await api.get(directory, headers=auth(tokens["b"]))).status_code == 403
+        page = await api.get(directory, headers=admin, params={"role": "regional_manager", "q": "jil"})
+        assert page.status_code == 200, page.text
+        assert page.json()["total"] == 1 and page.json()["people"][0]["status"] == "invited"
+        assert "password_hash" not in page.text
+        assert (await api.get(path, headers=admin)).json()["labels"]["DB"] == "B Motors"
+        preview = await api.post("/api/admin/regional-managers/preview?details=true", headers=admin,
+                                 json={"scope_version": 0, "dealership_ids": ["DB"]})
+        assert preview.json()["dealerships"][0]["via"] == ["Direct assignment"]
+        token = server.sign_token("ua", "a@example.com", "regional_manager", amr=("pwd", "otp"))
+        stale = server.sign_token("adm", "admin@example.com", "admin", amr=("pwd", "otp"), auth_time=1)
+        data = {"active": False, "scope_version": 0}
+        assert (await api.put(path + "/status", headers=auth(stale), json=data)).status_code == 403
+        assert (await api.put(path.replace("/ua", "/ub") + "/status", headers=admin, json=data)).status_code == 404
+        assert (await api.put(path + "/status", headers=admin, json=data)).status_code == 200
+        assert (await api.put(path + "/status", headers=admin, json=data)).status_code == 409
+        assert (await api.put(path + "/status", headers=admin, json={"active": True, "scope_version": 1})).is_success
+        assert (await api.get("/api/auth/me", headers=auth(token))).status_code == 401
     run(monkeypatch, scenario)

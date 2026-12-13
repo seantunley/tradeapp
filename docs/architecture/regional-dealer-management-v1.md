@@ -77,9 +77,11 @@ All routes below are prefixed by `/api`.
 
 | Method / path | Access and result |
 |---|---|
-| GET /admin/dealer-directory | Admin/regional: cursor page of dealership name, province, address, status, user counts and group badges |
+| GET /admin/people | Admin only. Search accounts by role, state and name or email. |
+| PUT /admin/regional-managers/{user_id}/status | Admin with recent strong authentication. Suspend or restore an account. |
+| GET /admin/dealer-directory | Admin/regional: cursor page of dealership name, province, status, user counts and group badges |
 | GET /admin/dealer-directory/hierarchy | Admin/regional: offset page of groups, dealership IDs intersected with regional scope |
-| GET /admin/dealer-directory/team | Admin/regional: required dealership_id, name/job title/status/group flag; out-of-scope = 404 |
+| GET /admin/dealer-directory/team | Admin/regional: required dealership_id, name, job title and status; out-of-scope = 404 |
 | GET /admin/dealer-directory/analytics | Admin/regional: aggregates, days = 30/60/90 |
 | GET /admin/dealer-directory/applications | Admin only: new/pending/under_review application contact projection; no drafts or encrypted fields |
 | GET /admin/regional-managers | Admin only: paginated regional accounts and assignments |
@@ -101,7 +103,7 @@ Default page 50, max 100; `next_after` for directory, applications and team; `ne
 | Applications | Pending access requests; contact and province. Verification/activation remain separate (#724). |
 | Active | Current dealerships including suspended-status filter; open selected dealership management. |
 | Archived | Separate views for archived dealerships and dealerships with archived users. User removal checks submission history across dealerships. |
-| Groups & hierarchy | Page through groups, filter by group, open regional assignments. |
+| Dealer groups | Find a group and filter the dealership directory. Manage people under Users & permissions. |
 
 The directory avoids eagerly loading the global legacy list. Established admin tools remain available with existing caps, and individual dealership drill-down narrows legacy queries to that dealership.
 
@@ -113,7 +115,7 @@ Regional users have a standalone read-only layout on mobile/web, including app d
 
 ### Assign a Regional Manager
 
-1. Sign in as admin: Dealers → Groups & hierarchy → Regional Manager assignments.
+1. As an administrator, open Users & permissions and select Invite regional manager. Existing accounts have a Manage access action. Regional accounts are separate customer logins. The preview lists all matching assignments for each active dealership.
 2. Enter a unique work email and name and complete the strong authentication prompt. The new account has zero scope. Its one-time password setup link expires after 30 minutes.
 3. Select provinces, groups and individual dealerships. Preview the live dealership count and confirm the assignments. If the version changed, reload and review the new grants before retrying.
 4. The manager sets a password and completes MFA. Check the visible network and account controls.
@@ -123,16 +125,15 @@ Regional users have a standalone read-only layout on mobile/web, including app d
 
 ![Illustrative performance dashboard](regional-dealer-management-assets/07-analytics.svg)
 
-Adjacent UTC submission cohorts of 30, 60 or 90 days. Live authorised dealerships only; current state rather than historical point-in-time reconstruction.
+Adjacent UTC valuation periods of 30, 60 or 90 days. Live authorised dealerships only; current state rather than historical point-in-time reconstruction.
 
 | Metric | Implemented definition |
 |---|---|
 | Submissions | Created in cohort, excluding draft/retracted/deleted |
-| Priced | Row status is priced |
+| With a trade value | price has a value |
 | Deals done / no deal | Recorded deal.done true / false |
-| Sold | deal.done and deal.sold both true |
-| Conversion | Done / (done + no deal); null if no recorded decisions |
-| Average turnaround | Mean valid created-to-priced minutes on priced rows; null if no samples |
+| No outcome recorded | Includes unanswered valuations even when marked as expired |
+| Conversion | Completed deals divided by explicit decisions. Excludes automatic expiries. Null if nobody answered. |
 | Network activity | Current live dealership and active dealer-user counts; inactive = no current-cohort submissions; top 20 by submissions |
 
 Metrics do not represent a ledger of sales during a date range. One statement uses one database snapshot for counts, cohorts and rankings. No raw vehicle/report details returned, no vendor lookups, paid reports or outcome sweeps.
@@ -142,10 +143,10 @@ Metrics do not represent a ledger of sales during a date range. One statement us
 | Mechanism | Implementation |
 |---|---|
 | Scope | Recomputed per authenticated request, 10,000 live-ID ceiling, explicit failure; no cross-request cache |
-| Directory/team | Default 50/max 100 page; ID cursor; page-local user counts and memberships |
+| Directory/team | Default 50/max 100 page; Name and ID cursor for dealerships, ID for team. Page-local user counts and memberships |
 | Hierarchy/managers | Max 100 rows; offset bounded at 100,000 |
 | Analytics | Scoped PostgreSQL aggregation over both full cohorts. At most two totals and 20 dealership rows reach the API. |
-| Query indexes | Existing JSONB GIN equality lookups; ID sort indexes for users/dealerships/groups/access_requests, existing submission created_at/priced_at indexes; concurrent background builds |
+| Query indexes | Existing JSONB GIN equality lookups; ID sort indexes for users/dealerships/groups/access_requests, effective valuation date and dealership with date indexes; concurrent background builds |
 | Client | 300 ms search debounce; request generations reject stale directory responses; refresh/load-more |
 | Infrastructure | No new service or cross-session analytics cache |
 

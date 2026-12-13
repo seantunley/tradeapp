@@ -12,23 +12,24 @@ def test_analytics_is_scoped_read_only_and_uses_recorded_outcomes(monkeypatch):
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": recent, "status": "priced",
             "priced_at": (now - timedelta(days=2, hours=-1)).isoformat(), "deal": {"done": True, "sold": True}}})
         await db.submissions.insert_many([
+            {"id": "unanswered", "dealership_id": "DB", "created_at": older, "status": "priced", "priced_at": older},
             {"id": "old", "dealership_id": "DB", "created_at": older, "status": "priced", "deal": {"done": False}},
             {"id": "outside", "dealership_id": "DA", "created_at": recent, "status": "priced", "deal": {"done": True, "sold": True}},
             {"id": "retracted", "dealership_id": "DB", "created_at": recent, "status": "priced", "retracted": True},
         ])
         headers = auth(server.sign_token("ua", "a@example.com", "regional_manager", amr=("pwd", "otp")))
         path = "/api/admin/dealer-directory/analytics"
-        before = await db.submissions.find_one({"id": "old"})
+        before = await db.submissions.find_one({"id": "unanswered"})
         r = await api.get(path, headers=headers, params={"days": 30})
         assert r.status_code == 200, r.text
         data = r.json()
         assert data["active_dealerships"] == 1 and data["active_users"] == 1
-        assert data["current"]["submissions"] == data["current"]["sold"] == 1
+        assert data["current"]["submissions"] == data["current"]["deals_done"] == 1
         assert data["current"]["conversion_pct"] == 100
-        assert data["current"]["average_turnaround_minutes"] == 60
+        assert data["current"]["priced"] == 0
         assert data["previous"]["no_deal"] == 1
         assert [d["id"] for d in data["dealerships"]] == ["DB"]
-        assert await db.submissions.find_one({"id": "old"}) == before
+        assert await db.submissions.find_one({"id": "unanswered"}) == before
         assert (await api.get(path, headers=auth(tokens["b"]))).status_code == 403
     run(monkeypatch, scenario)
 
@@ -81,5 +82,57 @@ def test_analytics_empty_scope_and_time_boundaries(monkeypatch):
         manager["managed_dealership_ids"] = ["DB", "DB"]
         result = await performance_report(db, manager, previous, start, now)
         assert result["current"]["submissions"] == result["previous"]["submissions"] == 1
-        assert result["current"]["average_turnaround_minutes"] == 20
+        assert result["current"]["unanswered"] == 1
     run(monkeypatch, scenario)
+
+
+def test_auto_expiry_does_not_change_conversion(monkeypatch):
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"status": "draft"}})
+        docs = []
+        for days in (2, 35):
+            stamp = now - timedelta(days=days)
+            for i in range(10):
+                row = {"id": f"{days}-{i}", "dealership_id": "DB", "status": "priced",
+                       "price": 140000 if i < 4 else None, "submitted_at": stamp.replace(tzinfo=None).isoformat()}
+                if i < 3:
+                    row["deal"] = {"done": i < 2}
+                elif days == 35:
+                    row["deal"] = {"done": False, "auto_expired": True}
+                docs.append(row)
+        await db.submissions.insert_many(docs)
+        result = await api.get("/api/admin/dealer-directory/analytics", headers=auth(tokens["admin"]))
+        for key in ("current", "previous"):
+            values = result.json()[key]
+            assert values["conversion_pct"] == 66.7
+            assert values["no_deal"] == 1 and values["unanswered"] == 7
+            assert values["priced"] == 4 and values["submissions"] == 10
+    run(monkeypatch, scenario)
+
+
+def test_report_disconnect_stops_database_work(monkeypatch):
+    import asyncio
+    from fastapi import HTTPException
+    from routes import regional_managers as routes
+
+    async def scenario():
+        stopped = asyncio.Event()
+
+        async def report(*args):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        class Closed:
+            async def is_disconnected(self):
+                return True
+
+        monkeypatch.setattr(routes, "performance_report", report)
+        try:
+            await asyncio.wait_for(routes._connected_report(Closed(), {}, timedelta(days=30), datetime.now(timezone.utc)), timeout=3)
+        except HTTPException as error:
+            assert error.status_code == 499
+        assert stopped.is_set() and not routes._report_lock.locked()
+    asyncio.run(scenario())

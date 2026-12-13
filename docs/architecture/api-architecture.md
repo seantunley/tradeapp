@@ -228,6 +228,13 @@ flowchart TD
 
 [mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
+A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
+has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
+`GET /api/auth/session` for the server's end time and calls `POST /api/auth/renew` at most about once a minute. Requests carry
+`X-Session-Family`, the sign-in their screen belongs to. The server answers 409 when the stored token now belongs to another
+sign-in, and the page reloads. Sign-in changes go one at a time and stop after 20 s. A token is stored only if the one it
+replaces is still there. A sign-out the server has not confirmed is kept and sent again at the next successful request.
+
 | Header | Meaning | Boundary |
 | --- | --- | --- |
 | Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
@@ -479,15 +486,19 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 ## Dealer management centre
 
+Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
+
 [Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
 
 ## Regional invitations and account settings
+
+GET /api/admin/people provides a sorted page of admin-only directory fields. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts an email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
 ## Regional network performance
 
-[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. Missing decision or turnaround samples produce null rates.
+[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. The priced count requires a trade value. Conversion counts explicit decisions only and is null when there are none. Automatic expiries count as unanswered. The report omits turnaround and sold totals.
 
 ## Revision history
 
@@ -500,7 +511,8 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts an
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
 | 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
-| 2026-12-13 | 3.5 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.6 | Dealer management centre (#745). |
-| 2026-12-13 | 3.7 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.8 | Regional network performance (#751). |
+| 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
+| 2026-12-13 | 3.6 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.7 | Dealer management centre (#745). |
+| 2026-12-13 | 3.8 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.9 | Regional network performance (#751). |

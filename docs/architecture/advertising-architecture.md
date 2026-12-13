@@ -87,14 +87,22 @@ sequenceDiagram
 
 Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
 
+In the admin screen a saved or cleared slot closes the editor and shows one message. A refusal keeps the editor open with the server's reason (#725).
+
 ## 4. Observability, recovery and future work
 
 Check active count, end timestamps, slot refs/image bytes, actor and audit history; use storage reference-aware sweep, not arbitrary deletes. Backup must cover slot and trash metadata plus encrypted images and keys. No dedicated campaign performance metrics or paid-placement reconciliation confirmed. If product introduces billing, scheduled starts, campaign targeting or impression analytics, define separate payment/entitlement state and privacy model, idempotent mutation key, unique campaign and slot overlap rules and explicit metric contracts; do not overload current duration logic.
 
 Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day calculation, expiry boundary, same image across active and expired slots, unauthorized hash and stale ref, conditional304 after session revoke, old/new storage flags, concurrent overwrite/extension, failed blob write, clear/restore and sweep race. [test_ad_images.py](../../backend/tests_docstore/test_ad_images.py) is inspected inventory evidence; tests not executed. Review all actual API paths and route guards before adding public advertising. See [audit](audit-and-logging.md), [data governance](data-governance.md), [billing](billing-architecture.md).
 
+## Dealership selection
+
+The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) uses the brief dealership list when targeting an advert. It needs names and identifiers. This avoids fetching payment details or counting valuation history for every dealership when the screen opens.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-13 | 1.1 | Added what the admin sees after saving or clearing a slot (#725). Only that sentence was checked. |
+| 2026-12-13 | 1.2 | Documented the brief dealership selector (#745). |

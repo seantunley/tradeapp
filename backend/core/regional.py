@@ -1,6 +1,7 @@
 """Regional read models. Only database-owned identifiers enter SQL, values are bound parameters."""
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 import docstore
@@ -71,6 +72,24 @@ def name_pattern(term: str) -> str:
     return "%" + term.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
 
 
+def read_cursor(value):
+    if not value:
+        return None, None
+    try:
+        pair = json.loads(value)
+        if isinstance(pair, list) and len(pair) == 2 and all(isinstance(k, str) and "\x00" not in k for k in pair):
+            for k in pair:
+                k.encode("utf-8")
+            return pair
+    except (ValueError, RecursionError):
+        pass
+    raise HTTPException(422, "Invalid page. Refresh the list and try again.")
+
+
+def next_cursor(rows, limit):
+    return json.dumps([rows[limit - 1]["sort_key"], rows[limit - 1]["id"]], ensure_ascii=False) if len(rows) > limit else None
+
+
 async def directory_page(db, scope, q, province, group_id, status, after, limit):
     """Count only the dealerships on this page. Never transfer individual user records."""
     if scope == frozenset():
@@ -95,7 +114,8 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit)
             WHERE (doc->>'id') COLLATE "C" = {bind(group_id)}
               AND coalesce(doc->>'deleted_at', '') = '' AND coalesce(doc->>'archived_at', '') = '')""")
     if after:
-        filters.append(f"""(doc->>'id') COLLATE "C" > {bind(after)}""")
+        key, last = read_cursor(after)
+        filters.append(f"""(lower(coalesce(doc->>'name','')), (doc->>'id') COLLATE "C") > ({bind(key)}, {bind(last)})""")
     if status == "with_archived_users":
         filters.append(f"""doc->>'id' IN (
             SELECT doc->>'dealership_id' FROM {db.users._tbl} WHERE doc->>'role' = 'dealer'
@@ -111,10 +131,11 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit)
     sql = f"""
         WITH page AS MATERIALIZED (
             SELECT (doc->>'id') COLLATE "C" AS id, doc->>'name' AS name, doc->>'province' AS province,
+                   lower(coalesce(doc->>'name','')) AS sort_key,
                    doc->>'archived_at' AS archived_at, doc->'active' IS DISTINCT FROM 'false'::jsonb AS active
             FROM {db.dealerships._tbl} WHERE {' AND '.join(filters)}
-            ORDER BY id LIMIT {bind(limit + 1)}
-        ), counts AS (
+            ORDER BY sort_key, id LIMIT {bind(limit + 1)}
+        ), counts AS MATERIALIZED (
             SELECT (doc->>'dealership_id') COLLATE "C" AS id, count(*) AS users,
                    count(*) FILTER (WHERE coalesce(doc->>'archived_at', '') = ''
                        AND doc->'active' IS DISTINCT FROM 'false'::jsonb) AS active_users,
@@ -126,11 +147,13 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit)
         )
         SELECT p.*, coalesce(c.users,0) AS users, coalesce(c.active_users,0) AS active_users,
                coalesce(c.archived_users,0) AS archived_users
-        FROM page p LEFT JOIN counts c USING (id) ORDER BY p.id
+        FROM page p LEFT JOIN counts c USING (id) ORDER BY p.sort_key, p.id
     """
     async with docstore._acquire(await db.dealerships._conn_pool()) as conn:
         rows = await conn.fetch(sql, *args)
     page = {r["id"]: {**dict(r), "groups": []} for r in rows[:limit]}
+    for entry in page.values():
+        entry.pop("sort_key")
     if page:
         fields = {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1}
         async for group in db.dealer_groups.find(
@@ -139,16 +162,14 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit)
             for key in group.get("dealership_ids") or []:
                 if key in page:
                     page[key]["groups"].append({"id": group["id"], "name": group["name"]})
-    return {"dealerships": list(page.values()), "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+    return {"dealerships": list(page.values()), "next_after": next_cursor(rows, limit)}
 
 
 def _metrics(row):
-    n = row["turnaround_samples"] if row else 0
-    metrics = {k: row[k] if row else 0 for k in ("submissions", "priced", "deals_done", "no_deal", "sold")}
+    metrics = {k: row[k] if row else 0 for k in ("submissions", "priced", "deals_done", "no_deal")}
     decisions = metrics["deals_done"] + metrics["no_deal"]
-    return {**metrics, "turnaround_samples": n,
-            "conversion_pct": round(100 * metrics["deals_done"] / decisions, 1) if decisions else None,
-            "average_turnaround_minutes": round(float(row["minutes"]), 1) if n else None}
+    return {**metrics, "unanswered": metrics["submissions"] - decisions,
+            "conversion_pct": round(100 * metrics["deals_done"] / decisions, 1) if decisions else None}
 
 
 async def performance_report(db, user, previous, start, now):
@@ -160,7 +181,8 @@ async def performance_report(db, user, previous, start, now):
     # ones, so a large network never repeats a full scan per dealership. The
     # one-time count conditions let PostgreSQL skip the unused UNION branch.
     lookup_limit = 128
-    # Use the existing created_at expression index to restrict the candidate window.
+    # Matches the range and dealership-range indexes in query_indexes.
+    date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
     # The extra day on both sides accommodates stored UTC offsets. Check instants exactly afterwards.
     sql = network + f"""
     , stats AS (
@@ -175,39 +197,36 @@ async def performance_report(db, user, previous, start, now):
         SELECT doc FROM {db.submissions._tbl}
         WHERE (SELECT live_count FROM stats) BETWEEN 1 AND $12
           AND (doc->>'dealership_id') COLLATE "C" = ANY(ARRAY(SELECT id FROM visible))
+          AND {date_key} >= $6 AND {date_key} < $7
         UNION ALL
         SELECT doc FROM {db.submissions._tbl}
         WHERE (SELECT live_count FROM stats) BETWEEN ($12 + 1) AND $11
-          AND ((doc->>'dealership_id') COLLATE "C" IN (SELECT id FROM visible)) IS TRUE
+          AND {date_key} >= $6 AND {date_key} < $7
     ), candidates AS (
-        SELECT (s.doc->>'dealership_id') COLLATE "C" AS id, s.doc->>'created_at' AS submitted, s.doc->>'priced_at' AS priced_at,
-               s.doc->>'status' = 'priced' AS priced, s.doc #> '{{deal,done}}' AS done,
-               s.doc #> '{{deal,sold}}' = 'true'::jsonb AS sold
-        FROM scoped s
-        WHERE (s.doc->>'created_at') COLLATE "C" >= $6 AND (s.doc->>'created_at') COLLATE "C" < $7
-          AND s.doc->>'status' IS DISTINCT FROM 'draft' AND s.doc->'retracted' IS DISTINCT FROM 'true'::jsonb
-          AND coalesce(s.doc->>'deleted_at', '') = ''
+        SELECT f.dealership_id COLLATE "C" AS id, coalesce(nullif(f.created_at,''), f.submitted_at) AS stamp,
+               f.price IS NOT NULL AS priced, f.deal->'done' AS done,
+               f.deal->'auto_expired' IS NOT DISTINCT FROM 'true'::jsonb AS expired
+        FROM scoped s CROSS JOIN LATERAL jsonb_to_record(s.doc) AS f(
+             dealership_id text, created_at text, submitted_at text, price jsonb, deal jsonb,
+             status text, retracted jsonb, deleted_at text)
+        WHERE ((f.dealership_id COLLATE "C" IN (SELECT id FROM visible)) IS TRUE)
+          AND f.status IS DISTINCT FROM 'draft' AND f.retracted IS DISTINCT FROM 'true'::jsonb
+          AND coalesce(f.deleted_at,'') = ''
     ), instants AS MATERIALIZED (
-        SELECT id, priced, done, sold,
-            CASE WHEN (right(submitted, 6) = '+00:00' OR right(submitted, 1) = 'Z'
-                       OR submitted ~ '[+-][0-9][0-9]:?[0-9][0-9]$')
-                      AND pg_input_is_valid(submitted, 'timestamptz')
-                 THEN submitted::timestamptz END AS created,
-            CASE WHEN priced AND (right(priced_at, 6) = '+00:00' OR right(priced_at, 1) = 'Z'
-                                  OR priced_at ~ '[+-][0-9][0-9]:?[0-9][0-9]$')
-                      AND pg_input_is_valid(priced_at, 'timestamptz')
-                 THEN priced_at::timestamptz END AS finished
+        SELECT id, priced, done, expired,
+            CASE WHEN right(stamp, 6) = '+00:00' OR right(stamp, 1) = 'Z'
+                       OR stamp ~ '[+-][0-9][0-9]:?[0-9][0-9]$'
+                 THEN CASE WHEN pg_input_is_valid(stamp, 'timestamptz') THEN stamp::timestamptz END
+                 WHEN pg_input_is_valid(stamp, 'timestamp') THEN stamp::timestamp AT TIME ZONE 'UTC'
+            END AS created
         FROM candidates
     ), cohorts AS (
-        SELECT created >= $9::timestamptz AS recent, id, priced, done, sold,
-               CASE WHEN finished >= created THEN extract(epoch FROM finished - created) / 60 END AS minutes
+        SELECT created >= $9::timestamptz AS recent, id, priced, done, expired
         FROM instants WHERE created >= $8::timestamptz AND created < $10::timestamptz
     ), totals AS (
         SELECT recent, id, count(*) AS submissions, count(*) FILTER (WHERE priced) AS priced,
                count(*) FILTER (WHERE done = 'true'::jsonb) AS deals_done,
-               count(*) FILTER (WHERE done = 'false'::jsonb) AS no_deal,
-               count(*) FILTER (WHERE done = 'true'::jsonb AND sold) AS sold,
-               count(minutes) AS turnaround_samples, avg(minutes) AS minutes
+               count(*) FILTER (WHERE done = 'false'::jsonb AND NOT expired) AS no_deal
         FROM cohorts GROUP BY GROUPING SETS ((recent), (recent, id))
     ), top AS (
         SELECT * FROM totals WHERE recent AND id IS NOT NULL ORDER BY submissions DESC, id LIMIT 20
