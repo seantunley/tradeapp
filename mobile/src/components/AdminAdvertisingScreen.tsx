@@ -24,6 +24,8 @@ import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch, listImageUri } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
@@ -463,6 +465,7 @@ function SlotEditorModal({
     if (!dealershipId) { setError("Please select an advertiser (dealership)."); return; }
     if (!months || months < 1) { setError("Duration must be at least 1 month."); return; }
     setSaving(true);
+    const asked = authGeneration();
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, {
         method: "PUT",
@@ -472,8 +475,11 @@ function SlotEditorModal({
           duration_months: months,
         }),
       });
+      if (asked !== authGeneration()) return; // signed out meanwhile: nothing to reload or say
+      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not save the ad.");
     } finally {
       setSaving(false);
@@ -483,10 +489,14 @@ function SlotEditorModal({
   const clear = useCallback(async () => {
     if (!slot.has_image) { onClose(); return; }
     setError(null); setDeleting(true);
+    const asked = authGeneration();
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, { method: "DELETE" });
+      if (asked !== authGeneration()) return;
+      toast.success("Ad cleared", `Slot ${slot.slot_number} is empty.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not clear the ad.");
     } finally {
       setDeleting(false);

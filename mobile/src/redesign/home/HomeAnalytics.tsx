@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import ChartColumn from "lucide-react-native/icons/chart-column";
 import { sastLocaleDateString, sastMonthStart } from "@/src/utils/sast";
 import { body } from "../fonts";
 import { rand } from "../format";
@@ -14,10 +15,10 @@ import type { Row } from "./model";
 function Panel({ title, sub, weight, children }: {
   title: string; sub: string; weight?: number; children: React.ReactNode;
 }) {
-  return <View style={[s.panel, { flex: weight }]}>
-    <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill}
-      start={{ x: 0, y: 0 }} end={{ x: .55, y: 1 }} />
-    <View style={[s.line, s.header]}>
+  return <View style={weight ? [s.column, { flex: weight }] : s.panel}>
+    {!weight && <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill}
+      start={{ x: 0, y: 0 }} end={{ x: .55, y: 1 }} />}
+    <View style={[s.line, s.header, !!weight && { borderBottomWidth: 0 }]}>
       <Text accessibilityRole="header" style={s.title}>{title}</Text>
       {!!sub && <Text style={s.note}>{sub}</Text>}
     </View>
@@ -27,7 +28,7 @@ function Panel({ title, sub, weight, children }: {
 
 function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   return <>
-    <Text style={[s.note, { marginTop: 8, marginBottom: 4 }]}>Requests for cover across the platform this month</Text>
+    <Text style={[s.note, { marginTop: 8, marginBottom: 4 }]}>Cover requests across TradeApp this month</Text>
     {!list.length && <Text style={s.empty}>No requests for cover yet.</Text>}
     {list.map(({ name, count }, i) =>
       <View key={name} style={[s.line, { minHeight: 30, flexGrow: 1 }]}>
@@ -41,14 +42,14 @@ function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   </>;
 }
 
-export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle }: {
+export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails }: {
+  wide: boolean;
+  onOpenDetails?: () => void;
   now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
   expanded: boolean | null; toggle: () => void;
   snapshot: Summary | null; error: string | null; reload: () => void;
 }) {
-  const { width } = useWindowDimensions();
   const [kind, show] = useState<FollowUp | null>(null);
-  const wide = width >= 1230;
   const { gaps, total, waiting } = followUps(mine, now);
   const full = snapshot && !snapshot.partial ? snapshot : null;
   const revisions = full?.revisions ?? [];
@@ -63,7 +64,7 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
       const ok = k === "revisions" ? !!full : ready;
       const n = rows[k].length;
       return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok}
-        onPress={() => show(k)} style={({ pressed, hovered }) =>
+        onPress={() => { onOpenDetails?.(); show(k); }} style={({ pressed, hovered }) =>
           [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
         <View style={[s.flex, { gap: 3 }]}>
           <Text style={s.label}>{labels[k]}</Text>
@@ -72,7 +73,7 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
             k === "waiting" ? n ? "Oldest waiting · " + age(waiting[0].age) : cut ? "Partial results" : "No outstanding vehicles" :
             <><Text style={{ color: C.green }}>↑ {raised} raised</Text>　<Text style={{ color: C.amber }}>↓ {n - raised} reduced</Text></>}</Text>
         </View>
-        <Text style={[s.count, k === "gaps" && n > 0 && { color: C.amber }]}>{ok ? n + (partial(k) ? "+" : "") : "—"}</Text>
+        <Text style={[s.count, k !== "revisions" && n > 0 && { color: C.amber }]}>{ok ? n + (partial(k) ? "+" : "") : "—"}</Text>
         <NavIcon name="chevron" size={16} color={HOME.hint} />
       </Pressable>;
     })}
@@ -84,9 +85,12 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
     {full ? <MonthlyPerformance current={full.current} previous={full.previous} month={month} /> :
       <Text style={s.empty}>{unavailable}</Text>}
   </Panel>;
-  return <View style={{ gap: 10 }} testID="home-analytics">
+  return <View style={wide ? s.group : { gap: 10 }} testID="home-analytics">
+    {wide && <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill}
+      start={{ x: 0, y: 0 }} end={{ x: .55, y: 1 }} />}
     <Pressable accessibilityRole="button" disabled={expanded === null} accessibilityState={{ expanded: !!expanded }} testID="analytics-toggle"
-      onPress={toggle} style={[s.line, { minHeight: wide ? 32 : 44 }]}>
+      onPress={toggle} style={[s.line, wide && s.toggle, { minHeight: wide ? Math.max(44, 22 + 2 * gap) : 44 }, wide && expanded && s.rule]}>
+      {wide && <ChartColumn size={21} color={C.green} />}
       <Text style={[s.title, s.flex, { fontSize: 20 }]}>Analytics</Text>
       <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
       <NavIcon name={expanded ? "chevUp" : "down"} size={17} color={HOME.muted} />
@@ -95,8 +99,8 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
       {!!error && <Pressable accessibilityRole="button" onPress={reload} style={{ paddingVertical: 8 }}>
         <Text style={[s.note, { color: C.amber }]}>{snapshot ? "Showing earlier analytics." : "Couldn’t load analytics."} Tap to retry.</Text>
       </Pressable>}
-      <View style={{ flexDirection: wide ? "row" : "column", gap }}>
-        {follow}{performance}{makes}
+      <View style={wide ? [s.columns, { paddingVertical: gap }] : { gap }}>
+        {follow}{wide && <View style={s.divider} />}{performance}{wide && <View style={s.divider} />}{makes}
       </View>
     </>}
     {kind && (kind === "revisions" ? !!full : ready) &&
@@ -105,6 +109,13 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
 }
 
 const s = StyleSheet.create({
+  group: { backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge, borderTopColor: HOME.light,
+    borderRadius: 13, overflow: "hidden", boxShadow: HOME.panelShadow, paddingHorizontal: 6 },
+  toggle: { paddingHorizontal: 15 },
+  rule: { borderBottomWidth: 1, borderBottomColor: HOME.divider },
+  columns: { flexDirection: "row" },
+  column: { minWidth: 0, paddingHorizontal: 16 },
+  divider: { width: 1, backgroundColor: HOME.divider },
   flex: { flex: 1, minWidth: 0 },
   line: { flexDirection: "row", gap: 10, alignItems: "center" },
   panel: { minWidth: 0, backgroundColor: HOME.panel, borderColor: HOME.edge, borderWidth: 1, borderTopColor: HOME.light,

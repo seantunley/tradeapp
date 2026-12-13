@@ -8,6 +8,7 @@ def test_regional_scope_and_default_deny(monkeypatch):
         import governance
         monkeypatch.setattr(governance, "_db", db)
         from core.tenancy import dealership_scope, owns, visible_dealerships
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"bank_account_no": "sensitive-test-field"}})
         await db.dealerships.insert_many([{"id": "DC", "name": "C Motors", "province": "Western Cape"},
                                           {"id": "DD", "name": "D Motors", "active": False, "province": "Western Cape"},
                                           {"id": "DE", "name": "E Motors"}])
@@ -65,4 +66,45 @@ def test_regional_scope_and_default_deny(monkeypatch):
         assert await visible_dealerships(fresh) == {"$in": []}
         assert fresh["role"] == "regional_manager"
         assert (await api.get(route, headers=auth(tokens["b"]))).status_code == 403
+    run(monkeypatch, scenario)
+
+
+def test_regional_renewal_audit_logout_and_suspended_grants(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core import mfa
+        from core.auth import _epoch
+
+        await db.users.update_one({"id": "ua"}, {"$set": {"role": "regional_manager", "managed_dealership_ids": ["DB"]}})
+        user = await db.users.find_one({"id": "ua"})
+        token, _ = await mfa.issue_token("ua", epoch_was=_epoch(user), pwv=None, amr=("pwd", "otp"))
+        headers = auth(token)
+        assert (await api.get("/api/auth/me?startup=1", headers=headers)).json()["user"]["session_window"]["idle_seconds"] == 1800
+        assert (await api.get("/api/auth/session", headers=headers)).status_code == 200
+        renewed = await api.post("/api/auth/renew", headers=headers)
+        assert renewed.status_code == 200, renewed.text
+        headers = auth(renewed.json()["token"])
+        actors = []
+        original = governance.set_actor
+
+        def track(actor, *args, **kwargs):
+            if actor:
+                actors.append(actor["id"])
+            return original(actor, *args, **kwargs)
+
+        monkeypatch.setattr(governance, "set_actor", track)
+        assert (await api.get("/api/admin/audit", headers=headers)).status_code == 403
+        assert "ua" in actors
+        actors.clear()
+        assert (await api.post("/api/auth/logout", headers=headers)).is_success
+        assert "ua" in actors
+        assert (await api.get("/api/auth/session", headers=headers)).status_code == 401
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"active": False}})
+        path = "/api/admin/users/ua/regional-scope"
+        admin = auth(tokens["admin"])
+        assert (await api.put(path, headers=admin, json={"scope_version": 0, "dealership_ids": ["DB", "DA"]})).is_success
+        from core.tenancy import dealership_scope
+        assert await dealership_scope(await db.users.find_one({"id": "ua"})) == frozenset({"DA"})
+        assert (await api.put(path, headers=admin, json={"scope_version": 1})).is_success
+        assert (await api.put(path, headers=admin, json={"scope_version": 2, "dealership_ids": ["DB"]})).status_code == 400
     run(monkeypatch, scenario)

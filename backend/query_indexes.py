@@ -28,6 +28,7 @@ QUERY_INDEXES = {
     "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
+    "session_families": ["user_id"],  # one person's sign-ins: old ones are pruned at the next (#714)
     "billing_charges": ["at"],  # the sync loop reads the oldest pending charges first (billing PR 1)
     "report_orders": ["ordered_at", "delivered_at"],
     "vin_report_orders": ["ordered_at", "completed_at"],

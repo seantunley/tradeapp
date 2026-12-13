@@ -72,6 +72,12 @@ export const HOME = {
   track: "#3c4147", divider: "#383c42", swatch: "#ffffff77",
   panelShadow: "0 3px 7px #0005", dialShadow: "0 4px 12px #000b",
   barBlue: "#74a2dc",
+  tiles: {
+    get: { face: ["#234d40", "#17352d", "#11221e"], secondary: ["#202e2a", "#151c1b", "#131717"],
+      arrow: ["#94ffce", "#45ce95"], inset: "#203e35", light: "#79ecbc" },
+    give: { face: ["#2b4662", "#1e3044", "#131e29"], secondary: ["#242d39", "#191f28", "#14181e"],
+      arrow: ["#aedfff", "#62b5ff"], inset: "#223344", light: "#91ceff" },
+  },
   artShadow: (depth: string) => `drop-shadow(0 2px 0 ${depth}) drop-shadow(0 4px 5px #0009)`,
   actions: {
     get: {
@@ -87,7 +93,6 @@ export const HOME = {
       icon: ["#fff3d9", "#ffe0a2", "#f5bf6b", "#ffdb99"], depth: "#624926",
     },
   },
-  caption: "#e1e5e9",
   rim: ["#505459", "#a5a8ad", "#33383c", "#777c80", "#292e32", "#a7aaae", "#45494d"],
   face: "#141619", bezel: "#0b0e10", groove: "#25292d", outline: "#393c40",
 } as const;

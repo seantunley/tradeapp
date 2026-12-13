@@ -77,9 +77,10 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
             gs = await db.dealer_groups.find({"id": {"$in": groups}}, GROUP_FIELDS).to_list(None)
             if len(gs) != len(groups) or any(g.get("deleted_at") or g.get("archived_at") for g in gs):
                 raise HTTPException(400, "An assigned group is no longer available")
-        if dealers:
-            ds = await db.dealerships.find({"id": {"$in": dealers}}, DEALER_FIELDS).to_list(None)
-            if len(ds) != len(dealers) or any(not live(d) for d in ds):
+        added = sorted(set(dealers) - set(target.get("managed_dealership_ids") or []))
+        if added:
+            ds = await db.dealerships.find({"id": {"$in": added}}, DEALER_FIELDS).to_list(None)
+            if len(ds) != len(added) or any(not live(d) for d in ds):
                 raise HTTPException(400, "Direct assignments must reference live dealerships")
         version = payload.scope_version + 1
         await db.users.update_one({"id": user_id}, end_sessions({"$set": {

@@ -187,8 +187,32 @@ starts.
 ## 5. Authentication and sessions
 
 **Current behaviour**
-- Sessions are stateless HS256 JWTs signed with `JWT_SECRET`: `sub`, `email`, `role` and `exp`, lasting
-  `JWT_EXPIRES_IN` (default 604800 s, 7 days) (`backend/core/auth.py:30-37`, `backend/core/config.py:48-54`).
+- Sessions are HS256 JWTs signed with `JWT_SECRET`: `sub`, `email`, `role`, `exp`, a random `sid` and a `fid` (the
+  sign-in's session family). A token lasts the idle window: `SESSION_IDLE_SECONDS` (default 3600, dealers) or
+  `ADMIN_SESSION_SECONDS` (default 1800, admins and managers; `backend/core/mfa.py` `session_seconds`). The app renews it
+  with `POST /api/auth/renew` while the person is working and asks "Stay signed in?" `SESSION_WARN_SECONDS` (default 300)
+  before the end, so a busy person is never signed out and an idle one is. The family lives in the `session_families`
+  table (`backend/core/session_family.py`). Every request is checked against it (one primary-key read): a revoked family,
+  or one past its idle deadline, authorizes nothing, not even an unexpired token or a download or photo grant. A request that
+  WRITES always asks the database; a read trusts a "live" answer for 5 s per server (so a sign-out on another instance can
+  let a read through for up to 5 s, never a change), and a revoke also drops the person's live-changes profile. A renewal
+  must present the family's current token; the previous one within 120 s (a second tab) gets the current token again,
+  signed again from the family's own record of how it signed in (an older step-up can never overwrite a newer one; a step-up
+  itself with the previous token is refused 409); anything older is a replay and revokes the family; rotating is limited to
+  once per 2 s. A sign-out revokes the family on the server for the web and the phone alike, from an expired token too (the
+  signature is checked, and only that person's own family is touched); if the server cannot write it, it answers 500 and the
+  app keeps the token on a short list of pending sign-outs and sends each again at its next successful request. A session
+  token with no family is never renewed and is refused wherever `APP_ENV` is production (the commercial service and the hosted development server), whatever day it was signed: everyone signs in once more
+  (owner's decision). Roll-out: nothing to migrate (the table is created on first use). An old `ADMIN_SESSION_SECONDS` left
+  set (it used to be 12 hours, fixed) now means that long IDLE: unset it
+  (`backend/core/auth.py`, `backend/core/config.py`, `backend/routes/auth.py`).
+- Several windows of one browser share the stored token. A change names its sign-in (`X-Session-Family`): if the shared
+  token is another sign-in's, the server answers 409 and the page reloads; a renewal is stored only if the stored token is
+  still the one it was made from; sign-in changes are sent one at a time and aborted at 20 s, checked against the session
+  when sent. The tabs' shared clock is keyed on the sign-in.
+- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today) is NOT supported by renewal: `/api/auth/renew` answers 409
+  and the app does not run its keeper there (a late Set-Cookie could put an older session back). Do not switch cookie mode
+  on before that is built. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs
@@ -425,3 +449,15 @@ HA-05 should generalise these rather than add a new mechanism.
 5. The production process model: the number of Uvicorn workers and replicas. Nothing in the repository sets it.
 6. Platform-provided identity variables (Railway replica and region, Vercel region), for HA-02.
 7. Tenant scoping on every endpoint. A pattern search was done, not a per-endpoint audit.
+
+
+#### Session-family security hardening (PR #717)
+
+- The common authenticated dependency forwards the expected family header, including through the ordinary user dependency; CORS permits the header.
+- A predecessor may recover a quiet renewal only with identical authentication assurance. A step-up never grants its newer authentication time or methods to an earlier credential. The immediate predecessor of a step-up is refused with 409, without revoking the confirmed session.
+- Only signed session tokens (not download grants) may prove a logout. Expired session proofs may revoke their own family.
+- Cookie renewal remains unsupported; bearer-mode deployment and cross-tab/session acceptance must be verified before rollout.
+
+- Bearer-mode tabs pin their own sign-in before any authenticated fetch. Shared storage may supply a quiet renewal of the same signed family, not another account or a new sign-in. Stale tabs cannot remove or revoke the replacement token on logout. Credential and pending-revocation storage changes use Web Locks where available; pending revocations are not silently dropped on overflow. Actual concurrent-browser and native acceptance tests remain required.
+
+- Authentication responses now carry an in-memory, single-use credential-commit receipt bound to the exact credential and auth generation at dispatch. The final save checks that receipt inside the credential-storage lock; stale results cannot overwrite a newer credential. Auth network and credential-storage Web Locks use separate names to prevent lock inversion. Storage return values are checked. A pending logout proof is kept until server revocation and local credential deletion are confirmed; failed writes are disclosed, and an uncleared logged-out credential is blocked locally and on restart if the pending proof was durable. If both device storage operations fail and the device is offline, durable logout cannot be guaranteed until storage/network recover. Browser acceptance must exercise Web Locks and actual shared storage; cookie renewal remains unsupported.
