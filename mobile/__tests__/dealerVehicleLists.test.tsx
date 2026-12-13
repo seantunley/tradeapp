@@ -35,6 +35,8 @@ describe("Dealer vehicle lists", () => {
     await render(<SubmissionsRedesign />);
     expect(screen.queryByTestId("subs-sort-direction")).toBeNull();
     expect(StyleSheet.flatten(screen.getByTestId("subs-table-head-top").props.style).alignItems).toBe("flex-end");
+    const highest = within(screen.getByTestId("subs-table-sort-top")).getByText("Highest cover");
+    expect(StyleSheet.flatten(highest.props.style).textAlign).toBe("right");
     const open = within(screen.getByTestId("subs-table-row-open"));
     for (const label of ["2022 Ford Ranger", "2.0 Auto", "0 km · TA-1", "12 Dec 09:14", "Estimate", "1h 48m left", "In Progress"]) {
       expect(open.getByText(label)).toBeTruthy();

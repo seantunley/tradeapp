@@ -109,7 +109,7 @@ export function TableHeading({ label, align, style, textStyle, dir, onSort, butt
         <Pressable role="button" onPress={onSort} testID={buttonID}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [s.sortBtn, buttonStyle, align === "right" && s.sortRight, align === "center" && s.sortCenter,
             (hovered || pressed) && s.sortHover]}>
-          <Text style={[textStyle, s.sortLabel, dir && s.sortActive]}>{label}</Text>
+          <Text style={[textStyle, s.sortLabel, align && { textAlign: align }, dir && s.sortActive]}>{label}</Text>
           <View style={s.sortIcon} aria-hidden testID={testID ? `${testID}-indicator` : undefined}>
             {dir ? <NavIcon name={dir === 1 ? "up" : "downArrow"} size={12} color={C.white} /> : <ChevronsUpDown size={12} strokeWidth={2.75} color={C.paper} />}
           </View>
