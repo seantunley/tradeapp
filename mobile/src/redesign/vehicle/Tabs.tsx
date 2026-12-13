@@ -173,7 +173,7 @@ export function HistoryTab({ history }: { history: any[] }) {
 export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
-  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub } : undefined;
+  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin } : undefined;
   return <>
     {owner || heading ? <View style={s.reconActions}>
       {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}

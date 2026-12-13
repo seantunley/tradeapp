@@ -103,7 +103,7 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
         ["Overall", vm.overallCondition ?? ""],
         ["Cosmetic · interior", `${pill(vm.cosmeticRating)} · ${pill(vm.interiorRating)}`],
         ["Mechanical · general", `${pill(vm.mechanicalRating)} · ${pill(vm.historyRating)}`],
-        ["Body panels", panelsText({ marked_panels: vm.markedPanels })],
+        ["Vehicle condition", panelsText({ marked_panels: vm.markedPanels })],
         ["Paint work · accident", `${vm.paintEvidence ? `Yes${vm.paintQuality ? ` (${vm.paintQuality.toLowerCase()})` : ""}` : "No"} · ${yesNo(vm.accidentDamage)}`],
         ...(vm.accidentDamage ? [["Type of damage", vm.accidentTypes.join(", ")]] : []),
       ] as [string, string][]),

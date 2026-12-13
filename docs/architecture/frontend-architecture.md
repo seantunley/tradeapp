@@ -41,7 +41,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 
 | Part | Source | Behaviour |
 | --- | --- | --- |
-| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo, group switcher and menu come first. Cover agents see My Covers below My Valuations throughout the desktop app. Pages outside Home retain the direct Get cover and Give cover links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings. The name and dealership in the footer open Profile. |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo, group switcher and menu come first. Cover agents see My Covers below My Valuations throughout the desktop app. Every page, Home included, lists the same links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings. The name and dealership in the footer open Profile. |
 | Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. Each sortable heading is a full-cell button. Paired chevrons mark available sorts and a single arrow shows the active direction. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
 | My Valuations, Home worklist and History’s My cars | [Submissions](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx), [Home](../../mobile/src/redesign/home/HomeRedesign.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) | Sort controls retain TA number, plate and mileage alongside the sortable column headings. The screens keep their own status, amount and routing rules. Home retains its default priority order and saved layout. |
 | Phone lists | [VehicleListCard](../../mobile/src/redesign/CoverList.tsx), [GiveMobile.tsx](../../mobile/src/redesign/give/GiveMobile.tsx) | Phone cards label the live feed countdown. The cover remains open after the car leaves the feed. My Valuations labels the sale price when present on a completed deal and the highest cover otherwise. History’s My cars always labels the highest cover. Waiting keeps the swipe feed and Get cover opens the scanner. [Layout checks](../design/dealer-vehicle-lists/README.md) use synthetic records. |
@@ -274,9 +274,11 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
-## Body panel editor (#948, in review)
+## Vehicle condition editor (#965)
 
-The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
+
+After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Dealer management centre
 
@@ -312,4 +314,6 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 | 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
 | 2026-12-13 | 3.20 | Added how a save reports its result (#725). Only that row was checked. |
 | 2026-12-13 | 3.21 | Added when the Market summary searches again and when it cancels (#921). Only that section was checked. |
-| 2026-12-13 | 3.22 | Dealer management centre (#745). |
+| 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
+| 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
+| 2026-12-13 | 3.24 | Dealer management centre (#745). |

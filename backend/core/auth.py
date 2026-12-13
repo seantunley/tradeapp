@@ -467,7 +467,8 @@ def is_manager(user: dict) -> bool:
 def role_requires_mfa(user: dict) -> bool:
     """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
     the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
-    return user.get("role") in ("admin", "regional_manager") or is_manager(user) or bool(user.get("dealer_group_id"))
+    from core.tenancy import has_reporting
+    return has_reporting(user) or user.get("role") in ("admin", "regional_manager") or is_manager(user) or bool(user.get("dealer_group_id"))
 
 
 def second_factor_required(user: dict) -> bool:

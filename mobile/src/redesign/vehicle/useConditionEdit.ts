@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
+import { sendWithUploads } from "@/src/utils/photoUploads";
 import type { MarkedPanel } from "@/src/features/submit/options";
 
 type ReconLine = { body_panel?: string; category?: string | null; label?: string | null; area?: string | null; description?: string | null; amount_zar?: number | null };
@@ -12,6 +13,7 @@ type ConditionSnapshot = {
   extras_fitted: string[] | null;
   extras_other: string | null;
   marked_panels: MarkedPanel[] | null;
+  panel_photo_ids?: string[];
   reconditioning_items: ReconLine[];
   reconditioning_total_zar: number | null;
   condition_edited_at: string | null;
@@ -19,9 +21,10 @@ type ConditionSnapshot = {
 };
 export type ConditionPatch = Partial<Pick<ConditionSnapshot, "overall_condition" | "service_history"
   | "extras_fitted" | "extras_other" | "marked_panels">> & {
+  panel_photos?: Record<string, string>;
   reconditioning_items?: (Pick<ReconLine, "category" | "area" | "amount_zar"> & { index?: number })[];
 };
-export type ConditionOwner = { id: string; setSub: (update: (previous: any) => any) => void };
+export type ConditionOwner = { id: string; admin?: boolean; setSub: (update: (previous: any) => any) => void };
 
 export function useConditionEdit(owner: ConditionOwner) {
   const { id, setSub } = owner;
@@ -30,17 +33,17 @@ export function useConditionEdit(owner: ConditionOwner) {
   const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
-  const generation = useRef(authGeneration());
+  const [generation] = useState(authGeneration);
   const path = `/api/submissions/${encodeURIComponent(id)}/condition`;
 
   useEffect(() => {
     const read = new AbortController();
-    apiFetch(path, { generation: generation.current, signal: read.signal }).then(
+    apiFetch(path, { generation, signal: read.signal }).then(
       data => { if (!read.signal.aborted) setInitial(data); },
       err => { if (!read.signal.aborted) setError(err?.message || "Couldn’t load these details."); },
     );
     return () => read.abort();
-  }, [path]);
+  }, [path, generation]);
 
   async function save(patch: ConditionPatch) {
     if (!initial || writing.current || stale) return false;
@@ -48,10 +51,13 @@ export function useConditionEdit(owner: ConditionOwner) {
     setSaving(true);
     setError("");
     try {
+      const send = (photos?: Record<string, string>) => apiFetch(path, {
+        method: "PATCH", generation,
+        body: JSON.stringify({ ...patch, panel_photos: photos, revision: initial.revision }),
+      });
       const { revision, recon_sources, ...data }: ConditionSnapshot & { recon_sources: (number | null)[] } =
-        await apiFetch(path, { method: "PATCH", body: JSON.stringify({ ...patch, revision: initial.revision }),
-          generation: generation.current });
-      if (generation.current !== authGeneration()) return false;
+        patch.panel_photos ? await sendWithUploads(patch.panel_photos, generation, send) : await send();
+      if (generation !== authGeneration()) return false;
       setSub((previous: any) => {
         if (previous?.id !== id || (previous.condition_revision ?? 0) > revision) return previous;
         const sameRevision = (previous.condition_revision ?? 0) === initial.revision;
@@ -73,5 +79,5 @@ export function useConditionEdit(owner: ConditionOwner) {
     }
   }
 
-  return { initial, error, stale, saving, save };
+  return { initial, error, stale, saving, save, generation };
 }

@@ -4,7 +4,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { Image as Artwork } from "expo-image";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
-import { type MarkedPanel, panelConditions, panelCostTotal, PANEL_STATES, PANELS } from "@/src/features/submit/options";
+import { type MarkedPanel, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
@@ -15,11 +15,41 @@ import { Btn, Field } from "../ui";
 import { rand } from "../format";
 
 type PanelShape = { d: string; hit: [number, number, number, number]; label: [number, number] };
-const { size, colors, panels: PANEL_GEOMETRY } = require("../../../assets/images/body-panels.json") as {
-  size: number; colors: Record<string, string>; panels: Record<string, PanelShape>;
+export type ConditionView = "panels" | "interior" | "dashboard";
+const layout = require("../../../assets/images/body-panels.json") as {
+  size: number; colors: Record<string, string>;
+} & Record<ConditionView, Record<string, PanelShape>>;
+const { size, colors } = layout;
+export const PANEL_GEOMETRY = { ...layout.panels, ...layout.interior, ...layout.dashboard };
+const art = {
+  panels: require("../../../assets/images/body-panels.webp"),
+  interior: require("../../../assets/images/condition-interior.webp"),
+  dashboard: require("../../../assets/images/condition-dashboard.webp"),
 };
-export { PANEL_GEOMETRY };
-const art = require("../../../assets/images/body-panels.webp");
+export function viewFor(id?: string | null): ConditionView {
+  return id && layout.dashboard[id] ? "dashboard" : id && layout.interior[id] ? "interior" : "panels";
+}
+
+export function ViewSwitcher({ view, change }: { view: ConditionView; change: (next: ConditionView) => void }) {
+  const tab = (label: string, next: ConditionView, active: boolean) => (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} testID={"condition-" + label}
+      onPress={() => change(next)} style={({ hovered, focused }: any) => [s.tab, active && s.activeTab,
+        (hovered || focused) && { borderColor: C.white }]}>
+      <Text style={[s.tabText, active && { color: C.green }]}>{label}</Text>
+    </Pressable>
+  );
+  return <View style={s.switchers}>
+    <View style={s.tabs} accessibilityRole="tablist">
+      {tab("Exterior", "panels", view === "panels")}
+      {tab("Interior", "interior", view !== "panels")}
+    </View>
+    {view !== "panels" ? <View style={s.tabs} accessibilityRole="tablist">
+      {tab("Overview", "interior", view === "interior")}
+      {tab("Dashboard", "dashboard", view === "dashboard")}
+    </View> : null}
+  </View>;
+}
+
 const pct = (value: number): `${number}%` => `${value * 100 / size}%`;
 const colorOf = (mark: MarkedPanel) => colors[mark.state ?? "reading"] ?? colors.reading;
 const NONE = "No damage";
@@ -51,27 +81,27 @@ function SelectionGlow({ d, color }: { d: string; color: string }) {
   );
 }
 
-export function PanelDiagram({ marks, selected = null, hovered = null, focused = null, centered, children }: {
+export function PanelDiagram({ marks, selected = null, hovered = null, focused = null, centered, children, view = viewFor(selected), openDash, fill }: {
   marks: MarkedPanel[]; selected?: string | null; hovered?: string | null; focused?: string | null;
-  centered?: boolean; children?: React.ReactNode;
+  centered?: boolean; children?: React.ReactNode; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
   return (
-    <View style={[s.diagram, centered && s.carPhone]} role="group" accessibilityLabel="Body panels, seen from above, front at the top">
-      <Text style={s.orientation} aria-hidden>↑ FRONT</Text>
+    <View style={[s.diagram, fill && { width: "100%" }, centered && s.carPhone]} role="group" accessibilityLabel={view === "panels" ? "Exterior, front at the top" : view === "dashboard" ? "Front cabin" : "Interior, front at the top"}>
+      <Text style={s.orientation} aria-hidden>{view === "dashboard" ? "FRONT CABIN" : "↑ FRONT"}</Text>
       <View style={s.car} testID="panel-map-vehicle">
         <Text style={[s.sideLabel, { right: "100%" }]} aria-hidden>L</Text>
         <Text style={[s.sideLabel, { left: "100%" }]} aria-hidden>R</Text>
         <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
-          <Artwork source={art} style={StyleSheet.absoluteFill} contentFit="contain" />
+          <Artwork source={art[view]} style={StyleSheet.absoluteFill} contentFit="contain" />
           <Svg style={StyleSheet.absoluteFill} viewBox={`0 0 ${size} ${size}`} width="100%" height="100%">
-            {PANELS.map(([id]) => {
+            {Object.keys(layout[view]).map(id => {
               const { d, label: [x, y] } = PANEL_GEOMETRY[id];
               const index = marks.findIndex(p => p.panel === id);
-              const color = index < 0 ? C.green : colorOf(marks[index]);
+              const color = index < 0 || selected === id ? C.green : colorOf(marks[index]);
               return <G key={id}>
-                <Path d={d} testID={"panel-art-" + id} fill={color} fillOpacity={index >= 0 ? 0.37 : hovered === id ? 0.17 : 0}
+                <Path d={d} testID={"panel-art-" + id} fill={color} fillOpacity={selected === id ? 0.04 : index >= 0 ? 0.28 : hovered === id ? 0.17 : 0}
                   stroke={color} strokeOpacity={index >= 0 || hovered === id ? 1 : 0} strokeWidth={3} />
-                {selected === id ? <SelectionGlow d={d} color={color} /> : null}
+                {selected === id ? <SelectionGlow d={d} color={C.green} /> : null}
                 {focused === id ? <Path d={d} testID="panel-focus-outline" stroke={C.white} fill="none"
                   strokeWidth={4} strokeDasharray="4 3" /> : null}
                 {index >= 0 ? <>
@@ -82,9 +112,13 @@ export function PanelDiagram({ marks, selected = null, hovered = null, focused =
             })}
           </Svg>
         </View>
+        {view === "interior" && openDash ? <Pressable style={s.openDash} onPress={openDash}
+          accessibilityRole="button" accessibilityLabel="Open dashboard close-up" testID="open-dashboard">
+          <View style={s.dashLabel}><Text style={s.tabText}>Dashboard  ↗</Text></View>
+        </Pressable> : null}
         {children}
       </View>
-      <Text style={s.orientation} aria-hidden>REAR ↓</Text>
+      <Text style={s.orientation} aria-hidden>{view === "dashboard" ? "" : "REAR ↓"}</Text>
     </View>
   );
 }
@@ -102,7 +136,7 @@ export function PanelReadings({ marks, empty = "No panels marked yet", selected,
   const subtotal = panelCostTotal(marks);
   return <View style={s.list}>
     <View style={[s.section, { justifyContent: "space-between" }]}>
-      <Text style={s.listTitle} accessibilityRole="header">Marked panels</Text>
+      <Text style={s.listTitle} accessibilityRole="header">Marked items</Text>
       {subtotal > 0 ? <Text style={[s.label, { color: C.green }]} testID="panel-subtotal">Panel recon {rand(subtotal)}</Text> : null}
     </View>
     {!marks.length ? <Text style={s.hint}>{empty}</Text> : null}
@@ -124,13 +158,13 @@ export function PanelReadings({ marks, empty = "No panels marked yet", selected,
   </View>;
 }
 
-export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels = [], centered }: {
-  marks: MarkedPanel[]; selected: string | null; onSelect: (panel: string) => void; photoPanels?: string[]; centered?: boolean;
+export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels = [], centered, view = viewFor(selected), openDash, fill }: {
+  marks: MarkedPanel[]; selected: string | null; onSelect: (panel: string) => void; photoPanels?: string[]; centered?: boolean; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  return <PanelDiagram marks={marks} selected={selected} hovered={hovered} focused={focused} centered={centered}>
-    {PANELS.map(([id, label]) => {
+  return <PanelDiagram fill={fill} view={view} openDash={openDash} marks={marks} selected={selected} hovered={hovered} focused={focused} centered={centered}>
+    {PANELS.filter(([id]) => layout[view][id]).map(([id, label]) => {
       const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
       const mark = marks.find(panel => panel.panel === id);
       const photo = photoPanels.includes(id);
@@ -142,35 +176,68 @@ export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels
         onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered(value => value === id ? null : value)}
         onFocus={() => setFocused(id)} onBlur={() => setFocused(value => value === id ? null : value)}
         style={[s.pn, { left: pct(x), top: pct(y), width: pct(w), height: pct(h) }]}>
+        {view === "dashboard" && !mark && !on ? <View pointerEvents="none" style={s.hotspot}>
+          <NavIcon name="plus" size={15} color={C.white} />
+        </View> : null}
         {photo ? <View pointerEvents="none" style={s.photoPin}><NavIcon name="camera" size={11} color={C.white} /></View> : null}
       </Pressable>;
     })}
   </PanelDiagram>;
 }
 
-export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
+/** Saved slots are immutable. Additions use only the remaining slots, even if the first was removed in a draft. */
+export function PartPhotos({ panel, name, photos, saved = [], existing, pick, remove, busy }: {
+  panel: string; name: string; photos: Record<string, string>; saved?: string[]; existing?: React.ReactNode;
+  pick: (slot: string, source?: "gallery") => void; remove: (slot: string) => void; busy?: boolean;
+}) {
   const touch = isTouchScreen();
+  const slots = photoSlots(panel);
+  const free = slots.find(key => !photos[key] && !saved.includes(key));
+  const count = slots.filter(key => photos[key] || saved.includes(key)).length;
+  return <View style={s.attachment}>
+    <Text style={s.photoLabel}>Panel photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
+    <View style={s.photoActions}>
+      {existing}
+      {slots.filter(key => photos[key]).map(key => <View key={key} style={s.tile}>
+        <Pressable accessibilityRole="button" onPress={() => pick(key)} disabled={busy} accessibilityLabel={"Replace photo of " + name}>
+          <Image source={{ uri: photos[key] }} resizeMode="cover" style={s.stagedPhoto} accessibilityLabel={"Photo of " + name} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => remove(key)} disabled={busy} style={s.remove}>
+          <Text style={s.hint}>Remove photo</Text>
+        </Pressable>
+      </View>)}
+      {free ? <View style={s.tile}>
+        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
+          (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
+          testID="add-panel-photo" onPress={() => pick(free)}>
+          <NavIcon name="camera" size={24} color={C.paper} />
+          <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
+        </Pressable>
+        {touch ? <Btn small kind="link" label="Gallery" accessibilityLabel="Choose from gallery"
+          disabled={busy} onPress={() => pick(free, "gallery")} /> : null}
+      </View> : null}
+    </View>
+  </View>;
+}
+
+export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
   const photos = vm.panelPhotos ?? {};
-  return <PanelEditor marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
-    photoPanels={vm.markedPanels.filter(({ panel }) => !!photos[panel]).map(({ panel }) => panel)}
-    attachment={(panel, name) => {
-      const uri = photos[panel];
-      return <View style={s.attachment}>
-        <Text style={s.photoLabel}>Panel photo <Text style={s.optional}>(optional)</Text></Text>
-        {uri ? <Image source={{ uri }} resizeMode="contain" style={s.stagedPhoto} accessibilityLabel={`Photo of ${name}`} /> : null}
-        <View style={s.photoActions}>
-          <Btn small kind="graphite" icon={touch ? "camera" : "gallery"}
-            label={uri ? "Replace photo" : "Add photo"} onPress={() => vm.pickPanelPhoto(panel)} testID="add-panel-photo" />
-          {touch ? <Btn small kind="graphite" icon="gallery" label="Choose from gallery"
-            onPress={() => vm.pickPanelPhoto(panel, "gallery")} /> : null}
-          {uri ? <Btn small kind="graphite" label="Remove photo" onPress={() => vm.removePanelPhoto(panel)} /> : null}
-        </View>
-      </View>;
-    }} />;
+  const pins = photographedParts(Object.keys(photos));
+  const navigation = useConditionNavigation(vm.markedPanels);
+  return <PanelEditor navigation={navigation} marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
+    photoPanels={vm.markedPanels.filter(({ panel }) => pins.includes(panel)).map(({ panel }) => panel)}
+    attachment={(panel, name) => <PartPhotos panel={panel} name={name} photos={photos}
+      pick={vm.pickPanelPhoto} remove={vm.removePanelPhoto} />} />;
 }
 
 const icons: Record<string, string> = {
   [NONE]: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7",
+  Cracked: "M15 2L8 10L14 13L8 22M8 10L3 8M14 13L21 10",
+  Cloudy: "M6 18A4 4 0 0 1 5 10A7 7 0 0 1 19 11A4 4 0 0 1 18 18Z",
+  Moisture: "M12 2Q6 10 6 15A6 6 0 0 0 18 15Q18 10 12 2Z",
+  "Not working": "M3 3L21 21M9 18H15M10 22H14M10 3Q22 3 18 13M5 7Q3 13 9 16",
+  Torn: "M3 18L9 9L12 14L21 3M6 22L12 16L15 19L20 13",
+  Worn: "M4 6H20M5 12H10M14 12H19M8 18H16",
   Scratches: "M2 16L12 5M5 21L21 3M13 20l9-10",
   Dents: "M1 10Q5 6 9 12T23 12",
   Resprayed: "M3 4h10v8H3zM6 12L3 21h4l3-9M13 7h3v3h-3M19 5l3-2M19 9h4M19 12l3 2",
@@ -178,14 +245,14 @@ const icons: Record<string, string> = {
 };
 
 function Choice({ label, checked, press }: { label: string; checked: boolean; press: () => void }) {
-  const color = colors[label] ?? C.green;
+  const color = checked ? C.green : colors[label] ?? C.green;
   return <Pressable accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked }}
     accessibilityLabel={label} testID={"pstate-" + label} onPress={press}
-    style={({ focused, hovered, pressed }: any) => [s.choice, label !== NONE && s.half,
+    style={({ focused, hovered, pressed }: any) => [s.choice, Platform.OS === "web" && { minHeight: 39 }, label !== NONE && s.half,
       { borderColor: focused ? C.white : checked ? color : hovered ? C.sand : C.fog,
         backgroundColor: checked ? color + "21" : pressed || hovered ? C.mist : C.ink }]}>
     <Svg width={20} height={20} viewBox="0 0 24 24" aria-hidden>
-      <Path d={icons[label]} fill="none" stroke={label === NONE && !checked ? C.paper : color}
+      <Path d={icons[label] ?? (label === "Stained" ? icons.Moisture : label === "Broken" ? icons.Cracked : icons.Dents)} fill="none" stroke={label === NONE && !checked ? C.paper : color}
         strokeLinecap="round" strokeLinejoin="round" strokeWidth={label === "Dents" ? 2.8 : 1.8} />
     </Svg>
     <Text style={[s.choiceLabel, checked && { color }]}>{label}</Text>
@@ -193,15 +260,34 @@ function Choice({ label, checked, press }: { label: string; checked: boolean; pr
   </Pressable>;
 }
 
-export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false }: {
+export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
+  const [target, setTarget] = useState<{ view: ConditionView; sel: string | null }>();
+  const { view, sel } = target ?? { view: viewFor(initial), sel: initial ?? null };
+  const [collapsed, setCollapsed] = useState(false);
+  const [listing, setListing] = useState(false);
+  const select = (id: string) => {
+    setTarget({ view: viewFor(id), sel: id });
+    setCollapsed(false);
+    setListing(false);
+  };
+  const change = (next: ConditionView) => {
+    if (view === next) return;
+    setTarget({ view: next, sel: marks.find(m => viewFor(m.panel) === next)?.panel ?? null });
+    setCollapsed(false);
+    setListing(false);
+  };
+  return { view, sel, select, change, collapsed, setCollapsed, listing, setListing };
+}
+
+export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation }: {
   marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean; inSheet?: boolean;
   attachment?: (panel: string, name: string) => React.ReactNode; photoPanels?: string[];
+  navigation: ReturnType<typeof useConditionNavigation>;
 }) {
-  const [sel, setSel] = useState<string | null>(inSheet ? marks[0]?.panel ?? null : null);
-  const [collapsed, setCollapsed] = useState(false);
+  const { view, sel, select, change, collapsed, setCollapsed, listing, setListing } = navigation;
   const [width, setWidth] = useState<number>();
   const stacked = !desk || (width != null && width < 620);
-  const select = (id: string) => { setSel(id); setCollapsed(false); };
+  const choices = statesFor(sel);
   const idx = PANELS.findIndex(([id]) => id === sel);
   const name = PANELS[idx]?.[1];
   const cur = marks.find(p => p.panel === sel);
@@ -210,7 +296,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const set = (items: string[], cost?: number, microns = cur?.microns ?? null) => {
     if (!sel) return;
     setCostError(null);
-    const [state, ...others] = PANEL_STATES.filter(item => items.includes(item));
+    const [state, ...others] = choices.filter(item => items.includes(item));
     const next: MarkedPanel = { panel: sel, state: state ?? null, microns, ...(cost ? { recon_zar: cost } : {}),
       ...(others.length ? { additional_states: others } : {}) };
     const all = marks.filter(p => p.panel !== sel);
@@ -222,21 +308,38 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       ? conditions.filter(state => state !== value) : [...conditions, value];
     set(items, value === NONE ? undefined : cur?.recon_zar);
   };
-  const step = (delta: number) => select(PANELS[((idx < 0 && delta < 0 ? 0 : idx) + delta + PANELS.length) % PANELS.length][0]);
+  const step = (delta: number) => {
+    const ids = Object.keys(layout[view]);
+    const i = sel ? ids.indexOf(sel) : delta > 0 ? -1 : 0;
+    select(ids[(i + delta + ids.length) % ids.length]);
+  };
   const prompt = (desk ? "Click" : "Tap") + " a panel to record damage or a recon cost";
   return <View style={s.outer} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
     {!inSheet ? <View style={s.section}>
-      <Text style={s.title} accessibilityRole="header">Body panels</Text>
+      <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
       <Text style={s.hint}>{marks.length} marked</Text>
     </View> : null}
+    {!inSheet || !desk ? <ViewSwitcher view={view} change={change} /> : null}
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
-      <InteractivePanelDiagram marks={marks} selected={sel} onSelect={select} photoPanels={photoPanels} centered={stacked} />
+      <View style={[s.mapColumn, stacked && { width: "100%" }]}>
+        {listing ? <View style={s.parts}>{PANELS.filter(([key]) => (view === "panels") === (viewFor(key) === "panels"))
+          .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
+            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, (hovered || focused) && { borderColor: C.green }]}>
+            <Badge marks={marks} panel={key} />
+            <Text style={s.panelName}>{label}</Text>
+          </Pressable>)}</View> :
+          <InteractivePanelDiagram view={view} openDash={() => change("dashboard")} marks={marks}
+            selected={sel} onSelect={select} photoPanels={photoPanels} centered={stacked} fill />}
+        <Btn small kind="graphite" label={listing ? "Back to map" : "View parts list"}
+          onPress={() => setListing(!listing)} testID="toggle-parts" />
+      </View>
       <View style={[s.ed, !stacked && s.wide]}>
         <View style={s.section}>
           {sel ? <Badge marks={marks} panel={sel} /> : null}
           <Text style={[s.title, { flex: 1 }]} accessibilityRole="header" accessibilityLiveRegion="polite">
-            {name || "Select a panel"}
+            {name || (view === "panels" ? "Select a panel" : "Select a part")}
           </Text>
+          {sel === "right_front_seat" ? <Text style={s.hint}>Driver</Text> : null}
           {([-1, 1] as const).map(delta => <Pressable key={delta} accessibilityRole="button"
             accessibilityLabel={delta < 0 ? "Previous panel" : "Next panel"} onPress={() => step(delta)}
             style={({ pressed, hovered }: any) => [s.arrow, (pressed || hovered) && { backgroundColor: C.mist }]}>
@@ -250,11 +353,11 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
         </View>
         {!sel ? <Text style={s.hint}>{prompt}</Text> : !stacked || !collapsed ? <>
           <View style={s.section}>
-            <Text style={s.label}>Panel condition</Text>
+            <Text style={s.label}>{sel.endsWith("light") ? "Light" : sel.includes("seat") ? "Seat" : sel === "steering_wheel" ? "Steering wheel" : view === "panels" ? "Panel" : "Part"} condition</Text>
             <Text style={s.hint}>Select all that apply</Text>
           </View>
           <Choice label={NONE} checked={!conditions.length && !cur?.recon_zar} press={() => toggle(NONE)} />
-          {[PANEL_STATES.slice(0, 2), PANEL_STATES.slice(2)].map(pair => <View key={pair[0]} style={s.pair}>
+          {Array.from({ length: Math.ceil(choices.length / 2) }, (_, i) => choices.slice(i * 2, i * 2 + 2)).map(pair => <View key={pair[0]} style={s.pair}>
             {pair.map(label => <Choice key={label} label={label} checked={conditions.includes(label)} press={() => toggle(label)} />)}
           </View>)}
           <View style={s.cost}>
@@ -276,7 +379,8 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
               <Btn small kind="graphite" label="Remove reading" onPress={() => set(conditions, cur.recon_zar, null)} />
             </View> : null}
           </View>
-          {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : null}
+          {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : attachment ?
+            <Text style={s.hint}>Mark damage or enter a recon cost to add photos.</Text> : null}
         </> : null}
         <PanelReadings marks={marks} selected={sel} onSelect={select} />
       </View>
@@ -286,14 +390,30 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
 
 const s = StyleSheet.create({
   outer: { gap: 12 },
+  switchers: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
+  tabs: { flexDirection: "row", gap: 2, padding: 2, borderRadius: 10, borderWidth: 1, borderColor: C.fog },
+  tab: { minWidth: 100, minHeight: 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: "transparent", paddingHorizontal: 12 },
+  activeTab: { backgroundColor: C.green + "25", borderColor: C.green },
+  tabText: { ...body(700), fontSize: 14, color: C.white },
+  openDash: { position: "absolute", top: "6%", left: "28%", width: "44%", height: "19%",
+    alignItems: "center", justifyContent: "center" },
+  dashLabel: { backgroundColor: C.overPhoto, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8 },
+  hotspot: { alignItems: "center", justifyContent: "center", width: 23, height: 23, backgroundColor: C.overPhoto,
+    borderColor: C.white, borderWidth: 1, borderRadius: 12 },
+
   dmg: { flexDirection: "row", alignItems: "flex-start", gap: 18 },
   dmgPhone: { flexDirection: "column", alignItems: "stretch", gap: 14 },
+  mapColumn: { width: "50%", gap: 8, alignItems: "center" },
+  parts: { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  part: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderRadius: 7, borderColor: C.fog,
+    width: "48%", paddingHorizontal: 8, minHeight: 42 },
   diagram: { width: "50%", maxWidth: 530, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
   carPhone: { width: "100%", maxWidth: 390, alignSelf: "center" },
   car: { width: "100%", aspectRatio: 1 },
   orientation: { ...body(700), color: C.paper, letterSpacing: 2.6, fontSize: 11, lineHeight: 16 },
   sideLabel: { ...body(700), color: C.paper, position: "absolute", top: "49%", width: 14, textAlign: "center", fontSize: 12 },
-  pn: { position: "absolute", backgroundColor: "transparent" },
+  pn: { position: "absolute", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
   section: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   title: { ...heading(700), fontSize: 21, lineHeight: 27, color: C.white },
   label: { ...body(700), fontSize: 15, lineHeight: 21, color: C.white },
@@ -322,6 +442,10 @@ const s = StyleSheet.create({
   attachment: { gap: 7, paddingTop: 10, borderTopWidth: 1, borderColor: C.mist },
   photoLabel: { ...body(700), fontSize: 14, color: C.white },
   optional: { ...body(400), color: C.sand },
-  stagedPhoto: { height: 145, width: 216, maxWidth: "100%", borderRadius: 8, backgroundColor: C.void },
+  tile: { width: "31%", minWidth: 78 },
+  stagedPhoto: { width: "100%", aspectRatio: 1.45, borderRadius: 8, backgroundColor: C.void },
+  remove: { minHeight: 36, alignItems: "center", justifyContent: "center" },
+  add: { aspectRatio: 1.7, minHeight: 66, borderWidth: 1, borderRadius: 8, borderStyle: "dashed",
+    borderColor: C.sand, gap: 4, alignItems: "center", justifyContent: "center" },
   photoActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });
