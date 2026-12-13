@@ -106,6 +106,10 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 
 Restore the matching backend release and its two bundled body panel assets together. Build a fresh report from a test record with several marked panels. Compare the numbered findings to the restored record and check access to a private capture separately through the owning dealer account.
 
+## Regional invitation storage at startup
+
+After restoring regional accounts, verify that [startup](../../backend/core/startup.py) can initialise password_resets before testing invitation recovery. A manager whose link expired can request password recovery for the original account. Check that the account remains unassigned until an administrator confirms access.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -116,3 +120,4 @@ Restore the matching backend release and its two bundled body panel assets toget
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
+| 2026-12-13 | 3.2 | Regional invitation storage at startup (#748). |
