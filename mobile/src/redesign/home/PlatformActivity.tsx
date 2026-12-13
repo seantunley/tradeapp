@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
     borderTopColor: "#575B62", borderBottomColor: "#292C32", borderRadius: radius.thumb,
     boxShadow: "0 2px 4px #00000040",
   },
-  horizontal: { flexDirection: "row", alignItems: "center", minHeight: 60 },
+  horizontal: { flexDirection: "row", alignItems: "center", minHeight: 48 },
   controls: { flexDirection: "row", alignItems: "center" },
   button: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   label: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 40, paddingHorizontal: 14 },
