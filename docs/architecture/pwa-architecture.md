@@ -150,6 +150,10 @@ Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1�
 
 Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
 
+## Regional invitations and account settings
+
+[Session bootstrap](../../mobile/src/context/AuthContext.tsx) keeps the reduced startup response, clears the acting dealer for regional users and skips push registration. Regional sessions ignore notification-driven vehicle navigation. Confirm both refresh and sign-out in a browser before rollout.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -157,3 +161,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
+| 2026-12-13 | 3.1 | Regional invitations and account settings (#748). |

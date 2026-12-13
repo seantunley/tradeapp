@@ -136,6 +136,18 @@ WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_o
 
 Test actual HTTP routes in addition to core helper tests. Verify both row filters and response field allowlists. Live Neon catalog shows no RLS and no physical FK constraints for application schema; application helpers are security-critical. Do not claim every endpoint covered simply because helper exists. Changes to hierarchical permissions require an updated role graph, migration/rollback plan, route inventory, lock order, cached profile invalidation and tests for mixed old/new clients.
 
+## Regional access and directory reads
+
+[Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. The union of live group, province and direct memberships is recalculated on demand. No previous dealership supplies fallback access.
+
+## Dealer management centre
+
+The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
+
+## Regional invitations and account settings
+
+[Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -143,3 +155,6 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-13 | 3.1 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.2 | Dealer management centre (#745). |
+| 2026-12-13 | 3.3 | Regional invitations and account settings (#748). |

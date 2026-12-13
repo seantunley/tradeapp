@@ -473,6 +473,18 @@ ranking cannot be established. See [route tests](../../backend/tests_docstore/te
 
 Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
 
+## Regional access and directory reads
+
+[Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
+
+## Dealer management centre
+
+[Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
+
+## Regional invitations and account settings
+
+The [regional manager API](../../backend/routes/regional_managers.py) accepts an email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -484,3 +496,6 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 | 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
 | 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.6 | Dealer management centre (#745). |
+| 2026-12-13 | 3.7 | Regional invitations and account settings (#748). |
