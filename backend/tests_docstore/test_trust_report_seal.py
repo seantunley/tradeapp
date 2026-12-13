@@ -378,6 +378,24 @@ def test_the_report_prints_no_offer_and_no_covers(no_certificate):
     assert "MY OFFER" not in text and "123,456" not in text and "654,321" not in text and "B MOTORS" not in text
 
 
+def test_report_panel_numbers_follow_layout_even_when_seat_marked_first(no_certificate, monkeypatch):
+    from pdf_valuation import panels
+
+    badges = []
+    draw = panels._badge
+
+    def record(canvas, x, y, number, color):
+        badges.append(number)
+        draw(canvas, x, y, number, color)
+
+    monkeypatch.setattr(panels, "_badge", record)
+    text = _text(asyncio.run(_build({**SUB, "unseen": False, "marked_panels": [
+        {"panel": "right_front_seat", "state": "Torn"}, {"panel": "left_headlight", "state": "Cracked"},
+    ]})))
+    assert text.index("Left headlight") < text.index("Right front seat")
+    assert badges == [1, 1, 2, 2]  # diagram and legend for each part
+
+
 def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
     sub = {**SUB, "unseen": False, "panel_photos": {"bonnet": "private-capture"},
            "marked_panels": [{"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "recon_zar": 2350, "microns": 180}]}

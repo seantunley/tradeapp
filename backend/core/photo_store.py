@@ -295,15 +295,24 @@ async def _claim_uploads(claims: list) -> None:
     await db[UPLOADS].delete_many({"id": {"$in": sorted(rows)}})
 
 
-def stamp_panel_photos(prepared: dict, user_id: str, *, take_on: bool) -> dict:
+async def stamp_panel_photos(prepared: dict, user_id: str, *, take_on: bool, replaces_id: Optional[str] = None) -> dict:
     """Keep provenance with each private image, never on a public vehicle or in URLs."""
     from core.util import now_utc
     slots = prepared["set"][PANEL_PHOTOS]["slots"]
     stamp = {"user_id": user_id, "at": now_utc(), "take_on": take_on}
-    for entry in slots.values():
+    prior = await _manifest(replaces_id, (PANEL_PHOTOS,)) if replaces_id else None
+    previous = ((prior or {}).get(PANEL_PHOTOS) or {}).get("slots") or {}
+    for slot, entry in slots.items():
         if not entry.get("display", {}).get("w"):
             raise HTTPException(400, "A panel photo couldn't be opened. Choose a different image or remove the photo.")
-        entry["capture"] = stamp
+        # One uploaded image can fill several slots. Keep each slot's history independent.
+        old = previous.get(slot) or {}
+        key = entry.get("original", {}).get("key")
+        if key and old.get("original", {}).get("key") == key:
+            # A legacy photo without capture metadata must stay unattributed.
+            slots[slot] = {**entry, "capture": old["capture"]} if old.get("capture") else entry
+        else:
+            slots[slot] = {**entry, "capture": stamp}
     return slots
 
 

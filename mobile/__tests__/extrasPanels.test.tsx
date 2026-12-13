@@ -57,7 +57,7 @@ describe("Extras fitted", () => {
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
-    expect(Object.keys(PANEL_GEOMETRY).sort()).toEqual(PANELS.map(([id]) => id).sort());
+    expect(Object.keys(PANEL_GEOMETRY)).toEqual(PANELS.map(([id]) => id));
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
       // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
@@ -104,15 +104,18 @@ describe("Body panels", () => {
   it("prices separate lamps, seat and steering wheel and preserves them between views", async () => {
     await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
     const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    // Mark the seat first. Badge numbers follow the report layout, independent of tap order.
+    await press("condition-Interior");
+    await press("panel-right_front_seat");
+    await press("pstate-Torn");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "1850");
+    await press("condition-Exterior");
     await press("panel-left_headlight");
     await press("pstate-Cracked");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "2450");
     await press("panel-right_taillight");
     await press("pstate-Moisture");
     await press("condition-Interior");
-    await press("panel-right_front_seat");
-    await press("pstate-Torn");
-    await fireEvent.changeText(screen.getByTestId("panel-cost"), "1850");
     await press("open-dashboard");
     await press("panel-steering_wheel");
     await press("pstate-Worn");

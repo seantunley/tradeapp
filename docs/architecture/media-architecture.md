@@ -80,7 +80,7 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 
 ## Vehicle condition photos (#965)
 
-The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. Viewing an older image without metadata treats it as a take-on photo.
+The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. On resubmission, the server retains the previous capture details only when the same slot has the same original content key. New or replaced photos receive fresh details. Viewing an older image without metadata treats it as a take-on photo.
 
 ## Revision history
 

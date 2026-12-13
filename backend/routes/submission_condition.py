@@ -170,7 +170,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         try:
             uploads = await photo_store.uploaded(media, current["id"], car.get("dealership_id"))
             prepared = await photo_store.prepare(media, uploads)
-            photo_store.stamp_panel_photos(prepared, current["id"], take_on=False)
+            await photo_store.stamp_panel_photos(prepared, current["id"], take_on=False)
         except photo_store.UploadRefused as exc:
             raise HTTPException(400, str(exc)) from None
     await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA])

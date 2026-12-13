@@ -33,6 +33,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | Features | src/features/admin-*, auth, groups, home, operations, scan, submit, submissions, vehicle | Domain screens and hooks |
 | Dealer redesign | src/redesign | Desktop/mobile view components, design system, scoped data hooks |
 | Shared feedback | src/components/feedback | Toasts, dialogs, error boundary |
+| Save messages | src/components/feedback/toast.ts | A save says so once, after the server confirmed it (#725). A re-read that fails afterwards is a separate warning ("saved, but this may be out of date") whose retry only reads. An answer that arrives after a sign-out or a dealership switch says nothing |
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
@@ -271,7 +272,7 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 ## Vehicle condition editor (#965)
 
-The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
 
 After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
@@ -301,4 +302,5 @@ After Photos, use Exterior or Interior. The cabin overview opens a right-hand-dr
 | 2026-12-13 | 3.17 | Documented desktop Home spacing and the expanded Analytics fit check (#963). |
 | 2026-12-13 | 3.18 | Verified sorting across the five dealer vehicle tables and documented the header controls (#956). |
 | 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
-| 2026-12-13 | 3.20 | Updated vehicle condition editor for #965. Review limited to this section. |
+| 2026-12-13 | 3.20 | Added how a save reports its result (#725). Only that row was checked. |
+| 2026-12-13 | 3.21 | Updated vehicle condition editor for #965. Review limited to this section. |

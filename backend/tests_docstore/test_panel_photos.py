@@ -143,4 +143,22 @@ def test_vehicle_condition_attachments_and_recon(monkeypatch):
         update = await api.patch(edit, headers=owner, json={"revision": 1, "marked_panels": marks})
         assert update.json()["reconditioning_total_zar"] == 3450
         assert len(update.json()["reconditioning_items"]) == 2
+
+        # Re-submit the same follow-up photo both in its own slot and as a replacement
+        # in the first slot. Only the unchanged slot should keep the follow-up history.
+        photos = (await api.get(path + "/media?original=1", headers=owner)).json()["media"]["panel_photos"]
+        assert set(photos) == set(links["panel_photos"])
+        follow_up = base64.b64decode(photos["left_headlight__3"].split(",", 1)[1])
+        upload = await api.post("/api/photo-uploads", headers={**owner, "Content-Type": "image/jpeg"}, content=follow_up)
+        assert upload.status_code == 200
+        photos["left_headlight"] = photos["left_headlight__3"] = upload.json()["ref"]
+        await db.submissions.update_one({"id": result.json()["id"]}, {"$set": {"status": "priced", "priced_at": RECENT}})
+        replacement = await api.post(path + "/resubmit", headers=owner, json={**form, "panel_photos": photos})
+        assert replacement.status_code == 200, replacement.text
+        new_path = "/api/submissions/" + replacement.json()["id"]
+        captures = (await api.get(new_path + "/panel-photos", headers=owner)).json()["panel_captures"]
+        assert captures["left_headlight__3"] == capture
+        assert captures["left_headlight__2"] == original["panel_captures"]["left_headlight__2"]
+        assert captures["left_headlight"]["take_on"]
+        assert captures["left_headlight"]["at"] != original["panel_captures"]["left_headlight"]["at"]
     run(monkeypatch, scenario)

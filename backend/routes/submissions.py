@@ -129,7 +129,9 @@ async def _media(doc: dict, current: dict, panel_photos: dict) -> dict:
             doc["photos"] = await photo_store.upload_originals(media["photos"], main)
     prepared = await photo_store.prepare(media, uploads)
     if panel_photos:
-        slots = photo_store.stamp_panel_photos(prepared, current["id"], take_on=True)
+        slots = await photo_store.stamp_panel_photos(
+            prepared, current["id"], take_on=True, replaces_id=doc.get("replaces_id"),
+        )
         doc["panel_photo_ids"] = sorted(slots)
     return prepared
 

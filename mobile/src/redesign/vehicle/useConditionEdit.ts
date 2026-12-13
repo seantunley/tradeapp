@@ -33,17 +33,17 @@ export function useConditionEdit(owner: ConditionOwner) {
   const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
-  const generation = useRef(authGeneration());
+  const [generation] = useState(authGeneration);
   const path = `/api/submissions/${encodeURIComponent(id)}/condition`;
 
   useEffect(() => {
     const read = new AbortController();
-    apiFetch(path, { generation: generation.current, signal: read.signal }).then(
+    apiFetch(path, { generation, signal: read.signal }).then(
       data => { if (!read.signal.aborted) setInitial(data); },
       err => { if (!read.signal.aborted) setError(err?.message || "Couldn’t load these details."); },
     );
     return () => read.abort();
-  }, [path]);
+  }, [path, generation]);
 
   async function save(patch: ConditionPatch) {
     if (!initial || writing.current || stale) return false;
@@ -52,12 +52,12 @@ export function useConditionEdit(owner: ConditionOwner) {
     setError("");
     try {
       const send = (photos?: Record<string, string>) => apiFetch(path, {
-        method: "PATCH", generation: generation.current,
+        method: "PATCH", generation,
         body: JSON.stringify({ ...patch, panel_photos: photos, revision: initial.revision }),
       });
       const { revision, recon_sources, ...data }: ConditionSnapshot & { recon_sources: (number | null)[] } =
-        patch.panel_photos ? await sendWithUploads(patch.panel_photos, generation.current, send) : await send();
-      if (generation.current !== authGeneration()) return false;
+        patch.panel_photos ? await sendWithUploads(patch.panel_photos, generation, send) : await send();
+      if (generation !== authGeneration()) return false;
       setSub((previous: any) => {
         if (previous?.id !== id || (previous.condition_revision ?? 0) > revision) return previous;
         const sameRevision = (previous.condition_revision ?? 0) === initial.revision;
@@ -79,5 +79,5 @@ export function useConditionEdit(owner: ConditionOwner) {
     }
   }
 
-  return { initial, error, stale, saving, save, generation: generation.current };
+  return { initial, error, stale, saving, save, generation };
 }
