@@ -153,6 +153,9 @@ def test_dealer_reporting_never_extends_operational_tenancy(monkeypatch):
         event = await db[governance.AUDIT_COLLECTION].find_one({"event": "dealer_group.reporting_removed"})
         assert event["details"]["affected_user_ids"] == ["ua", "ub"]
         assert (await db.users.find_one({"id": "ub"}))["managed_dealership_ids"] == ["DB"]
+        assert (await api.patch(path, headers=admin, json={"dealership_ids": ["DA", "DB"]})).is_success
+        assert not (await db.users.find_one({"id": "ua"})).get("reporting_group_id")
+        assert (await db.users.find_one({"id": "ub"}))["managed_dealership_ids"] == ["DB"]
         assert (await api.delete(path, headers=admin)).status_code == 409
         impact = (await api.get(path + "/reporting-impact", headers=admin)).json()
         assert impact["affected"] == 1
