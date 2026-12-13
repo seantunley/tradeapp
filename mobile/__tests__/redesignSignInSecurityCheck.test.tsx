@@ -80,10 +80,13 @@ describe("sign-in security check", () => {
       const place = () => StyleSheet.flatten(screen.getByTestId("security-check").props.style).position;
       expect(place()).toBe("absolute"); // takes no room in the form
       expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(screen.queryByTestId("login-security-spinner")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(SLOW_MS); });
       expect(screen.getByTestId("security-check-slow")).toBeTruthy();
+      expect(screen.getByTestId("login-security-spinner")).toBeTruthy();
       await act(async () => { widgetProps().onInteractive(); });
       expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(screen.queryByTestId("login-security-spinner")).toBeNull();
       expect(place()).not.toBe("absolute"); // its box is shown, in the form
       await act(async () => { widgetProps().onVerify("tok-1"); });
       expect(disabled()).toBe(false);
@@ -104,10 +107,12 @@ describe("sign-in security check", () => {
       await act(async () => { widgetProps().onExpire(); });
       expect(disabled()).toBe(true);
       expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(screen.queryByTestId("login-security-spinner")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(SLOW_MS); });
       expect(screen.getByTestId("security-check-slow")).toBeTruthy();
       await act(async () => { widgetProps().onInteractive(); });
       expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(screen.queryByTestId("login-security-spinner")).toBeNull();
       expect(place()).not.toBe("absolute"); // the new one needs a click too
       await act(async () => { widgetProps().onExpire(); });
       await act(async () => { jest.advanceTimersByTime(SLOW_MS); });
@@ -115,6 +120,7 @@ describe("sign-in security check", () => {
       await act(async () => { widgetProps().onVerify("tok-2"); });
       expect(disabled()).toBe(false);
       expect(screen.queryByTestId("security-check-slow")).toBeNull();
+      expect(screen.queryByTestId("login-security-spinner")).toBeNull();
     } finally {
       jest.useRealTimers();
     }
