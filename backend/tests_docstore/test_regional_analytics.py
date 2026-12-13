@@ -34,6 +34,17 @@ def test_analytics_is_scoped_read_only_and_uses_recorded_outcomes(monkeypatch):
         assert [d["id"] for d in data["dealerships"]] == ["DB"]
         assert await db.submissions.find_one({"id": "unanswered"}) == before
         assert (await api.get(path, headers=auth(tokens["b"]))).status_code == 403
+        # A dealer can read the same scoped report while retaining their operational role.
+        await db.users.update_one({"id": "ub"}, {"$set": {"reporting_group_id": "G", "reporting_mode": "province",
+                                                           "managed_provinces": ["Gauteng"]}})
+        dealer = auth(tokens["b"])
+        profile = (await api.get("/api/auth/me?startup=1", headers=dealer)).json()["user"]
+        assert profile["role"] == "dealer" and profile["capabilities"]["dealer_directory_read"]
+        assert not profile["capabilities"]["dealer_directory_write"]
+        view = await api.get(path, headers=dealer)
+        assert view.json()["active_dealerships"] == 1 and view.json()["current"] == data["current"]
+        await db.dealer_groups.update_one({"id": "G"}, {"$set": {"dealership_ids": ["DA"]}})
+        assert (await api.get(path, headers=dealer)).json()["active_dealerships"] == 0
     run(monkeypatch, scenario)
 
 

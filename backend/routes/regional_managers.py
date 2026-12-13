@@ -14,6 +14,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
+from core import business_events
 from core.auth import end_sessions, get_current_user, hash_password, require_admin
 from core.util import now_utc
 from core.db import db
@@ -104,7 +105,7 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
     if user_id == current["id"]:
         raise HTTPException(400, "You cannot change your own role")
     await docstore.prepare(db, ["users", "dealerships", "dealer_groups", "audit_events"])
-    async with docstore.transaction(db):
+    async with business_events.change():
         # Group deletion uses the same advisory locks. No group row lock is acquired after a user row.
         if payload.group_id:
             await docstore.lock("dealer-group:" + payload.group_id)
@@ -122,7 +123,6 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
         changes = await assignment(target, payload)
         if home := payload.home:
             from core.auth import is_manager, is_cover_agent
-            from core import business_events
             if is_regional(target) or not home.dealership_id or home.dealership_id != target.get("dealership_id"):
                 raise HTTPException(400, "Home dealership required")
             if (home.previous_manager, home.previous_cover) != (is_manager(target), is_cover_agent(target)):
@@ -232,7 +232,7 @@ async def end_regional_sessions(current: dict = Depends(get_current_user)):
 
 @router.get("/admin/access-network")
 async def access_network(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
-                         offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+                         offset: int = Query(0, ge=0, le=100000), limit: int = Query(30, ge=1, le=100),
                          current: dict = Depends(require_admin)):
     """Search organisations by their own name or any branch. Fetch branches only on selection."""
     response.headers["Cache-Control"] = "private, no-store"
@@ -290,7 +290,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
                  role: Literal["all", "admin", "regional_manager", "dealer", "group", "manager", "cover"] = "all",
                  state: Literal["all", "active", "invited", "suspended", "archived"] = "all",
                  sort: Literal["name", "role", "status", "access", "email", "base", "grouped"] = "name",
-                 descending: bool = False, offset: int = Query(0, ge=0), limit: int = Query(40, ge=1, le=100),
+                 descending: bool = False, offset: int = Query(0, ge=0, le=100000), limit: int = Query(40, ge=1, le=100),
                  current: dict = Depends(require_admin)):
     """One admin-only directory. Return display fields for a page, never password or factor data."""
     response.headers["Cache-Control"] = "private, no-store"
@@ -311,7 +311,10 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
              "email": "lower(email)"}[sort]
     direction = "DESC" if descending else "ASC"
     sql = f"""
-        WITH accounts AS (
+        WITH operational_groups AS MATERIALIZED (
+            SELECT (doc->>'id') COLLATE "C" AS id, doc->>'name' AS name FROM {db.dealer_groups._tbl}
+            WHERE coalesce(doc->>'deleted_at','') = '' AND coalesce(doc->>'archived_at','') = ''
+        ), accounts AS (
             SELECT u.doc->>'id' AS id, u.doc->>'email' AS email, u.doc->>'role' AS role,
               coalesce(nullif(trim(concat_ws(' ', u.doc#>>'{{dealer_info,first_name}}',
                   u.doc#>>'{{dealer_info,last_name}}')), ''), nullif(u.doc->>'name',''), u.doc->>'email') AS name,
@@ -319,20 +322,21 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
                    WHEN u.doc->'active' = 'false'::jsonb THEN 'suspended'
                    WHEN u.doc->'invitation_pending' = 'true'::jsonb THEN 'invited' ELSE 'active' END AS status,
               u.doc->>'dealership_id' AS dealership_id, d.doc->>'name' AS dealership,
-              g.doc->>'name' AS group_name,
+              g.name AS group_name,
               coalesce(u.doc->'is_manager',u.doc->'is_pricing_agent','false'::jsonb) = 'true'::jsonb AS manager,
               coalesce(u.doc->'is_cover_agent',u.doc->'is_pricing_agent','false'::jsonb) = 'true'::jsonb AS cover,
               coalesce((u.doc->>'scope_version')::int, 0) AS scope_version,
               u.doc->>'reporting_group_id' AS reporting_group_id,
               coalesce(u.doc->>'reporting_mode','none') AS mode,
-              ARRAY(SELECT jsonb_array_elements_text(u.doc->'managed_dealership_ids')) AS direct,
-              ARRAY(SELECT jsonb_array_elements_text(u.doc->'managed_provinces')) AS provinces,
+              ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(u.doc->'managed_dealership_ids') = 'array'
+                    THEN u.doc->'managed_dealership_ids' ELSE '[]'::jsonb END)) AS direct,
+              ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(u.doc->'managed_provinces') = 'array'
+                    THEN u.doc->'managed_provinces' ELSE '[]'::jsonb END)) AS provinces,
               u.doc->>'role' = 'regional_manager' AS office,
               CASE WHEN u.doc->>'role' = 'regional_manager' THEN 'Group office' ELSE d.doc->>'name' END AS base
             FROM {db.users._tbl} u
             LEFT JOIN {db.dealerships._tbl} d ON (d.doc->>'id') COLLATE "C" = u.doc->>'dealership_id'
-            LEFT JOIN {db.dealer_groups._tbl} g ON (g.doc->>'id') COLLATE "C" = u.doc->>'dealer_group_id'
-              AND coalesce(g.doc->>'deleted_at','') = ''
+            LEFT JOIN operational_groups g ON g.id = u.doc->>'dealer_group_id'
             WHERE u.doc->>'role' IN ('admin','regional_manager','dealer') AND coalesce(u.doc->>'deleted_at','') = ''
               AND (NOT $6::boolean
                 OR (u.doc->>'role' = 'dealer' AND (u.doc->>'dealership_id') COLLATE "C" = ANY($7::text[]))
@@ -355,7 +359,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
         SELECT *, count(*) OVER () AS matches, CASE WHEN role = 'admin' THEN 'Admin'
             WHEN role = 'regional_manager' THEN 'Regional manager' WHEN group_name IS NOT NULL THEN 'Group manager'
             WHEN manager THEN 'Dealership manager' ELSE 'Dealer' END AS role_label FROM people
-        WHERE ($1 = 'all' OR role = $1 OR (role = 'dealer' AND
+        WHERE ($1 = 'all' OR (role = $1 AND ($1 <> 'dealer' OR (NOT manager AND group_name IS NULL))) OR (role = 'dealer' AND
              (($1 = 'manager' AND manager) OR ($1 = 'cover' AND cover) OR ($1 = 'group' AND group_name IS NOT NULL))))
           AND ($2 = 'all' OR status = $2)
           AND ($3 = '' OR strpos(lower(concat_ws(' ', name, email, base, group_name, access_label)), lower($3)) > 0)
