@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import ChartColumn from "lucide-react-native/icons/chart-column";
 import { sastLocaleDateString, sastMonthStart } from "@/src/utils/sast";
@@ -42,15 +42,14 @@ function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   </>;
 }
 
-export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails }: {
+export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails }: {
+  wide: boolean;
   onOpenDetails?: () => void;
   now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
   expanded: boolean | null; toggle: () => void;
   snapshot: Summary | null; error: string | null; reload: () => void;
 }) {
-  const { width } = useWindowDimensions();
   const [kind, show] = useState<FollowUp | null>(null);
-  const wide = width >= 1230;
   const { gaps, total, waiting } = followUps(mine, now);
   const full = snapshot && !snapshot.partial ? snapshot : null;
   const revisions = full?.revisions ?? [];
@@ -90,7 +89,7 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
     {wide && <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill}
       start={{ x: 0, y: 0 }} end={{ x: .55, y: 1 }} />}
     <Pressable accessibilityRole="button" disabled={expanded === null} accessibilityState={{ expanded: !!expanded }} testID="analytics-toggle"
-      onPress={toggle} style={[s.line, wide ? s.toggle : { minHeight: 44 }, wide && expanded && s.rule]}>
+      onPress={toggle} style={[s.line, wide && s.toggle, { minHeight: wide ? Math.max(44, 22 + 2 * gap) : 44 }, wide && expanded && s.rule]}>
       {wide && <ChartColumn size={21} color={C.green} />}
       <Text style={[s.title, s.flex, { fontSize: 20 }]}>Analytics</Text>
       <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
@@ -100,7 +99,7 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
       {!!error && <Pressable accessibilityRole="button" onPress={reload} style={{ paddingVertical: 8 }}>
         <Text style={[s.note, { color: C.amber }]}>{snapshot ? "Showing earlier analytics." : "Couldn’t load analytics."} Tap to retry.</Text>
       </Pressable>}
-      <View style={wide ? s.columns : { gap }}>
+      <View style={wide ? [s.columns, { paddingVertical: gap }] : { gap }}>
         {follow}{wide && <View style={s.divider} />}{performance}{wide && <View style={s.divider} />}{makes}
       </View>
     </>}
@@ -112,9 +111,9 @@ export function HomeAnalytics({ now, month, mine, ready, cut, gap, snapshot, err
 const s = StyleSheet.create({
   group: { backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge, borderTopColor: HOME.light,
     borderRadius: 13, overflow: "hidden", boxShadow: HOME.panelShadow, paddingHorizontal: 6 },
-  toggle: { paddingHorizontal: 15, minHeight: 58 },
+  toggle: { paddingHorizontal: 15 },
   rule: { borderBottomWidth: 1, borderBottomColor: HOME.divider },
-  columns: { flexDirection: "row", paddingVertical: 20 },
+  columns: { flexDirection: "row" },
   column: { minWidth: 0, paddingHorizontal: 16 },
   divider: { width: 1, backgroundColor: HOME.divider },
   flex: { flex: 1, minWidth: 0 },
