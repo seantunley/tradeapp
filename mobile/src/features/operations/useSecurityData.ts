@@ -9,7 +9,7 @@ const OVERVIEW = "/api/operations/security?hours=168&limit=200";
 export type SecurityEvent = {
   id: string;
   at: string;
-  signal: "honeypot" | "probing" | "breadth" | "rate" | "automation" | "dropped";
+  signal: "honeypot" | "probing" | "breadth" | "rate" | "budget" | "automation" | "dropped";
   severity: "critical" | "high" | "medium" | "low";
   action: string;
   path: string;

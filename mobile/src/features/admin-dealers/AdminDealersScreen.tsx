@@ -3,6 +3,7 @@ import Archive from "lucide-react-native/icons/archive";
 import Plus from "lucide-react-native/icons/plus";
 import { useDealers } from "@/src/features/dealers/useDealers";
 import { DealersBody } from "@/src/features/dealers/sections/DealersBody";
+import { emptyDealershipForm } from "@/src/features/dealers/hooks/useDealersData";
 import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
 
 /** Dealers inside the admin cockpit: the shared page header instead of the app screen's back arrow and logo. */
@@ -20,15 +21,7 @@ export default function AdminDealersScreen() {
     .join(", ");
   const newDealership = () => {
     view.setNewDealershipError(null);
-    view.setNewDealershipForm({
-      name: "",
-      address: "",
-      company_reg_no: "",
-      vat_no: "",
-      accounts_contact_name: "",
-      accounts_contact_phone: "",
-      accounts_contact_email: "",
-    });
+    view.setNewDealershipForm(emptyDealershipForm());
     view.setCreatingDealership(true);
   };
   return (

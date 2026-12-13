@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { View, Text, Modal, ScrollView, TextInput, Platform, KeyboardAvoidingView } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
@@ -115,7 +116,7 @@ export function EditDealerModal({
               disabled={saving}
             >
               {saving ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <TradeAppLoading color={colors.onPrimary} />
               ) : (
                 <>
                   <Ionicons name="checkmark" size={16} color={colors.onPrimary} />

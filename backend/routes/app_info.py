@@ -24,12 +24,12 @@ async def app_config():
     breaking API change. The web app always loads the latest build, so it never needs this.
     """
     from app_version import APP_VERSION
-    from core.config import rewards_enabled
+    from core.config import rewards_enabled, trading_desk_enabled
     return {
         "latest_version": APP_VERSION,
         "min_app_version": os.environ.get("MIN_APP_VERSION", "0.0.0"),
         "ios_store_url": os.environ.get("IOS_STORE_URL", "https://apps.apple.com/app/id6826128497"),
         "android_store_url": os.environ.get("ANDROID_STORE_URL", ""),
         # Modules switched on for this server: the app shows them only when true (src/utils/features.ts).
-        "features": {"rewards": rewards_enabled()},
+        "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled()},
     }

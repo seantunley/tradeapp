@@ -12,6 +12,10 @@ const SIGNAL: Record<SecurityEvent["signal"], { title: string; detail: string }>
   probing: { title: "Probing other records", detail: "Many requests refused in a few minutes: guessing at data it may not see." },
   breadth: { title: "Too many records", detail: "Opened far more records than a person could read in the time." },
   rate: { title: "Request flood", detail: "A sustained request rate no person produces." },
+  budget: {
+    title: "Read budget used up",
+    detail: "Read more cars, photos, lists or reports in an hour than a person does. Answered 429 until the hour ends.",
+  },
   automation: {
     title: "Script or AI agent",
     detail: "Signed in with a script's or an AI agent's user agent. Recorded only: a user agent alone proves nothing.",

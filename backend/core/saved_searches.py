@@ -61,7 +61,7 @@ def _band(sub: dict, now: Optional[datetime] = None) -> int:
     return 4
 
 
-def matches(sub: dict, f: dict, province: Optional[str]) -> bool:
+def matches(sub: dict, f: dict, province: Optional[str], has_trust_report: bool = False) -> bool:
     year = sub.get("year_registered") or sub.get("year_of_production") or sub.get("year")
     q = (f.get("q") or "").strip().lower()
     text = " ".join(str(x) for x in (year, sub.get("make_name"), sub.get("model_name"), sub.get("derivative_name"),
@@ -72,6 +72,7 @@ def matches(sub: dict, f: dict, province: Optional[str]) -> bool:
             and (not f.get("trans") or _trans(sub.get("transmission")) == f["trans"])
             and (not f.get("fuel") or _fuel(sub.get("fuel_type")) == f["fuel"])
             and (not f.get("prov") or province == f["prov"])
+            and (not f.get("reports") or (f["reports"] == "with") == has_trust_report)
             and (not f.get("cond") or _condition(sub) == f["cond"])
             and (not f.get("mil") or _band(sub) in f["mil"])
             and (f.get("y0") is None or (year is not None and year >= f["y0"]))
@@ -148,13 +149,18 @@ async def queue_alerts(sub_id: str) -> int:
     """The scan: queue an alert for each dealer whose saved search (alerts on) matches this car. Returns how many."""
     from core import notify_outbox
     from core.deals import open_for_cover
+    from core.stored_documents import submissions_with_trust_report
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub or not open_for_cover(sub):
         return 0
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
     queued = 0
+    with_report = None
     async for s in db.saved_searches.find({"alerts": True}, {"_id": 0}):
-        if not matches(sub, s.get("filters") or {}, dship.get("province")):
+        filters = s.get("filters") or {}
+        if filters.get("reports") and with_report is None:
+            with_report = bool(await submissions_with_trust_report([sub_id]))
+        if not matches(sub, filters, dship.get("province"), bool(with_report)):
             continue
         user = await db.users.find_one({"id": s["user_id"]}, WITHOUT_PHOTOS)
         if not await may_receive(user, sub):
@@ -170,9 +176,16 @@ async def queue_alerts(sub_id: str) -> int:
 async def _still_wanted(user_id: str, sub: dict, channel: str) -> Optional[str]:
     """The name of a search of theirs that, as it stands now, has alerts on, picks this channel and matches the car;
     None if they deleted it, turned its alerts off or dropped the channel since the alert was queued (#235)."""
+    from core.stored_documents import submissions_with_trust_report
     dship = await db.dealerships.find_one({"id": sub.get("dealership_id")}, {"_id": 0, "province": 1}) or {}
+    with_report = None
     async for s in db.saved_searches.find({"user_id": user_id, "alerts": True}, {"_id": 0}).sort("created_at", 1):
-        if channel in [c.lower() for c in channels_of(s)] and matches(sub, s.get("filters") or {}, dship.get("province")):
+        if channel not in [c.lower() for c in channels_of(s)]:
+            continue
+        filters = s.get("filters") or {}
+        if filters.get("reports") and with_report is None:
+            with_report = bool(await submissions_with_trust_report([sub["id"]]))
+        if matches(sub, filters, dship.get("province"), bool(with_report)):
             return s["name"]
     return None
 

@@ -19,10 +19,10 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  ActivityIndicator,
   Image,
   RefreshControl,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -160,7 +160,7 @@ function DealOutcomesScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <TradeAppLoading size="large" color={colors.primary} />
         </View>
       ) : (
         <ScrollView

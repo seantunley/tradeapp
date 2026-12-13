@@ -1,7 +1,8 @@
 /** Sign-in step two for admins and managers: a code from their authenticator app (or a recovery code), or, when
  *  they have no second factor yet, setting one up before they get in. Works on web and native. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch } from "@/src/api";
 import { spacing } from "@/src/theme";
@@ -102,7 +103,7 @@ export default function SecondStepForm({ step, onCancel, onDone, colors }: {
       {step.method === "enrol" ? (
         <>
           <Text style={s.text}>Your account needs a second sign-in step. Set up an authenticator app to continue.</Text>
-          {setup ? <TotpSetupBlock setup={setup} colors={colors} /> : !error ? <ActivityIndicator color={colors.text} /> : null}
+          {setup ? <TotpSetupBlock setup={setup} colors={colors} /> : !error ? <TradeAppLoading color={colors.text} /> : null}
           <Text style={s.sub}>Then enter the 6-digit code it shows.</Text>
         </>
       ) : (
@@ -111,7 +112,7 @@ export default function SecondStepForm({ step, onCancel, onDone, colors }: {
       <CodeField value={code} onChange={changeCode} onSubmit={submit} colors={colors} />
       {error ? <Text style={s.error} testID="mfa-error">{error}</Text> : null}
       <TouchableOpacity testID="mfa-submit" style={[s.btn, busy && { opacity: 0.6 }]} onPress={submit} disabled={busy}>
-        {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={s.btnText}>Verify</Text>}
+        {busy ? <TradeAppLoading color={colors.onPrimary} /> : <Text style={s.btnText}>Verify</Text>}
       </TouchableOpacity>
       <TouchableOpacity onPress={cancel} accessibilityRole="button" testID="mfa-back">
         <Text style={s.link}>Back to sign in</Text>

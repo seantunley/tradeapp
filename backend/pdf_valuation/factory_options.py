@@ -50,8 +50,12 @@ def _readable(text: str) -> str:
 
 
 def _options(spec: dict) -> list[dict]:
-    opts = spec.get("options")
-    return [o for o in opts if isinstance(o, dict)] if isinstance(opts, list) else []
+    """The fitted options as {code, description}. Older stored VIN report orders hold them as `factory_options` or
+    `equipment`, with `option_code`/`id` and `name`/`label` (#843 review). Anything not a record is not an option."""
+    opts = next((v for k in ("options", "factory_options", "equipment") if isinstance(v := spec.get(k), list) and v), [])
+    return [{"code": next((o[k] for k in ("code", "option_code", "id") if o.get(k)), ""),
+             "description": next((o[k] for k in ("description", "name", "label") if o.get(k)), "")}
+            for o in opts if isinstance(o, dict)]
 
 
 def _spec_block(rows: list) -> list:
@@ -187,42 +191,72 @@ def _title_case(value) -> str:
     return _readable(_clean(value))
 
 
-def add_factory_options(ctx: PdfContext) -> None:
-    sub, story = ctx.sub, ctx.story
-
-    # BMW (Bimmervin). Its SA, E and HO kinds are in the codes; the options are grouped by area like the others.
-    bs = sub.get("bimmer_spec") or {}
-    if isinstance(bs, dict) and bs.get("status") == "ok":
-        story += _block("FACTORY FITTED VEHICLE OPTIONS", [], _options(bs))
-
-    # Mercedes (mbtools): SA codes only, with the head unit and navigation region.
-    ms = sub.get("mb_spec") or {}
-    if isinstance(ms, dict) and ms.get("status") == "ok":
-        hu = ms.get("headunit") if isinstance(ms.get("headunit"), dict) else {}
-        story += _block("FACTORY FITTED VEHICLE OPTIONS", [
-            ("Chassis", f"W{_clean(ms.get('series'))}" if _clean(ms.get("series")) else ""),
-            ("Model year", _clean(ms.get("year"))),
-            ("Fuel", _title_case(ms.get("fuel"))),
+def _make_block(kind: str, data: dict, make_name: str = "") -> list:
+    """One supplier's options as a section: "bimmer" (BMW), "mb" (Mercedes) or "outvin" (any other make)."""
+    if kind == "bimmer":  # its SA, E and HO kinds are in the codes; grouped by area like the others
+        return _block("FACTORY FITTED VEHICLE OPTIONS", [], _options(data))
+    if kind == "mb":  # SA codes only, with the head unit and navigation region
+        hu = data.get("headunit") if isinstance(data.get("headunit"), dict) else {}
+        return _block("FACTORY FITTED VEHICLE OPTIONS", [
+            ("Chassis", f"W{_clean(data.get('series'))}" if _clean(data.get("series")) else ""),
+            ("Model year", _clean(data.get("year"))),
+            ("Fuel", _title_case(data.get("fuel"))),
             ("Head unit", _clean(hu.get("generation"))),
             ("Navigation", _clean(hu.get("navi_region"))),
-        ], _options(ms))
+        ], _options(data))
+    # Any other make: the richest build specification of the three.
+    make = _title_case(data.get("make") or make_name).upper() or "VEHICLE"
+    engine = ", ".join(x for x in (
+        _title_case(data.get("engine_code")),
+        f"{_clean(data.get('displacement'))} L" if _clean(data.get("displacement")) else "",
+        f"{_clean(data.get('power_kw'))} kW" if _clean(data.get("power_kw")) else "") if x)
+    built = _clean(data.get("production_date"))
+    return _block(f"{make} FACTORY OPTIONS", [
+        ("Model", _clean(data.get("model"))),  # the supplier's own wording (owner, 8 Dec 2026)
+        ("Built", fmt_date(built) if built else ""),
+        ("Engine", engine),
+        ("Fuel", _title_case(data.get("fuel_type"))),
+        ("Gearbox", _title_case(data.get("transmission"))),
+        ("Drive", _clean(data.get("drive_type")).upper()),
+        ("Colour", _title_case(data.get("colour"))),
+        ("Interior", _title_case(data.get("interior"))),
+    ], _options(data))
 
-    # Any other make (Outvin): the richest build specification of the three.
-    os_ = sub.get("outvin_spec") or {}
-    if isinstance(os_, dict) and os_.get("status") == "ok":
-        make = _title_case(os_.get("make") or sub.get("make_name")).upper() or "VEHICLE"
-        engine = ", ".join(x for x in (
-            _title_case(os_.get("engine_code")),
-            f"{_clean(os_.get('displacement'))} L" if _clean(os_.get("displacement")) else "",
-            f"{_clean(os_.get('power_kw'))} kW" if _clean(os_.get("power_kw")) else "") if x)
-        built = _clean(os_.get("production_date"))
-        story += _block(f"{make} FACTORY OPTIONS", [
-            ("Model", _clean(os_.get("model"))),  # the supplier's own wording (owner, 8 Dec 2026)
-            ("Built", fmt_date(built) if built else ""),
-            ("Engine", engine),
-            ("Fuel", _title_case(os_.get("fuel_type"))),
-            ("Gearbox", _title_case(os_.get("transmission"))),
-            ("Drive", _clean(os_.get("drive_type")).upper()),
-            ("Colour", _title_case(os_.get("colour"))),
-            ("Interior", _title_case(os_.get("interior"))),
-        ], _options(os_))
+
+def add_factory_options(ctx: PdfContext) -> None:
+    for key, kind in (("bimmer_spec", "bimmer"), ("mb_spec", "mb"), ("outvin_spec", "outvin")):
+        spec = ctx.sub.get(key) or {}
+        if isinstance(spec, dict) and spec.get("status") == "ok":
+            ctx.story += _make_block(kind, spec, ctx.sub.get("make_name") or "")
+
+
+# Ordered reports that are factory options, by the order's type: on a car (report_orders.type) or on the VIN reports
+# page (vin_report_orders.report_type).
+OPTIONS_REPORTS = {"bmw_options": "bimmer", "mb_options": "mb", "outvin_spec": "outvin", "outvin": "outvin",
+                   "bimmervin": "bimmer", "mbtools": "mb"}  # the last two: older VIN reports page orders
+_TITLE = "Factory options report"
+
+
+def options_report_pdf(report_type: str, data: dict, *, vehicle: str, vin: str, reference: str, report_date: str,
+                       sample: bool = False, build_rows: list = ()) -> bytes:
+    """A factory options report on its own, in the Trust Report's design (#840): the page bands, the vehicle, then
+    the same grouped options section the Trust Report prints. Not sealed: it is a supplier lookup, not a TradeAPP
+    report. CPU-bound: call it off the event loop."""
+    from io import BytesIO
+    from .render import page_canvas, page_doc
+    from .theme import page_title
+
+    buf = BytesIO()
+    doc = page_doc(buf, f"{_TITLE} {reference or vin}", _TITLE)
+    story: list = [page_title(_TITLE), Spacer(1, BLOCK_GAP),
+                   *_spec_block([("Vehicle", vehicle), *build_rows, ("VIN", vin), ("Reference", reference),
+                                 ("Report date", report_date)])]
+    if sample:
+        story += [Spacer(1, BLOCK_GAP), Paragraph("Sample data: this report was built for testing.", small)]
+    story += _make_block(OPTIONS_REPORTS[report_type], data if isinstance(data, dict) else {})
+    story += [Spacer(1, BLOCK_GAP * 2), Paragraph(
+        "Factory options as recorded by the manufacturer for this VIN. Options can be added or removed after the car "
+        "leaves the factory: confirm them on inspection.", small)]
+    doc.build(story, canvasmaker=page_canvas(f"{_TITLE.upper()}  ·  {reference or vin}", vehicle[:64],
+                                             "TradeAPP  ·  Confidential  ·  Factory options as recorded for this VIN."))
+    return buf.getvalue()

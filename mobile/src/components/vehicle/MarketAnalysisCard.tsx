@@ -9,7 +9,8 @@
 // analyse/refresh action — this component only handles presentation.
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -58,7 +59,7 @@ export function MarketAnalysisCard({
           disabled={analysing}
         >
           {analysing ? (
-            <ActivityIndicator color={colors.primary} size="small" />
+            <TradeAppLoading color={colors.primary} size="small" />
           ) : (
             <>
               <Ionicons name="sparkles" size={14} color={colors.primary} />

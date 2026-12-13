@@ -21,8 +21,5 @@ export function feedLeft(until: string | null | undefined, now = Date.now()): st
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h left` : `${h}h left`;
 }
 
-/** The Status column (app.js ST): still being valued, or ready to sell. */
-export const STATUS = { await: ["Awaiting valuation", "dim"], decide: ["Ready to sell", "amber"] } as const;
-
 /** "082 ••• 0142": the phone the scan link goes to, masked. */
 export const maskPhone = (p: string) => { const d = p.replace(/\D/g, ""); return d.length >= 7 ? `${d.slice(0, 3)} ••• ${d.slice(-4)}` : ""; };

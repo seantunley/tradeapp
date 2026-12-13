@@ -1,6 +1,8 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
 import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
+import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
+import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { dayMonth, daysLeft, km, rand, randK } from "../format";
 
 export type Cover = {
@@ -9,6 +11,9 @@ export type Cover = {
   status?: string;
   created_at?: string;
   updated_at?: string;
+  price_revision?: CoverPriceRevision | null;
+  price_history_incomplete?: boolean;
+  history?: { price_zar?: number | null; at?: string | null }[];
   agent_name?: string | null;
   agent_phone?: string | null;
   agent_dealership_name?: string | null;
@@ -16,17 +21,16 @@ export type Cover = {
 };
 
 export type Stage = "await" | "decide" | "done" | "nodeal";
-export const STAGE_LABEL: Record<Stage, string> = { await: "Awaiting valuation", decide: "Your call", done: "Deal done", nodeal: "No deal" };
 
 export const NO_DEAL_REASONS = ["Kept it for stock", "Sold to a dealer elsewhere", "Covers too low", "Trade-in fell through", "Other"];
 
 /**
  * Stages as the prototype draws them. A car is valued at its TransUnion trade value when it is submitted (#331), so
- * it starts at your call; only a legacy pending car shows Awaiting valuation (even with a cover in, #1e). Then the outcome.
+ * it starts at your call; a legacy pending submission is still in progress. Then the outcome.
  */
 export function stageOf(sub: any, _coverCount?: number): Stage {
-  if (sub?.deal?.done === true) return "done";
-  if (sub?.deal?.done === false) return "nodeal";
+  const status = submissionStatusOf(sub);
+  if (status !== "progress") return status;
   return sub?.status === "pending" ? "await" : "decide";
 }
 
@@ -92,8 +96,8 @@ export function marketLine(sub: any) {
 }
 
 export function validLine(sub: any, now = Date.now()) {
-  if (sub?.status === "declined") return "No valuation for this vehicle";
-  if (sub?.status !== "priced") return "Awaiting valuation";
+  if (sub?.status === "declined") return "Trade value unavailable";
+  if (sub?.status !== "priced") return "In progress";
   const n = daysLeft(sub?.valuation_valid_until, now);
   if (n == null) return "";
   return n > 0 ? `Valuation valid ${n} more day${n === 1 ? "" : "s"}` : "Valuation has expired";
@@ -102,10 +106,10 @@ export function validLine(sub: any, now = Date.now()) {
 export function steps(sub: any, covers: Cover[], stage: Stage) {
   return [
     { label: "Submitted", sub: dayMonth(sub?.created_at), on: true },
-    { label: "Valued", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "No valuation" : "In progress",
+    { label: "Checks", sub: sub?.status === "priced" ? dayMonth(sub?.priced_at) : sub?.status === "declined" ? "Check valuation" : "In progress",
       on: sub?.status === "priced" || sub?.status === "declined" },
     { label: "Covers", sub: `${covers.length} received`, on: covers.length > 0 },
-    { label: "Outcome", sub: STAGE_LABEL[stage], on: stage === "done" || stage === "nodeal" },
+    { label: "Outcome", sub: SUBMISSION_STATUS[submissionStatusOf(sub)].label, on: stage === "done" || stage === "nodeal" },
   ];
 }
 
@@ -173,7 +177,7 @@ export function buyerOptions(covers: Cover[]): BuyerOption[] {
 export function resolveDraft(draft: Draft, options: BuyerOption[]) {
   const found = draft.buyer ? options.find((o) => o.key === draft.buyer) ?? null : null;
   // The same cover re-priced or changed since it was chosen counts as gone too: the owner confirms it again.
-  const picked = found && draft.version && found.version && found.version !== draft.version ? null : found;
+  const picked = found && draft.version !== undefined && (found.version ?? null) !== draft.version ? null : found;
   const stale = !!draft.buyer && !picked;
   const chosen = draft.buyer ? picked : null;
   const final = stale ? null : draft.final ?? chosen?.price ?? null;
@@ -214,19 +218,16 @@ export function coverResult(c: Cover, deal: any): { bought: boolean; text: strin
   return { bought: false, text: deal.sold ? "Closed with the sale" : "Closed: deal done" };
 }
 
-/** A done deal locks the buy-in it was recorded with (#463); one not yet entered can still be added. */
-export const buyInLocked = (deal: any) => deal?.done === true && deal?.purchase_price_zar != null;
-
 /** The recorded outcome, for the committed card: "Deal done · R 338 000" / "Sold to …". */
 export function recordedOutcome(sub: any, covers: Cover[]) {
   const deal = sub?.deal || {};
-  if (deal.done === false) return { title: "No deal", sub: deal.no_deal_reason || "Not specified" };
+  if (deal.done === false) return { title: SUBMISSION_STATUS.nodeal.label, sub: deal.no_deal_reason || "Not specified" };
   if (deal.done !== true) return null;
   const b = deal.buyer || {};
   const who = b.kind === "outside" ? "a dealer outside TradeAPP" : b.kind === "stock" ? "my stock" :
     covers.find((c) => c.id === b.cover_id)?.agent_name || "a dealer";
   const price = deal.sale_price_zar ?? deal.purchase_price_zar;
-  return { title: `Deal done${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
+  return { title: `${SUBMISSION_STATUS.done.label}${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
 }
 
 /** What a completed ownership report says about owners, for its row on My car (#527; the classic card's chips,

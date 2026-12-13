@@ -9,7 +9,8 @@
  * flow at `/vin-reports/new`.
  */
 import { useCallback, useEffect, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -177,7 +178,7 @@ function VinReportsScreen() {
         <View style={{ marginTop: spacing.lg }}>
           <Text style={styles.sectionHead}>Your orders</Text>
           {loading ? (
-            <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.lg }} />
+            <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.lg }} />
           ) : orders.length === 0 ? (
             <View style={[styles.emptyBox, { borderColor: colors.border }]}>
               <Ionicons name="document-text-outline" size={30} color={colors.textDisabled} />
