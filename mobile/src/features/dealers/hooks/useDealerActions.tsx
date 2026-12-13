@@ -49,6 +49,7 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
         method: "PATCH",
         body: JSON.stringify({ [key]: next }),
       });
+      if (asked !== authGeneration()) return; // signed out meanwhile: nothing to show or say
       setDealers((prev) =>
         prev.map((d) =>
           d.id === dealer.id
@@ -56,8 +57,9 @@ export function useDealerActions(prev: ReturnType<typeof useDealersData>) {
             : d,
         ),
       );
-      if (asked === authGeneration()) toast.success("Access updated", `${key === "is_manager" ? "Manager access" : "Give Cover access"} ${next ? "granted" : "removed"}.`);
+      toast.success("Access updated", `${key === "is_manager" ? "Manager access" : "Give Cover access"} ${next ? "granted" : "removed"}.`);
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       showError(e.message || "Could not update access");
     } finally {
       setSavingPricingAgentId(null);

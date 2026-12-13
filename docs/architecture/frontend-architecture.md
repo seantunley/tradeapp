@@ -291,4 +291,4 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
 | 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
 | 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
-| 2026-12-13 | 3.17 | Added how a save reports its result (#725). Only that row was checked. |
+| 2026-12-13 | 3.18 | Added how a save reports its result (#725). Only that row was checked. |

@@ -96,6 +96,8 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [field]: draft }),
         });
+        // Signed out or switched while it was saving: no car data, no TransUnion lookup (paid), nothing to tell whoever is here now.
+        if (asked !== authGeneration()) return;
         let shown = true; // the page shows the saved value
         const next = resp?.submission || resp;
         if (next && typeof next === "object" && next.id) {
@@ -108,10 +110,11 @@ export function useVehicleIdentity(prev: ReturnType<typeof useVehicleCore>) {
         } else {
           shown = !!(await refetchSub()); // null when the car could not be read again
         }
-        if (asked !== authGeneration()) return; // signed out or switched meanwhile: nothing to tell whoever is here now
+        if (asked !== authGeneration()) return; // or while the car was read again
         if (shown) toast.success(saved);
         else toast.warning(saved, "This page may be out of date. Reload it to see the change.");
       } catch (err: any) {
+        if (asked !== authGeneration()) return;
         const detail =
           (typeof err?.data?.detail === "string" && err.data.detail) ||
           err?.message ||

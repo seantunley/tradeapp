@@ -217,8 +217,8 @@ export default function AdminRewardsScreen() {
       return;
     }
     setSubmitting(true);
+    const asked = authGeneration();
     try {
-      const asked = authGeneration();
       const path = `/api/admin/reward-redemptions/${actionModal.r.id}/${actionModal.type}`;
       await apiFetch(path, {
         method: "POST",
@@ -281,6 +281,7 @@ export default function AdminRewardsScreen() {
       await load();
       loadLeaderboard();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       toast.error("Couldn't update the redemption", e);
     } finally {
       setSubmitting(false);

@@ -24,6 +24,8 @@ function server(routes: Record<string, () => unknown>) {
 const writes = () => mockApi.mock.calls.filter(([, o]: any[]) => o?.method && o.method !== "GET").map(([path, o]: any[]) => `${o.method} ${path}`);
 const refuse = () => { throw Object.assign(new Error("The server said no."), { status: 500 }); };
 const signedOutMeanwhile = (answer: unknown) => () => { bumpAuthGeneration(); return answer; };
+const refusedAfterSigningOut = () => { bumpAuthGeneration(); throw Object.assign(new Error("Already handled."), { status: 409 }); };
+const nothingSaid = () => { for (const say of Object.values(mockToast)) expect(say).not.toHaveBeenCalled(); };
 
 beforeEach(() => { jest.clearAllMocks(); });
 
@@ -54,6 +56,15 @@ describe("an advert", () => {
     expect(await screen.findByText("The server said no.")).toBeTruthy();
     expect(mockToast.success).not.toHaveBeenCalled();
   });
+
+  test("answered after signing out: nothing is said and the list is not read again", async () => {
+    await open({ "PUT /api/admin/ads/3": signedOutMeanwhile({}) });
+    const before = mockApi.mock.calls.length;
+    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    await act(async () => {});
+    nothingSaid();
+    expect(mockApi.mock.calls.length).toBe(before + 1); // the save only
+  });
 });
 
 describe("a voucher request", () => {
@@ -79,11 +90,11 @@ describe("a voucher request", () => {
     expect(mockToast.success).not.toHaveBeenCalled();
   });
 
-  test("answered after signing out: nothing is said", async () => {
-    await open({ [path]: signedOutMeanwhile({}) });
+  test.each([["answered", signedOutMeanwhile({})], ["refused", refusedAfterSigningOut]])("%s after signing out: nothing is said", async (_how, answer) => {
+    await open({ [path]: answer });
     await waitFor(() => expect(writes()).toEqual([path]));
     await act(async () => {});
-    expect(mockToast.success).not.toHaveBeenCalled();
+    nothingSaid();
   });
 });
 
@@ -109,22 +120,22 @@ describe("a person's access", () => {
     expect(mockToast.success).not.toHaveBeenCalled();
   });
 
-  test("answered after signing out: nothing is said", async () => {
-    await change(signedOutMeanwhile({ is_manager: true }));
-    expect(mockToast.success).not.toHaveBeenCalled();
+  test.each([["answered", signedOutMeanwhile({ is_manager: true })], ["refused", refusedAfterSigningOut]])("%s after signing out: nothing is said", async (_how, answer) => {
+    expect(await change(answer)).not.toHaveBeenCalled();
+    nothingSaid();
   });
 });
 
 describe("a car's VIN", () => {
   const VIN = "WVWZZZ6RZHY123456";
-  const save = async (answer: () => unknown, reread: unknown = null) => {
+  const save = async (answer: () => unknown, reread: unknown = null, field = "vin", value = VIN) => {
     server({ "PATCH /api/submissions/s1/identity": answer });
     const { useVehicleIdentity } = require("@/src/features/vehicle/hooks/useVehicleIdentity");
     const core = { id: "s1", user: { role: "admin" }, sub: null, setSub: jest.fn(), isOwningDealer: false, tuValues: { kind: "idle" },
       setTuValues: jest.fn(), _tuFromSub: () => null, refetchSub: jest.fn(async () => reread), fetchTuValues: jest.fn() };
     const { result } = await renderHook(() => useVehicleIdentity(core as any)) as any;
-    await act(async () => { result.current.setIdentityDraft({ vin: VIN, engine_number: "", license_number: "" }); });
-    await act(async () => { await result.current.saveIdentityField("vin"); });
+    await act(async () => { result.current.setIdentityDraft({ vin: "", engine_number: "", license_number: "", [field]: value }); });
+    await act(async () => { await result.current.saveIdentityField(field); });
     return { result, core };
   };
 
@@ -154,9 +165,35 @@ describe("a car's VIN", () => {
     expect(mockToast.success).not.toHaveBeenCalled();
   });
 
-  test("answered after switching dealership: nothing is said", async () => {
-    await save(signedOutMeanwhile({ submission: { id: "s1", vin: VIN } }));
-    expect(mockToast.success).not.toHaveBeenCalled();
-    expect(mockToast.warning).not.toHaveBeenCalled();
+  test("a plate saved in this session looks up the value once", async () => {
+    const { core } = await save(() => ({ submission: { id: "s1" } }), null, "license_number", "JX52LLGP");
+    expect(core.fetchTuValues).toHaveBeenCalledTimes(1);
+    expect(mockToast.success.mock.calls).toEqual([["Licence number saved"]]);
+  });
+
+  test.each([
+    ["with the car", signedOutMeanwhile({ submission: { id: "s1" } })],
+    ["without the car", signedOutMeanwhile({ ok: true })],
+    ["with a refusal", refusedAfterSigningOut],
+  ])("a plate answered %s after switching dealership: no car data, no paid lookup, no second request, nothing said", async (_how, answer) => {
+    const { result, core } = await save(answer, { id: "s1" }, "license_number", "JX52LLGP");
+    expect(core.setSub).not.toHaveBeenCalled();
+    expect(core.fetchTuValues).not.toHaveBeenCalled();
+    expect(core.refetchSub).not.toHaveBeenCalled();
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    expect(result.current.identityError.license_number).toBeNull();
+    expect(result.current.identitySaving.license_number).toBe(false);
+    nothingSaid();
+  });
+
+  test("switched while the car is read again: nothing is said", async () => {
+    server({ "PATCH /api/submissions/s1/identity": () => ({ ok: true }) });
+    const { useVehicleIdentity } = require("@/src/features/vehicle/hooks/useVehicleIdentity");
+    const core = { id: "s1", user: { role: "admin" }, sub: null, setSub: jest.fn(), isOwningDealer: false, tuValues: { kind: "idle" },
+      setTuValues: jest.fn(), _tuFromSub: () => null, refetchSub: jest.fn(async () => { bumpAuthGeneration(); return null; }), fetchTuValues: jest.fn() };
+    const { result } = await renderHook(() => useVehicleIdentity(core as any)) as any;
+    await act(async () => { result.current.setIdentityDraft({ vin: VIN, engine_number: "", license_number: "" }); });
+    await act(async () => { await result.current.saveIdentityField("vin"); });
+    nothingSaid();
   });
 });

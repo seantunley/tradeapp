@@ -475,9 +475,11 @@ function SlotEditorModal({
           duration_months: months,
         }),
       });
-      if (asked === authGeneration()) toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
+      if (asked !== authGeneration()) return; // signed out meanwhile: nothing to reload or say
+      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not save the ad.");
     } finally {
       setSaving(false);
@@ -490,9 +492,11 @@ function SlotEditorModal({
     const asked = authGeneration();
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, { method: "DELETE" });
-      if (asked === authGeneration()) toast.success("Ad cleared", `Slot ${slot.slot_number} is empty.`);
+      if (asked !== authGeneration()) return;
+      toast.success("Ad cleared", `Slot ${slot.slot_number} is empty.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not clear the ad.");
     } finally {
       setDeleting(false);
