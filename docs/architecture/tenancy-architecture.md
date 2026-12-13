@@ -76,6 +76,8 @@ sequenceDiagram
 ```
 recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
 
+An admin who grants or removes Manager or Give Cover access sees which access changed, after the server confirmed it (#725). The message changes no permission: the server decides on each request.
+
 
 ## 3. Authoritative access evaluation and database locking
 
@@ -143,3 +145,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-13 | 3.1 | Added the message after a change of access (#725). Only that sentence was checked. |
