@@ -66,11 +66,16 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
   const options = Array.from(new Set([...members.map(s => s.province).filter((p): p is string => !!p), ...selected]));
   const matches = members.map(s => ({ ...s, via: reasons(s, { mode, direct, provinces }) })).filter(s => s.via.length);
   const invalid = (mode === "province" && !provinces.length) || (mode === "direct" && !direct.length);
-  const dirty = user && (manager !== user.manager || cover !== user.cover || mode !== user.mode || group?.id !== user.reporting_group_id && user.office ||
+  const dirty = user && (manager !== user.manager || cover !== user.cover || mode !== user.mode || !!chosen && chosen.id !== user.reporting_group_id && user.office ||
     direct.join() !== user.direct.join() || provinces.join() !== user.provinces.join());
   const heading = { fontWeight: "700", fontSize: 16, color: c.text } as const;
   const note = { fontSize: 13, lineHeight: 19, color: c.textSecondary };
   const section = { borderColor: c.border, borderTopWidth: 1, padding: 18, gap: 12 };
+
+  function leave(destination: () => void) {
+    if (!dirty && (user || !Object.values(form).some(Boolean))) return destination();
+    setConfirm({ title: "Discard changes?", message: "Your unsaved changes will be lost.", run: async () => destination() });
+  }
 
   function invite() {
     setConfirm({ title: "Confirm invitation", message: "Invite " + form.email + " to " + org.name + " group office? Reporting starts off.",
@@ -122,11 +127,11 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
 
   return <AdminPage scroll testID="regional-editor">
     <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ alignItems: "flex-start", marginBottom: 12 }}>
-      <Button label={"←  Back to " + org.name} variant="ghost" onPress={onClose} disabled={busy} />
+      <Button label={"←  Back to " + org.name} variant="ghost" onPress={() => leave(onClose)} disabled={busy} />
     </View>
     <PageHeader title={user ? user.name || user.email : "Invite regional manager"}
       description={user ? user.email + " · " + (user.office ? "Group office" : job(user.manager, user.cover)) : org.name + " · The manager sets their own password and verifies their identity."}
-      actions={user && <><Button label="Cancel" variant="ghost" disabled={busy} onPress={onClose} />
+      actions={user && <><Button label="Cancel" variant="ghost" disabled={busy} onPress={() => leave(onClose)} />
         <Button label="Review changes" variant="primary" loading={busy} disabled={lock || invalid || !dirty || (unassigned && !team.data)} onPress={() => void review()} /></>} />
     {!!message && <Text accessibilityLiveRegion="polite" style={{ color: c.ok, marginBottom: 12 }}>{message}</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
@@ -190,7 +195,7 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
             </>}
           </View>}
           <View style={[section, { alignItems: "flex-start" }]}>
-            {home ? <Button label="Manage account" onPress={() => manage(home)} /> :
+            {home ? <Button label="Manage account" onPress={() => leave(() => manage(home))} /> :
               <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />}
           </View>
         </Card>

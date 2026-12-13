@@ -148,6 +148,15 @@ describe("cockpit Users & permissions", () => {
     });
   });
 
+  test("leaving an unsaved assignment requires confirmation", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await fireEvent.press(screen.getByText("Entire group"));
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(await screen.findByText("Discard changes?")).toBeTruthy();
+    expect(mockCalls.filter(c => c.method === "PUT")).toHaveLength(0);
+  });
+
   test("adding an admin sends the form, and a refusal stays in the dialog", async () => {
     mockRefuse = "That e-mail address already has an account.";
     await open();

@@ -56,6 +56,14 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         assert (await api.post("/api/auth/reset-password", json=body)).status_code == 400
         assert not (await db.users.find_one({"id": uid}))["invitation_pending"]
         login = await api.post("/api/auth/login", json={"email": details["email"], "password": body["new_password"]})
+        async def fail_delivery(**kwargs):
+            return False
+
+        monkeypatch.setattr(email_direct, "send_via_resend", fail_delivery)
+        failed = await api.post(path, headers=admin, json={**details, "email": "undelivered@example.com"})
+        assert failed.status_code == 201 and not failed.json()["invitation_sent"]
+        pending = await db.users.find_one({"id": failed.json()["id"]})
+        assert pending["invitation_pending"] and pending["reporting_mode"] == "none"
         assert login.json()["mfa_required"] and login.json()["method"] == "enrol"
 
     run(monkeypatch, scenario)
@@ -119,6 +127,8 @@ def test_organisation_navigation_and_branch_readers(monkeypatch):
         assert [(p["id"], p["external_reader"]) for p in page.json()["people"]] == [("ub", False), ("ua", True)]
         assert len(page.json()["sites"]) == 2
         assert page.json()["sites"][0]["users"] == 1
+        await db.users.update_one({"id": "ub"}, {"$set": {"managed_provinces": None, "managed_dealership_ids": None}})
+        assert (await api.get("/api/admin/people?offset=99999999999999999999", headers=admin)).status_code == 422
         sorted_page = await api.get("/api/admin/people?group_id=G&sort=access&descending=true", headers=admin)
         assert [p["id"] for p in sorted_page.json()["people"]] == ["ua", "ub"]
         assert (await api.get("/api/admin/people?group_id=G&branch_id=DC", headers=admin)).status_code == 400

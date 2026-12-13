@@ -155,7 +155,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
         {item.groups.length ? item.groups.map(g => <Badge key={g.id} label={g.name} />) : <Badge label="Independent" />}
       </View>
       <View style={{ flex: wide ? 1.3 : undefined, gap: 4 }}>
-        <Text style={{ color: c.text }}>{item.active_users} active accounts</Text>
+        <Text style={{ color: c.text }}>{item.active_users} active {item.active_users === 1 ? "account" : "accounts"}</Text>
         <Text style={{ color: c.textSecondary }}>{item.users} registered · {item.archived_users} archived</Text>
       </View>
       <View style={{ width: 110 }}><Badge label={item.archived_at ? "Archived" : item.active === false ? "Suspended" : "Active"} tone={item.archived_at ? "neutral" : item.active === false ? "warn" : "ok"} /></View>
