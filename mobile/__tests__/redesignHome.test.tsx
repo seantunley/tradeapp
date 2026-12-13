@@ -156,6 +156,7 @@ async function answer(mine: number, queue: number, cut = false) {
 
 beforeEach(() => {
   mockView = undefined;
+  mockSetParams.mockClear();
   mockPreferences.clear();
   mockPending = [];
   mockApiFetch.mockClear();
@@ -304,20 +305,49 @@ describe("Home dashboard", () => {
     }
   });
 
+  it("closes and reopens the sidebar list on the same Home without fetching again", async () => {
+    const page = await render(<HomeRedesign />);
+    await answer(0, 0);
+    const calls = mockApiFetch.mock.calls.length;
+    for (let i = 0; i < 2; i++) {
+      mockView = "covers";
+      await page.rerender(<HomeRedesign />);
+      expect(screen.getByText("Open history")).toBeTruthy();
+      expect(mockSetParams).toHaveBeenCalledTimes(i);
+      await fireEvent.press(screen.getByLabelText("Close Cars covered this month"));
+      expect(mockSetParams).toHaveBeenLastCalledWith({ view: undefined });
+      mockView = undefined;
+      await page.rerender(<HomeRedesign />);
+      expect(screen.queryByTestId("dashboard-details")).toBeNull();
+    }
+    expect(mockApiFetch.mock.calls).toHaveLength(calls);
+  });
+
+  it("discards the shortcut when the acting dealership changes", async () => {
+    mockView = "covers";
+    const page = await render(<HomeRedesign />);
+    await answer(0, 0);
+    expect(screen.getByTestId("dashboard-details")).toBeTruthy();
+    mockActing = "D2";
+    await page.rerender(<HomeRedesign />);
+    await answer(0, 0);
+    expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
+    expect(screen.queryByTestId("dashboard-details")).toBeNull();
+  });
+
   it("limits the My Covers sidebar destination to cover agents", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
     mockView = "covers";
     try {
       const page = await render(<HomeRedesign />);
-      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
-      mockView = undefined;
-      await page.rerender(<HomeRedesign />);
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("dashboard-details")).toBeNull();
       await answer(0, 0);
       expect(screen.getByTestId("dashboard-details")).toBeTruthy();
-      mockView = "covers";
       mockUser = { id: "other", role: "dealer", is_cover_agent: false };
       await page.rerender(<HomeRedesign />);
       await answer(0, 0);
+      expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
       expect(screen.queryByTestId("dashboard-details")).toBeNull();
       expect(screen.queryByTestId("dashboard-action-give")).toBeNull();
       expect(screen.queryByTestId("dashboard-link-cover")).toBeNull();

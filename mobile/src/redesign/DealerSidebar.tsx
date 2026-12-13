@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname, type Href } from "expo-router";
+import { Link, useGlobalSearchParams, usePathname, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
@@ -43,7 +43,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 
 export function DealerSidebar() {
   const path = usePathname() || "/";
-  const active = activeKey(path);
+  const { view } = useGlobalSearchParams<{ view?: string }>();
   const { user } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
@@ -60,6 +60,8 @@ export function DealerSidebar() {
   const accountTooltip = { dataSet: { tooltip: accountName } } as object;
   const home = path === "/";
   const canGive = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
+  const coversActive = home && canGive && view === "covers";
+  const active = coversActive ? "" : activeKey(path);
   const initials = (userName || name).trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   const account = (
     <View testID="dealer-sidebar-welcome" style={s.identity}>
@@ -95,11 +97,9 @@ export function DealerSidebar() {
           return <React.Fragment key={item.key}>
             <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
               active={active === item.key} testID={`web-nav-${item.key}`} />
-            {home && canGive && item.key === "submissions" && (
-              <Link href={{ pathname: "/", params: { view: "covers" } }} accessibilityLabel="My Covers" testID="web-nav-my-covers" style={s.link}>
-                <ShieldCheck size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-                <Text style={s.label}>My Covers</Text>
-              </Link>
+            {canGive && item.key === "submissions" && (
+              <SidebarLink href={{ pathname: "/", params: { view: "covers" } }} label="My Covers"
+                icon={ShieldCheck} active={coversActive} testID="web-nav-my-covers" />
             )}
           </React.Fragment>;
         })}

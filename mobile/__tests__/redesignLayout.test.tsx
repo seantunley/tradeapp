@@ -12,14 +12,16 @@ let mockLoading = false;
 let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
+let mockView: string | undefined;
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
     usePathname: () => mockPath,
+    useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
     Slot: () => null,
-    Link: ({ children }: { children: unknown }) => children,
+    Link: ({ children, ...props }: { children: React.ReactNode }) => <Text {...props}>{children}</Text>,
     Tabs: Object.assign(() => <Text>screen</Text>, { Screen: () => null }),
   };
 });
@@ -59,6 +61,7 @@ afterEach(async () => {
   mockWidth = 1280;
   mockCanGive = false;
   mockPath = "/";
+  mockView = undefined;
   await act(async () => {
     let list: { id: number }[] = [];
     subscribeToasts((l: { id: number }[]) => { list = l; })();
@@ -77,10 +80,19 @@ describe("app layout", () => {
     await page.rerender(<DealerSidebar />);
     expect(screen.getByText("My Covers")).toBeTruthy();
     expect(screen.queryByText("Give cover")).toBeNull();
+    mockView = "covers";
+    await page.rerender(<DealerSidebar />);
+    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBe("page");
+    expect(screen.getByTestId("web-nav-home").props["aria-current"]).toBeUndefined();
     mockPath = "/submissions";
     await page.rerender(<DealerSidebar />);
+    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBeUndefined();
+    expect(screen.getByTestId("web-nav-my-covers").props.href).toEqual({ pathname: "/", params: { view: "covers" } });
     expect(screen.getByText("Give cover")).toBeTruthy();
     expect(screen.getByText("Get cover")).toBeTruthy();
+    mockCanGive = false;
+    await page.rerender(<DealerSidebar />);
+    expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
   });
 
   test("mounts the tab navigator only after the signed-in shell is known", async () => {

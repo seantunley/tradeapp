@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
@@ -406,7 +406,14 @@ function HomeView({ worklist, coversView }: { worklist: boolean; coversView: boo
   const h = useHome(worklist);
   useScreenPerformance("home", !!h.data, !!h.error);
   const desk = useDesk();
-  if (!worklist) return <DealerDashboard key={h.scope} h={h} coversView={coversView}
+  // Bind a URL shortcut to the scope that opened it, even if the dealer changes while loading.
+  const [coversScope, setCoversScope] = useState<string | null>(coversView ? h.scope : null);
+  if (coversView !== (coversScope !== null)) setCoversScope(coversView ? h.scope : null);
+  const showCovers = coversView && h.agent && coversScope === h.scope;
+  useEffect(() => {
+    if (coversView && !showCovers) router.setParams({ view: undefined });
+  }, [coversView, showCovers, router]);
+  if (!worklist) return <DealerDashboard key={h.scope} h={h} coversView={showCovers}
     worklist={() => router.push({ pathname: "/", params: { view: "worklist" } })} />;
   const Worklist = desk ? Desktop : Phone;
   return <Worklist h={h} back={() => router.replace("/")} />;

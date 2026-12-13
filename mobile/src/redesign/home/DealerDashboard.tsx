@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -110,18 +110,13 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const desk = useDesk();
   const { width: w, height } = useWindowDimensions();
   const now = useNow();
-  const [filter, open] = useState<Filter | null>(null);
+  const [localFilter, open] = useState<Filter | null>(null);
+  const filter = coversView ? "covered" : localFilter;
   const [lookup, showLookup] = useState(false);
   const [period, showPeriod] = useState(false);
   const [offset, select] = useState(0);
   const month = sastMonth(new Date(now)) - offset;
   const { data, agent } = h;
-  // Consume the sidebar shortcut once. A scope change must close this list like any other drill-down.
-  useEffect(() => {
-    if (!coversView) return;
-    router.setParams({ view: undefined });
-    if (agent) open("covered");
-  }, [agent, coversView, router]);
   const cars = dashboardCars(h.items, data?.given ?? null, now);
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
   const full = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
@@ -328,7 +323,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <Lookup onClose={() => showLookup(false)} />
     </React.Suspense>}
     {data && filter && !(filter === "covered" && data.detailsPending) && <DashboardDetails key={filter} filter={filter}
-      onClose={() => open(null)}
+      onClose={() => {
+        open(null);
+        if (coversView) router.setParams({ view: undefined });
+      }}
       title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${monthName(month)}`}
       rows={selected?.rows ?? (metric ? cars[metric.key] : filter === "deals" ? breakdown.deals : group?.rows ?? [])}
       active={cars.active} standingCut={data.standingCut} partial={selected?.partial ?? (metric ? cut[metric.key] : !full)} />}
