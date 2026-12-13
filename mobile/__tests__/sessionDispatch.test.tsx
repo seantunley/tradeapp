@@ -149,6 +149,11 @@ describe("requests go out under the session they were asked for", () => {
     let shown: unknown[] = [];
     const stop = subscribeToasts((l: unknown[]) => { shown = l; });
     await api.endSession(); // signed out: no token from here on
+    await flush();
+    expect(sent[0].url).toMatch(/\/api\/auth\/logout$/);  // the server is told (#717 review): the family is revoked
+    replies.shift()!({ status: 200, body: { ok: true } });
+    await flush();
+    sent.length = 0;
     const board = api.apiFetch("/api/submissions/my").catch((e: any) => e);
     await flush();
     replies.shift()!({ status: 401, body: { detail: "Missing or invalid Authorization header" } });

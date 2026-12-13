@@ -6,7 +6,7 @@
 
 | Domain | Startup-prepared collections |
 | --- | --- |
-| Identity and tenant | users, dealerships, dealer_groups, access_requests, user_mfa, passkeys, login_failures, login_lock_notices |
+| Identity and tenant | users, dealerships, dealer_groups, access_requests, user_mfa, passkeys, session_families, login_failures, login_lock_notices |
 | Trading | submissions, cover_offers, submission_drafts, saved_cars, saved_searches |
 | Vehicle data | vehicle_specs, catalogue_previews, catalogue_versions, market_estimate_history, market_listings |
 | Report integrations | report_orders, vin_report_orders, cartrust_callback_deliveries, cartrust_unmatched_callbacks |
@@ -35,6 +35,13 @@ The rule itself is in [database architecture](database-architecture.md).
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
+## Session families (#714)
+
+`session_families` holds one row per sign-in, written by [session_family.py](../../backend/core/session_family.py): whose it is, the
+current token's id and the one before it, how the person signed in, when the session ends and whether it was ended early.
+It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
+sign-in once they are a day past their end.
+
 ## Panel records (#948, in review)
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
@@ -49,3 +56,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.2 | Added the query indexes (#933); only that row was re-verified |
 | 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
