@@ -148,6 +148,20 @@
       ]
     },
     {
+      "id": "dealer-onboarding",
+      "doc": "docs/modules/dealer-onboarding.md",
+      "globs": [
+        "backend/core/onboarding.py",
+        "backend/models/onboarding.py",
+        "backend/routes/access_requests.py",
+        "backend/routes/onboarding.py",
+        "mobile/app/(auth)/onboarding.tsx",
+        "mobile/assets/images/stock/onboarding-showroom.jpg",
+        "mobile/src/features/admin-dealers/DealerApplications.tsx",
+        "mobile/src/redesign/onboarding/**"
+      ]
+    },
+    {
       "id": "deployment-and-release",
       "doc": "docs/architecture/deployment-and-release.md",
       "globs": [

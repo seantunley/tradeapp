@@ -482,6 +482,10 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+## Dealer onboarding commands (#968, in review)
+
+The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
+
 ## Revision history
 
 | Date | Version | Change |

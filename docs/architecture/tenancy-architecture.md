@@ -142,6 +142,10 @@ WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_o
 
 Test actual HTTP routes in addition to core helper tests. Verify both row filters and response field allowlists. Live Neon catalog shows no RLS and no physical FK constraints for application schema; application helpers are security-critical. Do not claim every endpoint covered simply because helper exists. Changes to hierarchical permissions require an updated role graph, migration/rollback plan, route inventory, lock order, cached profile invalidation and tests for mixed old/new clients.
 
+## Pre-membership applications (#968, in review)
+
+An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter a platform-admin queue. A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. Only the existing manual verification and invitation process can create a dealership or membership.
+
 ## Revision history
 
 | Date | Version | Change |

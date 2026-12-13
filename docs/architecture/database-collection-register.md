@@ -48,6 +48,16 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
+## Dealer application records (#968, in review)
+
+| access_requests state | Stored data and removal |
+| --- | --- |
+| draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
+| discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
+| new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
+
+The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -6,8 +6,8 @@ const KEY = "tradeapp.dealer-onboarding.capability.v1";
 type Draft = { token?: string; revision: number; step: number; data: Form; submitted?: boolean; reference?: string };
 type Command = { action: "start" | "read" | "save" | "discard"; token?: string; data?: Form; step?: number; revision?: number };
 
-export function draftCommand(command: Command): Promise<Draft> {
-  return apiFetch("/api/access-requests/draft", { method: "POST", body: JSON.stringify(command) });
+export function draftCommand(command: Command, headers?: Record<string, string>): Promise<Draft> {
+  return apiFetch("/api/access-requests/draft", { method: "POST", headers, body: JSON.stringify(command) });
 }
 export async function loadCapability() { return storage.secureGet(KEY, ""); }
 export async function keepCapability(token: string) { return storage.secureSet(KEY, token); }

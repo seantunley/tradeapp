@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 import docstore
 import governance
+from core import turnstile
 from core.auth import require_admin
 from core.db import db
 from core.onboarding import DRAFT_DAYS, find_draft, open_data, seal_data, token_hash
@@ -14,23 +15,34 @@ from models.onboarding import DraftCommand, DraftFields
 
 router = APIRouter()
 
+STARTS_PER_DAY = 250
+VERIFIED_RESERVE = 50
+
 
 @router.post("/access-requests/draft")
 async def onboarding_draft(body: DraftCommand, request: Request, response: Response):
     """Start, resume, save or discard a short-lived encrypted application draft with its capability."""
     response.headers["Cache-Control"] = "no-store"
+    if body.action == "start":
+        if body.token is not None:
+            raise HTTPException(400, "Start a new application without a previous token.")
+        # Network verification must never hold the shared database lock.
+        await turnstile.require_for_web(request, turnstile.ACTION_ACCESS_REQUEST)
     now = datetime.now(timezone.utc)
     ip = governance.request_ip(request) or "unknown"
     async with docstore.transaction(db):
         # Shared ordering with final submission and all other draft mutations.
         await docstore.lock("access-requests:all")
         if body.action == "start":
-            if body.token is not None:
-                raise HTTPException(400, "Start a new application without a previous token.")
+            # Native clients have no widget. Preserve capacity for verified browsers
+            # even if the unverified pool fills. Keep the same total daily ceiling.
+            limit = STARTS_PER_DAY
+            if turnstile.TURNSTILE_SECRET and not turnstile.is_web_request(request):
+                limit -= VERIFIED_RESERVE
             since = (now - timedelta(days=1)).isoformat()
             recent = {"draft_created_at": {"$gte": since}}
             if await db.access_requests.count_documents({**recent, "draft_ip": ip}) >= 8 or \
-                    await db.access_requests.count_documents(recent) >= 250:
+                    await db.access_requests.count_documents(recent) >= limit:
                 raise HTTPException(429, "Too many applications started. Please try again tomorrow.")
             token = secrets.token_hex(32)
             row_id = str(uuid.uuid4())

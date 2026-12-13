@@ -15,6 +15,9 @@ import { draftCommand, errorMessage, forgetCapability, initialForm, keepCapabili
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
 import { OnboardingStep } from "./steps";
 
+const AUTOSAVE_DELAY_MS = 5000;
+const revisionConflict = (e: unknown) => e instanceof Error && "status" in e && e.status === 409;
+
 function Wizard() {
   const router = useRouter();
   const wide = useWide();
@@ -86,21 +89,21 @@ function Wizard() {
   }, []);
 
   async function start() {
-    if (busy || inFlight.current) return;
+    if (busy || inFlight.current || !check.ready) return;
     inFlight.current = true; setBusy(true); setError("");
     try {
-      const d = await draftCommand({ action: "start", data: initialForm(referral) });
+      const d = await draftCommand({ action: "start", data: initialForm(referral) }, check.headers);
       if (!d.token) throw new Error("A draft could not be created.");
       setEditing(false); setConflict(false);
       setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
       setSnapshot(JSON.stringify({ form: d.data, step: d.step }));
       setResumeWarning(!(await keepCapability(d.token)));
     } catch (e) { actionError(e); }
-    finally { inFlight.current = false; setBusy(false); }
+    finally { check.reset(); inFlight.current = false; setBusy(false); }
   }
 
   async function save(target = step): Promise<boolean> {
-    if (!token || busy || inFlight.current) return false;
+    if (!token || busy || inFlight.current || conflict) return false;
     const savedSnapshot = JSON.stringify({ form, step: target });
     if (savedSnapshot === snapshot) return true;
     inFlight.current = true; setSaving(true); setSaveError("");
@@ -108,16 +111,20 @@ function Wizard() {
       const d = await draftCommand({ action: "save", token, revision, data: form, step: target });
       if (d.submitted && d.reference) { await finish(d.reference); return false; }
       setRevision(d.revision); setSnapshot(savedSnapshot); return true;
-    } catch (e) { setSaveError(errorMessage(e)); return false; }
+    } catch (e) {
+      if (revisionConflict(e)) actionError(e);
+      else setSaveError(errorMessage(e));
+      return false;
+    }
     finally { inFlight.current = false; setSaving(false); }
   }
   useEffect(() => {
-    if (!dirty || busy || saving || saveError || resumeChoice || transitioning) return;
-    const timer = setTimeout(() => { void save(); }, 700);
+    if (!dirty || busy || saving || saveError || conflict || resumeChoice || transitioning) return;
+    const timer = setTimeout(() => { void save(); }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
     // A save completing while the form has changed schedules the next snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, token, revision, snapshot, busy, saving, saveError, resumeChoice, transitioning]);
+  }, [current, token, revision, snapshot, busy, saving, saveError, conflict, resumeChoice, transitioning]);
 
   const set = <K extends Key>(key: K, value: Form[K]) => {
     setForm((f) => ({ ...f, [key]: value,
@@ -143,8 +150,9 @@ function Wizard() {
     void navigate(editing ? 5 : step + 1);
   };
   function actionError(e: unknown) {
-    if (e instanceof Error && "status" in e && e.status === 409) {
+    if (revisionConflict(e)) {
       setConflict(true);
+      setSaveError("");
       setConfirmDiscard(false);
     }
     setError(errorMessage(e));
@@ -221,7 +229,8 @@ function Wizard() {
             {paragraph("Complete six short steps with your contact, business and dealership details. Have your registration and trading address handy. You can resume a saved application on this device for up to seven days.")}
             {error ? alert(error) : null}
             {loaded && loadBlocked && <Btn label="Retry loading saved draft" disabled={busy} onPress={() => { void load(true); }} />}
-            <ContinueButton label={busy || !loaded ? "Loading…" : "Start application"} disabled={busy || !loaded || loadBlocked} onPress={start} />
+            {loaded && !loadBlocked && check.widget}
+            <ContinueButton label={busy || !loaded ? "Loading…" : "Start application"} disabled={busy || !loaded || loadBlocked || !check.ready} onPress={start} />
           </> : <>
             <Progress wide={wide} step={step} failed={!!saveError || conflict} saved={!saving && !saveError && !dirty && !conflict}
               status={conflict ? "Draft changed" : saving ? "Saving…" : saveError ? "Save failed" : dirty ? "Changes pending" : "Draft saved"} />
@@ -254,7 +263,7 @@ function Wizard() {
   return <SafeAreaView edges={["top", "bottom"]} style={{ flex: 1, backgroundColor: "#0c0f11" }}>
     <ApplicationBar wide={wide} disabled={locked || (active && resumeWarning)} signIn={() => active ? void saveAndExit() : router.replace("/(auth)/login")} />
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      {wide ? <View style={{ flex: 1, flexDirection: "row", maxWidth: 1720, width: "100%", alignSelf: "center" }}>
+      {wide ? <View style={{ flex: 1, flexDirection: "row" }}>
         <Showroom wide step={reference ? STEPS.length : step} />
         {surface}
       </View> : <>

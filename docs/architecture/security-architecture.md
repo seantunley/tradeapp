@@ -188,6 +188,10 @@ The covering dealer projection restricts secondary conditions to known names, `b
 
 The condition endpoint checks ownership before preparing images and again under the write guard. Only empty slots on marked parts accept new images. Existing photos survive cost changes or clearing a mark. Capture stamps and signed photo links remain on the owner endpoint. The deal log summarises inspection photo changes without printing IDs, images or links.
 
+## Dealer application boundary (#968, in review)
+
+Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
+
 ## Revision history
 
 | Date | Version | Change |

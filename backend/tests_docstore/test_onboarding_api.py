@@ -66,12 +66,50 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         assert (await api.get(detail)).status_code == 401
         assert (await api.get(detail, headers=auth(tokens["a"]))).status_code == 403
         assert (await api.get("/api/admin/onboarding", headers=auth(tokens["a"]))).status_code == 403
+        other = await api.post(path, json={"action": "start"})
+        assert other.status_code == 200
+        queue = await api.get("/api/admin/onboarding", headers=auth(tokens["admin"]))
+        assert queue.status_code == 200, queue.text
+        assert "no-store" in queue.headers["cache-control"]
+        assert [app["id"] for app in queue.json()["applications"]] == [ref]
+        assert "1234567890" not in queue.text and "draft_token_hash" not in queue.text
+        assert "onboarding_details_enc" not in queue.text
         admin = await api.get(detail, headers=auth(tokens["admin"]))
         assert admin.status_code == 200, admin.text
         assert admin.json()["application"]["tax_no"] == "1234567890"
         assert "no-store" in admin.headers["cache-control"].split(", ")
         assert token not in admin.text
         assert "1234567890" not in str(await db.notify_outbox.find_one({"id": "access-request:" + ref}))
+
+    run(monkeypatch, scenario)
+
+
+def test_verified_start_capacity_and_resume(monkeypatch):
+    from routes import onboarding
+    from test_turnstile_forms import WEB, configured
+
+    configured(monkeypatch)
+    monkeypatch.setattr(onboarding, "STARTS_PER_DAY", 2)
+    monkeypatch.setattr(onboarding, "VERIFIED_RESERVE", 1)
+
+    async def scenario(api, tokens, db):
+        import governance
+        monkeypatch.setattr(governance, "_db", db)
+        await docstore.prepare(db, ["access_requests", "notify_outbox", "audit_events"])
+        path = "/api/access-requests/draft"
+        start = {"action": "start"}
+        invalid = {**WEB, "X-Turnstile-Token": "good-login"}
+        valid = {**WEB, "X-Turnstile-Token": "good-access_request"}
+        assert (await api.post(path, json=start, headers=WEB)).status_code in (400, 403)
+        assert (await api.post(path, json=start, headers=invalid)).status_code == 403
+        assert await db.access_requests.count_documents({}) == 0
+        assert (await api.post(path, json=start)).status_code == 200
+        assert (await api.post(path, json=start)).status_code == 429
+        web = await api.post(path, json=start, headers=valid)
+        assert web.status_code == 200, web.text
+        assert (await api.post(path, json=start, headers=valid)).status_code == 429
+        resume = {"action": "read", "token": web.json()["token"]}
+        assert (await api.post(path, json=resume, headers=WEB)).status_code == 200
 
     run(monkeypatch, scenario)
 

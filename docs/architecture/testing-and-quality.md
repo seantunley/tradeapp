@@ -359,6 +359,10 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 
 `extrasPanels.test.tsx` checks each map for overlapping targets and exercises the lamp, seat, steering wheel, three-photo limit and photo-only edit. `test_panel_photos.py` checks ownership, occupied slots, stale revisions, audit rollback and a changed price. `test_trust_report_seal.py` builds a report with every part and verifies that private evidence stays out of the text. For visual checks use an empty inspection and a second edit with existing photos.
 
+## Dealer onboarding verification (#968, in review)
+
+Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_api.py) in the isolated PostgreSQL harness. Cover rejected browser starts before persistence, reserved capacity, revision conflicts, draft expiry and replay. Submit one application and leave another in draft, then assert the administrator receives only the submitted ID and dealers receive 403. The [mobile model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover conditional fields and contact normalization. In the [wizard](../modules/dealer-onboarding.md), simulate a stale autosave and check that further writes stop until Reload. Verify a separate web check at final submission.
+
 ## Revision history
 
 | Date | Version | Change |

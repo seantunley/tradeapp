@@ -129,6 +129,10 @@ idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, be
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Dealer application rollout (#968, in review)
+
+Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
+
 ## Revision history
 
 | Date | Version | Change |
