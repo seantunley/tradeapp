@@ -413,7 +413,7 @@ Directory filters and account totals run in PostgreSQL. Name search escapes wild
 
 ## Regional invitations and account settings
 
-The [password setup flow](../../backend/routes/auth.py) uses the existing password_resets collection. It records a one-time invitation in the transaction that provisions the user. Delivery happens after commit. A failed send leaves no assigned access and permits recovery through the existing password reset flow.
+The [password setup flow](../../backend/routes/auth.py) uses the existing password_resets collection. [Startup](../../backend/core/startup.py) prepares that table before any invitation transaction can hold a pooled connection. The service records a one-time invitation in the transaction that provisions the user. Delivery happens after commit. A failed send leaves no assigned access and permits recovery through the existing password reset flow.
 
 ## Regional network performance
 

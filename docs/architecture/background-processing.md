@@ -117,6 +117,10 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [AI job and claim lifecycle](ai-processing-architecture.md); [Rewards outbox and ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Regional invitation storage at startup
+
+[Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -125,3 +129,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-13 | 3.2 | Regional invitation storage at startup (#748). |

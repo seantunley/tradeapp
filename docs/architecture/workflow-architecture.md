@@ -324,6 +324,10 @@ once even if also present in history. Open a row to inspect its vehicle without 
 
 After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one Bodywork or Windscreen line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
+## Regional invitation storage at startup
+
+The [regional invitation](../../backend/routes/regional_managers.py) writes a dedicated account and password setup token together. [Startup](../../backend/core/startup.py) prepares the token table in advance. The recipient chooses a password using the emailed link and completes MFA during sign-in.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -336,3 +340,4 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 | 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
 | 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-13 | 3.6 | Regional invitation storage at startup (#748). |
