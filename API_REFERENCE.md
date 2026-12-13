@@ -75,6 +75,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/dealer-groups` | admin |  |
 | DELETE | `/api/admin/dealer-groups/{group_id}` | admin |  |
 | PATCH | `/api/admin/dealer-groups/{group_id}` | admin |  |
+| GET | `/api/admin/dealer-groups/{group_id}/reporting-impact` | admin | Preview branch removal (repeated removed parameters) or group deletion (no parameters). |
 
 ## admin/dealer-rating
 

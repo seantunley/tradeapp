@@ -20,7 +20,7 @@ function Choice({ name, active, disabled, pick, radio }: {
 }) {
   const { c } = useAdminUi();
   return <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityLabel={name}
-    accessibilityState={{ checked: active, disabled }} onPress={pick} disabled={disabled}
+    accessibilityState={{ checked: active, disabled }} aria-checked={active} onPress={pick} disabled={disabled}
     style={[row, { flexGrow: 1, padding: 11, borderWidth: 1, borderRadius: 8, opacity: disabled ? 0.55 : 1,
       borderColor: active ? c.ok : c.border, backgroundColor: active ? c.okBg : c.surface }]}>
     <View style={{ width: 16, height: 16, backgroundColor: active ? c.ok : c.bg, borderWidth: 1, borderColor: active ? c.ok : c.textSecondary,
@@ -114,7 +114,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
       }
       const changes = (update ? job(manager, cover) + " at " + home?.name + ". " : "") +
         (group ? "Read-only reporting for " + label(matches.length, "dealership") + " in " + group.name + ". " : "");
-      setConfirm({ title: "Confirm access", message: user.email + " · " + changes + "Saving replaces current permissions and signs this person out.",
+      const policy = home && mode !== "none" && user.mode === "none" && !user.manager && !user.group_name
+        ? "They must set up two-factor sign-in if needed. Their idle sign-out limit drops from 60 to 30 minutes. " : "";
+      setConfirm({ title: "Confirm access", message: user.email + " · " + changes + policy + "Saving replaces current permissions and signs this person out.",
         run: async () => {
           const result = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope",
             { method: "PUT", body: JSON.stringify({ ...request, home: update }) });

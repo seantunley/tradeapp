@@ -45,7 +45,7 @@ class RegionalAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope_version: int = Field(ge=0, strict=True)
     home: HomePermissions | None = None
-    group_id: str | None = Field(None, min_length=1, max_length=100)
+    group_id: str | None = Field(None, min_length=1, max_length=100, pattern=r"^[^\x00]*$")
     mode: Literal["none", "province", "direct", "group"] = "none"
     dealership_ids: list[str] = Field(default_factory=list, max_length=200)
     provinces: list[Literal[PROVINCES]] = Field(default_factory=list, max_length=9)  # type: ignore[valid-type]
@@ -143,7 +143,7 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
 
 @router.get("/admin/dealer-directory")
 async def dealer_directory(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
-                           province: str = Query("", max_length=40), group_id: str = Query("", max_length=100),
+                           province: str = Query("", max_length=40, pattern=r"^[^\x00]*$"), group_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                            status: Literal["all", "current", "with_archived_users", "active", "suspended", "archived"] = "all",
                            after: str = Query("", max_length=2048), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
@@ -284,10 +284,10 @@ async def organisation_sites(group_id, independent_id):
 
 @router.get("/admin/people")
 async def people(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
-                 group_id: str = Query("", max_length=100), independent_id: str = Query("", max_length=100),
-                 branch_id: str = Query("", max_length=100), unassigned: bool = False,
+                 group_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"), independent_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
+                 branch_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"), unassigned: bool = False,
                  view: Literal["all", "home", "office", "reporting"] = "all",
-                 role: Literal["all", "admin", "regional_manager", "dealer", "group", "manager", "cover"] = "all",
+                 role: Literal["all", "network", "admin", "regional_manager", "dealer", "group", "manager", "cover"] = "all",
                  state: Literal["all", "active", "invited", "suspended", "archived"] = "all",
                  sort: Literal["name", "role", "status", "access", "email", "base", "grouped"] = "name",
                  descending: bool = False, offset: int = Query(0, ge=0, le=100000), limit: int = Query(40, ge=1, le=100),
@@ -321,7 +321,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
               CASE WHEN coalesce(u.doc->>'archived_at','') <> '' THEN 'archived'
                    WHEN u.doc->'active' = 'false'::jsonb THEN 'suspended'
                    WHEN u.doc->'invitation_pending' = 'true'::jsonb THEN 'invited' ELSE 'active' END AS status,
-              u.doc->>'dealership_id' AS dealership_id, d.doc->>'name' AS dealership,
+              u.doc->>'dealership_id' AS dealership_id, CASE WHEN coalesce(d.doc->>'deleted_at','') = '' THEN d.doc->>'name' END AS dealership,
               g.name AS group_name,
               coalesce(u.doc->'is_manager',u.doc->'is_pricing_agent','false'::jsonb) = 'true'::jsonb AS manager,
               coalesce(u.doc->'is_cover_agent',u.doc->'is_pricing_agent','false'::jsonb) = 'true'::jsonb AS cover,
@@ -333,7 +333,9 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
               ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(u.doc->'managed_provinces') = 'array'
                     THEN u.doc->'managed_provinces' ELSE '[]'::jsonb END)) AS provinces,
               u.doc->>'role' = 'regional_manager' AS office,
-              CASE WHEN u.doc->>'role' = 'regional_manager' THEN 'Group office' ELSE d.doc->>'name' END AS base
+              CASE WHEN u.doc->>'role' = 'regional_manager' THEN 'Group office'
+                   WHEN coalesce(d.doc->>'deleted_at','') <> '' THEN 'Deleted dealership'
+                   ELSE coalesce(d.doc->>'name','No dealership') END AS base
             FROM {db.users._tbl} u
             LEFT JOIN {db.dealerships._tbl} d ON (d.doc->>'id') COLLATE "C" = u.doc->>'dealership_id'
             LEFT JOIN operational_groups g ON g.id = u.doc->>'dealer_group_id'
@@ -359,7 +361,7 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
         SELECT *, count(*) OVER () AS matches, CASE WHEN role = 'admin' THEN 'Admin'
             WHEN role = 'regional_manager' THEN 'Regional manager' WHEN group_name IS NOT NULL THEN 'Group manager'
             WHEN manager THEN 'Dealership manager' ELSE 'Dealer' END AS role_label FROM people
-        WHERE ($1 = 'all' OR (role = $1 AND ($1 <> 'dealer' OR (NOT manager AND group_name IS NULL))) OR (role = 'dealer' AND
+        WHERE ($1 = 'all' OR ($1 = 'network' AND role <> 'admin') OR (role = $1 AND ($1 <> 'dealer' OR (NOT manager AND group_name IS NULL))) OR (role = 'dealer' AND
              (($1 = 'manager' AND manager) OR ($1 = 'cover' AND cover) OR ($1 = 'group' AND group_name IS NOT NULL))))
           AND ($2 = 'all' OR status = $2)
           AND ($3 = '' OR strpos(lower(concat_ws(' ', name, email, base, group_name, access_label)), lower($3)) > 0)
@@ -382,7 +384,30 @@ async def people(response: Response, q: str = Query("", max_length=120, pattern=
             totals = {r["site_id"]: r["users"] for r in counts}
             for site in sites:
                 site["users"] = totals.get(site["id"], 0)
-    return {"sites": sites, "people": [dict(row) for row in rows], "total": rows[0]["matches"] if rows else 0}
+    result = [dict(row) for row in rows]
+    if role == "network" and result:
+        # Only hydrate destinations for matching users on this page. Never scan groups per person.
+        homes = {r["dealership_id"] for r in result if r["dealership"] and not r["office"]}
+        reporting = {r["reporting_group_id"] for r in result if r["reporting_group_id"]}
+        destinations = {}
+        by_site = {}
+        async for group in db.dealer_groups.find({"deleted_at": None, "archived_at": None, "$or": [
+            {"id": {"$in": sorted(reporting)}}, {"dealership_ids": {"$in": sorted(homes)}}]}, GROUP_FIELDS):
+            option = {"id": group["id"], "name": group["name"], "kind": "group", "size": len(group["dealership_ids"])}
+            destinations[group["id"]] = option
+            for site_id in homes.intersection(group["dealership_ids"]):
+                by_site.setdefault(site_id, []).append(option)
+        for person in result:
+            office = destinations.get(person["reporting_group_id"])
+            if person["office"]:
+                person["destinations"] = [office or {"id": "", "name": "Unassigned regional accounts", "kind": "unassigned", "size": 0}]
+            elif person["dealership"]:
+                choices = by_site.get(person["dealership_id"], [])
+                person["destinations"] = ([office] if office in choices else choices) or [
+                    {"id": person["dealership_id"], "name": person["dealership"], "kind": "independent", "size": 1}]
+            else:
+                person["destinations"] = []
+    return {"sites": sites, "people": result, "total": rows[0]["matches"] if rows else 0}
 
 
 @router.get("/admin/regional-managers/{user_id}")
@@ -436,7 +461,7 @@ async def set_manager_status(user_id: str, payload: AccountState, request: Reque
 
 class RegionalAccount(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    group_id: str = Field(min_length=1, max_length=100)
+    group_id: str = Field(min_length=1, max_length=100, pattern=r"^[^\x00]*$")
     email: EmailStr
     first_name: str = Field(min_length=1, max_length=80)
     last_name: str = Field(min_length=1, max_length=80)
@@ -513,7 +538,7 @@ async def preview_scope(payload: RegionalAssignment, response: Response, details
 
 @router.get("/admin/dealer-directory/team")
 async def dealership_team(response: Response, dealership_id: str = Query(..., min_length=1, max_length=100),
-                          after: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=100),
+                          after: str = Query("", max_length=100, pattern=r"^[^\x00]*$"), limit: int = Query(50, ge=1, le=100),
                           current: dict = Depends(require_directory_reader)):
     """Read the minimal team directory for one authorised dealership."""
     response.headers["Cache-Control"] = "private, no-store"

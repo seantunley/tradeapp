@@ -36,6 +36,11 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "group", name: "A Group", kind: "group", size: 1 }] };
+    if (path.startsWith("/api/admin/people?role=network")) return {
+      total: 2, people: [
+        { id: "lost", name: "Former user", email: "lost@example.com", base: "Deleted dealership", destinations: [] },
+        { id: "d1", name: "Dealer User", email: "d@example.com", base: "A Motors", destinations: [{id: "group", name: "A Group", kind: "group"}] },
+      ] };
     if (path.startsWith("/api/admin/people?")) return {
       total: 2, sites: [{ id: "a", name: "A Motors", province: "Gauteng" }], people: [
         { id: "r1", email: "r@example.com", name: "Regional User", status: "invited", office: true, base: "Group office", mode: "none", direct: [], provinces: [] },
@@ -143,9 +148,22 @@ describe("cockpit Users & permissions", () => {
     await fireEvent.press(screen.getByText("Gauteng"));
     await fireEvent.press(screen.getByText("Review changes"));
     await screen.findByTestId("regional-confirm-confirm");
+    expect(screen.getByText(/60 to 30 minutes/)).toBeTruthy();
     expect(mockCalls.find(c => c.path.endsWith("/preview"))?.body).toEqual({
       scope_version: 0, group_id: "group", mode: "province", provinces: ["Gauteng"], dealership_ids: [],
     });
+  });
+
+  test("network search finds a missing home and opens the matching dealer group", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByText("Find any user"));
+    expect(await screen.findByText("Deleted dealership")).toBeTruthy();
+    const field = screen.getByLabelText("Search all users by name or email");
+    await fireEvent.changeText(field, "d@example.com");
+    await waitFor(() => expect(mockCalls.some(c => c.path.includes("role=network") && c.path.includes("q=d%40example.com"))).toBe(true));
+    await fireEvent.press(await screen.findByText("Open A Group"));
+    expect(await screen.findByDisplayValue("d@example.com")).toBeTruthy();
+    expect(await screen.findByTestId("access-d1")).toBeTruthy();
   });
 
   test("leaving an unsaved assignment requires confirmation", async () => {

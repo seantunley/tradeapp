@@ -486,6 +486,8 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 
 [Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
 
+GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
+
 ## Dealer management centre
 
 Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
@@ -494,7 +496,7 @@ Applications omit emails that already have accounts and page newest first. The d
 
 ## Regional invitations and account settings
 
-GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 

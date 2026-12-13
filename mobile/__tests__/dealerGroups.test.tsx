@@ -60,6 +60,27 @@ describe("dealer groups", () => {
 });
 
 describe("User Manager: dealer groups panel", () => {
+  test("shows the affected user count before removing a dealership or deleting a group", async () => {
+    const writes: string[] = [];
+    jest.spyOn(api, "apiFetch").mockImplementation((async (path: string, options?: any) => {
+      if (path.includes("/reporting-impact")) return { affected: 2, confirmation: "reviewed" };
+      if (options?.method) writes.push(options.method + " " + path);
+      return { groups: [{ id: "g1", name: "North", dealership_ids: ["DA"], managers: [] }] };
+    }) as any);
+    const { DealerGroupsModal } = require("@/src/features/dealers/sections/DealerGroupsModal");
+    await render(<DealerGroupsModal visible onClose={() => {}} dealers={[]} dealerships={[{ id: "DA", name: "A Motors" }]} />);
+    await fireEvent.press(await screen.findByTestId("group-g1-dealership-DA"));
+    expect(await screen.findByText(/2 people will lose/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(writes).toHaveLength(0);
+    await fireEvent.press(screen.getByText("Delete group"));
+    expect(await screen.findByText(/2 people will lose/)).toBeTruthy();
+    expect(writes).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("confirm-group-removal"));
+    expect(writes).toEqual(["DELETE /api/admin/dealer-groups/g1?confirmation=reviewed"]);
+    jest.restoreAllMocks();
+  });
+
   test("lists groups and creates one with the chosen dealerships", async () => {
     const calls: [string, any][] = [];
     jest.spyOn(api, "apiFetch").mockImplementation((async (path: string, options?: any) => {
