@@ -31,6 +31,11 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         assert "no-store" in resumed.headers["cache-control"].split(", ")
         stale = await api.post(path, json={"action": "save", "token": token, "revision": 0, "step": 2, "data": data})
         assert stale.status_code == 409
+        stale_delete = await api.post(path, json={"action": "discard", "token": token, "revision": 0})
+        assert stale_delete.status_code == 409
+        newer = await api.post(path, json={"action": "read", "token": token})
+        assert newer.json()["revision"] == 1
+        assert newer.json()["data"]["first_name"] == "Test"
         assert "1234567890" not in str(await db.access_requests.find_one({"id": row["id"]}))
         payload = {
             "first_name": "Test", "surname": "Dealer", "dealership": "Example Motors", "email": "dealer@example.com",

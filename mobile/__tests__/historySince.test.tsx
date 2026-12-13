@@ -48,6 +48,7 @@ describe("History reads by timeframe", () => {
     await act(async () => { result.current.setTf("year"); });
     await act(async () => {});
     expect(historyCalls()).toHaveLength(2); // everything is loaded already
+    expect(mockApiFetch).toHaveBeenCalledTimes(2); // neither read waited for /changes
     expect(result.current.loading).toBe(false);
   });
 });

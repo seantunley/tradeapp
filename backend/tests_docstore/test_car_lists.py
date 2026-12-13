@@ -27,19 +27,21 @@ def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
             "market_values": {"status": "ok"}, "market_analysis": {"a": 1}, "vehicle_insights": {"a": 1},
             "tyre_estimate": {"a": 1}, "tu_values_raw": {"a": 1}, "price_history": [{"a": 1}], "license_disk_data": "%x%",
             "thumbnail": "data:image/jpeg;base64,QQ==", "mileage": 61000, "colour": "White", "price": 150000,
-            "status": "priced", "priced_at": _ago(1), "tu_values_trade": 150000, "mm_code": "04012345",
+            "status": "priced", "created_at": _ago(1), "priced_at": _ago(1), "tu_values_trade": 150000, "mm_code": "04012345",
             "derivative_name": "1.0 TSI", "submitted_by_name": "Ann", "company_name": "B Motors", "unseen": False,
             "dealer_offer_zar": 140000, "mechanical_condition": 8, "license_number": "CA123456", "deal": {"done": None},
             "reconditioning_items": [{"amount_zar": 4000}]}})
         b, admin = auth(tokens["b"]), auth(tokens["admin"])
         return {
             "my": (await api.get("/api/submissions/my", headers=b)).json()["submissions"],
+            "detail": (await api.get("/api/submissions/sub-b?light=1", headers=b)).json()["submission"],
             "history": (await api.get("/api/history", headers=b)).json()["submissions"],
             "admin history": (await api.get("/api/history", headers=admin)).json()["submissions"],
             "admin": (await api.get("/api/admin/submissions", headers=admin)).json()["submissions"],
         }
 
     out = run(monkeypatch, scenario)
+    detail = out.pop("detail")
     for name, rows in out.items():
         row = next(r for r in rows if r["id"] == "sub-b")
         assert SHOWN <= set(row), (name, SHOWN - set(row))
@@ -47,6 +49,7 @@ def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
         assert row["front_photo"] == "data:image/jpeg;base64,QQ==" and row["bucket"] == "priced"
     assert out["my"][0]["recon_total_zar"] == 4000  # worked out from the items when no total is stored
     assert out["my"][0]["condition_mechanical"] == 8
+    assert out["my"][0]["can_place_cover"] is detail["can_place_cover"] is True
     assert {"dealer_email", "dealer_name"} <= set(out["admin history"][0])
 
 

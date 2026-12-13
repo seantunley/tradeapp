@@ -1,17 +1,14 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { useEffect, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { carValues } from "@/src/features/vehicle/tuAnswer";
 
-/** Where a cover sits against the TransUnion values (the prototype's hint, with one trade value). */
-export function coverHint(val: number | null, trade: number | null, retail: number | null) {
-  if (!val) return "Inside the band is where most covers land";
-  if (retail && val > retail) return "Above retail. Double-check.";
-  if (trade && val > trade * 1.05) return "Above the trade value";
-  if (trade && val < trade * 0.95) return "Below the trade value";
-  return trade ? "Close to the trade value" : "";
-}
+import { coverHint } from "./view";
 
 /**
  * One car's detail, for one opening of it (review #234). `session` names that opening: the signed-in user, the acting
@@ -20,10 +17,16 @@ export function coverHint(val: number | null, trade: number | null, retail: numb
  * A write needs this session's detail loaded. One write at a time, guarded by a ref so a second tap in the same
  * frame (before `busy` renders) is refused; Previous / Next ask `pending()` too.
  */
-export function useCarDetail(id: string | null, session = "") {
+export type CoverDraft = { amount: number | null | undefined; edit: (change: (amount: number | null | undefined) => number | null) => void };
+
+export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
   const key = id ? `${session}#${id}` : null;
-  const [data, setData] = useState<{ key: string; sub: any; reports: any[]; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
-  const [val, setVal] = useState<number | null>(null);
+  const focused = useIsFocused();
+  const acting = useActingDealership();
+  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; hasTrustReport: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
+  const val = draft?.amount === undefined ? loadedAmount : draft.amount;
+  const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -37,21 +40,59 @@ export function useCarDetail(id: string | null, session = "") {
   useEffect(() => {
     if (!id || !key) return;
     let live = true;
+    const generation = authGeneration();
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
-        if (!live) return;
-        setData({ key, sub: r?.submission, reports: r?.report_orders ?? [], mine: r?.my_cover ?? null,
+        if (!live || generation !== authGeneration()) return;
+        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
-        setVal(r?.my_cover?.price_zar ?? null);
+        setLoadedAmount(r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; };
   }, [id, key, attempt]);
 
+  // While the Trust Report is held (#838), ask only "still arriving?" every 30 s on the focused page and lift the hold
+  // in place: the dealer's draft cover and the rest of the detail stay as they are (#839 review). The server's answer
+  // turns false at the latest 90 minutes after ordering, which ends the loop.
+  const heldKey = data?.historyArriving && data.key === key ? key : null;
+  useEffect(() => {
+    if (!heldKey || !id || !focused) return;
+    const generation = authGeneration();
+    // Bounded (#839 re-review): stop on a terminal answer (403/404: not ours to see, or off the feed), after 5
+    // failures in a row, or after 190 checks (~95 minutes, past the server's 90-minute release).
+    let checks = 0;
+    let failures = 0;
+    const timer = setInterval(() => {
+      if (++checks > 190) return clearInterval(timer);
+      apiFetch(`/api/cover/submissions/${id}/history-arriving`)
+        .then((r: any) => {
+          failures = 0;
+          if (r?.history_arriving !== false || generation !== authGeneration()) return;
+          setData((d) => (d && d.key === heldKey ? { ...d, historyArriving: false } : d));
+        })
+        .catch((e: any) => {
+          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) clearInterval(timer);
+        });
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [heldKey, id, focused]);
+
   const error = failed && failed.key === key ? failed.message : null;
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
+  const recorded = useRef<typeof current>(null);
+  useEffect(() => {
+    if (!recordView || !focused || acting === "all" || !id || !current || current.sub?.id !== id
+        || current.generation !== authGeneration() || recorded.current === current) return;
+    recorded.current = current;
+    // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
+    // must never be registered as a view. A failed view request doesn't block opening the car.
+    void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
+      .catch(() => {});
+  }, [acting, current, focused, id, recordView]);
+  const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
   const write = async (path: string, body: object | undefined, failText: string) => {
@@ -72,13 +113,19 @@ export function useCarDetail(id: string | null, session = "") {
   };
 
   return {
-    sub, reports: current?.reports ?? [], mine: current?.mine ?? null, canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
+    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
+    canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
-    val, setVal, adjust: (n: number) => setVal((v) => Math.max(0, (v ?? sub?.tu_values_trade ?? 0) + n)),
+    // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
+    val, setVal, adjust: (n: number) => {
+      const step = (amount: number | null | undefined) => Math.max(0, ((amount === undefined ? loadedAmount : amount) ?? values.trade ?? 0) + n);
+      if (draft) draft.edit(step);
+      else setLoadedAmount(step);
+    },
     busy,
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,
-    hint: coverHint(val, sub?.tu_values_trade ?? null, sub?.tu_values_retail ?? null),
+    hint: coverHint(val, values.trade, values.retail, values.estimate),
     give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val) }, "Couldn't give the cover") : Promise.resolve(false)),
     decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };

@@ -22,11 +22,11 @@ def encode(payload: dict) -> str:
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256", headers={"kid": kid(JWT_SECRET)})
 
 
-def decode(token: str) -> dict:
+def decode(token: str, *, verify_exp: bool = True) -> dict:
     """pyjwt.decode with the key the token names; raises pyjwt's errors the same way. A token without a key id
     (issued before key ids) is checked against the current key only, so a rotation ends it."""
     name = pyjwt.get_unverified_header(token).get("kid")
     key = KEYS.get(name) if name else JWT_SECRET
     if key is None:
         raise pyjwt.InvalidTokenError("signed with a key that is no longer accepted")
-    return pyjwt.decode(token, key, algorithms=["HS256"])
+    return pyjwt.decode(token, key, algorithms=["HS256"], options={"verify_exp": verify_exp})

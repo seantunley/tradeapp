@@ -57,12 +57,14 @@ def test_no_earlier_price_is_worded_as_these_details_as_the_app_does():
     car["tu_values_attempt"] = {"key": "k2", "at": "2026-12-08T20:00:00+00:00", "trade": None, "retail": None,
                                 "list_price": None, "mm_code": "[]", "result_code": "MSG039"}
     out = text(car)
-    assert "These details aren't in TransUnion's catalogue." in out and "Previous details" not in out
+    # MSG039 is "no vehicle code linked to the input": a VIN and registration TransUnion couldn't match (#702)
+    assert "TransUnion couldn't match this VIN and registration to a vehicle. Check both against the licence disc." in out
+    assert "Previous details" not in out and "aren't in TransUnion's catalogue" not in out
 
 
-def test_corrected_details_not_in_the_catalogue():
+def test_corrected_details_that_transunion_cant_match():
     car = {**CAR, "tu_values_attempt": {"key": "k2", "at": "2026-12-08T20:00:00+00:00", "trade": None,
                                         "retail": None, "list_price": None, "mm_code": "[]", "result_code": "MSG039"}}
     out = text(car)
     assert "Previous details R285,000.00 trade" in out
-    assert "The corrected details aren't in TransUnion's catalogue." in out
+    assert "TransUnion couldn't match the corrected VIN and registration to a vehicle." in out

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
-import { alertsLabel, filtersOn, isNew, matches, NO_FILTERS, type Filters, type GiveCar } from "./filters";
+import { alertsLabel, filtersOn, isNew, matches, NO_FILTERS, REPORT_FILTERS, type Filters, type GiveCar } from "./filters";
 
 export type Channel = "Push" | "Email" | "WhatsApp";
 export type Saved = { id: string; name: string; filters: Filters; channels: Channel[]; alerts: boolean };
@@ -13,7 +13,8 @@ const key = (f: Filters) => JSON.stringify({ ...NO_FILTERS, ...f, newOnly: false
 
 /** The prototype's automatic name: "Toyota · SUV · Automatic · from 2018 · “polo”", or "My search". */
 export const autoName = (f: Filters) =>
-  [...f.make, f.body, f.trans, f.fuel, f.cond, f.prov, f.y0 != null ? `from ${f.y0}` : null, f.q.trim() ? `“${f.q.trim()}”` : null]
+  [...f.make, f.body, f.trans, f.fuel, f.cond, f.prov, REPORT_FILTERS.find(option => option.value === f.reports)?.label,
+    f.y0 != null ? `from ${f.y0}` : null, f.q.trim() ? `“${f.q.trim()}”` : null]
     .filter(Boolean).join(" · ") || "My search";
 
 export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string | null) {

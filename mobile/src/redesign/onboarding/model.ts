@@ -3,7 +3,7 @@ export const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Nata
 export const ROLES = ["Dealer principal", "Used car manager", "Sales executive"];
 export const STEPS = ["Your details", "Business identity", "Dealership operations", "Supporting documents", "Preferences and declarations", "Review and submit"];
 export const DESCRIPTIONS = [
-  "Tell us who will be managing this application.",
+  "Who should we contact about this application?",
   "Use the details registered for your business.",
   "Tell us where you trade and how your dealership operates.",
   "Prepare the documents needed for verification. We will request them through a secure channel.",
@@ -116,4 +116,18 @@ export function formatCipc(value: string): string {
   const digits = value.replace(/\D/g, "");
   if (digits.length > 12) return value;
   return [digits.slice(0, 4), digits.slice(4, 10), digits.slice(10)].filter(Boolean).join("/");
+}
+
+// Local numbers may arrive with the trunk zero or with the country code via autofill.
+// Keep explicit international numbers intact. The visual prefix is never counted as input.
+export function mobileForDisplay(value: string) {
+  return value.replace(/^\+27\s*/, "");
+}
+export function mobileForDraft(value: string) {
+  const digits = value.replace(/[ ()-]/g, "");
+  if (!/^\d+$/.test(digits)) return value;
+  if (/^27\d{9}$/.test(digits)) return "+" + digits;
+  if (/^0\d{9}$/.test(digits)) return "+27" + digits.slice(1);
+  if (/^[1-9]\d{8}$/.test(digits)) return "+27" + digits;
+  return value;
 }

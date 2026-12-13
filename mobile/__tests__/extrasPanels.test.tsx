@@ -1,13 +1,27 @@
 /** #631: Submit's Extras fitted chips and Body panels map choose what the server stores, and the car pages read it. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React, { useEffect, useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
+// Exercise the final selection state without an animation timer racing the interaction assertions.
+jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
+  isTouchScreen: () => false,
+  pickImage: async () => "data:image/jpeg;base64,evidence",
+}));
+jest.mock("@/src/utils/photoUploads", () => ({
+  uploadInBackground: jest.fn(),
+  sendWithUploads: (photos: Record<string, string>, _generation: number, send: (refs: Record<string, string>) => unknown) =>
+    send(Object.fromEntries(Object.keys(photos).map(k => [k, "upload:example"]))),
+}));
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, PANELS, panelsText } from "@/src/features/submit/options";
+import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { PanelMap, PANEL_GEOMETRY } from "@/src/redesign/submit/PanelMap";
+import { extrasText, type MarkedPanel, PANELS, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+// eslint-disable-next-line import/first
+import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
@@ -19,7 +33,11 @@ function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
   const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
-  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels };
+  const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
+  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels, panelPhotos,
+    pickPanelPhoto: (panel: string) => setPanelPhotos(previous => ({ ...previous, [panel]: "data:image/jpeg;base64,photo" })),
+    removePanelPhoto: (panel: string) => setPanelPhotos(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== panel))),
+  };
   useEffect(() => { last = vm; }); // the test reads the latest, after each render commits
   return <>{children(vm)}</>;
 }
@@ -38,8 +56,8 @@ describe("Extras fitted", () => {
 });
 
 describe("Body panels", () => {
-  it("keeps all fifteen curved panel outlines within their own non-overlapping touch bounds", () => {
-    expect(Object.keys(PANEL_GEOMETRY).sort()).toEqual(PANELS.map(([id]) => id).sort());
+  it("keeps every outline inside a distinct touch target on its own view", () => {
+    expect(Object.keys(PANEL_GEOMETRY)).toEqual(PANELS.map(([id]) => id));
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
       // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
@@ -59,7 +77,7 @@ describe("Body panels", () => {
       expect(label[1]).toBeGreaterThan(y);
       expect(label[1]).toBeLessThan(y + h);
       for (const [other, { hit: [ox, oy, ow, oh] }] of shapes) {
-        if (id === other) continue;
+        if (id === other || viewFor(id) !== viewFor(other)) continue;
         const overlap = Math.min(x + w, ox + ow) > Math.max(x, ox)
           && Math.min(y + h, oy + oh) > Math.max(y, oy);
         expect(overlap).toBe(false);
@@ -67,28 +85,114 @@ describe("Body panels", () => {
     }
   });
 
-  it("marks a panel's damage and reading, in the server's panel order, and No damage unmarks it", async () => {
+  it("marks a panel's damage and cost, in the server's panel order, and No damage unmarks it", async () => {
     await render(<Harness>{(vm) => <PanelMap vm={vm} desk />}</Harness>);
     expect(screen.getByText("No panels marked yet")).toBeTruthy();
-    expect(screen.getByText("Click a panel to mark damage or a paint-meter reading")).toBeTruthy();
+    expect(screen.getByText("Click a panel to record damage or a recon cost")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-left_front_door"));
-    await fireEvent.changeText(screen.getByTestId("panel-microns"), "180");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
     await fireEvent.press(screen.getByTestId("panel-bonnet"));
     await fireEvent.press(screen.getByTestId("pstate-Dents"));
     expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Dents", microns: null },
-      { panel: "left_front_door", state: null, microns: 180 }]);
+      { panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
     expect(screen.getByLabelText("Bonnet: dents")).toBeTruthy();
-    expect(screen.getByText("180 microns")).toBeTruthy();
+    expect(screen.getByText("R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
-    expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: 180 }]);
+    expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
+  });
+
+  it("prices separate lamps, seat and steering wheel and preserves them between views", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    // Mark the seat first. Badge numbers follow the report layout, independent of tap order.
+    await press("condition-Interior");
+    await press("panel-right_front_seat");
+    await press("pstate-Torn");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "1850");
+    await press("condition-Exterior");
+    await press("panel-left_headlight");
+    await press("pstate-Cracked");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "2450");
+    await press("panel-right_taillight");
+    await press("pstate-Moisture");
+    await press("condition-Interior");
+    await press("open-dashboard");
+    await press("panel-steering_wheel");
+    await press("pstate-Worn");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "950");
+    expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("5 250");
+    await press("panel-row-left_headlight");
+    expect(screen.getByTestId("pstate-Cracked").props.accessibilityState.checked).toBe(true);
+    expect(last.markedPanels.map((m: MarkedPanel) => m.panel)).toEqual([
+      "left_headlight", "right_taillight", "right_front_seat", "steering_wheel",
+    ]);
+  });
+
+  it("accepts up to three photos on a part and reuses a removed slot", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    await press("toggle-parts");
+    await press("choose-left_mirror");
+    await press("pstate-Cracked");
+    for (let i = 0; i < 3; i++) await press("add-panel-photo");
+    expect(screen.queryByTestId("add-panel-photo")).toBeNull();
+    await fireEvent.press(screen.getAllByText("Remove photo")[0]);
+    expect(Object.keys(photosOfMarkedPanels(last.panelPhotos, last.markedPanels))).toEqual(["left_mirror__2", "left_mirror__3"]);
+    await press("add-panel-photo");
+    expect(Object.keys(last.panelPhotos)).toHaveLength(3);
   });
 
   it("works the same on a phone (owner, 8 Dec), saying tap", async () => {
     await render(<Harness>{(vm) => <PanelMap vm={vm} desk={false} />}</Harness>);
-    expect(screen.getByText("Tap a panel to mark damage or a paint-meter reading")).toBeTruthy();
+    expect(screen.getByText("Tap a panel to record damage or a recon cost")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-roof"));
     await fireEvent.press(screen.getByTestId("pstate-Scratches"));
     expect(last.markedPanels).toEqual([{ panel: "roof", state: "Scratches", microns: null }]);
+  });
+
+  it("retains conditions, recon cost and the existing photo across navigation and collapse", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    await press("panel-bonnet");
+    await press("pstate-Dents");
+    await press("pstate-Scratches");
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
+    await press("add-panel-photo");
+    await fireEvent.press(screen.getByLabelText("Collapse panel controls"));
+    expect(screen.queryByTestId("panel-cost")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Next panel"));
+    expect(screen.queryByLabelText("Photo of Bonnet")).toBeNull();
+    await press("panel-row-bonnet");
+    expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
+    const both = [{ panel: "bonnet", state: "Scratches", additional_states: ["Dents"], microns: null, recon_zar: 2350 }];
+    expect(last.markedPanels).toEqual(both);
+    await press("pstate-Scratches");
+    await press("pstate-Scratches");
+    expect(last.markedPanels).toEqual(both);
+    await press("pstate-Dents");
+    expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: null, recon_zar: 2350 }]);
+    await press("pstate-No damage");
+    expect(screen.queryByTestId("panel-subtotal")).toBeNull();
+    expect(last.markedPanels).toEqual([]);
+    expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({});
+  });
+
+  it("offers an optional photo once marked and pins it to that panel", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    expect(screen.queryByTestId("add-panel-photo")).toBeNull();
+    await fireEvent.press(screen.getByTestId("pstate-Dents"));
+    expect(screen.getByText(/Panel photo/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-panel-photo"));
+    expect(screen.getByLabelText("Photo of Bonnet")).toBeTruthy();
+    expect(screen.getByLabelText("Bonnet: dents, photo attached")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    await fireEvent.press(screen.getByTestId("pstate-Scratches"));
+    expect(screen.queryByLabelText("Photo of Bonnet")).toBeNull();
+    expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({ bonnet: "data:image/jpeg;base64,photo" });
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    await fireEvent.press(screen.getByText("Remove photo"));
+    expect(last.panelPhotos).toEqual({});
   });
 });
 
@@ -101,9 +205,86 @@ describe("car pages", () => {
     expect(extrasText({ extras_fitted: [] })).toBe("None");
     expect(panelsText({ marked_panels: [] })).toBe("None marked");
     expect(extrasText({})).toBe("");
-    await render(<ReconTab items={[]} condition="Good" service="Partial" extras={extrasText(sub)} panels={panelsText({})} />);
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras={extrasText(sub)} />);
     expect(screen.getByText("Canopy, Tow bar, Spotlights")).toBeTruthy();
     expect(screen.getByTestId("recon-panels")).toBeTruthy();
     expect(screen.getAllByText("—").length).toBe(1);
+  });
+
+  it("opens the stored panel map and keeps the captured marks read-only", async () => {
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+      panels={[{ panel: "bonnet", state: "Scratches", microns: null }, { panel: "roof", state: null, microns: 210 }]} />);
+
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.getByText("Bonnet")).toBeTruthy();
+    expect(screen.getByText("Scratches")).toBeTruthy();
+    expect(screen.getByText("210 microns")).toBeTruthy();
+    expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("saves new evidence without changing damage or re-uploading the original", async () => {
+    const request = jest.mocked(apiFetch);
+    const panels = [{ panel: "right_front_seat", state: "Torn", microns: null, recon_zar: 1850 }];
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 3, marked_panels: panels, panel_photo_ids: ["right_front_seat"] })
+      .mockResolvedValueOnce({ revision: 4, marked_panels: panels, panel_photo_ids: ["right_front_seat", "right_front_seat__2"],
+        reconditioning_items: [], recon_sources: [] });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras="" panels={panels}
+      owner={{ id: "car-1", setSub: () => {} }} photoIds={["right_front_seat"]} photoSubId="car-1" />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByText("Edit condition"));
+    await fireEvent.press(await screen.findByTestId("add-panel-photo"));
+    await fireEvent.press(await screen.findByText("Save changes"));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({
+      revision: 3, marked_panels: panels, panel_photos: { right_front_seat__2: "upload:example" },
+    });
+  });
+
+  it("loads existing photos on demand in the owner editor and reuses the signed links", async () => {
+    const request = jest.mocked(apiFetch);
+    const panels = [{ panel: "bonnet", state: "Dents", microns: null }];
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 0, marked_panels: panels })
+      .mockResolvedValueOnce({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras="" panels={panels}
+      owner={{ id: "car-1", setSub: () => {} }} photoIds={["bonnet"]} photoSubId="car-1" />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByText("Edit condition"));
+    const view = await waitFor(() => screen.getByText("View captured photo"));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith("/api/submissions/car-1/condition", expect.anything());
+    await fireEvent.press(view);
+    await waitFor(() => expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy());
+    expect(request).toHaveBeenCalledWith("/api/submissions/car-1/panel-photos", expect.anything());
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(screen.queryByTestId("captured-panel-photo")).toBeNull();
+    await fireEvent.press(screen.getByTestId("panel-row-bonnet"));
+    expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("views the stored photo from the panel without loading it for other panels", async () => {
+    const fetchPhoto = jest.mocked(apiFetch);
+    fetchPhoto.mockClear();
+    fetchPhoto.mockResolvedValue({ panel_photos: { bonnet: "https://example.test/bonnet.webp" } });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras=""
+      photoIds={["bonnet"]} photoSubId="car-1" panels={[{ panel: "bonnet", state: "Dents", microns: null }]} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(fetchPhoto).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("panel-bonnet"));
+    await waitFor(() => expect(screen.getByLabelText("Valuation photo of Bonnet")).toBeTruthy());
+    expect(fetchPhoto).toHaveBeenCalledWith("/api/submissions/car-1/panel-photos", expect.objectContaining({ signal: expect.anything() }));
+    expect(screen.getByTestId("panel-photo-loading")).toBeTruthy(); // a loading mark, not an empty block (#943)
+    await fireEvent(screen.getByTestId("captured-panel-photo"), "error"); // says so, and can be tried again
+    await fireEvent.press(screen.getByTestId("photo-retry"));
+    await fireEvent(screen.getByTestId("captured-panel-photo"), "load");
+    expect(screen.queryByTestId("panel-photo-loading")).toBeNull();
+    const back = screen.queryByText("Back to panel map");
+    if (back) await fireEvent.press(back);
+    await fireEvent.press(screen.getByTestId("panel-roof"));
+    expect(screen.queryByTestId("captured-panel-photo")).toBeNull();
   });
 });

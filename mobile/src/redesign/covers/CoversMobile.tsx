@@ -1,9 +1,11 @@
-/** Covers received, phone (#4c): the car, covers as radio rows, Accept / Decline all bar, and the confirm sheet. */
-import React, { useState } from "react";
+/** Covers received, phone: cover selection, acceptance and recording no deal. */
+import React, { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { carValues } from "@/src/features/vehicle/tuAnswer";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { rand } from "../format";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -13,29 +15,33 @@ import { titleOf } from "../vehicle/model";
 import { call, Radio, Thumb } from "./parts";
 import type { CoversScreen } from "./useCoversScreen";
 
-export function CoversMobile({ x }: { x: CoversScreen }) {
+export function CoversMobile({ x, deskBack }: { x: CoversScreen; deskBack?: () => void }) {
   const t = useTokens();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [confirm, setConfirm] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+  const scrolled = useRef(false);
   const n = x.open.length;
-  const trade = x.sub?.tu_values_trade;
+  const tv = carValues(x.sub); // TransUnion's trade, or the estimate, said as one (#704)
+  const trade = tv.trade;
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[s.head, { borderBottomColor: t.divider }]}>
-        <Pressable onPress={() => router.back()} accessibilityLabel="Back" style={[s.back, { borderColor: t.divider }]}>
+        <Pressable onPress={deskBack ?? (() => router.back())} accessibilityLabel={deskBack ? "Back to Trading desk" : "Back"} style={[s.back, { borderColor: t.divider }]}>
           <NavIcon name="back" size={18} color={t.text} />
         </Pressable>
         <Text style={[heading(600), { flex: 1, fontSize: 20, color: t.text }]}>Get cover</Text>
       </View>
-      <ScrollView contentContainerStyle={s.body}>
+      <ScrollView ref={scroll} contentContainerStyle={s.body}>
         <Pressable onPress={() => router.push(`/vehicle/${x.sub?.id}` as never)} style={[s.car, { borderColor: t.divider }]}>
           <Thumb sub={x.sub} width={72} height={52} />
           <View style={{ minWidth: 0, flex: 1 }}>
             <Text style={[heading(600), { fontSize: 17, lineHeight: 18.7, color: t.text }]}>{titleOf(x.sub)}</Text>
-            <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} trade` : x.sub?.reference}</Text>
+            <Text style={[s.text12, { color: t.muted }]}>{typeof trade === "number" ? `${rand(trade)} ${tv.estimate ? "estimated trade" : "trade"}` : x.sub?.reference}</Text>
           </View>
         </Pressable>
+        {x.focusMissing ? <Text role="status" style={[s.text12, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this valuation.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
             <Text style={[body(600), s.label, { color: t.muted }]}>{`${n} cover${n > 1 ? "s" : ""} from dealers, highest first`}</Text>
@@ -43,6 +49,13 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
               const on = c.id === x.pick?.id;
               return (
                 <Pressable key={c.id} onPress={() => x.setPick(c.id)} testID={`cover-${c.id}`}
+                  accessibilityState={{ selected: on }}
+                  onLayout={c.id === x.focusedCover ? event => {
+                    if (scrolled.current) return;
+                    scrolled.current = true;
+                    const { y } = event.nativeEvent.layout;
+                    requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: false }));
+                  } : undefined}
                   style={[s.row, { borderColor: on ? t.text : t.divider, backgroundColor: on ? t.selected : "transparent" }]}>
                   <Radio on={on} />
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -63,7 +76,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
         ) : null}
         {x.state === "done" ? (
           <View style={[s.box, { borderColor: t.text, padding: 18, gap: 8 }]}>
-            <Tag label="Deal done" />
+            <Tag {...SUBMISSION_STATUS.done} />
             <Text style={[heading(600), { fontSize: 24, lineHeight: 24, color: t.text }]}>{x.doneTitle}</Text>
             <Text style={[body(400), { fontSize: 14, lineHeight: 21.7, color: t.text }]}>{x.doneWho}</Text>
             {x.winner?.agent_phone ? <Btn kind="primary" label={["Call", x.winner.agent_phone]} onPress={() => call(x.winner!.agent_phone!)} style={{ minHeight: 48 }} /> : null}
@@ -72,7 +85,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
         ) : null}
         {x.state === "nodeal" ? (
           <View style={[s.box, { borderColor: t.divider, padding: 18 }]}>
-            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{x.declinedAll ? "All covers declined" : "No deal"}</Text>
+            <Text style={[heading(600), { fontSize: 20, color: t.text }]}>{SUBMISSION_STATUS.nodeal.label}</Text>
             {x.canEdit ? <Btn label="Undo" onPress={x.undo} disabled={x.saving} style={{ marginTop: 8, alignSelf: "flex-start" }} testID="undo" /> : null}
           </View>
         ) : null}
@@ -80,7 +93,7 @@ export function CoversMobile({ x }: { x: CoversScreen }) {
       {x.state === "open" && n > 0 && x.canEdit ? (
         <View style={[s.bar, { borderTopColor: t.divider, paddingBottom: 24 + insets.bottom }]}>
           <Btn kind="primary" size={17} label={["Accept ·", rand(x.pick?.price_zar)]} onPress={() => setConfirm(true)} style={{ flex: 1, minHeight: 52 }} testID="accept-cover" />
-          <Btn label="Decline all" onPress={x.declineAll} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="decline-all" />
+          <Btn label="Record no deal" onPress={x.sheet.noDeal} disabled={x.saving} style={{ width: 110, minHeight: 52 }} testID="record-no-deal" />
         </View>
       ) : null}
       <Modal visible={confirm} transparent animationType="slide" onRequestClose={() => setConfirm(false)}>

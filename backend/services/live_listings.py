@@ -26,7 +26,7 @@ import re
 import statistics
 import time
 from collections import Counter, OrderedDict
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from core.car_name import model_label
 from services import live_listings_net as net
@@ -176,8 +176,17 @@ def criteria_verified(listing: dict, c: Criteria) -> bool:
 def names_vehicle(url: str, make: str, model: str) -> bool:
     """The advert's own link names the make and model we searched (each site's links carry them:
     /car-for-sale/toyota/corolla/..., /for-sale/used/2019-toyota-corolla/..., /car-for-sale/Toyota/Corolla/...):
-    a result for another car, from a site that loosened the search, doesn't count."""
-    path = "-" + re.sub(r"[^a-z0-9]+", "-", urlsplit(url).path.lower()) + "-"
+    a result for another car, from a site that loosened the search, doesn't count. The path is decoded first: WeBuyCars
+    writes a space as %20 (/car-for-sale/Toyota/Land%20Cruiser/...), and read raw that was "land-20cruiser", so every
+    advert for a make or model with a space in its name was dropped (#867). A WeBuyCars link carries the site's plain make
+    and model (/car-for-sale/<make>/<model>/<stock>), so each is compared whole: "Land Cruiser 70 Series" is not
+    "Land Cruiser" and "Corolla Cross" is not "Corolla" (#868 review). AutoTrader's model segment can carry a generation
+    (/car-for-sale/suzuki/jimny-gen-3/...), so it and the other sites keep the flattened check."""
+    parts = urlsplit(url)
+    segs = [unquote(s) for s in parts.path.split("/") if s]  # split first: an encoded "/" stays inside its segment
+    if (parts.hostname or "").endswith("webuycars.co.za") and len(segs) >= 3 and segs[0].lower() == "car-for-sale":
+        return _slug(segs[1]) == _slug(make) and _slug(segs[2]) == _slug(model)
+    path = "-" + re.sub(r"[^a-z0-9]+", "-", unquote(urlsplit(url).path).lower()) + "-"
     return f"-{_slug(make)}-{_slug(model)}-" in path
 
 
@@ -465,6 +474,37 @@ def trim(variant: str, make: str = "", model: str = "") -> tuple[str, str]:
     return " ".join(words), " ".join(engine + rest)
 
 
+def _trim_key(words: list[str]) -> str:
+    """Trim words as a key, in trim()'s form: the engine size first, then the other words, each in order."""
+    engine = sorted(w for w in words if _ENGINE.fullmatch(w))
+    return " ".join(engine + sorted(w for w in words if not _ENGINE.fullmatch(w)))
+
+
+def _fold(words: list[str], other: set[str]) -> list[str]:
+    """One trim's words with neighbouring words joined wherever the other trim writes them as one word."""
+    out, i = [], 0
+    while i < len(words):
+        for n in (3, 2):  # the longest join first
+            piece = words[i:i + n]
+            if (len(piece) == n and "".join(piece) in other and not any(_ENGINE.fullmatch(w) for w in piece)):
+                out.append("".join(piece))
+                i += n
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
+
+
+def folded_keys(advert_label: str, our_label: str) -> tuple[str, str]:
+    """(advert key, our key) with words that one side writes apart and the other joins read the same way: the sites
+    write "M Sport" and our catalogue "M-SPORT" (a hyphen is ignored, so "MSPORT"), "X Line" and "X-Line", "S Line" and
+    "S-Line". Without this the same trim was never the same words (BMW X1 sDrive18i M Sport: 0 of ~30 matched, #712).
+    Only joins that the other side actually writes, and never an engine size, so no two different trims meet."""
+    ad, ours = advert_label.lower().split(), our_label.lower().split()
+    return _trim_key(_fold(ad, set(ours))), _trim_key(_fold(ours, set(ad)))
+
+
 def same_trim(advert_key: str, our_key: str) -> bool:
     """An advert's trim key (trim()) names our car's: the same engine size, every trim word it states is one of ours
     (the catalogue often says more: "B4 DISC", "VVTI"), and at least one of them is a real trim word, not only an
@@ -491,7 +531,7 @@ def same_trim_unsized(advert_key: str, our_key: str) -> bool:
 def matches_derivative(variant: str, derivative: str, make: str = "", model: str = "") -> bool:
     """The advert names our derivative's trim (same_trim). The same advertised trim only: an exact match also needs
     the fuel and gearbox confirmed and nothing stated that differs (with_trim)."""
-    return same_trim(trim(variant, make, model)[1], trim(derivative, make, model)[1])
+    return same_trim(*folded_keys(trim(variant, make, model)[0], trim(derivative, make, model)[0]))
 
 
 def catalogue_drive(code: Optional[str]) -> Optional[str]:
@@ -572,8 +612,11 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
             best = (site_make, site_model)
     if best:
         return best
-    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", model_label(sub.get(k))).split()).title()
-                             for k in ("make_name", "model_name"))
+    # A model naming two ("LAND CRUISER / LEXUS") is the one the derivative names, as the app reads it (#867): without
+    # the derivative it stayed whole, and no site has a "Land Cruiser / Lexus".
+    labels = (model_label(sub.get("make_name")),
+              model_label(sub.get("model_name"), sub.get("derivative_name"), sub.get("make_name")))
+    make_name, model_name = (" ".join(_UNBRACKETED.sub(" ", s).split()).title() for s in labels)
     return make_name, model_name
 
 
@@ -726,7 +769,8 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "car": car, "cached": cached,
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "wider_summary": summarise([x for x in listings if x["match"]]),
-            "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2), x["price"] or 0))}
+            "similar_summary": summarise([x for x in listings if x["similar"]]),
+            "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
 
 
 def describe(derivative: str, make: str = "", model: str = "", car_model: str = "",
@@ -758,11 +802,12 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
     label, key = trim(x.get("variant") or "", make, model)
     got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
     match, unconfirmed = None, []
-    unsized = not same_trim(key, car["trim_key"]) and same_trim_unsized(key, car["trim_key"])
+    akey, okey = folded_keys(label, car["trim"])  # "M Sport" and "M-SPORT" are one trim word (#712)
+    unsized = not same_trim(akey, okey) and same_trim_unsized(akey, okey)
     # A fuel or gearbox the advert states and that differs from ours is another car, never "not stated" (#663 review).
     fuel, box = normalise_fuel(x.get("fuel")), normalise_transmission(x.get("transmission"))
     contradicts = bool((c.fuel and fuel and fuel != c.fuel) or (c.transmission and box and box != c.transmission))
-    if ((same_trim(key, car["trim_key"]) or unsized) and not contradicts
+    if ((same_trim(akey, okey) or unsized) and not contradicts
             and not any(car[a] and got[a] and car[a] != got[a] for a in got)):
         unconfirmed = [name for name, ok in (
             ("engine", not unsized),
@@ -770,8 +815,43 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
             ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
         match = "wider" if {"engine", "fuel", "gearbox"} & set(unconfirmed) else "exact"
+    similar = match is None and similar_trim(akey, okey, x, c, car, got)
+    if similar:  # what a similar advert leaves unstated (a generation, drive or body), said as for an exact one
+        unconfirmed = [a for a in _REQUIRED if not (car[a] and got[a])]
     return {**x, "trim": label, "trim_key": key, **got, "match": match, "unconfirmed": unconfirmed,
-            "exact": match == "exact"}
+            "exact": match == "exact", "similar": similar}
+
+
+def _designations(key: str) -> set[str]:
+    """A trim key's engine designations: words that carry both letters and digits and are not an engine size ("sdrive18i",
+    "320i", "m35i"): a different one is a different engine, whatever the trim."""
+    return {w for w in key.split() if re.search(r"\d", w) and re.search(r"[a-z]", w) and not _ENGINE.fullmatch(w)}
+
+
+def similar_trim(akey: str, okey: str, x: dict, c: Criteria, car: dict, got: dict) -> bool:
+    """An advert that is not this car's trim but is a fair car to compare with (owner, 9 Dec 2026, #712: matching exact
+    trims alone left cars with nothing to compare): the same make and model (the search), the fuel and gearbox we
+    searched stated and the same, the same engine size and engine designation ("sDrive18i" is not "sDrive20i"), and
+    nothing it states about generation, drive, body, load or doors differing from ours. Only its trim differs. Labelled
+    "similar" everywhere; never part of an exact or close figure, and never used in the market estimate."""
+    if not okey or not akey:  # a car or an advert with no trim words has nothing to be similar by
+        return False
+    engine = lambda key: sorted(w for w in key.split() if _ENGINE.fullmatch(w))  # noqa: E731
+    tech = lambda key: {w for w in key.split() if w in _TECH}  # noqa: E731
+    a_eng, o_eng, a_des, o_des = engine(akey), engine(okey), _designations(akey), _designations(okey)
+    # An affirmative engine identity, stated by both: the same engine size or the same designation. Two cars that
+    # state neither ("GLX" and "GL") say nothing about their engines, so are not similar (#713 review).
+    if not ((o_eng and a_eng == o_eng) or (o_des and a_des == o_des)):
+        return False
+    if a_eng != o_eng or a_des != o_des:  # and neither may state an engine size or designation the other doesn't
+        return False
+    if tech(akey) != tech(okey):  # contradictory (or one-sided) engine technology: TSI is not MPI, turbo is not not
+        return False
+    if any(car[a] and got[a] and car[a] != got[a] for a in got):
+        return False
+    # Both the fuel and the gearbox we searched, stated by the advert and the same: nothing missing counts as the same.
+    return bool(c.fuel and c.transmission and normalise_fuel(x.get("fuel")) == c.fuel
+                and normalise_transmission(x.get("transmission")) == c.transmission)
 
 
 async def comparables(source: str, make: str, model: str, derivative: str, year: int, c: Criteria, *,

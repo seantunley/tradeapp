@@ -51,6 +51,8 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
         if body.action == "read":
             return {"revision": row["draft_revision"], "step": row["draft_step"],
                     "data": open_data(row["draft_payload_enc"], row["id"], "draft")}
+        if body.revision != row["draft_revision"]:
+            raise HTTPException(409, "This draft changed in another window. Reload it before continuing.")
         if body.action == "discard":
             # Retain only the quota marker until the daily cleanup; remove current encrypted payload now.
             await db.access_requests.update_one({"id": row["id"]}, {
@@ -60,8 +62,6 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             return {"discarded": True}
         if body.data is None:
             raise HTTPException(400, "Draft information is missing.")
-        if body.revision != row["draft_revision"]:
-            raise HTTPException(409, "This draft changed in another window. Reload it before continuing.")
         revision = row["draft_revision"] + 1
         await db.access_requests.update_one({"id": row["id"]}, {"$set": {
             "draft_revision": revision, "draft_step": body.step,

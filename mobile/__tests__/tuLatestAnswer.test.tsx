@@ -1,6 +1,7 @@
 /**
  * The owner on PR #571 (8 December 2026): after a no-price TransUnion answer for corrected details, the car page shows
- * that the corrected details aren't in TransUnion's catalogue, with the older price still visible but labelled as being
+ * that TransUnion couldn't match the corrected VIN and registration (#702: MSG039 is a failed match, not a model missing
+ * from the catalogue), with the older price still visible but labelled as being
  * for the previous details, never as this car's current value. Classic page (TuValuesCard via tuState and the lookup)
  * and new-look page (Market tab, the cover summary line). Dealer text names only TransUnion, with no AI wording.
  */
@@ -34,7 +35,7 @@ const CAR = {
                        mm_code: null, result_code: "MSG039" },
 };
 const PREVIOUS = /^Previous details: R\s250\s000 trade · R\s290\s000 retail$/;
-const NOTE = "The corrected details aren't in TransUnion's catalogue.";
+const NOTE = "TransUnion couldn't match the corrected VIN and registration to a vehicle. Check both against the licence disc.";
 const clean = (t: string) => expect(t).not.toMatch(/Kredo|OutVIN|CarTrust|\bAI\b|artificial/i);
 
 beforeEach(() => {
@@ -63,7 +64,7 @@ test("the classic card shows the latest answer, and the older price only as the 
 
 test("the new-look page shows the same: no current value, the note, the older price labelled", async () => {
   const tu = tuFigures(CAR, rand);
-  expect(tu).toEqual({ trade: null, retail: null, note: NOTE, previous: "Previous details: R 250 000 trade · R 290 000 retail" });
+  expect(tu).toEqual({ trade: null, retail: null, note: NOTE, previous: "Previous details: R 250 000 trade · R 290 000 retail", estimate: false, answered: true });
   await render(<MarketTab trade={tu.trade} retail={tu.retail} note={tu.note} previous={tu.previous} sites={[]} onOpen={jest.fn()} />);
   expect(screen.getByTestId("market-tu-trade").props.children).toBe("—");
   expect(screen.getByTestId("market-tu-note").props.children).toBe(NOTE);
@@ -78,7 +79,7 @@ test("a price for the current details is shown as current, as before", () => {
   expect(tuFigures(priced, rand)).toMatchObject({ trade: 250000, retail: 290000, note: null, previous: null });
   // the same details, priced before and not now: the older value is labelled as earlier, still not current
   const same = { ...CAR, tu_values_attempt: { ...CAR.tu_values_attempt, key: A } };
-  expect(tuFigures(same, rand)).toMatchObject({ trade: null, note: "These details aren't in TransUnion's catalogue.",
+  expect(tuFigures(same, rand)).toMatchObject({ trade: null, note: "TransUnion couldn't match this VIN and registration to a vehicle. Check both against the licence disc.",
                                                 previous: "Earlier TransUnion value: R 250 000 trade · R 290 000 retail" });
 });
 

@@ -1,10 +1,16 @@
 import React, { useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Svg, { Path } from "react-native-svg";
+import Briefcase from "lucide-react-native/icons/briefcase-business";
+import User from "lucide-react-native/icons/user";
+import Mail from "lucide-react-native/icons/mail";
+import Plus from "lucide-react-native/icons/plus";
+import { mint } from "./Showroom";
 import { Field, Btn, Labelled, TextLink } from "../ui";
 import { C } from "../tokens";
 import { TYPE, body } from "../fonts";
 import { Select } from "../submit/controls";
-import { Form, Key, LABELS, Problems, PROVINCES, ROLES, ENTITY_LABELS, VAT_LABELS, CONTACT_LABELS, STEP_KEYS, STEPS, displayValue, formatCipc } from "./model";
+import { Form, Key, LABELS, Problems, PROVINCES, ROLES, ENTITY_LABELS, VAT_LABELS, CONTACT_LABELS, STEP_KEYS, STEPS, displayValue, formatCipc, mobileForDisplay, mobileForDraft } from "./model";
 import { onboardingDocuments } from "./draft";
 
 type Props = { form: Form; set: <K extends Key>(k: K, value: Form[K]) => void; step: number;
@@ -13,19 +19,51 @@ type Props = { form: Form; set: <K extends Key>(k: K, value: Form[K]) => void; s
 type TextKey = { [K in Key]: Form[K] extends string ? K : never }[Key];
 type BoolKey = { [K in Key]: Form[K] extends boolean ? K : never }[Key];
 
+function CountryPrefix() {
+  return <View pointerEvents="none" style={{ position: "absolute", left: 11, paddingRight: 9, borderRightWidth: 1,
+    borderColor: "#697177", flexDirection: "row", alignItems: "center", gap: 7 }}>
+    <Svg width={22} height={15} viewBox="0 0 90 60" accessible={false}>
+      <Path fill="#de3831" d="M0 0H90V30H0Z" />
+      <Path fill="#002395" d="M0 30H90V60H0Z" />
+      <Path fill="#fff" d="M0 0H27L49.5 15H90V45H49.5L27 60H0Z" />
+      <Path fill="#007a4d" d="M0 0H16.2L47.7 21H90V39H47.7L16.2 60H0Z" />
+      <Path fill="#ffb612" d="M0 10.8L28.8 30L0 49.2Z" />
+      <Path fill="#000" d="M0 18L18 30L0 42Z" />
+    </Svg>
+    <Text maxFontSizeMultiplier={1.1} style={[TYPE.textSm, body(600), { color: C.white }]}>+27</Text>
+  </View>;
+}
+
 export function OnboardingStep({ form: f, set, step, problems, touched, mark, reveal, disabled, wide, edit, openPrivacy }: Props) {
   const [optionalOpen, setOptionalOpen] = useState(false);
-  const [inlineKey, setInlineKey] = useState<TextKey | null>(null);
+  const [showReferral, setShowReferral] = useState(!!f.referral_code);
+  const { width, fontScale } = useWindowDimensions();
   const inputs = useRef<Partial<Record<TextKey, TextInput | null>>>({});
   const error = (key: Key) => reveal || touched.has(key) ? problems[key] : undefined;
-  const field = (k: TextKey, maxLength: number, extra: React.ComponentProps<typeof Field> = {}) =>
-    <Labelled label={LABELS[k]} error={error(k)}><Field ref={(input) => { inputs.current[k] = input; }} value={f[k]} maxLength={maxLength} editable={!disabled}
-      onChangeText={(v) => set(k, k === "company_reg_no" ? formatCipc(v) : v)} onBlur={() => mark(k)} testID={"ob-" + k} {...extra} /></Labelled>;
-  const pair = (a: React.ReactNode, b: React.ReactNode) => wide
+  const labelStyle = { ...body(600), color: C.white };
+  const field = (k: TextKey, maxLength: number, extra: React.ComponentProps<typeof Field> = {}, next?: TextKey) => {
+    const local = k === "mobile" && (!f.mobile.startsWith("+") || f.mobile.startsWith("+27"));
+    const Icon = k === "email" ? Mail : wide && (k === "first_name" || k === "surname") ? User : null;
+    return <Labelled label={LABELS[k]} labelStyle={labelStyle} error={error(k)}>
+      <View style={{ justifyContent: "center" }}>
+        <Field ref={(input) => { inputs.current[k] = input; }} value={local ? mobileForDisplay(f[k]) : f[k]} maxLength={maxLength}
+          editable={!disabled} placeholderTextColor="#bcc4c9"
+          style={{ backgroundColor: "#101315", borderRadius: 9, minHeight: wide ? 52 : 44,
+            paddingLeft: local ? 86 : Icon ? 43 : 13 }}
+          onChangeText={(v) => set(k, k === "company_reg_no" ? formatCipc(v) : k === "mobile" ? mobileForDraft(v) : v)}
+          onBlur={() => mark(k)} testID={"ob-" + k} returnKeyType={next ? "next" : "done"}
+          onSubmitEditing={next ? () => inputs.current[next]?.focus() : undefined} {...extra} />
+        {Icon && <View pointerEvents="none" style={{ position: "absolute", left: 14 }}><Icon size={19} color="#d1d7db" /></View>}
+        {local && <CountryPrefix />}
+      </View>
+    </Labelled>;
+  };
+  const pair = (a: React.ReactNode, b: React.ReactNode, together = wide) => together
     ? <View style={{ flexDirection: "row", gap: 14 }}><View style={{ flex: 1, minWidth: 0 }}>{a}</View><View style={{ flex: 1, minWidth: 0 }}>{b}</View></View>
     : <>{a}{b}</>;
-  const select = (k: TextKey, options: string[]) => <Labelled label={LABELS[k]} error={error(k)}>
-    <Select title={LABELS[k]} value={f[k]} options={options} placeholder="Select…" disabled={disabled}
+  const select = (k: TextKey, options: string[]) => <Labelled label={LABELS[k]} labelStyle={labelStyle} error={error(k)}>
+    <Select title={LABELS[k]} leadingIcon={k === "role" ? <Briefcase size={18} color="#d1d7db" /> : undefined}
+      value={f[k] || null} options={options} placeholder={k === "role" ? "Choose your role" : "Choose a province"} disabled={disabled}
       onChange={(v) => { set(k, v); mark(k); }} testID={"ob-" + k} /></Labelled>;
   const choices = (k: TextKey, options: Record<string, string>) => <Labelled label={LABELS[k]} error={error(k)}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -44,11 +82,15 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
     </Pressable>{error(k) ? <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]}>{error(k)}</Text> : null}</View>;
   const note = (label: string) => <Text style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>;
   if (step === 0) return <>
-    {pair(field("first_name", 60, { autoComplete: "given-name", returnKeyType: "next", onSubmitEditing: () => inputs.current.surname?.focus() }), field("surname", 60, { autoComplete: "family-name", returnKeyType: "next", onSubmitEditing: () => inputs.current.email?.focus() }))}
-    {field("email", 254, { keyboardType: "email-address", autoCapitalize: "none", autoComplete: "email", returnKeyType: "next", onSubmitEditing: () => inputs.current.mobile?.focus() })}
-    {field("mobile", 20, { keyboardType: "phone-pad", autoComplete: "tel", placeholder: "082 000 0000" })}
-    {select("role", ROLES)}
-    {field("referral_code", 20, { autoCapitalize: "characters", placeholder: "Optional" })}
+    {pair(field("first_name", 60, { autoComplete: "given-name", placeholder: "First name" }, "surname"),
+      field("surname", 60, { autoComplete: "family-name", placeholder: "Surname" }, "email"), width / fontScale >= 350)}
+    {field("email", 254, { keyboardType: "email-address", autoCapitalize: "none", autoComplete: "email", placeholder: "you@dealership.co.za" }, "mobile")}
+    {pair(field("mobile", 20, { keyboardType: "phone-pad", autoComplete: "tel", placeholder: "82 000 0000" }), select("role", ROLES), wide && width >= 1080)}
+    {showReferral || !!f.referral_code ? field("referral_code", 20, { autoCapitalize: "characters", placeholder: "Optional" }) :
+      <Pressable accessibilityRole="button" disabled={disabled} onPress={() => setShowReferral(true)}
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40 }}>
+        <Plus size={20} color={mint} /><Text style={[TYPE.textSm, body(600), { color: C.white }]}>Add referral code <Text style={{ ...body(400), color: "#c4ccd1" }}>(optional)</Text></Text>
+      </Pressable>}
   </>;
   if (step === 1) return <>
     {field("registered_name", 120, { autoComplete: "organization" })}
@@ -106,13 +148,28 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
     {check("marketing_opt_in", "I would like to receive optional TradeApp news and marketing updates.")}
     {note("Marketing is optional and does not affect your application. Platform trading terms will be provided before activation.")}
   </>;
-  const editableText: TextKey[] = ["first_name", "surname", "email", "mobile", "registered_name", "dealership", "address", "website", "accounts_contact_name", "accounts_contact_phone", "accounts_contact_email"];
-  return <>{STEP_KEYS.slice(0, 5).map((keys, i) => keys.length ? <View key={i} style={{ gap: 12, borderWidth: 1, borderRadius: 12, borderColor: C.mist, padding: 16 }}>
-    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-      <Text style={[body(700), { color: C.white, fontSize: 16 }]}>{STEPS[i]}</Text>
-      <Btn small label="Edit" disabled={disabled} onPress={() => edit(i)} />
+  return <>{STEP_KEYS.slice(0, 5).map((keys, i) => keys.length ? <View key={i} style={{ gap: 10, borderWidth: 1, borderRadius: 12, borderColor: C.mist, padding: 14 }}>
+    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+      <Text style={[body(700), { color: C.white, fontSize: 16, flex: 1 }]}>{STEPS[i]}</Text>
+      <Btn small label="Edit" accessibilityLabel={"Edit " + STEPS[i]} disabled={disabled} onPress={() => edit(i)} />
     </View>
-    {keys.filter((k) => !(k === "vat_no" && f.vat_registered !== "yes") && !(k === "company_reg_no" && f.entity_type === "sole_proprietor")).map((k) =>
-      <View key={k} style={{ gap: 4 }}>{inlineKey === k && editableText.includes(k as TextKey) ? <>{field(k as TextKey, ({ first_name: 60, surname: 60, email: 254, mobile: 20, address: 400, website: 200, accounts_contact_email: 254, accounts_contact_phone: 30 } as Partial<Record<TextKey, number>>)[k as TextKey] ?? 120)}<Btn small label="Done" disabled={disabled} onPress={() => { mark(k); setInlineKey(null); }} /></> : <><View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text style={[TYPE.textSm, { color: C.sand, flex: 1 }]}>{LABELS[k]}</Text>{editableText.includes(k as TextKey) && <Btn small kind="link" label="Edit" accessibilityLabel={"Edit " + LABELS[k]} disabled={disabled} onPress={() => setInlineKey(k as TextKey)} />}</View><Text style={[TYPE.textMd, { color: C.white }]}>{displayValue(f, k)}</Text>{problems[k] ? <Text style={[TYPE.textSm, { color: C.red }]}>{problems[k]}</Text> : null}</>}</View>)}
-  </View> : null)}<View style={{ gap: 6 }}><Text style={[body(700), { color: C.white, fontSize: 16 }]}>What happens next</Text>{note("1. Application review")}{note("2. Business and document verification")}{note("3. Account activation after approval")}</View></>;
+    {keys.filter((k) => {
+      if (k === "vat_no" && f.vat_registered !== "yes") return false;
+      if (k === "company_reg_no" && f.entity_type === "sole_proprietor") return false;
+      if (k === "registered_address" && f.same_registered_address) return false;
+      const value = f[k];
+      return problems[k] || typeof value === "boolean" || value.length > 0;
+    }).map((k) => <View key={k} style={{ gap: 4 }}>
+      <View style={{ flexDirection: wide ? "row" : "column", gap: 4 }}>
+        <Text style={[TYPE.textSm, { color: "#c2c8cc", flexShrink: 1, width: wide ? "42%" : "100%" }]}>{LABELS[k]}</Text>
+        <Text selectable style={[TYPE.textSm, body(600), { color: C.white, flexShrink: 1 }]}>{displayValue(f, k)}</Text>
+      </View>
+      {problems[k] ? <Text style={[TYPE.textSm, { color: C.red }]}>{problems[k]}</Text> : null}
+    </View>)}
+  </View> : null)}
+    <View style={{ gap: 6 }}>
+      <Text style={[body(700), { color: C.white, fontSize: 16 }]}>What happens next</Text>
+      {note("1. Application review")}{note("2. Business and document verification")}{note("3. Account activation after approval")}
+    </View>
+  </>;
 }

@@ -4,24 +4,29 @@
  * specs and the Trust Report PDF. A Deal done / No deal bar sticks to the foot once the page is scrolled.
  */
 import React, { useState } from "react";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { EstimateTag } from "../InfoTip";
 import { ago, rand, signed } from "../format";
 import { body, heading, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { PhoneHead } from "../Page";
+import { SubmissionAttention } from "../SubmissionAttention";
 import { C, LAYOUT } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, KV, Panel, Plate, Sec, Tag, TabsBar } from "../ui";
+import { TrustReportButton } from "../TrustReportButton";
+import { photoList } from "./DesktopGallery";
 import { bestCoverId, coverPlace, type Cover } from "./model";
 import { Overlays } from "./Overlays";
-import { BuyIn, feedLine, OutcomeSheets, StateCallout, Timeline } from "./parts";
-import { PhotosTab, tabsFor } from "./Tabs";
+import { feedLine, MyOffer, OutcomeSheets, StateCallout, Timeline } from "./parts";
+import { DealLogButton } from "./DealLog";
+import { PhotosTab, TabBody, tabsFor } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
-import { photoList, STAGE_TONE, TabBody } from "./VehicleDesktop";
 import { coverRange, coverStatus, showBar, telHref, waHref } from "./view";
 
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -65,7 +70,7 @@ export function CoverItem({ c, best, deal, valuation, now, last }: {
   );
 }
 
-export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
+export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const now = useNow();
   const router = useRouter();
   const [bar, setBar] = useState(false);
@@ -86,8 +91,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
         <View style={s.hero}>
           {photos[0] ? <Image source={{ uri: photos[0] }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
           <LinearGradient colors={["rgba(10,10,10,0.05)", "rgba(10,10,10,0.55)", C.void]} locations={[0.3, 0.7, 1]} style={StyleSheet.absoluteFill} />
-          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never))} accessibilityRole="button"
-            accessibilityLabel="Back" style={s.back}>
+          <Pressable onPress={backToDesk ?? (() => (router.canGoBack() ? router.back() : router.push("/(app)/submissions" as never)))} accessibilityRole="button"
+            accessibilityLabel={backToDesk ? "Back to Trading desk" : "Back"} style={s.back}>
             <NavIcon name="back" size={22} color={C.white} />
           </Pressable>
           {photos.length ? (
@@ -98,7 +103,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           <View style={s.heroIn}>
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{x.title}</Text>
             <View style={s.line}>
-              <Tag label={x.stageLabel} tone={STAGE_TONE[x.stage]} />
+              <Tag {...x.statusBadge} testID="vehicle-status" />
+              {x.needsCheck ? <SubmissionAttention /> : null}
               {plate ? <Plate small text={plate} /> : null}
               <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>{[x.meta, x.reference].filter(Boolean).join(" · ")}</Text>
             </View>
@@ -106,19 +112,25 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
         </View>
         <View style={s.body}>
           <Timeline track={x.track} />
+          <View style={{ alignSelf: "flex-start" }}><DealLogButton sub={x.sub} /></View>
           <StateCallout x={x} />
           {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
+          <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
+            {x.tu.estimate ? <EstimateTag answered={x.tu.answered} /> : null}
+            <Text style={sand}>{[trade == null ? null : `${x.tu.estimate ? "Estimated trade" : "TransUnion trade"} ${rand(trade)}`,
+              retail == null ? null : `${x.tu.estimate ? "Estimated retail" : "TransUnion retail"} ${rand(retail)}`].filter(Boolean).join(" · ")
+              || "Reference figures unavailable"}</Text>
+            {!x.tu.estimate && x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
+          </View>
           {n ? (
             <View>
               <Sec title={`${n} cover${n > 1 ? "s" : ""}, highest first`} style={{ marginTop: 8, marginBottom: 6 }} />
-              {typeof trade === "number" ? <Text style={sand}>{`TransUnion trade ${rand(trade)} · retail ${rand(retail ?? null)}`}</Text>
-                : x.tu.note ? <Text style={sand} testID="covers-tu-latest">{[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}</Text> : null}
               {x.covers.map((c, i) => (
                 <CoverItem key={c.id} c={c} best={c.id === best} deal={x.sub?.deal} valuation={x.valuation} now={now} last={i === n - 1} />
               ))}
             </View>
           ) : null}
-          <Panel title="My offer"><BuyIn x={x} /></Panel>
+          <Panel title="My Offer"><MyOffer x={x} /></Panel>
           <View>
             <TabsBar label="Car details" tabs={tabsFor(false)} value={x.tab} onChange={(k) => x.setTab(k as never)} testID="tab" />
             <View role="tabpanel" style={{ paddingTop: 8 }}>
@@ -128,14 +140,14 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
           {canClose ? (
             <Panel title="Close the trade">
               <Text style={sand}>{["Covers stay open until you record the outcome.", feedLine(x.sub)].filter(Boolean).join(" ")}</Text>
-              <Btn kind="primary" block label="Deal done" onPress={record} testID="record-sale" />
-              <Btn block label="No deal" onPress={noDeal} testID="no-deal" />
+              <Btn kind="primary" block label={SUBMISSION_STATUS.done.label} onPress={record} testID="record-sale" />
+              <Btn block label={SUBMISSION_STATUS.nodeal.label} onPress={noDeal} testID="no-deal" />
             </Panel>
           ) : null}
           <Panel>
             <KV items={[...x.specs.map((sp) => [sp.k, sp.v] as [string, string]), ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : [])]} />
           </Panel>
-          <Btn block icon="download" label={x.v.downloadingPdf ? "Preparing…" : "Download Trust Report PDF"} onPress={x.v.handleDownloadPdf} disabled={!!x.v.downloadingPdf} testID="download-pdf" />
+          <TrustReportButton block preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
         </View>
       </ScrollView>
       {canClose && bar ? (
@@ -144,8 +156,8 @@ export function VehicleMobile({ s: x }: { s: VehicleScreen }) {
             <Text numberOfLines={1} style={[heading(600), { fontSize: 16, lineHeight: 20, color: C.white }]}>{x.title}</Text>
             <Text numberOfLines={1} style={[TYPE.textXs, body(400), { color: C.sand }]}>{`Covers ${coverRange(x.covers) ?? "none open"}`}</Text>
           </View>
-          <Btn small label="No deal" onPress={noDeal} />
-          <Btn small kind="primary" label="Deal done" onPress={record} />
+          <Btn small label={SUBMISSION_STATUS.nodeal.label} onPress={noDeal} />
+          <Btn small kind="primary" label={SUBMISSION_STATUS.done.label} onPress={record} />
         </View>
       ) : null}
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />

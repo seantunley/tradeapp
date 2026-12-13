@@ -50,7 +50,7 @@ def test_an_ended_session_says_so_in_plain_words(monkeypatch):
 
 def test_admin_sessions_are_shorter(monkeypatch):
     from core import mfa
-    from core.config import ADMIN_SESSION_SECONDS, JWT_EXPIRES_IN
+    from core.config import ADMIN_SESSION_SECONDS, JWT_EXPIRES_IN, SESSION_IDLE_SECONDS
 
     async def scenario(api, tokens, db):
         dealer, _ = await mfa.issue_token("ua", epoch_was=0, pwv=None, amr=("pwd",))
@@ -59,6 +59,7 @@ def test_admin_sessions_are_shorter(monkeypatch):
         return [pyjwt.decode(t, options={"verify_signature": False}) for t in (dealer, admin)]
 
     dealer, admin = run(monkeypatch, scenario)
-    assert ADMIN_SESSION_SECONDS == 43200 < JWT_EXPIRES_IN
-    assert abs(dealer["exp"] - dealer["iat"] - JWT_EXPIRES_IN) <= 1  # exp is whole seconds
+    # a session lasts the idle window, renewed while the person works (#714): 1 hour for a dealer, 30 minutes for an admin
+    assert ADMIN_SESSION_SECONDS == 1800 < SESSION_IDLE_SECONDS == 3600 < JWT_EXPIRES_IN
+    assert abs(dealer["exp"] - dealer["iat"] - SESSION_IDLE_SECONDS) <= 1  # exp is whole seconds
     assert abs(admin["exp"] - admin["iat"] - ADMIN_SESSION_SECONDS) <= 1

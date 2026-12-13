@@ -42,6 +42,8 @@ from __future__ import annotations
 import base64
 import io
 import re
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
@@ -355,8 +357,8 @@ _SUBMISSION = _obj(
     service_history=_enum(*SERVICE_HISTORY), last_service_date=_date, last_service_mileage=_KM,
     registered_after_discontinued=_bool, manual_entry=_bool,
     variant_manufacture_range=_obj(min=_YEAR, max=_YEAR), photos=photos,
-    reconditioning_items=_list(_obj(category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
-                                    amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30),
+    reconditioning_items=_list(_obj(body_panel=_enum(*PANELS), category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
+                                    amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30 + len(PANELS)),
     reconditioning_total_zar=_ZAR,
     # Give cover (#211): body type and the dealership's province are fixed choices; when the car stops taking covers
     body_type=_enum(*BODY_TYPES), dealership_province=_enum(*PROVINCES), open_until=_date,
@@ -364,7 +366,9 @@ _SUBMISSION = _obj(
     # Submit's Extras fitted and Body panels (#631): the app's fixed choices, and other extras as one short line
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
-    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX)),
+    marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
+                             recon_zar=_num(1, 10_000_000),
+                             additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)
     company_name=_label(80), dealer_first_name=_label(60), dealer_name=_label(80), submitted_by_name=_label(80),
@@ -379,6 +383,8 @@ _SUBMISSION = _obj(
     tu_values_fetched_at=_date, tu_values_list_price=_ZAR, tu_values_mm_code=_code(20), tu_values_retail=_ZAR,
     tu_values_trade=_ZAR, tu_values_result_code=_code(20), tu_values_result_description=_label(120),
     tu_values_last_attempt_at=_date,  # when TransUnion last answered, priced or not (#553)
+    # estimated trade and retail when TransUnion has none, shown as an estimate (#704, core.value_estimate)
+    value_estimate=_obj(trade=_ZAR, retail=_ZAR, mm_code=_code(20), year=_YEAR, mileage=_KM, at=_date, answered=_bool),
     reports=_reports,
     market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
     vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,
@@ -419,7 +425,11 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     history is stored sealed (#466) and opened here."""
     if not isinstance(report, dict):
         return None
+    from services.cartrust_ownership import history_arriving
     from services.cartrust_store import open_summary
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+        # Still arriving (#838): in progress, without the part that has come so far.
+        return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
     return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
 
 
@@ -533,6 +543,11 @@ def vin_order_view(row: Any) -> Any:
     failed = failed_message(row)
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data")) if view else None
+    from services.cartrust_ownership import history_arriving
+    if row.get("report_type") == "kredo_cartrust" and history_arriving(
+            row.get("status"), row.get("ordered_at"),
+            (row.get("result_data") or {}).get("ownership_status")):
+        out.update(status="pending", result_data=None)  # still arriving (#838)
     if failed:
         out["error"] = failed
     return out
@@ -563,8 +578,24 @@ def report_orders(orders: Any, agent_id: Optional[str]) -> list:
     return out
 
 
+def _current_values(sub: dict) -> dict:
+    """The car's values as its owner sees them (#704 review), worked out here from the full record so every agent read
+    (list, car page, media, market values) is the same: a TransUnion price that TransUnion's latest answer superseded
+    is never shown as current (the owner sees it labelled as the earlier one), and the estimate stands in when there
+    is no current TransUnion trade and retail. Never the latest answer itself (its inputs identify the car)."""
+    from core.value_estimate import estimate, latest_no_price
+    out = dict(sub)
+    if latest_no_price(sub):
+        for k in ("tu_values_trade", "tu_values_retail", "tu_values_list_price"):
+            out.pop(k, None)
+    if "value_estimate" not in sub and "market_values" in sub:
+        out["value_estimate"] = estimate(sub)
+    return out
+
+
 def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     """The submission as a cover agent from another dealership may see it."""
+    sub = _current_values(sub)
     out = _SUBMISSION(sub) or {}
     if "report_orders" in sub:
         out["report_orders"] = report_orders(sub["report_orders"], agent_id)
@@ -575,5 +606,26 @@ def list_card(sub: dict) -> dict:
     """A cover-list row: the same view without photos, plus the stored thumbnail (core.storage.thumbnail, #160) if
     it is an allowed image. Lists never read the photos themselves."""
     card = for_cover_agent({k: v for k, v in sub.items() if k not in ("photos", "thumbnail")})
+    card.pop("market_values", None)  # read for the estimate only: a row carries the estimate, never the guide (#704)
     card["thumbnail"] = _image(sub.get("thumbnail"))
     return card
+
+
+# Per event loop, at most two batches may sanitize list media at once. No shared image cache.
+_list_card_limiter: RunVar[CapacityLimiter] = RunVar("cover-list-card-limiter")
+
+
+async def list_cards(subs: list[dict]) -> list[dict]:
+    """Project authorized list rows away from the API event loop. Keep the exact synchronous
+    allowlist, metadata stripping and image limits; cancellation stops subsequent chunks.
+    """
+    try:
+        limiter = _list_card_limiter.get()
+    except LookupError:
+        limiter = CapacityLimiter(2)
+        _list_card_limiter.set(limiter)
+    cards: list[dict] = []
+    for start in range(0, len(subs), 16):
+        chunk = subs[start:start + 16]
+        cards.extend(await to_thread.run_sync(lambda rows: [list_card(row) for row in rows], chunk, limiter=limiter))
+    return cards

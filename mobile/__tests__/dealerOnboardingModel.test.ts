@@ -1,5 +1,5 @@
 import { test, expect } from "@jest/globals";
-import { emptyForm, firstInvalidStep, submission, validate, requiredProgress, formatCipc } from "@/src/redesign/onboarding/model";
+import { emptyForm, firstInvalidStep, submission, validate, requiredProgress, formatCipc, mobileForDisplay, mobileForDraft } from "@/src/redesign/onboarding/model";
 
 const complete = { ...emptyForm, first_name: "Sam", surname: "Dealer", email: "sam@example.com", mobile: "0821234567",
   dealership: "Test Motors", registered_name: "Test Motors Pty Ltd", role: "Dealer principal", entity_type: "company",
@@ -25,4 +25,21 @@ test("CIPC formatting preserves invalid input for validation", () => {
   expect(formatCipc("202012345607")).toBe("2020/123456/07");
   expect(formatCipc("2020/123456/07")).toBe("2020/123456/07");
   expect(formatCipc("invalid")).toBe("invalid");
+});
+
+test("the South African phone prefix survives local input, paste and draft resume", () => {
+  for (const value of ["82 123 4567", "0821234567", "27821234567", "+27821234567"]) {
+    expect(mobileForDraft(value)).toBe("+27821234567");
+    expect(mobileForDisplay(mobileForDraft(value))).toBe("821234567");
+  }
+  expect(mobileForDraft("+441234567890")).toBe("+441234567890");
+  expect(mobileForDraft("")).toBe("");
+  expect(validate({ ...complete, mobile: mobileForDraft("82 123") }).mobile).toBeTruthy();
+});
+
+test("blank dropdowns require explicit selection including the first option", () => {
+  const errors = validate({ ...complete, role: "", province: "" });
+  expect(errors.role).toBeTruthy();
+  expect(errors.province).toBeTruthy();
+  expect(validate({ ...complete, role: "Dealer principal", province: "Eastern Cape" })).toEqual({});
 });

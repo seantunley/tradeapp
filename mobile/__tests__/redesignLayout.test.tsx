@@ -1,29 +1,40 @@
 /**
  * The real app layout (app/(app)/_layout.tsx) (#476 review, #622): a dealer always gets the Car Feed (the
  * only dealer UI). On the web that puts Skip to content first, makes the content area `main` and
- * focusable from a script (the skip link's target), shows the Car Feed top bar and gives the toasts its look. An admin on
+ * focusable from a script (the skip link's target), shows the dealer sidebar and gives the toasts its look. An admin on
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, render, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
+let mockLoading = false;
 let mockWidth = 1280;
+let mockCanGive = false;
+let mockPath = "/";
+let mockView: string | undefined;
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
-    usePathname: () => "/",
+    usePathname: () => mockPath,
+    useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
     Slot: () => null,
-    Link: ({ children }: { children: unknown }) => children,
+    Link: ({ children, ...props }: { children: React.ReactNode }) => <Text {...props}>{children}</Text>,
     Tabs: Object.assign(() => <Text>screen</Text>, { Screen: () => null }),
   };
 });
 jest.mock("@/src/context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u1", role: mockRole, name: "Test User" }, logout: jest.fn() }),
+  useAuth: () => ({
+    user: mockLoading ? null : { id: "u1", role: mockRole, name: "Test User", is_cover_agent: mockCanGive },
+    loading: mockLoading,
+    logout: jest.fn(),
+  }),
 }));
-jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ DealershipSwitcher: () => null, useActingDealership: () => null }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
+  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {},
+}));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
 // The flag off, as in every hosted build: it no longer decides anything for these screens.
 jest.mock("@/src/redesign/fonts", () => ({ ...jest.requireActual<object>("@/src/redesign/fonts"), useRedesignAssets: () => true }));
@@ -46,7 +57,11 @@ beforeEach(() => { Platform.OS = "web"; });
 afterEach(async () => {
   Platform.OS = realOS;
   mockRole = "dealer";
+  mockLoading = false;
   mockWidth = 1280;
+  mockCanGive = false;
+  mockPath = "/";
+  mockView = undefined;
   await act(async () => {
     let list: { id: number }[] = [];
     subscribeToasts((l: { id: number }[]) => { list = l; })();
@@ -55,6 +70,42 @@ afterEach(async () => {
 });
 
 describe("app layout", () => {
+  test("Home groups the agent shortcut with My Valuations and keeps direct links on other pages", async () => {
+    const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
+    const page = await render(<DealerSidebar />);
+    expect(screen.queryByText("My Covers")).toBeNull();
+    expect(screen.getByTestId("dad-joke")).toBeTruthy();
+    expect(screen.getByText("Test User")).toBeTruthy();
+    mockCanGive = true;
+    await page.rerender(<DealerSidebar />);
+    expect(screen.getByText("My Covers")).toBeTruthy();
+    expect(screen.queryByText("Give cover")).toBeNull();
+    mockView = "covers";
+    await page.rerender(<DealerSidebar />);
+    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBe("page");
+    expect(screen.getByTestId("web-nav-home").props["aria-current"]).toBeUndefined();
+    mockPath = "/submissions";
+    await page.rerender(<DealerSidebar />);
+    expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBeUndefined();
+    expect(screen.getByTestId("web-nav-my-covers").props.href).toEqual({ pathname: "/", params: { view: "covers" } });
+    expect(screen.getByText("Give cover")).toBeTruthy();
+    expect(screen.getByText("Get cover")).toBeTruthy();
+    mockCanGive = false;
+    await page.rerender(<DealerSidebar />);
+    expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+  });
+
+  test("mounts the tab navigator only after the signed-in shell is known", async () => {
+    const Layout = require("@/app/(app)/_layout").default;
+    mockLoading = true;
+    const { rerender } = await render(<Layout />);
+    expect(screen.queryByText("screen")).toBeNull();
+    mockLoading = false;
+    await rerender(<Layout />);
+    expect(screen.getByText("screen")).toBeTruthy();
+    expect(screen.getByTestId("dealer-sidebar")).toBeTruthy();
+  });
+
   test("dealer, flag off: Skip to content first, the content area is main and takes focus without being a Tab stop", async () => {
     const Layout = require("@/app/(app)/_layout").default;
     await render(<><ToastHost /><Layout /></>);
@@ -64,7 +115,7 @@ describe("app layout", () => {
     expect(main.props.nativeID).toBe("main");
     expect(main.props.role).toBe("main");
     expect(main.props.tabIndex).toBe(-1);
-    expect(screen.getByTestId("web-top-nav")).toBeTruthy(); // the Car Feed top bar
+    expect(screen.getByTestId("dealer-sidebar")).toBeTruthy(); // the dealer sidebar
     await act(async () => { toast.success("Cover placed"); });
     expect(screen.getByTestId("toast-pills")).toBeTruthy(); // the redesign's look
   });
@@ -76,7 +127,7 @@ describe("app layout", () => {
     await render(<><ToastHost /><Layout /></>);
     expect(screen.queryByTestId("skip-to-content")).toBeNull();
     expect(screen.queryByTestId("main-content")).toBeNull();
-    expect(screen.queryByTestId("web-top-nav")).toBeNull();
+    expect(screen.queryByTestId("dealer-sidebar")).toBeNull();
     await act(async () => { toast.success("Saved"); });
     expect(screen.queryByTestId("toast-pills")).toBeNull();
     expect(screen.getByText("Saved")).toBeTruthy();

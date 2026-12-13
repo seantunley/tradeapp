@@ -1,7 +1,7 @@
 /** History's Covers given tab (#481 with #464): main's paged list in both layouts, the timeframe across pages, opening a
  *  car, and no Export CSV of the dealer's own cars on that tab. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
@@ -28,7 +28,7 @@ jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src
 const { HistoryRedesign } = require("@/src/redesign/history/HistoryRedesign");
 
 const DAY = 86_400_000;
-const cover = (id: string, daysAgo: number, status = "active") => ({ id, reference: `TA-${id}`, make_name: "VW", model_name: "Polo",
+const cover = (id: string, daysAgo: number, status = "active") => ({ id, reference: `TA-${id}`, year_of_production: 2020, make_name: "VW", model_name: "Polo",
   my_cover: { id: `cv-${id}`, price_zar: 100000, status, created_at: new Date(Date.now() - daysAgo * DAY).toISOString() } });
 
 beforeEach(() => {
@@ -52,12 +52,30 @@ async function openGiven() {
   expect(screen.queryByTestId("history-export")).toBeNull(); // the CSV is of the dealer's own cars: not on this tab
 }
 
+it("labels the historical highest cover separately from the reference source and sale price on a phone", async () => {
+  mockAgent = false;
+  mockDesk = false;
+  mockApiFetch.mockResolvedValue({ submissions: [{
+    id: "sold", created_at: new Date().toISOString(), status: "priced", highest_cover_zar: 220000,
+    deal: { done: true, sale_price_zar: 215000 }, tu_values_trade: 200000,
+  }] });
+  await render(<HistoryRedesign />);
+  const sold = within(await screen.findByTestId("history-row-sold"));
+  expect(sold.getByText(/TransUnion/)).toBeTruthy();
+  expect(sold.getByText("Highest cover")).toBeTruthy();
+  expect(sold.getByLabelText("Highest cover R 220 000")).toBeTruthy();
+  expect(sold.queryByText("Sold for")).toBeNull();
+});
+
 describe("History: Covers given", () => {
   it("phone: this month's covers, then all time across pages, each car opens", async () => {
     mockDesk = false;
     await openGiven();
     expect(mockApiFetch).toHaveBeenCalledWith("/api/cover/mine?all=1&page=0&limit=50");
-    expect(screen.getByTestId("given-a")).toBeTruthy();
+    const given = within(screen.getByTestId("given-a"));
+    expect(given.getByText("2020 VW")).toBeTruthy();
+    expect(given.getByText("Polo")).toBeTruthy();
+    expect(given.getByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByTestId("given-b")).toBeNull(); // placed 400 days ago: not this month
     await fireEvent.press(screen.getByTestId("history-tf-all"));
     expect(screen.getByTestId("given-b")).toBeTruthy();

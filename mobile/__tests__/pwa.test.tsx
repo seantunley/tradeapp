@@ -76,6 +76,37 @@ describe("installable", () => {
     expect(html).not.toMatch(/<script/);  // the CSP allows no inline script: the worker registers from the bundle
   });
 
+  test("the loading screen (#747) turns the logo in 3D and rotates one-liners, in pure CSS, quiet for screen readers and reduced motion", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    const boot = html.slice(html.indexOf('<div class="boot"'), html.indexOf("</body>"));
+    expect(html).toMatch(/perspective: \d+px/);
+    expect(html).toMatch(/@keyframes boot-turn/);
+    expect(html).toMatch(/@keyframes boot-line/);
+    expect(boot).toContain('<span class="sr">Loading TradeAPP</span>');
+    expect(boot).toContain('<div class="lines" aria-hidden="true">');
+    expect(boot).toContain('<div class="stage" aria-hidden="true">');
+    expect(boot).toContain('src="/icons/icon-192.png" width="104" height="104" alt=""');
+    const lines = boot.match(/<div class="lines" aria-hidden="true">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    expect([...lines.matchAll(/<span>(.*?)<\/span>/g)].map((m) => m[1])).toEqual([
+      "Loading TradeAPP…", "Kicking the tyres…", "Haggling with the numbers…",
+      "Polishing the bonnet…", "Checking the spare wheel…", "Warming up the showroom…",
+    ]);
+    expect(boot).not.toMatch(/\sstyle=/); // no inline style attributes required
+    expect(html).toMatch(/\.boot \.lines \{ display: grid; width: 100%; max-width: 300px;/);
+    expect(html).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; animation-delay: -\.33s; \}/);
+    expect(html).toContain("--accent: #22C78A");
+    expect(html).toContain("--accent: #087A53");
+    expect(html).toContain("background: var(--accent)");
+    const reduced = html.slice(html.indexOf("prefers-reduced-motion: reduce) {"));
+    expect(reduced).toMatch(/\.boot \.tile, \.boot \.tile::after, \.boot \.floor \{ animation: none; \}/);
+    expect(reduced).toMatch(/\.boot \.bar::after \{ animation: none; transform: translateX\(75%\); \}/);
+    expect(reduced).toMatch(/\.boot \.lines span \{ animation: none; \}/);
+    expect(reduced).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; \}/);
+    expect(boot).not.toMatch(/\b(AI|OpenAI|Claude|Kredo|OutVIN|CarTrust|TransUnion)\b/);               // nothing a dealer shouldn't see
+    expect(html).not.toMatch(/<script|@import|url\(http/);                                              // no extra requests, no scripts
+    expect(Buffer.byteLength(html)).toBeLessThan(10_000);                                               // it exists to cover the bundle's load: keep it tiny
+  });
+
   test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');
@@ -90,6 +121,22 @@ describe("installable", () => {
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
     expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/worker-src 'self'/);
+    // Safari applies the page's frame-ancestors to the Trust Report's in-memory PDF: 'none' leaves the preview blank (#879).
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/frame-ancestors 'self'/);
+    expect(headers("/(.*)")["Content-Security-Policy"]).toMatch(/object-src 'none'/);
+    expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
+  });
+
+  test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);
+    expect(noindex.headers["X-Robots-Tag"]).toMatch(/noindex/);
+    const re = new RegExp(`^${noindex.src}$`);
+    for (const page of ["/", "/login", "/vehicle/abc", "/cover", "/operations", "/kredo-api/docs"]) expect(re.test(page)).toBe(true);
+    for (const page of ["/why", "/privacy", "/support"]) expect(re.test(page)).toBe(false);
+    const robots = fs.readFileSync(path.join(__dirname, "..", "public", "robots.txt"), "utf8");
+    for (const bot of ["GPTBot", "ClaudeBot", "CCBot", "Google-Extended", "PerplexityBot", "Bytespider"]) expect(robots).toContain(`User-agent: ${bot}`);
+    expect(robots).toMatch(/User-agent: \*\nAllow: \/why\nAllow: \/privacy\nAllow: \/support\nDisallow: \/\n/);
   });
 });
 

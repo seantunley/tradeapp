@@ -11,12 +11,12 @@ import {
   StyleSheet,
   ScrollView,
   Image,
-  ActivityIndicator,
   Platform,
   Modal,
   Pressable,
   useWindowDimensions,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +24,8 @@ import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch, listImageUri } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
@@ -239,7 +241,7 @@ export default function AdminAdvertisingScreen() {
         {/* Slot grid */}
         {loading ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <TradeAppLoading size="large" color={colors.primary} />
           </View>
         ) : (
           Platform.OS === "web" ? (
@@ -463,6 +465,7 @@ function SlotEditorModal({
     if (!dealershipId) { setError("Please select an advertiser (dealership)."); return; }
     if (!months || months < 1) { setError("Duration must be at least 1 month."); return; }
     setSaving(true);
+    const asked = authGeneration();
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, {
         method: "PUT",
@@ -472,8 +475,11 @@ function SlotEditorModal({
           duration_months: months,
         }),
       });
+      if (asked !== authGeneration()) return; // signed out meanwhile: nothing to reload or say
+      toast.success("Ad saved", `Slot ${slot.slot_number} is updated.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not save the ad.");
     } finally {
       setSaving(false);
@@ -483,10 +489,14 @@ function SlotEditorModal({
   const clear = useCallback(async () => {
     if (!slot.has_image) { onClose(); return; }
     setError(null); setDeleting(true);
+    const asked = authGeneration();
     try {
       await apiFetch(`/api/admin/ads/${slot.slot_number}`, { method: "DELETE" });
+      if (asked !== authGeneration()) return;
+      toast.success("Ad cleared", `Slot ${slot.slot_number} is empty.`);
       onSaved();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       setError(e?.message || "Could not clear the ad.");
     } finally {
       setDeleting(false);
@@ -543,7 +553,7 @@ function SlotEditorModal({
               </View>
               <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={pickingImage}>
                 {pickingImage ? (
-                  <ActivityIndicator size="small" color={colors.text} />
+                  <TradeAppLoading size="small" color={colors.text} />
                 ) : (
                   <>
                     <Ionicons name="image-outline" size={16} color={colors.text} />
@@ -667,7 +677,7 @@ function SlotEditorModal({
                 disabled={deleting || saving}
               >
                 {deleting ? (
-                  <ActivityIndicator size="small" color={colors.danger} />
+                  <TradeAppLoading size="small" color={colors.danger} />
                 ) : (
                   <>
                     <Ionicons name="trash-outline" size={14} color={colors.danger} />
@@ -685,7 +695,7 @@ function SlotEditorModal({
               disabled={saving || !imageDataUrl || !dealershipId}
             >
               {saving ? (
-                <ActivityIndicator size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
+                <TradeAppLoading size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
               ) : (
                 <>
                   <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? colors.onPrimary : "#000"} />

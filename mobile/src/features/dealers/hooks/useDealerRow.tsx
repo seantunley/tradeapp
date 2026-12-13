@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Switch, Image } from "react-native";
+import { View, Text, Switch, Image } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { type Dealer } from "@/src/features/dealers/model";
 import type { useDealersData } from "@/src/features/dealers/hooks/useDealersData";
@@ -129,7 +130,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
               disabled={busyId === item.id}
             >
               {busyId === item.id ? (
-                <ActivityIndicator size="small" color={colors.neon} />
+                <TradeAppLoading size="small" color={colors.neon} />
               ) : (
                 <>
                   <Ionicons name="refresh" size={16} color={colors.neon} />
@@ -142,7 +143,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
               <View style={styles.activeCol}>
                 <Text style={styles.activeLabel}>{isActive ? "ACTIVE" : "SUSPENDED"}</Text>
                 {savingActiveId === item.id ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <TradeAppLoading size="small" color={colors.primary} />
                 ) : (
                   <Switch
                     testID={`dealer-active-toggle-${item.id}`}
@@ -156,7 +157,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
               <View style={styles.activeCol}>
                 <Text style={styles.activeLabel}>Manager</Text>
                 {savingPricingAgentId === item.id ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <TradeAppLoading size="small" color={colors.primary} />
                 ) : (
                   <Switch
                     testID={`dealer-manager-toggle-${item.id}`}
@@ -170,7 +171,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
               <View style={styles.activeCol}>
                 <Text style={styles.activeLabel}>Cover agent</Text>
                 {savingPricingAgentId === item.id ? (
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <TradeAppLoading size="small" color={colors.primary} />
                 ) : (
                   <Switch
                     testID={`dealer-cover-agent-toggle-${item.id}`}
@@ -209,7 +210,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
                 disabled={resettingId === item.id}
               >
                 {resettingId === item.id ? (
-                  <ActivityIndicator size="small" color={colors.text} />
+                  <TradeAppLoading size="small" color={colors.text} />
                 ) : (
                   <>
                     <Ionicons name="key-outline" size={16} color={colors.text} />
@@ -232,7 +233,7 @@ export function useDealerRow(prev: ReturnType<typeof useDealersData> & ReturnTyp
                 disabled={busyId === item.id}
               >
                 {busyId === item.id ? (
-                  <ActivityIndicator size="small" color={colors.danger} />
+                  <TradeAppLoading size="small" color={colors.danger} />
                 ) : (
                   <Ionicons
                     name={item.submission_count > 0 ? "archive-outline" : "trash-outline"}

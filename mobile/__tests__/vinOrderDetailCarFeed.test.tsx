@@ -49,7 +49,7 @@ jest.mock("@/src/redesign/Page", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   const React = jest.requireActual<typeof import("react")>("react");
   const pass = ({ children }: { children?: React.ReactNode }) => React.createElement(View, null, children);
-  return { Page: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null };
+  return { Page: pass, PageControls: pass, Columns: pass, Main: pass, Rail: pass, PageHead: () => null };
 });
 
 const Route = require("../app/(app)/vin-reports/new").default;

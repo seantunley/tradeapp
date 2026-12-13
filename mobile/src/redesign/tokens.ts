@@ -4,8 +4,9 @@
  * so the redesign is dark whatever the app's theme setting says.
  */
 import { Platform, useWindowDimensions } from "react-native";
+import { TRADEAPP_GREEN } from "@/src/theme/brand";
 
-/** The palette (`:root`). White is the only control colour; amber, green and red are status only. */
+/** Dealer portal palette, including accents for dialog actions. */
 export const C = {
   void: "#0A0A0A",
   ink: "#121316",
@@ -19,8 +20,11 @@ export const C = {
   amber: "#FFB86B",
   green: "#7FD8A4",
   red: "#FF6B6B",
-  /** Brand lime: inside the logo only. */
-  lime: "#B6FF00",
+  sky: "#90CAFF",
+  reportGold: "#E9C17B",
+  whatsapp: "#25D366",
+  brandGreen: TRADEAPP_GREEN,
+  brandGreenMuted: "#4AAB8A",
   /** Desktop table heads and the darker strip under a block (desktop.css #0F1013). */
   head: "#0F1013",
   /** Tinted callouts: 12% amber (default), 12% green (ok). */
@@ -31,6 +35,66 @@ export const C = {
   veil: "rgba(10,10,10,0.6)",
   wash: "rgba(255,255,255,0.08)",
   washGlyph: "rgba(255,255,255,0.14)",
+} as const;
+
+/** Shared surfaces and status colours for dealer vehicle tables and phone cards. */
+export const vehicleColors = {
+  border: "#464d50",
+  divider: "#3b4143",
+  rowLine: "#42484b",
+  base: "#141718",
+  surface: "#191c1d",
+  header: "#292d2f",
+  headGradient: "linear-gradient(155deg,#33373a,#222527)",
+  rowGradient: "linear-gradient(150deg,#1d2021,#141718 75%,#191c1d)",
+  cardGradient: "linear-gradient(135deg,#1f2223,#141718)",
+  cardBorder: "#40474a",
+  button: "#303437",
+  buttonBorder: "#606669",
+  buttonGradient: "linear-gradient(170deg,#454a4d,#24282a 85%)",
+  buttonShadow: "0 4px 8px #0006",
+  badge: { green: "#88efbd", dim: "#374b4c", line: "#393d40", white: C.fog, amber: "#513b23" },
+  badgeAmberText: "#ffd084",
+  feed: C.amber,
+  feedUrgent: "#ffb52f",
+} as const;
+
+/** Gunmetal surfaces and metallic artwork shared by the dealer dashboard. */
+export const HOME = {
+  surfaces: {
+    normal: ["#202327", "#181a1e", "#121416"],
+    dark: ["#36393e", "#25282c", "#202225"],
+    mint: ["#96f4c5", "#5bde9c"],
+  },
+  canvas: "#0b0c0e", panel: "#181a1e", edge: "#3a3e42", light: "#505459", base: "#292c30",
+  button: "#4a4d53", buttonLight: "#73777c", buttonBase: "#303339", highlight: "#ceffe3",
+  hover: "#688378", hoverLight: "#81a092", muted: "#cdd1d4", hint: "#a7acb1",
+  track: "#3c4147", divider: "#383c42", swatch: "#ffffff77",
+  panelShadow: "0 3px 7px #0005", dialShadow: "0 4px 12px #000b",
+  barBlue: "#74a2dc",
+  tiles: {
+    get: { face: ["#234d40", "#17352d", "#11221e"], secondary: ["#202e2a", "#151c1b", "#131717"],
+      arrow: ["#94ffce", "#45ce95"], inset: "#203e35", light: "#79ecbc" },
+    give: { face: ["#2b4662", "#1e3044", "#131e29"], secondary: ["#242d39", "#191f28", "#14181e"],
+      arrow: ["#aedfff", "#62b5ff"], inset: "#223344", light: "#91ceff" },
+  },
+  artShadow: (depth: string) => `drop-shadow(0 2px 0 ${depth}) drop-shadow(0 4px 5px #0009)`,
+  actions: {
+    get: {
+      surface: ["#253b34", "#1b2624", "#131718"], edge: "#45665b", rim: "#6a9f88",
+      icon: ["#daffeb", "#94ffcc", "#5de7a6", "#8afbc4"], depth: "#295940",
+    },
+    give: {
+      surface: ["#253547", "#1c242e", "#14171c"], edge: "#465f78", rim: "#7095b6",
+      icon: ["#e1f3ff", "#a6d9ff", "#74baff", "#a3d8ff"], depth: "#294967",
+    },
+    tu: {
+      surface: ["#3a3328", "#27241f", "#191715"], edge: "#6d5d45", rim: "#a99269",
+      icon: ["#fff3d9", "#ffe0a2", "#f5bf6b", "#ffdb99"], depth: "#624926",
+    },
+  },
+  rim: ["#505459", "#a5a8ad", "#33383c", "#777c80", "#292e32", "#a7aaae", "#45494d"],
+  face: "#141619", bezel: "#0b0e10", groove: "#25292d", outline: "#393c40",
 } as const;
 
 /**
