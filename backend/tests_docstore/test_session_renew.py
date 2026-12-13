@@ -107,6 +107,19 @@ def test_a_renewal_continues_the_family_with_a_fresh_idle_window(monkeypatch):
     assert "no-store" in cc_renew and "no-store" in cc_info                        # never kept by a browser or proxy
 
 
+def test_signing_in_and_opening_the_app_both_say_how_long_the_person_may_sit_idle(monkeypatch):
+    """So an open screen has a deadline from its first moment, whether or not GET /auth/session answers (review of #717)."""
+    async def scenario(api, tokens, db):
+        signed_in = (await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"})).json()
+        dealer = (await api.get("/api/auth/me?startup=1", headers=auth(signed_in["token"]))).json()
+        admin = (await api.get("/api/auth/me?startup=1", headers=auth(tokens["admin"]))).json()
+        return signed_in["user"]["session_window"], dealer["user"]["session_window"], admin["user"]["session_window"]
+
+    signed_in, dealer, admin = run(monkeypatch, scenario)
+    assert signed_in == dealer == {"idle_seconds": 3600, "warn_seconds": 300}
+    assert admin == {"idle_seconds": 1800, "warn_seconds": 300}
+
+
 def test_a_sign_out_revokes_the_family_for_renewing_AND_for_every_other_call(monkeypatch):
     async def scenario(api, tokens, db):
         Clock(monkeypatch)

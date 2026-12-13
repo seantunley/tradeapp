@@ -29,7 +29,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | Runtime | mobile/package.json, app.json | Expo SDK ~57.0.34, React 19.2.3, RN 0.86.3, Metro single web output |
 | Router | mobile/app/_layout.tsx | Auth, theme, providers, splash, worker registration and root routing |
 | Auth/session | src/context/AuthContext.tsx, authGeneration.ts, api.ts | Session transport, login/MFA, acting dealership and generation |
-| Staying signed in | src/features/session | `SessionKeeper` renews the session while someone works, asks "Still there?" before the idle limit and signs out at the limit, online or not. Browser tabs share one clock; a tab told something by another only listens. An unfinished valuation stays in that tab's memory for the same person (`unfinished.ts`), never on the device |
+| Staying signed in | src/features/session | `SessionKeeper` renews the session while someone works, asks "Still there?" before the idle limit and signs out at the limit, online or not. The limit comes with the sign-in, so it holds even if the session's end can't be read; that read is retried after 30 s, doubling to 5 minutes. Browser tabs share one clock; a tab told something by another only listens. An unfinished valuation stays in that tab's memory for the same person (`unfinished.ts`), never on the device |
 | Features | src/features/admin-*, auth, groups, home, operations, scan, submit, submissions, vehicle | Domain screens and hooks |
 | Dealer redesign | src/redesign | Desktop/mobile view components, design system, scoped data hooks |
 | Shared feedback | src/components/feedback | Toasts, dialogs, error boundary |
@@ -291,4 +291,4 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
 | 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
 | 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
-| 2026-12-13 | 3.17 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
+| 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |

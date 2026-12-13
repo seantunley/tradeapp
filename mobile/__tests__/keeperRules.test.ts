@@ -3,7 +3,7 @@
 import { describe, expect, it } from "@jest/globals";
 
 import {
-  clockFrom, formatLeft, idleEnd, merge, nextStep, RENEW_EVERY_MS, SHARED_FRESH_MS, URGENT_MS, type SessionClock, type Shared,
+  clockFrom, formatLeft, idleEnd, merge, nextStep, readAgainAfter, RENEW_EVERY_MS, SHARED_FRESH_MS, URGENT_MS, type SessionClock, type Shared,
 } from "@/src/features/session/keeperRules";
 
 const MIN = 60_000;
@@ -91,6 +91,10 @@ describe("the clock from the server", () => {
   });
 });
 
+it("the session's end is asked for again after 30 seconds, doubling to 5 minutes", () => {
+  expect([1, 2, 3, 4, 5, 6, 50].map(readAgainAfter)).toEqual([30_000, MIN, 2 * MIN, 4 * MIN, 5 * MIN, 5 * MIN, 5 * MIN]);
+});
+
 const mergeAt = (own: Parameters<typeof merge>[0], sh: Shared | null) => merge(own, sh, 1000);
 
 describe("tabs of one browser share one clock", () => {
@@ -124,6 +128,7 @@ describe("tabs of one browser share one clock", () => {
     expect(m.clock?.expiresAt).toBe(10 * MIN);                      // not taken
     expect(m.lastRenew).toBe(1000);
     expect(m.relearn).toBe(true);                                   // the shared token is that other sign-in's
+    expect(m.lastActivity).toBe(6000);                              // but it is the same person, working
     expect(mergeAt(own, shared({ family: null })).relearn).toBe(false); // a record with no sign-in named: nothing to learn from
     expect(mergeAt({ ...own, family: null }, shared()).relearn).toBe(false); // this tab doesn't know its own yet: no merge
     expect(mergeAt({ ...own, family: null }, shared()).clock?.expiresAt).toBe(10 * MIN);

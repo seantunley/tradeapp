@@ -9,7 +9,11 @@
  *   out, with a plain reason on the sign-in screen.
  * Looked at every few seconds and again when the tab or app comes back, since a sleeping tab's timers stop.
  *
- * Hardening (the review of PR #717): the session's end is read again until it is known; a renewal or read that was asked
+ * The screen has a deadline from its first moment: the idle window that came with the sign-in, counted from the last work.
+ * The server's own end (GET /api/auth/session) refines it. If that can't be read, or is being read again after a change of
+ * sign-in, the deadline already set stands: the person is still warned and signed out on time (review of PR #717).
+ *
+ * Hardening (the review of PR #717): a renewal or read that was asked
  * for one sign-in is dropped if the person has signed out, in again or switched since (auth generation); and a
  * browser's tabs share one clock (sharedClock.ts), so a quiet tab never warns or ends a session another tab is working in.
  */
@@ -23,7 +27,7 @@ import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { lastActivityAt, markActivity } from "./activity";
-import { clockFrom, formatLeft, idleEnd, IDLE_NOTICE, merge, nextStep, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
+import { clockFrom, formatLeft, idleEnd, IDLE_NOTICE, merge, nextStep, readAgainAfter, SHORTEST_WINDOW, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
 import { readShared, SHARED_KEY, writeShared } from "./sharedClock";
 
 const LOOK_EVERY_MS = 10_000;
@@ -33,23 +37,26 @@ const WEB_ACTIVITY = ["pointerdown", "keydown", "wheel", "touchstart", "scroll"]
 
 export function SessionKeeper({ children }: { children: React.ReactNode }) {
   const { user, expireSession, logout } = useAuth();
-  const clock = useRef<SessionClock | null>(null);
+  const clock = useRef<SessionClock | null>(null); // set from the moment someone is signed in: never empty while a screen is open
+  const known = useRef(false); // the clock is the server's answer for this sign-in, not only the window it came with
+  const reads = useRef({ tries: 0, next: 0 }); // asking for that answer: how often since the last one, and when next
   const lastRenew = useRef(0);
   const lastTry = useRef(0);
   const ended = useRef(false); // this keeper signed the person out: nothing more to ask until the next sign-in
   const family = useRef<string | null>(null); // the server's id for this sign-in: what the tabs' shared clock is keyed on
   // The generation each call was made under, so a new sign-in is never held off by an old call still on its way.
   const renewing = useRef<number | null>(null);
-  const learning = useRef<number | null>(null);
   // The question on screen: when the session ends, and whose it is (a warning left from a person who signed out is never shown to the next).
   const [warn, setWarn] = useState<{ until: number; uid: string } | null>(null);
   const [now, setNow] = useState(0);
   const uid = user?.id ?? "";
   const signedIn = !!user;
+  const { idle_seconds: idleS, warn_seconds: warnS } = user?.session_window ?? SHORTEST_WINDOW;
   const warnUntil = warn && warn.uid === uid && signedIn ? warn.until : null;
 
-  /** Takes the server's answer, unless the person has signed out, in again or switched since it was asked for. */
-  const adopt = useCallback((info: SessionInfo, gen: number, renewedAt?: number): boolean => {
+  /** Takes the server's answer, unless the person has signed out, in again or switched since it was asked for. Its end is
+   *  counted from when it was `asked` for, so an answer that took long to arrive never adds that time. */
+  const adopt = useCallback((info: SessionInfo, gen: number, asked: number, renewed = false): boolean => {
     if (gen !== authGeneration()) return false;
     if (info.user_id && uid && info.user_id !== uid) {
       // The sign-in the browser's tabs share now belongs to someone else (they signed in in another tab): this tab's
@@ -58,27 +65,37 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       return false;
     }
     const changed = !!info.family && !!family.current && info.family !== family.current;
-    clock.current = clockFrom(info, Date.now());
+    clock.current = clockFrom(info, asked);
+    known.current = true;
+    reads.current = { tries: 0, next: 0 };
     family.current = info.family ?? null;
     setSessionFamily(family.current);  // the server's id for this sign-in: named on every change this screen sends
-    if (renewedAt != null) lastRenew.current = renewedAt;
+    if (renewed) lastRenew.current = asked;
+    // The tabs' shared record names another sign-in than the one the server has just confirmed: put it right, or every look
+    // would ask again.
+    const told = readShared();
+    if (uid && told && told.uid === uid && told.family !== family.current) {
+      writeShared({ uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: Math.max(told.lastActivity, lastActivityAt()) });
+    }
     // The same person signed in again in another window and this tab now holds that sign-in: whatever was open under the
     // old one (a confirmation, a form's pending save) is stale.
     if (changed) bumpAuthGeneration();
     return true;
   }, [uid]);
 
+  /** Asks the server when the session ends. The next try is set before asking, so one that fails and one that is never
+   *  answered are the same: asked again later, less and less often. The screen's deadline doesn't wait for it. */
   const learn = useCallback(async () => {
     const gen = authGeneration();
-    if (learning.current === gen) return;
-    learning.current = gen;
+    const asked = Date.now();
+    if (asked < reads.current.next) return;
+    const tries = reads.current.tries + 1;
+    reads.current = { tries, next: asked + readAgainAfter(tries) };
     try {
       const info = await apiFetch("/api/auth/session", { generation: gen });
-      adopt(info, gen);
+      if (!known.current) adopt(info, gen, asked); // a late answer never replaces a newer one
     } catch {
-      /* not known yet: looked for again at the next look (a 401 has already ended the session through apiFetch) */
-    } finally {
-      if (learning.current === gen) learning.current = null;
+      /* not known yet (a 401 has already ended the session through apiFetch) */
     }
   }, [adopt]);
 
@@ -91,7 +108,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     const once = async () => {
       const before = await storedToken();  // the token this renewal is made from: left alone if another tab replaced it since
       const data = await apiFetch("/api/auth/renew", { method: "POST", generation: gen });
-      if ((await renewSession(data?.token, gen, before)) && adopt(data, gen, sent)) setWarn(null); // renewed: the question closes
+      if ((await renewSession(data?.token, gen, before)) && adopt(data, gen, sent, true)) setWarn(null); // renewed: the question closes
     };
     try {
       // One renewal at a time across the browser's tabs: a tab that finds another one already renewing leaves it to that one
@@ -110,27 +127,27 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
    *  again, and the two would answer each other (review of PR #717). */
   const look = useCallback((publish = true) => {
     if (ended.current) return;
+    if (!clock.current || !uid) return; // nobody is signed in
     // the other tabs of this browser: whoever renewed or worked last speaks for all of them
-    if (clock.current && uid) {
-      const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, readShared(), Date.now());
-      if (m.otherPerson) {
-        // someone else signed in in another tab and the browser's token is theirs now: this screen is the old person's and
-        // must not write its clock back or send anything under the new token. Start again as whoever is signed in.
-        if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
-        return;
-      }
-      if (m.relearn) { clock.current = null; void learn(); return; } // another sign-in of this person now holds the shared token
-      clock.current = m.clock;
-      lastRenew.current = m.lastRenew;
-      markActivity(m.lastActivity);
+    const told = readShared();
+    const m = merge({ uid, family: family.current, clock: clock.current, lastRenew: lastRenew.current, lastActivity: lastActivityAt() }, told, Date.now());
+    if (m.otherPerson) {
+      // someone else signed in in another tab and the browser's token is theirs now: this screen is the old person's and
+      // must not write its clock back or send anything under the new token. Start again as whoever is signed in.
+      if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
+      return;
     }
-    const c = clock.current;
-    if (!c) { void learn(); return; }
+    const c = m.clock ?? clock.current;
+    clock.current = c;
+    lastRenew.current = m.lastRenew;
+    markActivity(m.lastActivity);
+    if (m.relearn) known.current = false; // another sign-in of this person now holds the shared token
+    if (!known.current) void learn();     // asked for beside the deadline below, never instead of it
     const t = Date.now();
     const step = nextStep(c, t, lastActivityAt(), lastRenew.current, requestsInFlight() > 0);
     if (step === "renew") {
       setWarn(null);
-      if (t - lastTry.current >= RETRY_AFTER_MS) void renew();
+      if (!m.relearn && t - lastTry.current >= RETRY_AFTER_MS) void renew(); // (never with another sign-in's token)
     } else if (step === "end") {
       setWarn(null);
       ended.current = true;
@@ -138,7 +155,12 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       expireSession(IDLE_NOTICE); // (endSession clears the tabs' shared clock)
     } else if (step === "warn") setWarn({ until: idleEnd(c, lastActivityAt(), lastRenew.current), uid });
     else setWarn(null);
-    if (publish && clock.current && uid) writeShared({ uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current, lastActivity: lastActivityAt() });
+    if (publish && clock.current) {
+      const own = { uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current };
+      // Not yet confirmed by the server: pass on only the person's work, and leave a better informed tab's record as it is.
+      const said = known.current ? own : told?.uid === uid ? told : { ...own, family: null };
+      writeShared({ uid, family: said.family, expiresAt: said.expiresAt, lastRenew: said.lastRenew, lastActivity: lastActivityAt() });
+    }
     setNow(t);
   }, [renew, learn, expireSession, uid]);
 
@@ -150,23 +172,28 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     else markActivity();
   }, [look]);
 
-  // when signed in (or as someone else): learn when the session ends; when signed out: forget it
+  // when signed in (or as someone else): a deadline at once, then the server's; when signed out: forget it
   useEffect(() => {
     clock.current = null;
     ended.current = false;
+    known.current = false;
+    family.current = null;
+    reads.current = { tries: 0, next: 0 };
     if (!uid || COOKIE_SESSION) return; // cookie sessions are not renewed yet (the server refuses): no keeper
     markActivity();
     lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
+    clock.current = { expiresAt: lastActivityAt() + idleS * 1000, idleMs: idleS * 1000, warnMs: warnS * 1000 };
     void learn();
-    // and again whenever the credentials change under it (a new sign-in, another dealership)
-    return subscribeAuthGeneration(() => {
+    // Whenever the credentials change under it (a new sign-in, another dealership) the server is asked again at once. The
+    // deadline, and a question already on screen, stay as they are until it answers.
+    const stop = subscribeAuthGeneration(() => {
       if (ended.current) return;
-      clock.current = null;
-      lastRenew.current = lastActivityAt();
-      setWarn(null);
+      known.current = false;
+      reads.current = { tries: 0, next: 0 };
       void learn();
     });
-  }, [uid, learn]);
+    return () => { stop(); setWarn(null); };
+  }, [uid, learn, idleS, warnS]);
 
   useEffect(() => {
     if (!signedIn || COOKIE_SESSION) return;

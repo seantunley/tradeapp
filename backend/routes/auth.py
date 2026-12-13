@@ -224,6 +224,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "is_manager": is_manager(user),
             "is_cover_agent": is_cover_agent(user),
             "is_pricing_agent": is_manager(user) or is_cover_agent(user),  # older app builds
+            "session_window": _idle_window(user),
         },
     }
 
@@ -575,15 +576,21 @@ async def _own_pictures(user: dict) -> dict:
     return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
 
+def _idle_window(user: dict) -> dict:
+    """How long this person may sit idle and how long before the end to ask. Sent with the user at sign-in and at launch,
+    so an open screen has a deadline from its first moment, even if GET /auth/session never answers (review of PR #717)."""
+    from core.config import SESSION_WARN_SECONDS
+    return {"idle_seconds": mfa.session_seconds(user), "warn_seconds": SESSION_WARN_SECONDS}
+
+
 def _session_view(user: dict, exp, *, family: Optional[str]) -> dict:
     """What the app needs to keep a session alive for someone who is working: when it ends, the server's clock (so a
     wrong clock on the device doesn't matter), how long it is idle-valid, and how long before the end to ask. A token
     from before renewals existed (`family` False) may carry days; its real deadline is the idle window from now."""
     import time
-    from core.config import SESSION_WARN_SECONDS
-    now, idle = time.time(), mfa.session_seconds(user)
-    return {"expires_at": exp if family else min(float(exp or 0), now + idle), "server_time": now, "idle_seconds": idle,
-            "warn_seconds": SESSION_WARN_SECONDS, "family": family, "user_id": user["id"]}
+    now, window = time.time(), _idle_window(user)
+    return {"expires_at": exp if family else min(float(exp or 0), now + window["idle_seconds"]), "server_time": now, **window,
+            "family": family, "user_id": user["id"]}
 
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}  # a session answer is never kept by a browser or a proxy
@@ -682,6 +689,7 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
+    current["session_window"] = _idle_window(current)
     # The photos the request's user is read without (core.auth.WITHOUT_PHOTOS, #548) were added above, from the photo
     # store or the record (_own_pictures, #585), for the profile.
     return {"user":{k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here

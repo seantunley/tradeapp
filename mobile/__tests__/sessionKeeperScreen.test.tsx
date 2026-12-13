@@ -260,6 +260,110 @@ describe("renewals that don't get through (the 12 Dec review of PR #717)", () =>
   });
 });
 
+describe("the session's end can't be read (the 13 Dec review of PR #717)", () => {
+  const reads = () => mockApi.mock.calls.filter(([p]) => p === "/api/auth/session").length;
+  const HOUR = { idle_seconds: 3600, warn_seconds: 300 };
+  /** Signed in with the window that came with the sign-in; `read` answers GET /api/auth/session. */
+  async function startWith(read: () => Promise<unknown>, window: object | null = HOUR) {
+    mockUser = { id: "u1", ...(window ? { session_window: window } : {}) };
+    mockApi.mockImplementation(async (path: string) => {
+      if (path === "/api/auth/session") return read();
+      if (path === "/api/auth/renew") return { token: "t-new", ...info(60, 60) };
+      return {};
+    });
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+  }
+  const fails = async () => { throw new Error("offline"); };
+  const never = () => new Promise(() => undefined);
+
+  it.each([["always fails", fails], ["is never answered", never]])("%s: an idle person is still warned and signed out on time, once", async (_name, read) => {
+    await startWith(read);
+    await pass(54);
+    expect(screen.queryByTestId("session-warning")).toBeNull();
+    await pass(2);                                                     // minute 56
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    expect(mockExpire).not.toHaveBeenCalled();
+    await pass(5);                                                     // minute 61
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+    expect(mockExpire).toHaveBeenCalledWith(IDLE_NOTICE);
+    const asked = reads();
+    expect(asked).toBeGreaterThan(5);                                  // asked again, but ever less often
+    expect(asked).toBeLessThanOrEqual(16);                             // not at each of the 366 looks
+    await pass(60);
+    expect(reads()).toBe(asked);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-in that didn't say its window gets the shortest one", async () => {
+    await startWith(fails, null);
+    await pass(26);
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    await pass(5);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("the credentials changing, again and again, never moves the deadline or takes the question away", async () => {
+    await startWith(fails);
+    for (let i = 0; i < 5; i++) {
+      await pass(10);
+      await act(async () => { bumpAuthGeneration(); await Promise.resolve(); });
+    }
+    await pass(6);                                                     // minute 56
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    await act(async () => { bumpAuthGeneration(); await Promise.resolve(); });
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    await pass(5);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("a known end stays in force while a new sign-in's end can't be read", async () => {
+    let online = true;
+    await startWith(async () => { if (!online) throw new Error("offline"); return info(40, 60); }); // 40 minutes left of the hour
+    online = false;
+    await pass(20);
+    await act(async () => { bumpAuthGeneration(); await Promise.resolve(); });
+    await pass(16);                                                    // minute 36 of those 40
+    expect(screen.getByTestId("session-warning")).toBeTruthy();
+    await pass(5);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("read at last before the end: the server's end is used, and it is not asked for again", async () => {
+    let online = false;
+    await startWith(async () => { if (!online) throw new Error("offline"); return info(15, 60); });
+    await pass(30);
+    online = true;
+    await pass(5);                                                     // the next try gets through: 15 minutes left from then
+    const asked = reads();
+    expect(mockExpire).not.toHaveBeenCalled();
+    await pass(16);                                                    // minute 51, before the hour the sign-in gave
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+    expect(reads()).toBe(asked);
+  });
+
+  it("an answer that took 20 minutes doesn't add those 20 minutes", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    let first = true;
+    await startWith(() => { if (!first) return never(); first = false; return new Promise((r) => { answer = r; }); });
+    const said = info(40, 60);                                         // as the server saw it at minute 0
+    await pass(20);
+    await act(async () => { answer(said); await Promise.resolve(); });
+    await pass(16);
+    expect(screen.getByTestId("session-warning")).toBeTruthy();       // minute 36 of 40
+    await pass(5);
+    expect(mockExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it("someone working is renewed all the same, never warned and never ended", async () => {
+    await startWith(fails);
+    await pass(90, { touch: true });
+    expect(renewals()).toBeGreaterThan(40);
+    expect(screen.queryByTestId("session-warning")).toBeNull();
+    expect(mockExpire).not.toHaveBeenCalled();
+  });
+});
+
 describe("the window comes from the server", () => {
   it("an admin's shorter window is used: warned at 25 minutes of a 30-minute window", async () => {
     await start(30);

@@ -25,6 +25,8 @@ export type User = {
   cover_photo?: string | null;
   dealership_id?: string | null;
   referral_code?: string | null;
+  /** How long this person may sit idle (seconds), so an open screen has a deadline from its first moment (#714). */
+  session_window?: { idle_seconds: number; warn_seconds: number };
   referred_by?: string | null;
   /** `province` is set by admin; the dealership's cars show it (#211). */
   dealership?: { id: string; name: string; address?: string; active?: boolean; province?: string | null } | null;

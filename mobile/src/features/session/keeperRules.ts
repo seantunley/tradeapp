@@ -26,6 +26,13 @@ export function clockFrom(info: SessionInfo, now: number): SessionClock {
   return { expiresAt: now + (info.expires_at - info.server_time) * 1000, idleMs: info.idle_seconds * 1000, warnMs: info.warn_seconds * 1000 };
 }
 
+/** The window used when a sign-in did not say its own (an older server): the shortest there is, an admin's. */
+export const SHORTEST_WINDOW = { idle_seconds: 1800, warn_seconds: 300 };
+
+/** The wait before the session's end is asked for again: 30 seconds, doubling to 5 minutes. Only the asking slows down;
+ *  the screen's own deadline is checked at every look, whether or not an answer ever comes. */
+export const readAgainAfter = (tries: number) => Math.min(30_000 * 2 ** (tries - 1), 5 * 60_000);
+
 /** While someone works, the session is renewed at most this often (the server refuses faster than 2 seconds). */
 export const RENEW_EVERY_MS = 60_000;
 /** With less than this left and work since the last renewal, renew at once, without waiting for the minute. */
@@ -73,13 +80,14 @@ export type TabView = { uid: string; family: string | null; clock: SessionClock 
 
 /** The tab's own view brought up to date with what another tab of the SAME sign-in renewed or did: the latest of each.
  *  `relearn`: another tab of the same person is on a different sign-in (they signed in again there): the token the tabs
- *  share is that one's, so this tab asks the server about it instead of trusting its own clock. Another person's record is
- *  never used. */
+ *  share is that one's, so this tab asks the server about it, and keeps its own deadline meanwhile. The last work counts
+ *  for every tab of the same person, whichever sign-in it was under. Another person's record is never used. */
 export function merge(own: TabView, shared: Shared | null, now: number): TabView & { relearn: boolean; otherPerson: boolean } {
   if (!shared || !own.uid) return { ...own, relearn: false, otherPerson: false };
   if (shared.uid !== own.uid) return { ...own, relearn: false, otherPerson: now - shared.at < SHARED_FRESH_MS }; // someone else is signed in, in a live tab
-  if (!own.family) return { ...own, relearn: false, otherPerson: false };
-  if (shared.family !== own.family) return { ...own, relearn: !!shared.family, otherPerson: false };
+  const lastActivity = Math.max(own.lastActivity, shared.lastActivity);
+  if (!own.family) return { ...own, lastActivity, relearn: false, otherPerson: false };
+  if (shared.family !== own.family) return { ...own, lastActivity, relearn: !!shared.family, otherPerson: false };
   const clock = own.clock && shared.expiresAt > own.clock.expiresAt ? { ...own.clock, expiresAt: shared.expiresAt } : own.clock;
-  return { ...own, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity: Math.max(own.lastActivity, shared.lastActivity), relearn: false, otherPerson: false };
+  return { ...own, clock, lastRenew: Math.max(own.lastRenew, shared.lastRenew), lastActivity, relearn: false, otherPerson: false };
 }
