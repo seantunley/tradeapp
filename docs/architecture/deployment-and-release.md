@@ -122,6 +122,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 Build the backend image from the repository root. Both `mobile/assets/images/body-panels.json` and `body-panels.webp` must reach `/app/mobile/assets/images/`. Release API support for `recon_zar` before enabling price entry. Confirm a priced panel appears once in the recon total on submission, editing and resubmission. Smoke-test a Trust Report with a marked panel to exercise asset loading.
 
+## Regional access and directory reads
+
+Run [the regional assignment tests](../../backend/tests_docstore/test_regional_managers.py) before enabling accounts. Retain the billing hold check, the startup photo option and the cover lookup index. Keep provisioning disabled until the standalone client is available. Revoke active grants before rolling back role support.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -135,3 +139,4 @@ Build the backend image from the repository root. Both `mobile/assets/images/bod
 | 2026-12-12 | 3.4 | Added the dashboard entry path and verification steps (#941). No live deployment inspected. |
 | 2026-12-12 | 3.5 | Added the lint rule for links to the mobile checks (#949); only that sentence was re-verified |
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
+| 2026-12-13 | 3.7 | Regional access and directory reads (#742). |

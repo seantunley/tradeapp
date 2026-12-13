@@ -39,6 +39,10 @@ The startup and writer inventory above is not the observed physical catalog. Com
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
+## Regional access and directory reads
+
+Existing users hold managed_group_ids, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -49,3 +53,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.2 | Added the query indexes (#933); only that row was re-verified |
 | 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Regional access and directory reads (#742). |
