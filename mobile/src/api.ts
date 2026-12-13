@@ -5,6 +5,7 @@ import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { markActivity } from "@/src/features/session/activity";
+import { SIGNED_OUT_ELSEWHERE } from "@/src/features/session/keeperRules";
 import { clearShared } from "@/src/features/session/sharedClock";
 import { apiTarget, clock, configureClientPerformance, PERF_ENABLED, recordPerf } from "@/src/utils/clientPerformance";
 
@@ -50,8 +51,12 @@ function sameSignIn(a: string, b: string): boolean {
   const f = familyIdentity(a);
   return !!f && f === familyIdentity(b);
 }
-function changedInAnotherTab(): never {
-  if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
+/** The browser's shared token is no longer this tab's. Gone: the person signed out in another tab, so this tab ends the way
+ *  a 401 does, with its reason and its unfinished valuation; a page reload would lose both. Replaced: start over as whoever
+ *  signed in there. */
+function changedInAnotherTab(stored: string): never {
+  if (!stored) onUnauthorized?.(SIGNED_OUT_ELSEWHERE);
+  else if (Platform.OS === "web" && typeof window !== "undefined") window.location.reload();
   throw new SessionChanged();
 }
 async function boundToken(): Promise<string> {
@@ -68,7 +73,7 @@ async function boundToken(): Promise<string> {
     }
     tabToken = stored;
   }
-  if (!sameSignIn(tabToken, stored)) changedInAnotherTab();
+  if (!sameSignIn(tabToken, stored)) changedInAnotherTab(stored);
   tabToken = stored; // quiet renewal of the SAME family may be shared across tabs
   return stored;
 }
@@ -479,10 +484,11 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   // A successful response can also be stale. Never deliver old-account data to a new screen.
   if (asked !== authGeneration()) throw new SessionChanged();
   const responseToken = (headers["Authorization"] || "").slice(7);
-  if (responseToken && !sameSignIn(responseToken, (await storage.secureGet<string>(TOKEN_KEY, "")) || "")) {
+  const stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+  if (responseToken && !sameSignIn(responseToken, stored)) {
     // An opaque test/legacy token may have been quietly renewed in this tab; the
     // generation still fences sign-in changes, while signed JWTs identify real families.
-    if (familyIdentity(responseToken) || tabToken !== (await storage.secureGet<string>(TOKEN_KEY, ""))) changedInAnotherTab();
+    if (familyIdentity(responseToken) || tabToken !== stored) changedInAnotherTab(stored);
   }
   // Record the exact dispatch credential, not the one a later UI callback happens to see.
   if (asked !== authGeneration()) throw new SessionChanged();

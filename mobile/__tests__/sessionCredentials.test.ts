@@ -253,6 +253,32 @@ describe("a different shared credential cannot take over an existing tab", () =>
     const call = (globalThis as any).fetch.mock.calls.find((c: any[]) => String(c[0]).endsWith("/api/auth/logout"));
     expect(call[1].headers.Authorization).toBe("Bearer tokA");
   });
+
+  test("signed out in another tab: this tab is told why and ends like a 401, it does not start the page again", async () => {
+    const ended: (string | undefined)[] = [];
+    api.setUnauthorizedHandler((reason?: string) => ended.push(reason));
+    await api.keepSession("tokA");
+    const late = api.apiFetch("/api/cars"); // on its way when the other tab signs out
+    await flush();
+    mockStore.delete("app.auth.token");
+    (globalThis as any).fetch.mockClear();
+    await expect(api.apiFetch("/api/cars/1")).rejects.toMatchObject({ name: "SessionChanged" });
+    expect((globalThis as any).fetch).not.toHaveBeenCalled();
+    expect(ended).toEqual(["You were signed out in another window. Please sign in again."]);
+    replies.shift()!(200, { cars: ["private"] });
+    await expect(late).rejects.toMatchObject({ name: "SessionChanged" }); // never shown on a signed-out screen
+    api.setUnauthorizedHandler(null);
+  });
+
+  test("another sign-in in another tab is not a sign-out: nobody is told they were signed out", async () => {
+    const ended = jest.fn();
+    api.setUnauthorizedHandler(ended);
+    await api.keepSession("tokA");
+    mockStore.set("app.auth.token", "tokB");
+    await expect(api.apiFetch("/api/cars")).rejects.toMatchObject({ name: "SessionChanged" });
+    expect(ended).not.toHaveBeenCalled();
+    api.setUnauthorizedHandler(null);
+  });
 });
 
 
