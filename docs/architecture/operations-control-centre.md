@@ -42,6 +42,7 @@ Operations is not separate deployed monitoring service by default. Local snapsho
 | Alert delivery | [ops_outbox.py](../../backend/core/ops_outbox.py): claims, ordering, retry, replay |
 | Deployment adapter | [operations_deployments.py](../../backend/core/operations_deployments.py) read-only inventory |
 | UI | [operations feature](../../mobile/src/features/operations/): snapshot, NOC, insights, incidents, security |
+| Menu timing | [navigationPerformance.ts](../../mobile/src/utils/navigationPerformance.ts): one attempt per menu press; a web click with a key held is not counted (#952) |
 
 ## 2. Shared database schema v5
 
@@ -203,3 +204,4 @@ Tests: schema version/grants, same DB alias and economy independence refusal, st
 | Earlier | stages 1–5 | Initial WIP reference retained in Git history |
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
