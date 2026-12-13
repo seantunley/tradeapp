@@ -7,6 +7,7 @@ export type Mode = "none" | "group" | "province" | "direct";
 export type Assignment = { mode: Mode; direct: string[]; provinces: string[] };
 export type Person = Assignment & {
   id: string; name: string; email: string; scope_version: number; office: boolean; base: string;
+  destinations?: Organisation[];
   dealership_id?: string; group_name?: string; reporting_group_id?: string; external_reader: boolean;
   manager: boolean; cover: boolean; status: "active" | "suspended" | "archived" | "invited";
 };

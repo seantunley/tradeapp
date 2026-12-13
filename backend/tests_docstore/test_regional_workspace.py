@@ -134,3 +134,29 @@ def test_organisation_navigation_and_branch_readers(monkeypatch):
         assert (await api.get("/api/admin/people?group_id=G&branch_id=DC", headers=admin)).status_code == 400
         assert (await api.get("/api/admin/people?independent_id=DC", headers=admin)).json()["total"] == 0
     run(monkeypatch, scenario)
+
+
+def test_network_user_search_includes_missing_and_deleted_homes(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.dealer_groups.insert_one({"id": "G", "name": "One", "dealership_ids": ["DA"]})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"deleted_at": "2026-01-01"}})
+        await db.users.insert_many([
+            {"role": "dealer", "id": "uc", "email": "missing@example.com"},
+            {"role": "regional_manager", "id": "ud", "email": "office@example.com", "reporting_group_id": "G"},
+        ])
+        headers = auth(tokens["admin"])
+        url = "/api/admin/people?role=network"
+        page = await api.get(url, headers=headers)
+        assert page.status_code == 200, page.text
+        found = {p["id"]: p for p in page.json()["people"]}
+        assert set(found) == {"ua", "ub", "uc", "ud"}
+        assert found["ub"]["base"] == "Deleted dealership" and found["ub"]["destinations"] == []
+        assert found["uc"]["base"] == "No dealership" and found["uc"]["destinations"] == []
+        for uid in ("ua", "ud"):
+            assert found[uid]["destinations"][0]["id"] == "G"
+        match = await api.get(url + "&q=missing%40example.com", headers=headers)
+        assert match.json()["total"] == 1
+        bad = await api.post("/api/admin/regional-managers/preview", headers=headers,
+                             json={"group_id": "G\x00", "mode": "group", "scope_version": 0})
+        assert bad.status_code == 422
+    run(monkeypatch, scenario)

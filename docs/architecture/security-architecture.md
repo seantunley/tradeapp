@@ -188,6 +188,12 @@ The covering dealer projection restricts secondary conditions to known names, `b
 
 The condition endpoint checks ownership before preparing images and again under the write guard. Only empty slots on marked parts accept new images. Existing photos survive cost changes or clearing a mark. Capture stamps and signed photo links remain on the owner endpoint. The deal log summarises inspection photo changes without printing IDs, images or links.
 
+## Dealer sign-in feedback (#398)
+
+The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the session notice from `useAuth` above the fields. A failed sign-in or missing credentials takes priority and replaces the notice with an alert. Neither message grants access.
+
+On web, `securityCheck.tsx` continues to gate password submission by button and Enter when a site key is configured. The slow-check indicator changes presentation only. A token is reset after each attempt. Password and passkey requests share the in-flight guard. The existing second step handles authenticator setup, codes and recovery.
+
 ## Regional access and directory reads
 
 [Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. Only a regional account or a dealer with a home in the selected group can receive access. Legacy assignments without a group grant nothing. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
@@ -211,5 +217,6 @@ The [account settings screen](../../mobile/src/features/admin-dealers/AdminDeale
 | 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
-| 2026-12-13 | 3.5 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
+| 2026-12-13 | 3.6 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.7 | Regional invitations and account settings (#748). |

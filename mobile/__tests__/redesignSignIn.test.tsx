@@ -11,7 +11,7 @@ import { Platform } from "react-native";
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSignIn: jest.fn<any>(), notice: null };
+const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSignIn: jest.fn<any>(), notice: null as string | null };
 
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
@@ -44,9 +44,32 @@ async function fill() {
 describe("redesigned sign-in", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAuth.notice = null;
     Platform.OS = "web";
     (globalThis as any).window = globalThis;
     (globalThis as any).PublicKeyCredential = function PublicKeyCredential() {};
+  });
+
+  test("a sign-out notice is separate from sign-in errors (#398)", async () => {
+    mockAuth.notice = "You were signed out in another window. Please sign in again.";
+    await render(<SignInRedesign />);
+    expect(screen.getByText(mockAuth.notice).props.role).toBe("status");
+    expect(screen.queryByTestId("login-error")).toBeNull();
+    await act(async () => enter());
+    expect(screen.queryByTestId("login-notice")).toBeNull();
+    expect(screen.getByTestId("login-error").props.role).toBe("alert");
+    expect(mockAuth.login).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["login-forgot-password-link", "/(auth)/forgot-password"],
+    ["login-request-account-link", "/(auth)/register"],
+    ["login-help-link", "/support"],
+    ["login-why-link", "/why"],
+  ])("%s keeps its destination", async (id, route) => {
+    await render(<SignInRedesign />);
+    await fireEvent.press(screen.getByTestId(id));
+    expect(mockRouter.push).toHaveBeenCalledWith(route);
   });
 
   test("a double press signs in once", async () => {

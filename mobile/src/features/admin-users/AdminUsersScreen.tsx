@@ -23,6 +23,39 @@ function Search({ value, set, hint }: { value: string; set: (v: string) => void;
     style={{ color: c.text, backgroundColor: c.bg, padding: 11, borderRadius: 8, borderWidth: 1, borderColor: c.border, fontSize: 13 }} />;
 }
 
+function FindUser({ close, open }: { close: () => void; open: (org: Organisation, email: string) => void }) {
+  const { c } = useAdminUi();
+  const [term, setTerm] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const q = useSearch(term);
+  const { data, error } = useRead<Team>("/api/admin/people?role=network&limit=" + perPage + "&offset=" + offset + "&q=" + q, retry);
+  return <AdminPage scroll>
+    <PageHeader title="Find any user" description="Search across all groups, dealerships and accounts without a home. Platform admins have a separate tab."
+      actions={<Button label="Back to dealers" onPress={close} />} />
+    <Search value={term} hint="Search all users by name or email" set={v => { setTerm(v); setOffset(0); }} />
+    {error ? <View style={wrap}><Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>
+      <Button label="Retry" onPress={() => setRetry(n => n + 1)} /></View> :
+      <Text style={{ color: c.textSecondary, paddingVertical: 16 }}>{data ? label(data.total, "user") : "Searching…"}</Text>}
+    {data?.people.map(p => <View key={p.id} style={[wrap, { borderTopWidth: 1, borderColor: c.border, paddingVertical: 14 }]}>
+      <View style={{ flexGrow: 1, flexBasis: 220, gap: 4 }}>
+        <Text style={{ color: c.text, fontWeight: "600" }}>{p.name}</Text>
+        <Text selectable style={{ color: c.textSecondary }}>{p.email}</Text>
+      </View>
+      <View style={{ flexGrow: 1, flexBasis: 160, gap: 4 }}>
+        <Text style={{ color: c.text }}>{p.base}</Text>
+        <Text style={{ color: c.textSecondary }}>{p.office ? "Regional manager" : job(p.manager, p.cover)} · {p.status}</Text>
+      </View>
+      {p.destinations?.length ? p.destinations.map(o => <Button key={o.id} size="small" label={"Open " + o.name}
+        onPress={() => open(o, p.email)} />) : <Text style={{ color: c.textSecondary }}>No home to manage</Text>}
+    </View>)}
+    <View style={wrap}>
+      {offset > 0 && <Button label="Previous" onPress={() => setOffset(offset - perPage)} />}
+      {!!data && offset + perPage < data.total && <Button label="Next" onPress={() => setOffset(offset + perPage)} />}
+    </View>
+  </AdminPage>;
+}
+
 export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const { c } = useAdminUi();
   const [tab, setTab] = useState("dealers");
@@ -37,6 +70,7 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const [sort, setSort] = useState("grouped");
   const [desc, setDesc] = useState(false);
   const [edit, setEdit] = useState<Person | "new">();
+  const [finding, setFinding] = useState(false);
   const [add, setAdd] = useState(false);
   const [manage, setManage] = useState<{ site: Site; invite: boolean }>();
   const [revision, refresh] = useState(0);
@@ -46,11 +80,11 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const stacked = (width || windowWidth) < 710;
   const query = useSearch(networkTerm);
   const search = useSearch(term);
-  const network = useRead<Network>(tab === "dealers" ? "/api/admin/access-network?offset=" + networkOffset + "&q=" + query : "", revision);
+  const network = useRead<Network>(!finding && tab === "dealers" ? "/api/admin/access-network?offset=" + networkOffset + "&q=" + query : "", revision);
   const org = selected ?? network.data?.items[0];
   const group = org?.kind === "group";
   const target = org?.kind === "unassigned" ? "unassigned=true" : (group ? "group_id=" : "independent_id=") + encodeURIComponent(org?.id ?? "");
-  const team = useRead<Team>(org && tab === "dealers" ? "/api/admin/people?" + target +
+  const team = useRead<Team>(!finding && org && tab === "dealers" ? "/api/admin/people?" + target +
     "&branch_id=" + encodeURIComponent(branch?.id ?? "") + "&q=" + search + "&offset=" + offset +
     "&limit=" + perPage + "&view=" + view + "&sort=" + sort + "&descending=" + desc : "", revision);
   const sites = team.data?.sites ?? [];
@@ -66,6 +100,9 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     setSelected(o); setBranch(site); setChoosing(false); setTerm(""); setView("all"); setOffset(0); setSort("grouped"); setDesc(false);
   };
   const openSite = (site: Site, invite = true) => setManage({ site, invite });
+  if (finding) return <FindUser close={() => setFinding(false)} open={(org, email) => {
+    choose(org); setTerm(email); setFinding(false);
+  }} />;
   if (manage) return <LegacyManagement dealershipId={manage.site.id} name={manage.site.name} archived={!!manage.site.archived_at}
     startInvite={manage.invite} close={close} backLabel="Back to users" />;
   if (edit && org) return <RegionalManagersPanel org={org} sites={sites} initial={edit} onClose={close}
@@ -124,7 +161,7 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
         <View style={{ flexGrow: 1, flexBasis: 185 }}><Search hint="Search users by name or email" value={term} set={v => { setTerm(v); setOffset(0); }} /></View>
         {group && <View style={wrap} accessibilityRole="tablist" accessibilityLabel="Show users">
           {Object.entries({ all: "All users", home: "Dealership", office: "Group office", reporting: "Reporting" }).map(([key, name]) =>
-            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: key === view }}
+            <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: key === view }} aria-selected={key === view}
               style={{ paddingVertical: 9, paddingHorizontal: 7, backgroundColor: key === view ? c.okBg : undefined, borderRadius: 6 }}
               onPress={() => { setView(key); setOffset(0); }}>
               <Text style={{ ...muted, color: key === view ? c.ok : c.textSecondary, fontWeight: "600" }}>{name}</Text>
@@ -184,7 +221,8 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   </View>;
 
   return <AdminPage scroll testID="admin-users">
-    <PageHeader title="Users & permissions" actions={onExit && <Button label="Back" onPress={onExit} />} />
+    <PageHeader title="Users & permissions" actions={<>{onExit && <Button label="Back" onPress={onExit} />}
+      {tab === "dealers" && <Button label="Find any user" onPress={() => setFinding(true)} />}</>} />
     <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ marginBottom: 18 }}>
       <Tabs label="Account type" value={tab} options={[{ value: "dealers", label: "Dealers & users" }, { value: "admins", label: "Platform admins" }]} onChange={setTab} />
     </View>

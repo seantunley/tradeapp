@@ -359,6 +359,12 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 
 `extrasPanels.test.tsx` checks each map for overlapping targets and exercises the lamp, seat, steering wheel, three-photo limit and photo-only edit. `test_panel_photos.py` checks ownership, occupied slots, stale revisions, audit rollback and a changed price. `test_trust_report_seal.py` builds a report with every part and verifies that private evidence stays out of the text. For visual checks use an empty inspection and a second edit with existing photos.
 
+## Dealer sign-in regression checks (#398)
+
+In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, validation alert, navigation links, autofill hints, request locking and code step. `redesignSignInSecurityCheck.test.tsx` uses a simulated widget to check delayed feedback, challenge visibility, expiry, failure and token reset. `redesignSignInResize.test.tsx` changes the layout during password entry, sign-in and authenticator setup. It checks that the password visibility choice survives and recovery codes stay visible.
+
+For visual checks, compare a phone and a desktop with passkeys available. Check the waiting state and then the ready state. With reduced motion enabled, the delayed status text should remain readable without the spinner. These checks do not exercise a real authenticator or a hosted challenge.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -368,3 +374,4 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-12 | 3.1 | Added “Body panel verification” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Updated vehicle condition checks for #965. Review limited to this section. |
+| 2026-12-13 | 3.3 | Added dealer sign-in regression checks (#398). Only this section was checked. |

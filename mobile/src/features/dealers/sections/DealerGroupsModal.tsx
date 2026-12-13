@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
@@ -30,6 +30,8 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
   const [picked, setPicked] = useState<string[]>([]);
   const [managerQuery, setManagerQuery] = useState<Record<string, string>>({});
 
+  const [pending, setPending] = useState<{ group: Group; site?: string; affected: number; confirmation: string }>();
+  const [busy, setBusy] = useState(false);
   const fetchGroups = () => apiFetch("/api/admin/dealer-groups").then((r: any) => (r?.groups || []) as Group[]);
   const load = useCallback(async () => {
     try {
@@ -40,6 +42,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
     }
   }, []);
   useEffect(() => {
+    setPending(undefined);
     if (!visible) return;
     let live = true;
     fetchGroups()
@@ -51,19 +54,37 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
   }, [visible]);
 
   const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
     try {
       await fn();
       await load();
       toast.success("Dealer groups updated", "The change is saved.");
     } catch (e: any) {
       setError(e?.message || "That didn't work");
-    }
+    } finally { setBusy(false); }
+  };
+  const review = async (group: Group, site?: string) => {
+    setBusy(true); setError(null);
+    try {
+      const suffix = site ? "?removed=" + encodeURIComponent(site) : "";
+      const impact = await apiFetch("/api/admin/dealer-groups/" + encodeURIComponent(group.id) + "/reporting-impact" + suffix);
+      setPending({ group, site, affected: impact.affected, confirmation: impact.confirmation });
+    } catch (e: any) { setError(e.message || "Could not check reporting access"); }
+    finally { setBusy(false); }
+  };
+  const confirm = () => {
+    if (!pending || busy) return;
+    const { group, site, confirmation } = pending;
+    setPending(undefined);
+    void run(() => apiFetch("/api/admin/dealer-groups/" + encodeURIComponent(group.id) + "?confirmation=" + confirmation,
+      site ? { method: "PATCH", body: JSON.stringify({ dealership_ids: group.dealership_ids.filter(d => d !== site) }) }
+        : { method: "DELETE" }));
   };
   const toggle = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const dealershipChips = (selected: string[], onToggle: (id: string) => void, prefix: string) => (
     <View style={s.wrap}>
       {dealerships.map((d) => (
-        <Pressable key={d.id} testID={`${prefix}-${d.id}`} onPress={() => onToggle(d.id)}
+        <Pressable disabled={busy} key={d.id} testID={`${prefix}-${d.id}`} onPress={() => onToggle(d.id)}
           style={[s.chip, selected.includes(d.id) && s.chipOn]}>
           <Text style={[s.chipText, selected.includes(d.id) && s.chipTextOn]}>{d.name}</Text>
         </Pressable>
@@ -83,7 +104,21 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
           </View>
           <Text style={s.hint}>A group manager signs in once and works across every dealership in their group.</Text>
           {error ? <Text style={s.error}>{error}</Text> : null}
-          <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: spacing.md }}>
+          {pending ? <View style={s.group}>
+            <Text style={s.groupName}>{pending.site
+              ? "Remove " + dealerships.find(d => d.id === pending.site)?.name + " from " + pending.group.name + "?"
+              : "Delete " + pending.group.name + "?"}</Text>
+            <Text style={s.body}>{pending.affected} {pending.affected === 1 ? "person will" : "people will"} lose some or all reporting access.</Text>
+            <Text style={s.hint}>{pending.site
+              ? "Users based here lose regional reporting. Individual assignments to this dealership are removed. Adding it back won’t restore those permissions."
+              : "All reporting assignments and group manager links will be removed. Restoring the group won’t restore them."}</Text>
+            <View style={s.head}>
+              <Pressable accessibilityRole="button" onPress={() => setPending(undefined)}><Text style={s.link}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" testID="confirm-group-removal" onPress={confirm}>
+                <Text style={s.danger}>{pending.site ? "Remove dealership" : "Delete group"}</Text>
+              </Pressable>
+            </View>
+          </View> : <ScrollView style={{ maxHeight: 520 }} pointerEvents={busy ? "none" : "auto"} contentContainerStyle={{ gap: spacing.md }}>
             {groups.map((g) => {
               const q = (managerQuery[g.id] || "").trim().toLowerCase();
               const matches = q.length < 2 ? [] : dealers.filter((d) => d.email.toLowerCase().includes(q)
@@ -92,11 +127,11 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
                 <View key={g.id} style={s.group} testID={`group-${g.id}`}>
                   <View style={s.head}>
                     <Text style={s.groupName}>{g.name}</Text>
-                    <Pressable onPress={() => run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, { method: "DELETE" }))}>
+                    <Pressable disabled={busy} onPress={() => review(g)}>
                       <Text style={s.danger}>Delete group</Text>
                     </Pressable>
                   </View>
-                  {dealershipChips(g.dealership_ids, (id) => run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, {
+                  {dealershipChips(g.dealership_ids, (id) => g.dealership_ids.includes(id) ? review(g, id) : run(() => apiFetch(`/api/admin/dealer-groups/${g.id}`, {
                     method: "PATCH", body: JSON.stringify({ dealership_ids: toggle(g.dealership_ids, id) }),
                   })), `group-${g.id}-dealership`)}
                   <Text style={s.label}>Group managers</Text>
@@ -137,7 +172,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
                 <Text style={s.buttonText}>Create group</Text>
               </Pressable>
             </View>
-          </ScrollView>
+          </ScrollView>}
         </View>
       </View>
     </PopupModal>

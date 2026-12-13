@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { Modal, StyleSheet, Text, View } from "react-native";
+import { DealerReporting } from "./DealerReporting";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -64,18 +64,7 @@ const PROFILE_TABS = [
   { key: "security", label: "Security" },
 ];
 
-function Reporting() {
-  const { user } = useAuth();
-  const [open, setOpen] = useState(false);
-  if (user?.role !== "dealer" || !user.capabilities?.dealer_directory_read) return null;
-  if (!open) return <Btn small label="Regional reporting" onPress={() => setOpen(true)} />;
-  const Directory = require("@/src/features/admin-dealers/AdminDealersScreen").default;
-  return <Modal visible onRequestClose={() => setOpen(false)}>
-    <SafeAreaView style={{ flex: 1 }}><Directory onExit={() => setOpen(false)} /></SafeAreaView>
-  </Modal>;
-}
-
-function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
+function Desktop({ v, embedded, reporting }: { v: V; embedded: boolean; reporting: React.ReactNode }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
   const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
@@ -86,7 +75,7 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
         <PageHead title="Profile" sub={identity}
         right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
       )}
-      <Reporting />
+      {reporting}
       {tab === "billing" ? null : <HoldBanner account={v.account} />}
       <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
@@ -103,12 +92,12 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
   return embedded ? <View style={s.modal} testID="profile-desktop">{contents}</View> : <Page testID="profile-desktop">{contents}</Page>;
 }
 
-function Phone({ v }: { v: V }) {
+function Phone({ v, reporting }: { v: V; reporting: React.ReactNode }) {
   return (
     <Page testID="profile-phone">
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
       <HoldBanner account={v.account} />
-      <Reporting />
+      {reporting}
       {sections(v)}
       {v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       <Danger v={v} />
@@ -129,10 +118,18 @@ function Screen({ acting, embedded }: { acting: string | null; embedded: boolean
   const invoices = useInvoices(outstandingStamp(account));
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
   const desk = useDesk();
+  const [showReporting, setReporting] = useState(false);
   if (!v.user) return null;
+  const allowed = v.user.role === "dealer" && v.user.capabilities?.dealer_directory_read;
+  if (allowed && showReporting) {
+    const content = <DealerReporting onClose={() => setReporting(false)} />;
+    return embedded ? content : <Page>{content}</Page>;
+  }
+  const reporting = allowed && <Btn small label="Regional reporting" style={{ alignSelf: "flex-start" }}
+    onPress={() => setReporting(true)} testID="profile-reporting" />;
   return (
     <>
-      {desk || embedded ? <Desktop v={v} embedded={embedded} /> : <Phone v={v} />}
+      {desk || embedded ? <Desktop v={v} embedded={embedded} reporting={reporting} /> : <Phone v={v} reporting={reporting} />}
       <ProfileModals view={v} />
     </>
   );

@@ -26,6 +26,20 @@ Open gates: review every added endpoint, real PostgreSQL regression tests and ac
 
 Only new direct grants require live dealerships. A suspended dealership can remain assigned while unrelated grants change. It grants no access until reactivated. Checking the difference avoids loading every retained dealership on each save. Regional sessions can renew while the user works and record the actor on refusals and sign-out.
 
+## Removing dealerships from a group
+
+The [group editor API](../../backend/routes/dealer_groups.py) counts distinct reporting accounts, including users based at the departing branch and group, province and direct readers. The count includes assigned users who are suspended or awaiting invitation. Confirmation rechecks membership, affected identities and assignment versions under the group lock. The transaction records account IDs in batches of 200 to fit the audit sanitiser. Reinstating the dealership allows dynamic group and province rules to match again. Home reporting and removed direct grants require explicit reassignment.
+
+```mermaid
+flowchart LR
+  Preview --> Count[Distinct affected accounts]
+  Count --> Confirm{Confirm removal?}
+  Confirm -->|No| Stop[Keep membership]
+  Confirm -->|Yes| Lock[Recheck under group lock]
+  Lock -->|Changed| Preview
+  Lock -->|Unchanged| Commit[Commit membership, reporting and audit together]
+```
+
 ## Dealer management centre
 Directory pages use name and ID cursors, 50 rows per request (max 100), server-side name/province/group/status filters and page-local user counts computed by PostgreSQL. Name searches use literal substrings, with optional trigram indexes when pg_trgm is already available. Archived users and archived dealerships have separate tabs. The group picker uses the paginated searchable hierarchy. Applications are an admin-only separate projection of pending access requests (never draft tokens or encrypted fields). Approval remains the separately reviewed workflow (#724); no automatic activation. Admins can open the established management tools and individual dealership write modals; the per-dealership drill-down limits account reads to the selected dealership while preserving lifetime submission counts for removal decisions. The global legacy tool remains available for continuity, with its existing caps. No regional user ever mounts write modals. Native and web share the new directory; regional sign-in opens a dedicated workspace.
 
@@ -37,9 +51,9 @@ The regional workspace offers a scoped team list, password change, passkey and a
 
 ## Users and permissions by dealership
 
-[Dealers and users](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own users, or an individual branch to include active external reporting readers. Platform admins have a separate tab with protected security operator controls. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
+[Dealers and users](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own users, or an individual branch to include active external reporting readers. Find any user searches dealer and regional accounts by name or email without requiring a group selection. It shows missing and deleted homes without offering a write to a missing dealership. A live home links to its organisation. Platform admins have a separate tab with protected security operator controls. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
 
-The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews live branches and all reasons for each. Leaving the editor warns about unsaved changes. Saving compares the version and any edited home permissions, writes both changes in one transaction and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile. The existing operational group manager capability remains separate.
+The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews live branches and all reasons for each. Leaving the editor warns about unsaved changes. Saving compares the version and any edited home permissions, writes both changes in one transaction and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile in the dealer layout. A first reporting grant for a standard dealer explains two-factor sign-in and the 30-minute idle limit. The existing operational group manager capability remains separate.
 
 ```mermaid
 flowchart LR
