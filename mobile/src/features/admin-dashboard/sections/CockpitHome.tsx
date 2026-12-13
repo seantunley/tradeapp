@@ -1,6 +1,7 @@
 import { carName } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, ScrollView, Image } from "react-native";
+import { View, Text, ScrollView, Image } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
 import { type CockpitView } from "@/src/features/admin-dashboard/types";
@@ -193,7 +194,7 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
             <View style={styles.homeSplitRight}>
               <View style={styles.homeCardHead}>
                 <Text style={styles.homeCardTitle}>Month to date</Text>
-                {mtdLoading ? <ActivityIndicator size="small" color={colors.textSecondary} /> : null}
+                {mtdLoading ? <TradeAppLoading size="small" color={colors.textSecondary} /> : null}
               </View>
               <View style={styles.homeMtdKv}>
                 <Text style={styles.homeMtdKvLabel}>Evaluations</Text>

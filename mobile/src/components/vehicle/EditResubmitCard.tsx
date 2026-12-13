@@ -84,13 +84,13 @@ export function buildResubmitConfirmMessage(sub: any, state: ResubmitPromptState
     case "deal_done":
       return (
         `This vehicle is marked as DEAL DONE.\n\n` +
-        `Continuing will void that outcome (via retract) and create a new pending submission for editing. ` +
+        `Continuing will void that outcome (via retract) and create a new pending valuation for editing. ` +
         base
       );
     case "no_deal":
       return (
         `This vehicle is marked as NO DEAL.\n\n` +
-        `Continuing will void that outcome (via retract) and create a new pending submission for editing. ` +
+        `Continuing will void that outcome (via retract) and create a new pending valuation for editing. ` +
         base
       );
     default:

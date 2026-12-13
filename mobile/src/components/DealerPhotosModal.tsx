@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, Modal, Image, ActivityIndicator, ScrollView, Platform, useWindowDimensions } from "react-native";
+import { View, Text, StyleSheet, Modal, Image, ScrollView, Platform, useWindowDimensions } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { popupBackdrop, popupCard } from "@/src/theme/popup";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -270,7 +271,7 @@ export default function DealerPhotosModal({ dealer, onClose, onSaved }: Props) {
               disabled={!dirty || saving}
             >
               {saving ? (
-                <ActivityIndicator color={colors.onPrimary} />
+                <TradeAppLoading color={colors.onPrimary} />
               ) : (
                 <>
                   <Ionicons name="checkmark" size={16} color={colors.onPrimary} />

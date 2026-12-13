@@ -46,7 +46,7 @@ async def refresh_market_values(sub_id: str, current: dict = Depends(get_current
     # the fetch reads its own (#555); the car's details tell whether the snapshot is still for this car (#704)
     sub = await db.submissions.find_one({"id": sub_id}, car_fields("market_values", "mm_code", *GUIDE_INPUTS))
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     existing = sub.get("market_values") or {}
@@ -310,7 +310,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     if payload.submission_id:
         sub = await db.submissions.find_one({"id": payload.submission_id}, _TU_FIELDS)
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         if not await owns(current, sub):
             raise HTTPException(403, "Not authorized")
 

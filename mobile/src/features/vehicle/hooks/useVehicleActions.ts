@@ -140,10 +140,10 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
               if (cancelled) return;
               setSub(patched.submission);
               patchedOk = true;
-              toast.success("Licence disc attached", `VIN ${patched.vin} is now on this submission — VIN-linked reports are unlocked.`);
+              toast.success("Licence disc attached", `VIN ${patched.vin} is now on this valuation — VIN-linked reports are unlocked.`);
             } catch (patchErr: any) {
               if (cancelled) return;
-              toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this submission. Please try again.");
+              toast.error("Could not attach licence disc", patchErr, "Something went wrong updating this valuation. Please try again.");
             }
           }
         } catch (e) {

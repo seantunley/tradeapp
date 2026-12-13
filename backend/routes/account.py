@@ -38,7 +38,7 @@ NOTIFICATION_PREF_KEYS = {
     },
     "vehicle_priced": {
         "label": "TradeAPP valuation ready",
-        "description": "When TradeAPP has valued one of your submissions.",
+        "description": "When valuation checks are complete for a vehicle you sent for cover.",
         "roles": ["dealer"],
     },
     "weekly_summary": {

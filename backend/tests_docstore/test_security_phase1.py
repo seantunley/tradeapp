@@ -102,6 +102,7 @@ def test_security_headers_and_cors(monkeypatch):
     me, allowed, odd = run(monkeypatch, scenario)
     h = me.headers
     assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
+    assert h["x-robots-tag"] == "noindex, nofollow, noarchive"  # the API is never for search engines (#436)
     assert h["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
     assert h["referrer-policy"] == "no-referrer"
     assert allowed.status_code == 200 and odd.status_code == 400

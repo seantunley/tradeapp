@@ -87,10 +87,18 @@ export function NotificationsCard() {
   const p = usePrefs();
   return (
     <Panel title="Notifications" testID="profile-notifications" style={s.fill}>
+      {p.loading ? <Text role="status" style={{ color: C.sand }}>Loading notification settings…</Text> : null}
+      {p.loadError ? <View style={{ gap: 8, alignItems: "flex-start" }}>
+        <Text role="alert" style={{ color: C.sand }}>Couldn’t load notification settings.</Text>
+        <Btn small label="Retry" onPress={p.retry} testID="notifications-retry" />
+      </View> : null}
       <Rows>
         {Object.entries(p.catalog).map(([k, c]) => (
           <Row key={k}>
-            <Text style={[TYPE.textMd, { flex: 1, color: C.white }]}>{c.label}</Text>
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Text style={[TYPE.textMd, { color: C.white }]}>{c.label}</Text>
+              {p.saveErrors[k] ? <Text role="alert" style={[TYPE.textSm, { color: C.amber }]}>Couldn’t save. Your previous setting was restored.</Text> : null}
+            </View>
             <Toggle label={c.label} value={!!p.shown[k]} onChange={() => p.flip(k)} testID={`notif-${k}`} />
           </Row>
         ))}

@@ -1,7 +1,8 @@
 import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedesign";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator, Platform } from "react-native";
+import { View, Text, Platform } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import BrandLogo from "@/src/components/BrandLogo";
@@ -53,7 +54,7 @@ function DashboardScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
+          <TradeAppLoading color={colors.primary} />
         </View>
       ) : visibleItems.length === 0 ? (
         <View style={styles.center}>

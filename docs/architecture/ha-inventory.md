@@ -301,7 +301,7 @@ There is one vendor webhook: **Kredo CarTrust**, `POST /api/kredo/cartrust/callb
 
 Other inbound surfaces, which are not webhooks:
 - The partner API (`backend/routes/partner_api.py`): bearer API key, rate limit in the database (`:164-177`).
-- The public valuation form: Turnstile and a rate limit in the database (`backend/routes/public_valuation.py:181-262`).
+- The public valuation form: Turnstile (`backend/core/turnstile.py`) and a rate limit in the database (`backend/routes/public_valuation.py`).
 
 Both rate limits are shared across instances because they live in the database.
 
@@ -316,7 +316,7 @@ Both rate limits are shared across instances because they live in the database.
 | Kredo (values, CarTrust, VIN history, TransUnion values) | `backend/services/kredo_client.py:83-108,185-205`; TransUnion values go through Kredo (`backend/routes/market_values.py:144-232`) | 60 s read, 5 s connect | one forced re-auth on 401 | no | Request errors, or the market values show `error` (60 s back-off, `backend/routes/kredo.py:312-314`) | Engineering; Client (Kredo contract and token policy) |
 | CarTrust PDF download (S3 presigned) | `backend/routes/cartrust.py:285-288` | 60 s | none (relies on the webhook being retried) | no | Report marked failed or ignored | Engineering |
 | Cloudinary | `backend/core/storage.py:33-123`, `backend/routes/cartrust.py:296-310` | none passed to the SDK (synchronous, run in a thread) | none | no | Falls back to keeping the base64 image in Postgres (`backend/core/storage.py:66-67`); a PDF upload returns `None` | Engineering; Client (account) |
-| Cloudflare Turnstile | `backend/routes/public_valuation.py:181-242` | 10 s | none | no | 502 to the user (fails closed) | Engineering |
+| Cloudflare Turnstile | `backend/core/turnstile.py` | 10 s | none | no | 502 to the user (fails closed) | Engineering |
 | BimmerVIN | `backend/services/bimmervin_client.py:113,253` | 20 s auth, 45 s call | none | no | Error to the user | Engineering |
 | MBTools | `backend/services/mbtools_client.py:103` | 30 s | none (the docstring at `:90` says "retries"; the code has none) | no | Error to the user | Engineering |
 | Outvin | `backend/services/outvin_client.py:143-146` | 25 s | 1 retry on 502, 504 and timeout | no | `not_found` or error | Engineering |

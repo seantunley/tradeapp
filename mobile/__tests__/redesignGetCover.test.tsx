@@ -1,6 +1,6 @@
 /** Get cover desktop (#211, re-review of #223): per user and dealership, and the scan link's send / poll lifecycle. */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 import { GetCoverDesktop, POLL_MS } from "@/src/redesign/getcover/GetCoverDesktop";
@@ -14,7 +14,10 @@ const mockPush = jest.fn();
 const mockRouter = { push: mockPush }; // stable, as expo-router's is
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+let mockWatch: (v: string) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({
+  useChangeWatch: (fn: typeof mockWatch, enabled: boolean) => { if (enabled) mockWatch = fn; },
+}));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), warning: jest.fn() } }));
@@ -38,7 +41,7 @@ async function reply(path: string, value: unknown, fail = false) {
 const status = (code: number) => Object.assign(new Error(`HTTP ${code}`), { status: code });
 const tick = () => act(async () => { jest.advanceTimersByTime(POLL_MS); });
 async function lists(draft = "Polo") {
-  await reply("/api/submissions/my", { submissions: [] });
+  await reply("/api/submissions/my?cover_activity=1", { submissions: [] });
   await reply("/api/drafts", { drafts: [{ id: "d1", title: draft }] });
 }
 async function send(id = "L1") {
@@ -60,25 +63,48 @@ describe("Get cover desktop", () => {
   it("starts fresh for another dealership: no old lists, link or polling", async () => {
     const { rerender } = await render(<GetCoverDesktop />);
     await lists("Polo");
-    expect(screen.getByText("Resume Polo")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Polo")).toBeEnabled();
     await send();
     expect(screen.getByText(/Sent to 082/)).toBeTruthy();
 
     mockActing = "D2";
     await rerender(<GetCoverDesktop />);
-    expect(screen.queryByText("Resume Polo")).toBeNull();
+    expect(screen.queryByLabelText("Resume draft: Polo")).toBeNull();
+    expect(screen.getByLabelText("Resume draft")).toBeDisabled();
     expect(screen.queryByText(/Sent to 082/)).toBeNull();
     await tick();
     expect(calls(POLL)).toBe(0); // the old dealership's link is no longer polled
     await lists("Golf");
-    expect(screen.getByText("Resume Golf")).toBeTruthy();
+    expect(screen.getByLabelText("Resume draft: Golf")).toBeEnabled();
   });
 
-  it("opens the car itself from Current covers, as the prototype does (#515)", async () => {
+  it("shows the latest activity in SAST, with the day unless it was today, and opens the valuation", async () => {
+    jest.setSystemTime(new Date("2026-12-11T09:00:00Z"));
     await render(<GetCoverDesktop />);
-    await reply("/api/submissions/my", { submissions: [{ id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger" }] });
+    await reply("/api/submissions/my?cover_activity=1", { change_version: "ea.01", submissions: [
+      { id: "s1", status: "pending", year: 2021, make_name: "Ford", model_name: "Ranger", derivative_name: "Ranger 2.0 Bi-Turbo", last_cover_at: "2026-12-11T08:07:00Z", last_cover_activity: "raised" },
+      { id: "s2", status: "pending", reference: "TA-12345" },
+      // Either side of midnight in SAST, both on 10 December in UTC.
+      { id: "s3", status: "pending", last_cover_at: "2026-12-10T21:30:00Z", last_cover_activity: "new" },
+      { id: "s4", status: "pending", last_cover_at: "2026-12-10T22:30:00Z", last_cover_activity: "new" },
+      { id: "s5", status: "pending", last_cover_at: "2026-12-11T08:30:00Z", last_cover_activity: "declined" },
+    ] });
     await reply("/api/drafts", { drafts: [] });
-    await act(async () => { fireEvent.press(screen.getByTestId("current-row-s1")); });
+    await act(async () => mockWatch("ea.01"));
+    expect(calls("/api/submissions/my?cover_activity=1")).toBe(1);
+    const ford = screen.getByTestId("current-row-s1");
+    expect(within(ford).getByText("2021 Ford Ranger")).toBeTruthy();
+    expect(within(ford).getByText("2.0 Bi-Turbo")).toBeTruthy();
+    expect(within(ford).getByText("Price raised")).toBeTruthy();
+    expect(within(ford).getByText("10:07 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s3")).getByText("10 Dec · 23:30 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s4")).getByText("00:30 SAST")).toBeTruthy();
+    expect(within(screen.getByTestId("current-row-s5")).getByText("Cover declined")).toBeTruthy();
+    expect(screen.getByText("Awaiting cover")).toBeTruthy();
+    const older = within(screen.getByTestId("current-row-s2")).getByTestId("vehicle-list-name");
+    expect(within(older).getByText("TA-12345")).toBeTruthy();
+    expect(within(older).queryByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeNull();
+    await fireEvent.press(ford);
     expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
   });
 

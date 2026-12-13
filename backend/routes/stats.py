@@ -219,7 +219,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
 
     projection = {
         "_id": 0,
-        "id": 1, "reference": 1,
+        "id": 1, "reference": 1, "license_number": 1,
         "make_name": 1, "model_name": 1, "derivative_name": 1,
         "year": 1, "mileage": 1, "colour": 1,
         "price": 1, "priced_at": 1, "status": 1,
@@ -235,6 +235,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
         row = {
             "id": s.get("id"),
             "reference": s.get("reference"),
+            "license_number": s.get("license_number"),
             "make_name": s.get("make_name"),
             "model_name": s.get("model_name"),
             "derivative_name": s.get("derivative_name"),

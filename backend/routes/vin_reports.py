@@ -29,6 +29,7 @@ import uuid
 from typing import Any, Optional
 
 import docstore
+from billing import capture as billing_capture
 from core import business_events
 from core.tenancy import write_guard
 from fastapi import APIRouter, Depends, HTTPException
@@ -250,6 +251,7 @@ async def order_vin_report(
     base_row = {
         "id": order_id,
         "user_id": current["id"],
+        "user_role": current.get("role"),
         "dealership_id": dealer_id,
         "make": make,
         "vin": vin,
@@ -435,13 +437,15 @@ async def order_vin_report(
         raise HTTPException(502 if transient else 404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
-    done = await db.vin_report_orders.update_one(
-        {"id": order_id, "status": "pending"},
-        {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}},
-    )
-    if not done.matched_count:
-        # Cancelled while the vendor was answering: a stale completion is dropped.
-        raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+    async with billing_capture.atomic():  # the delivery and its charge commit together (billing, #863)
+        done = await db.vin_report_orders.update_one(
+            {"id": order_id, "status": "pending"},
+            {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}},
+        )
+        if not done.matched_count:
+            # Cancelled while the vendor was answering: a stale completion is dropped.
+            raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+        await billing_capture.report(entry["id"], order_id, dealer_id, current)
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
 
     row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
@@ -564,6 +568,11 @@ async def get_order_pdf(
         admin = current.get("role") == "admin"
         if certificate and not admin:  # the supplier's certificate is for admins (#471)
             raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
+        # Held for dealers while the owner details are still arriving, as the order's JSON view is (#838, #839 review).
+        from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
+        if not admin and history_arriving(row.get("status"), row.get("ordered_at"),
+                                          (row.get("result_data") or {}).get("ownership_status")):
+            raise HTTPException(409, HISTORY_IN_PROGRESS, headers=NO_STORE)
         if certificate:
             pdf_bytes = await certificate_pdf(row.get("result_data") or {})
         else:

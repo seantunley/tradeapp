@@ -15,7 +15,7 @@ def test_rewards_are_off_unless_switched_on(monkeypatch):
                 monkeypatch.setenv("REWARDS_ENABLED", "1")
             await award_reward_point_for_submission(car)
             out[state] = {
-                "features": (await api.get("/api/app-config")).json().get("features"),
+                "rewards": (await api.get("/api/app-config")).json()["features"]["rewards"],
                 "dealer": (await api.get("/api/rewards/me", headers=auth(tokens["a"]))).status_code,
                 "admin": (await api.get("/api/admin/rewards/users", headers=auth(tokens["admin"]))).status_code,
                 "points": await db.reward_ledger.count_documents({"type": "earn", "sub_id": "s-rw"}),
@@ -23,8 +23,8 @@ def test_rewards_are_off_unless_switched_on(monkeypatch):
         return out
 
     out = run(monkeypatch, scenario)
-    assert out["off"] == {"features": {"rewards": False}, "dealer": 404, "admin": 404, "points": 0}
-    assert out["on"] == {"features": {"rewards": True}, "dealer": 200, "admin": 200, "points": 1}
+    assert out["off"] == {"rewards": False, "dealer": 404, "admin": 404, "points": 0}
+    assert out["on"] == {"rewards": True, "dealer": 200, "admin": 200, "points": 1}
 
 
 def test_a_point_queued_before_switching_off_waits_and_is_awarded_when_on_again(monkeypatch):

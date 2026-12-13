@@ -58,8 +58,9 @@ class AccessRequestIn(BaseModel):
 @router.post("/access-requests", status_code=201)
 async def request_access(body: AccessRequestIn, request: Request):
     import governance
-    from core import notify_outbox
-    ip = governance.request_ip(request) or "unknown"
+    from core import notify_outbox, turnstile
+    await turnstile.require_for_web(request, turnstile.ACTION_ACCESS_REQUEST)
+    ip =governance.request_ip(request) or "unknown"
     email = body.email.lower()
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=1)).isoformat()
