@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -32,9 +32,10 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
 
   const [pending, setPending] = useState<{ group: Group; site?: string; affected: number; confirmation: string }>();
   const [busy, setBusy] = useState(false);
-  const preview = useRef<AbortController | null>(null);
+  const [preview, setPreview] = useState<AbortController>();
+  useEffect(() => () => preview?.abort(), [preview, visible]);
   const dismiss = () => {
-    preview.current?.abort();
+    preview?.abort();
     setPending(undefined);
     setBusy(false);
     onClose();
@@ -56,7 +57,6 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
       .catch((e: any) => live && setError(e?.message || "Could not load groups"));
     return () => {
       live = false;
-      preview.current?.abort();
     };
   }, [visible]);
 
@@ -71,9 +71,9 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
     } finally { setBusy(false); }
   };
   const review = async (group: Group, site?: string) => {
-    preview.current?.abort();
+    preview?.abort();
     const controller = new AbortController();
-    preview.current = controller;
+    setPreview(controller);
     setBusy(true); setError(null);
     try {
       const suffix = site ? "?removed=" + encodeURIComponent(site) : "";
