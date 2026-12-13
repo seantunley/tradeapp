@@ -84,7 +84,7 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
   return <Card id={id} label={title} onPress={onPress} disabled={disabled} action={kind}
     face={secondary ? tone.secondary : tone.face}
     style={{ flex: 1, justifyContent: "space-between", gap: 12, padding: compact ? 15 : 24,
-      minHeight: compact ? 150 : clamp(174, height * .175, 222) }}>
+      minHeight: compact ? 150 : clamp(182, height * .175, 222) }}>
     {!secondary && <View pointerEvents="none" aria-hidden style={s.arcs}>
       {[0, 9, 18, 27, 36].map(inset => <View key={inset} style={[s.arc, { borderColor: tone.light, left: inset, bottom: inset }]} />)}
     </View>}
@@ -134,10 +134,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const narrow = desk && w <= 1170;
   const compact = narrow || short;
   const small = w <= 390;
-  const gap = desk && !short ? height >= 1140 ? 18 : 12 : 10;
+  // Allow room for the ticker without moving the actions when Analytics is toggled.
+  // Use minimums so wrapped text and notices can still grow and scroll.
+  const wide = desk && w >= 1230;
+  const snug = wide && height < 1100;
+  const gap = wide ? clamp(6, 10 + (height - 1000) / 30, 18) : desk && !short ? 12 : 10;
   const pad = desk ? compact ? 14 : height >= 1140 ? 26 : 17 : 12;
+  const verticalPad = wide ? gap : pad;
   const side = desk ? clamp(290, (w - 200) * .29, 480) : undefined;
-  const dial = desk ? clamp(90, w * .07, 128) : clamp(78, w * .28, 146);
+  const dialLimit = snug && short ? (height < 900 ? 92 : 112) : 128;
+  const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);
   const iconSize = clamp(48, w * .15, 80);
   const count = (n: number, cut?: boolean) => !data ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
@@ -164,8 +170,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
       return <Card key={key} id={"dashboard-" + key} disabled={!data || pending} onPress={() => open(key)}
-        label={label + ", " + value + (key === "mine" && h.calls ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? compact ? 74 : 95 : 91,
-          paddingHorizontal: desk ? compact ? 8 : 10 : 11, paddingVertical: desk ? 7 : 9, gap: desk ? 2 : 4 }}>
+        label={label + ", " + value + (key === "mine" && h.calls ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? (compact || snug ? 74 : 95) : 91,
+          paddingHorizontal: desk ? compact ? 8 : 10 : 11, paddingVertical: snug ? 3 : desk ? 7 : 9, gap: desk ? 2 : 4 }}>
         <View style={[s.inline, { gap: space, minHeight: desk ? 32 : 34 }]}>
           <Icon size={size} color={C.paper} strokeWidth={1.65} />
           <Text style={[s.label, s.flex, { fontSize: desk || small ? 13 : 14 }]}>{label}</Text>
@@ -191,7 +197,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         <Text style={[s.label, { color, fontSize: 13 }]}>{percentage != null ? percentage + "% " + unit
           : !data ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
       </View>
-      <View style={s.track} aria-hidden>
+      <View style={[s.track, snug && { marginTop: 6, marginBottom: 2 }]} aria-hidden>
         {percentage != null && <View style={{ backgroundColor: color, width: `${percentage}%`, borderRadius: 5 }} />}
       </View>
       {[first, second].map(item =>
@@ -203,7 +209,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           <NavIcon name="chevron" size={15} color={HOME.hint} />
         </Pressable>)}
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)}
-        style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 39 : 45, marginTop: 6 }, (pressed || hovered) && s.tint]}>
+        style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={due.rows.length ? C.amber : HOME.muted} />
         <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Leaving the feed within 24h</Text>
         <Text style={[s.number, { fontSize: 17, color: due.rows.length ? C.amber : C.white }]}>{count(due.rows.length, cut[source])}</Text>
@@ -212,7 +218,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </View>;
   }
 
-  const deals = <View style={[s.panel, { width: side, padding: desk ? 15 : 12, paddingBottom: 5 }]}>
+  const deals = <View style={[s.panel, { width: side, padding: desk ? 15 : 12, paddingBottom: 5 }, snug && { paddingTop: 8 }]}>
     <Surface />
     <View style={[s.inline, { gap: 6, flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={[s.bold, { marginRight: "auto", fontSize: desk ? 17 : 19 }]}>Deals done</Text>
@@ -223,7 +229,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </Card>
     </View>
     {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
-    <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: 6, alignItems: "center" }}>
+    <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: snug ? 2 : 6, alignItems: "center" }}>
       <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
         <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${monthName(month)}, ${total}`}
           disabled={!data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
@@ -247,8 +253,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </View>
   </View>;
 
-  return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? pad : 0,
-    paddingBottom: desk ? pad : 0, gap, backgroundColor: HOME.canvas }}>
+  return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? verticalPad : 0,
+    paddingBottom: desk ? verticalPad : 0, gap, backgroundColor: HOME.canvas }}>
     <View style={[s.inline, { gap: 12 }]}>
       <Text accessibilityRole="header" style={[s.flex, desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
       <Card id="dashboard-worklist" label="Worklist" onPress={worklist} style={{ ...s.button, paddingHorizontal: 14, minHeight: 42 }}>
@@ -317,7 +323,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       {deals}
     </>}
     {!agent && <Text style={s.muted}>{NO_AGENT}</Text>}
-    <HomeAnalytics key={h.scope} now={now} month={month} mine={cars.mine} ready={!!data}
+    <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
       cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
     <PlatformActivity onOpenDetails={clearShortcut} />
     {period && <Sheet open title="Deal month" onClose={() => showPeriod(false)}>

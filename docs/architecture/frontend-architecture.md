@@ -234,6 +234,11 @@ shows Receiving cover, Giving cover and Deals done. Each cover summary opens fil
 from the loaded data, including vehicles leaving the feed within 24 hours. The TransUnion
 lookup and counters share a row with the monthly deal ring and legend. Phones retain their
 two rows of counters, three action cards and separate shortcuts for cover agents.
+On wide desktop screens (at least 1230 px), vertical spacing follows the window height.
+The action rows stay in place when Analytics opens. The activity ticker remains in the
+page flow so short windows, wrapped content and account notices can still scroll.
+To check the fit, expand Analytics at 1920 × 928 and 1440 × 900 with five makes and all
+three deal categories. The entire ticker and its controls should be visible without scrolling.
 The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
 giving with blue. Each action has a text label, icon and visible keyboard focus.
 My Covers opens the current month's covered vehicles with access to History. The sidebar
@@ -291,4 +296,5 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
 | 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
 | 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
-| 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
+| 2026-12-13 | 3.17 | Documented desktop Home spacing and the expanded Analytics fit check (#963). |
+| 2026-12-13 | 3.20 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
