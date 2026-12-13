@@ -280,6 +280,12 @@ The final inspection step follows Photos. `PanelMap.tsx` draws the selected view
 
 After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
+## Dealer sign-in panel (#398)
+
+The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
+
+The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -310,3 +316,4 @@ After Photos, use Exterior or Interior. The cabin overview opens a right-hand-dr
 | 2026-12-13 | 3.21 | Added when the Market summary searches again and when it cancels (#921). Only that section was checked. |
 | 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
 | 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
+| 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
