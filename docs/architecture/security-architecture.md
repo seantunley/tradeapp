@@ -170,6 +170,10 @@ Detailed provider configuration and observations belong in the private operating
 
 The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
+## Regional access and directory reads
+
+[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. The target must already be a regional account.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -181,3 +185,4 @@ The covering dealer projection restricts secondary conditions to known names, `b
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
 | 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
+| 2026-12-13 | 3.3 | Regional access and directory reads (#742). |

@@ -403,6 +403,14 @@ Detailed provider configuration, identifiers, privileges and physical catalog ev
 
 The draft and submission document keep the ordered `marked_panels` array. A priced panel carries `recon_zar` and produces one `reconditioning_items` row identified by `body_panel`. Manual lines have no such key. Condition revisions update both arrays and `reconditioning_total_zar` under the same lock with before/after audit data. No new column, index or migration is needed.
 
+## Regional access and directory reads
+
+[Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
+
+## Dealer management centre
+
+Directory filters and account totals run in PostgreSQL. Name search escapes wildcard characters and can use optional pg_trgm indexes. [Lifetime submission counts](../../backend/routes/admin_dealers.py) group by submitting user across every dealership so the removal decision includes work done for another branch.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -415,3 +423,5 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 | 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
 | 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |
 | 2026-12-12 | 2.6 | Added “Panel storage” (#948). Only this section was checked. |
+| 2026-12-13 | 2.7 | Regional access and directory reads (#742). |
+| 2026-12-13 | 2.8 | Dealer management centre (#745). |

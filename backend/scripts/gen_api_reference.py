@@ -167,6 +167,8 @@ def rows() -> list:
     override."""
     out, seen = [], set()
     for r in _routes():
+        if r.path == "/{full_path:path}":  # optional local Expo static file handler
+            continue
         doc = inspect.getdoc(r.endpoint) or ""
         summary = doc.split("\n\n")[0].replace("\n", " ").strip()[:160]
         parts = r.path.split("/")
