@@ -147,4 +147,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
-| 2026-12-13 | 3.2 | Added the session family check before scope (#714). Only that paragraph was checked. |
+| 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
