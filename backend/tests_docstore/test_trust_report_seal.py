@@ -384,6 +384,16 @@ def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
     text = _text(asyncio.run(_build(sub)))
     assert "BODY PANELS" in text and "Bonnet" in text and "Scratches, Dents · 180 µm" in text
     assert "R 2 350" in text and "private-capture" not in text
+    from models.submission import PANEL_STATES, PANELS, PART_STATES
+    from pdf_valuation.panels import _layout
+    layout = _layout()
+    assert [part for view in ("panels", "interior", "dashboard") for part in layout[view]] == list(PANELS)
+    assert set(PANEL_STATES) <= set(layout["colors"])
+    full = _text(asyncio.run(_build({**sub, "marked_panels": [
+        {"panel": key, "state": PART_STATES[key][0], "additional_states": list(PART_STATES[key][1:])}
+        for key in PANELS]})))
+    assert "Right taillight" in full and "Right front seat" in full and "Steering wheel" in full
+    assert "private-capture" not in full
     broken = {**sub, "marked_panels": [{"panel": "bonnet", "state": "UNKNOWN"}]}
     assert "BODY PANELS" not in _text(asyncio.run(_build(broken)))
     assert "BODY PANELS" not in _text(asyncio.run(_build({**sub, "unseen": True})))

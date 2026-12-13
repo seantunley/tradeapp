@@ -129,10 +129,8 @@ async def _media(doc: dict, current: dict, panel_photos: dict) -> dict:
             doc["photos"] = await photo_store.upload_originals(media["photos"], main)
     prepared = await photo_store.prepare(media, uploads)
     if panel_photos:
-        slots = prepared["set"][photo_store.PANEL_PHOTOS]["slots"]
-        if any(not entry.get("display", {}).get("w") for entry in slots.values()):
-            raise HTTPException(400, "A panel photo couldn't be opened. Choose a different image or remove the photo.")
-        doc["panel_photo_ids"] = list(slots)
+        slots = photo_store.stamp_panel_photos(prepared, current["id"], take_on=True)
+        doc["panel_photo_ids"] = sorted(slots)
     return prepared
 
 
@@ -896,7 +894,8 @@ async def get_panel_photos(sub_id: str, current: dict = Depends(get_current_user
     if not await owns(current, sub):
         raise HTTPException(403, "Only the submitting dealership can view panel photos.")
     photos = await photo_store.links(sub_id, _photo_signer(current), (photo_store.PANEL_PHOTOS,)) if sub.get("panel_photo_ids") else None
-    return {photo_store.PANEL_PHOTOS: (photos or {}).get(photo_store.PANEL_PHOTOS, {})}
+    return {photo_store.PANEL_PHOTOS: (photos or {}).get(photo_store.PANEL_PHOTOS, {}),
+            **({"panel_captures": photos["panel_captures"]} if photos and photos.get("panel_captures") else {})}
 
 
 @router.get("/submissions/{sub_id}/photos/{digest}")

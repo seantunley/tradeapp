@@ -30,6 +30,7 @@ import re
 from collections import OrderedDict
 from typing import Optional
 
+from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
@@ -294,6 +295,31 @@ async def _claim_uploads(claims: list) -> None:
     await db[UPLOADS].delete_many({"id": {"$in": sorted(rows)}})
 
 
+def stamp_panel_photos(prepared: dict, user_id: str, *, take_on: bool) -> dict:
+    """Keep provenance with each private image, never on a public vehicle or in URLs."""
+    from core.util import now_utc
+    slots = prepared["set"][PANEL_PHOTOS]["slots"]
+    stamp = {"user_id": user_id, "at": now_utc(), "take_on": take_on}
+    for entry in slots.values():
+        if not entry.get("display", {}).get("w"):
+            raise HTTPException(400, "A panel photo couldn't be opened. Choose a different image or remove the photo.")
+        entry["capture"] = stamp
+    return slots
+
+
+async def append_panel_photos(sub_id: str, existing: list, prepared: dict) -> list:
+    """Caller holds the submission lock and checked the condition revision. Slots are append-only."""
+    doc = await _manifest(sub_id, (PANEL_PHOTOS,))
+    previous = ((doc or {}).get(PANEL_PHOTOS) or {}).get("slots") or {}
+    incoming = prepared["set"][PANEL_PHOTOS]["slots"]
+    if set(previous) != set(existing) or previous.keys() & incoming.keys():
+        raise HTTPException(409, "Photos changed or are unavailable. Reopen the editor before adding photos.")
+    merged = {**previous, **incoming}
+    prepared["set"][PANEL_PHOTOS]["slots"] = merged
+    await put(sub_id, prepared)
+    return sorted(merged)
+
+
 async def save(sub_id: str, **media) -> None:
     """prepare + put, for one write outside any transaction of the caller's."""
     await put(sub_id, await prepare(media))
@@ -416,7 +442,6 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     import uuid
     from datetime import datetime, timezone
     import docstore
-    from fastapi import HTTPException
     if not raw:
         raise HTTPException(400, "No photo was sent.")
     if len(raw) > UPLOAD_MAX_BYTES:
@@ -592,6 +617,8 @@ async def links(sub_id: str, sign, fields=FIELDS, agent: bool = False) -> Option
             digest = e["display"]["key"].split("/", 1)[1]
             path = photo_path(sub_id, digest)
             url = f"{path}?access_token={sign(path)}"
+            if f == PANEL_PHOTOS and not agent and e.get("capture"):
+                out.setdefault("panel_captures", {})[slot] = e["capture"]
             out["photo_details"].append({"field": f, "slot": slot, "url": url, "w": e["display"]["w"],
                                          "h": e["display"]["h"], "hash": digest})
         elif "url" in e and (url := _image(e["url"]) if agent else e["url"]):

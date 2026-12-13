@@ -35,9 +35,11 @@ The rule itself is in [database architecture](database-architecture.md).
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
-## Panel records (#948, in review)
+## Vehicle condition records (#965)
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
+
+`submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
 ## Revision history
 
@@ -49,3 +51,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.2 | Added the query indexes (#933); only that row was re-verified |
 | 2026-12-12 | 3.3 | Added the column comment that marks a table's flags complete (#937); only that row was re-verified |
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Updated vehicle condition records for #965. Review limited to this section. |

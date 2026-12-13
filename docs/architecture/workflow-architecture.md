@@ -320,9 +320,11 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting body panels (#948, in review)
+## Inspecting a vehicle (#965)
 
-After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one Bodywork or Windscreen line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+
+Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
 ## Revision history
 
@@ -336,3 +338,4 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 | 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
 | 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-13 | 3.6 | Updated inspecting a vehicle for #965. Review limited to this section. |

@@ -268,9 +268,11 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
-## Body panel editor (#948, in review)
+## Vehicle condition editor (#965)
 
-The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+
+After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Revision history
 
@@ -296,3 +298,4 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
 | 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
 | 2026-12-13 | 3.17 | Documented desktop Home spacing and the expanded Analytics fit check (#963). |
+| 2026-12-13 | 3.18 | Updated vehicle condition editor for #965. Review limited to this section. |

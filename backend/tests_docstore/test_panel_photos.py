@@ -87,3 +87,60 @@ def test_optional_panel_photos_are_pinned_and_private(monkeypatch):
         assert (await api.get(links["bonnet"])).status_code == 200
 
     run(monkeypatch, scenario)
+
+
+def test_vehicle_condition_attachments_and_recon(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _ready(db)
+        owner, other = auth(tokens["a"]), auth(tokens["b"])
+        pic = "data:image/jpeg;base64," + base64.b64encode(_jpeg((240, 320))).decode("ascii")
+        marks = [{"panel": "left_headlight", "state": "Cracked", "recon_zar": 2450},
+                 {"panel": "right_front_seat", "state": "Torn", "recon_zar": 1850}]
+        form = {**CAR, "unseen": False, "service_history": "Partial Service History",
+                "marked_panels": marks, "panel_photos": {"left_headlight": pic, "left_headlight__2": pic}}
+        result = await api.post("/api/submissions", headers=owner, json=form)
+        assert result.status_code == 200, result.text
+        path = "/api/submissions/" + result.json()["id"]
+        original = (await api.get(path + "/panel-photos", headers=owner)).json()
+        assert original["panel_captures"]["left_headlight"]["take_on"]
+        assert len(original["panel_photos"]) == 2
+        uploaded = await api.post("/api/photo-uploads", headers={**owner, "Content-Type": "image/jpeg"},
+                                  content=_jpeg((480, 360)))
+        assert uploaded.status_code == 200
+        addition = {"revision": 0, "marked_panels": marks, "panel_photos": {"left_headlight__3": uploaded.json()["ref"]}}
+        edit = path + "/condition"
+        assert (await api.patch(edit, headers=other, json=addition)).status_code == 403
+        for bad_slot in ("left_headlight__4", "left_headlight__1", "right_headlight"):
+            assert (await api.patch(edit, headers=owner, json={**addition, "panel_photos": {bad_slot: pic}})).status_code == 422
+        assert (await api.patch(edit, headers=owner, json={**addition, "panel_photos": {"left_headlight": pic}})).status_code == 409
+        invalid = {"revision": 0, "marked_panels": [{"panel": "right_front_seat", "state": "Dents"}]}
+        assert (await api.patch(edit, headers=owner, json=invalid)).status_code == 422
+        from core import business_events
+
+        async def fail_audit(*args, **kwargs):
+            raise RuntimeError("audit failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(business_events, "emit", fail_audit)
+            assert (await api.patch(edit, headers=owner, json=addition)).status_code == 500
+        rolled_back = (await api.get(edit, headers=owner)).json()
+        assert rolled_back["revision"] == 0 and len(rolled_back["panel_photo_ids"]) == 2
+        response = await api.patch(edit, headers=owner, json=addition)
+        assert response.status_code == 200, response.text
+        saved = response.json()
+        assert saved["revision"] == 1 and len(saved["panel_photo_ids"]) == 3
+        assert saved["reconditioning_total_zar"] == 4300
+        assert [row["category"] for row in saved["reconditioning_items"]] == ["Bodywork", "Interior / Trim"]
+        stale = {**addition, "panel_photos": {"left_headlight__3": pic}}
+        assert (await api.patch(edit, headers=owner, json=stale)).status_code == 409
+        links = (await api.get(path + "/panel-photos", headers=owner)).json()
+        assert links["panel_captures"]["left_headlight"] == original["panel_captures"]["left_headlight"]
+        capture = links["panel_captures"]["left_headlight__3"]
+        assert not capture["take_on"] and capture["at"] and capture["user_id"] == "ua"
+        assert (await api.get(links["panel_photos"]["left_headlight__3"])).status_code == 200
+        assert (await api.get(path + "/panel-photos", headers=other)).status_code == 403
+        marks[1]["recon_zar"] = 1000
+        update = await api.patch(edit, headers=owner, json={"revision": 1, "marked_panels": marks})
+        assert update.json()["reconditioning_total_zar"] == 3450
+        assert len(update.json()["reconditioning_items"]) == 2
+    run(monkeypatch, scenario)
