@@ -5,7 +5,7 @@
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
 let mockLoading = false;
@@ -13,10 +13,11 @@ let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
 let mockView: string | undefined;
+const mockPush = jest.fn();
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+    useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
     usePathname: () => mockPath,
     useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
@@ -74,12 +75,12 @@ describe("app layout", () => {
     const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
     const links = () => screen.getAllByTestId(/^web-nav-/).map((link) => link.props.testID);
     const page = await render(<DealerSidebar />);
-    expect(screen.queryByText("My Covers")).toBeNull();
+    expect(screen.queryByText("My covers")).toBeNull();
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
-    expect(screen.getByText("Test User")).toBeTruthy();
+    expect(screen.getAllByText("Test User")).toHaveLength(2); // no dealership here: the name welcomes and signs the foot
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
-    expect(screen.getByText("My Covers")).toBeTruthy();
+    expect(screen.getByText("My covers")).toBeTruthy();
     const onHome = links();
     expect(onHome).toEqual(expect.arrayContaining(["web-nav-getCover", "web-nav-giveCover", "web-nav-my-covers"]));
     for (const path of ["/submissions", "/get-cover", "/cover", "/history", "/vehicle/v1"]) {
@@ -99,6 +100,30 @@ describe("app layout", () => {
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
     expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+  });
+
+  test("the sidebar welcomes the dealer, and the arrow at its foot opens the pages that are not in the menu (#974)", async () => {
+    // The closing listeners are the browser's; there is no document in this test environment.
+    const page = globalThis as { document?: unknown };
+    const realDocument = page.document;
+    page.document = { addEventListener: () => {}, removeEventListener: () => {} };
+    try {
+      const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
+      const view = await render(<DealerSidebar />);
+      expect(screen.getByText("Welcome")).toBeTruthy();
+      expect(screen.getByText("My valuations")).toBeTruthy();
+      expect(screen.getByText("Valuation history")).toBeTruthy();
+      expect(screen.queryByTestId("dealer-account-menu")).toBeNull();
+      expect(screen.queryByTestId("web-nav-vinReports")).toBeNull();
+      await fireEvent.press(screen.getByTestId("web-nav-account"));
+      for (const key of ["profile", "vinReports", "help", "sign-out"]) expect(screen.getByTestId(`web-nav-${key}`)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("web-nav-vinReports"));
+      expect(mockPush).toHaveBeenCalledWith("/vin-reports");
+      expect(screen.queryByTestId("dealer-account-menu")).toBeNull();
+      await view.unmount();
+    } finally {
+      page.document = realDocument;
+    }
   });
 
   test("mounts the tab navigator only after the signed-in shell is known", async () => {
