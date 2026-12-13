@@ -68,7 +68,6 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
     setRows([]); setNext(null);
     setPages({ key: filterKey, cursors: history });
   };
-  useEffect(() => { setPages(p => p.key === filterKey ? p : { key: filterKey, cursors: [] }); }, [filterKey]);
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
   const load = useCallback(async () => {
     if (!admin && !regional) return;
@@ -95,11 +94,12 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
       const res = await apiFetch(path + "?" + params.toString(), { signal: controller.signal });
       if (generation !== request.current) return;
       const page: Row[] = res.dealerships ?? res.applications ?? res.groups ?? [];
+      setPages(p => p.key === filterKey ? p : { key: filterKey, cursors: [] });
       setRows(page);
       setNext(res.next_after ?? res.next_offset ?? null);
     } catch (e: any) { if (generation === request.current) setError(e?.message || "Could not load dealer directory"); }
     finally { if (generation === request.current) { setLoading(false); } }
-  }, [admin, regional, tab, search, province, group, status, cursor]);
+  }, [admin, regional, tab, search, province, group, status, cursor, filterKey]);
   useFocusEffect(useCallback(() => {
     if (manage) return;
     void load();

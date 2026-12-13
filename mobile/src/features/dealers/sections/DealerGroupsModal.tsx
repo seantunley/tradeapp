@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
@@ -32,6 +32,13 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
 
   const [pending, setPending] = useState<{ group: Group; site?: string; affected: number; confirmation: string }>();
   const [busy, setBusy] = useState(false);
+  const preview = useRef<AbortController | null>(null);
+  const dismiss = () => {
+    preview.current?.abort();
+    setPending(undefined);
+    setBusy(false);
+    onClose();
+  };
   const fetchGroups = () => apiFetch("/api/admin/dealer-groups").then((r: any) => (r?.groups || []) as Group[]);
   const load = useCallback(async () => {
     try {
@@ -42,7 +49,6 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
     }
   }, []);
   useEffect(() => {
-    setPending(undefined);
     if (!visible) return;
     let live = true;
     fetchGroups()
@@ -50,6 +56,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
       .catch((e: any) => live && setError(e?.message || "Could not load groups"));
     return () => {
       live = false;
+      preview.current?.abort();
     };
   }, [visible]);
 
@@ -64,13 +71,17 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
     } finally { setBusy(false); }
   };
   const review = async (group: Group, site?: string) => {
+    preview.current?.abort();
+    const controller = new AbortController();
+    preview.current = controller;
     setBusy(true); setError(null);
     try {
       const suffix = site ? "?removed=" + encodeURIComponent(site) : "";
-      const impact = await apiFetch("/api/admin/dealer-groups/" + encodeURIComponent(group.id) + "/reporting-impact" + suffix);
+      const impact = await apiFetch("/api/admin/dealer-groups/" + encodeURIComponent(group.id) + "/reporting-impact" + suffix, { signal: controller.signal });
+      if (controller.signal.aborted) return;
       setPending({ group, site, affected: impact.affected, confirmation: impact.confirmation });
-    } catch (e: any) { setError(e.message || "Could not check reporting access"); }
-    finally { setBusy(false); }
+    } catch (e: any) { if (!controller.signal.aborted) setError(e.message || "Could not check reporting access"); }
+    finally { if (!controller.signal.aborted) setBusy(false); }
   };
   const confirm = () => {
     if (!pending || busy) return;
@@ -93,12 +104,12 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
   );
 
   return (
-    <PopupModal visible={visible} transparent onRequestClose={onClose}>
+    <PopupModal visible={visible} transparent onRequestClose={dismiss}>
       <View style={s.backdrop}>
         <View style={s.card} testID="dealer-groups-modal">
           <View style={s.head}>
             <Text style={s.title}>Dealer groups</Text>
-            <Pressable onPress={onClose} accessibilityRole="button" testID="dealer-groups-close">
+            <Pressable onPress={dismiss} accessibilityRole="button" testID="dealer-groups-close">
               <Text style={s.link}>Close</Text>
             </Pressable>
           </View>
