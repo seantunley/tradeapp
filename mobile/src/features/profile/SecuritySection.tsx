@@ -20,10 +20,13 @@ import StepUpPrompt from "./StepUpPrompt";
 type Passkey = { id: string; name: string; created_at: string; last_used_at: string | null };
 type Status = { required: boolean; totp: boolean; recovery_codes_left: number; passkeys: number };
 
-const fetchSettings = () => Promise.all([apiFetch("/api/auth/mfa"), apiFetch("/api/auth/passkeys")]);
+const fetchSettings = (generation = authGeneration()) =>
+  Promise.all([apiFetch("/api/auth/mfa", { generation }), apiFetch("/api/auth/passkeys", { generation })]);
 /** One thing done here: `send` is the request (asked again after a "confirm it's you"), `keep` takes its answer, and `done`
- *  is what to say. Only a step with `done` changed something, so only it reads the settings again. */
-type Step = { send: () => Promise<any>; keep?: (data: any) => void | Promise<void>; done?: [string, string?] };
+ *  is what to say. Only a step with `done` changed something, so only it reads the settings again. `asked` is the session
+ *  the whole step belongs to: none of its requests goes out under another one. `renews`: `keep` stores the new session the
+ *  answer carries, which is the one change of session this step makes itself. */
+type Step = { send: (asked: number) => Promise<any>; keep?: (data: any) => void | Promise<void>; renews?: boolean; done?: [string, string?] };
 
 /** A change that ended the other sessions returns this device's new one. */
 const keepSession = (data: any) => keepToken(data?.token);  // renewed session (none in cookie mode: the server set it)
@@ -54,8 +57,11 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
 
   /** Reads only, so it can be asked again without repeating the change. */
   const refresh = async () => {
+    const asked = authGeneration();
     try {
-      show(await fetchSettings());
+      const settings = await fetchSettings(asked);
+      if (asked !== authGeneration()) { setStale(true); return; } // another session now: offer to read again (signed out, this is gone)
+      show(settings);
       setStale(false);
     } catch {
       setStale(true);
@@ -73,15 +79,16 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     setError(null);
     try {
       try {
-        const data = await step.send();
+        const data = await step.send(asked);
         if (asked !== authGeneration()) return; // signed out or switched meanwhile: the answer is not for whoever is here now
         await step.keep?.(data);
       } catch (e: any) {
+        if (asked !== authGeneration()) return; // a late refusal neither asks nor tells whoever is here now
         if (e?.status === 428) setRetry(step);
         else if (!passkeyCancelled(e)) setError(e?.message || "Something went wrong.");
         return;
       }
-      if (!step.done) return;
+      if (!step.done || authGeneration() !== asked + (step.renews ? 1 : 0)) return; // (keepSession moves it by exactly one)
       toast.success(step.done[0], step.done[1]);
       await refresh();
     } finally {
@@ -91,11 +98,13 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
   };
 
   const addPasskey = () => act({
-    send: async () => {
-      const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST" });
+    send: async (generation) => {
+      const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST", generation });
+      if (generation !== authGeneration()) return; // no prompt for a session that is gone
       const credential = await createPasskey(options);
+      if (generation !== authGeneration()) return; // the prompt can stay open for minutes
       return apiFetch("/api/auth/passkeys/register/verify", {
-        method: "POST", body: JSON.stringify({ challenge_id, credential, name: name.trim() }),
+        method: "POST", generation, body: JSON.stringify({ challenge_id, credential, name: name.trim() }),
       });
     },
     keep: () => setName(""),
@@ -104,11 +113,12 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
 
   const remove = (key: string, path: string) =>
     confirming === key
-      ? act({ send: () => apiFetch(path, { method: "DELETE" }), keep: keepSession, done: ["Sign-in method removed"] })
+      ? act({ send: (generation) => apiFetch(path, { method: "DELETE", generation }), keep: keepSession, renews: true, done: ["Sign-in method removed"] })
       : setConfirming(key);
 
   const confirmTotp = () => act({
-    send: () => apiFetch("/api/auth/mfa/totp/confirm", { method: "POST", body: JSON.stringify({ code: code.trim() }) }),
+    send: (generation) => apiFetch("/api/auth/mfa/totp/confirm", { method: "POST", generation, body: JSON.stringify({ code: code.trim() }) }),
+    renews: true,
     keep: async (data) => {
       await keepSession(data);
       setSetup(null);
@@ -211,7 +221,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
           <TouchableOpacity
             testID="totp-setup"
             disabled={busy || stale}
-            onPress={() => act({ send: () => apiFetch("/api/auth/mfa/totp/setup", { method: "POST" }), keep: setSetup })}
+            onPress={() => act({ send: (generation) => apiFetch("/api/auth/mfa/totp/setup", { method: "POST", generation }), keep: setSetup })}
           >
             <Text style={s.link}>{status.totp ? "Replace" : "Set up"}</Text>
           </TouchableOpacity>

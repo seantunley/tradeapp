@@ -143,10 +143,12 @@ export default function AdminRewardsScreen() {
   const opening = useLoadOnOpen(request, { apply, fail });
   const load = useCallback(async () => {
     setLoading(true);
+    const asked = authGeneration();
     try {
-      apply(await request());
+      const answer = await request();
+      if (asked === authGeneration()) apply(answer);
     } catch (e: any) {
-      fail(e);
+      if (asked === authGeneration()) fail(e);
     } finally {
       setLoading(false);
     }
@@ -181,6 +183,7 @@ export default function AdminRewardsScreen() {
       return;
     }
     setGrantSubmitting(true);
+    const asked = authGeneration();
     try {
       const res = await apiFetch("/api/admin/rewards/grant", {
         method: "POST",
@@ -190,10 +193,12 @@ export default function AdminRewardsScreen() {
           reason: grantReason.trim(),
         }),
       });
+      if (asked !== authGeneration()) return;
       toast.success("Adjustment applied", `${grantSelected.name} · new balance ${res.balance} pt${res.balance === 1 ? "" : "s"}.`);
       setGrantOpen(false);
       loadLeaderboard();
     } catch (e: any) {
+      if (asked !== authGeneration()) return;
       toast.error("Couldn't apply the points adjustment", e);
     } finally {
       setGrantSubmitting(false);
@@ -228,12 +233,16 @@ export default function AdminRewardsScreen() {
         }),
       });
       if (asked !== authGeneration()) return; // signed out meanwhile: the code and the message are not for whoever is here now
+      // Saved: said at once, whatever happens to WhatsApp below.
+      const fulfilled = actionModal.type === "fulfill";
+      setActionModal(null);
+      toast.success(fulfilled ? "Voucher marked as sent" : "Request rejected", fulfilled ? "The dealer's request is fulfilled." : "The points go back to the dealer.");
       // If this was a FULFILL action, pop open WhatsApp with a
       // pre-populated message containing the voucher code so the admin
       // just needs to tap send. `wa.me` accepts any URL-encoded text;
       // when no phone number is known we still open a compose window
       // and let the admin pick the contact.
-      if (actionModal.type === "fulfill") {
+      if (fulfilled) {
         const r = actionModal.r;
         const firstName = (r.user_name || "").trim().split(/\s+/)[0] || "";
         const amount = r.voucher_value_zar
@@ -268,6 +277,7 @@ export default function AdminRewardsScreen() {
             globalThis.open?.(waUrl, "_blank");
           } else {
             const supported = await Linking.canOpenURL(waUrl);
+            if (asked !== authGeneration()) return; // the message holds the voucher code: never opened for the next person
             if (supported) await Linking.openURL(waUrl);
             else toast.warning("WhatsApp not installed", "Copy the code and message the dealer manually.");
           }
@@ -275,11 +285,9 @@ export default function AdminRewardsScreen() {
           console.log("WhatsApp launch failed:", waErr);
         }
       }
-      const fulfilled = actionModal.type === "fulfill";
-      setActionModal(null);
-      toast.success(fulfilled ? "Voucher marked as sent" : "Request rejected", fulfilled ? "The dealer's request is fulfilled." : "The points go back to the dealer.");
+      if (asked !== authGeneration()) return; // or while WhatsApp was opening: nothing to read again
       await load();
-      loadLeaderboard();
+      if (asked === authGeneration()) loadLeaderboard();
     } catch (e: any) {
       if (asked !== authGeneration()) return;
       toast.error("Couldn't update the redemption", e);

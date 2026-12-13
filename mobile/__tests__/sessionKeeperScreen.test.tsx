@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { Text } from "react-native";
 
-import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { IDLE_NOTICE } from "@/src/features/session/keeperRules";
 
@@ -162,6 +162,18 @@ describe("hardening (the review of PR #717)", () => {
     await act(async () => { release({ token: "t-late", ...info(300, 300) }); await Promise.resolve(); });
     await pass(26);                                                    // had the late answer been taken the end would be 5 hours away
     expect(screen.getByTestId("session-warning")).toBeTruthy();
+  });
+
+  it("this tab's own new sign-in is one change, not two, so what the person is doing just then is kept (#725)", async () => {
+    let family = "F1";
+    mockApi.mockImplementation(async () => ({ ...info(30, 30), family, user_id: "u1" }));
+    await render(<SessionKeeper><Text>the app</Text></SessionKeeper>);
+    await act(async () => { await Promise.resolve(); });
+    const before = authGeneration();
+    family = "F2";                                                     // confirming with a passkey starts a new sign-in
+    await act(async () => { bumpAuthGeneration(); await Promise.resolve(); });
+    await pass(1);
+    expect(authGeneration()).toBe(before + 1);
   });
 
   it("starts again for another person signed in on the same screen", async () => {

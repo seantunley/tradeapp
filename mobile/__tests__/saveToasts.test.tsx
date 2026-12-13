@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
+import { Linking } from "react-native";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const mockApi = jest.fn<any>();
@@ -95,6 +96,60 @@ describe("a voucher request", () => {
     await waitFor(() => expect(writes()).toEqual([path]));
     await act(async () => {});
     nothingSaid();
+  });
+});
+
+describe("a voucher sent on a phone, with WhatsApp opened for the message (the 13 Dec review of PR #729)", () => {
+  const request = { id: "r1", status: "pending", user_name: "Sam Dealer", user_email: "sam@test.co.za", user_phone: "0820000000", voucher_value_zar: 500, voucher_provider: "Takealot" };
+  const canOpen = jest.spyOn(Linking, "canOpenURL");
+  const openUrl = jest.spyOn(Linking, "openURL");
+  const SENT = [["Voucher marked as sent", "The dealer's request is fulfilled."]];
+  const reads = () => mockApi.mock.calls.filter(([, o]: any[]) => !o?.method).length;
+  /** Presses Send and returns how many reads there were before it. */
+  const send = async () => {
+    server({ "GET /api/admin/reward-redemptions?status=pending": () => ({ redemptions: [request] }) });
+    const Screen = require("@/src/components/AdminRewardsScreen").default;
+    await render(<Screen />);
+    await fireEvent.press(await screen.findByTestId("fulfill-r1"));
+    await fireEvent.changeText(screen.getByTestId("voucher-code-input"), "TAKE-123");
+    const before = reads();
+    await fireEvent.press(screen.getByTestId("modal-submit"));
+    await waitFor(() => expect(canOpen).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    return before;
+  };
+  beforeEach(() => { canOpen.mockReset().mockResolvedValue(true); openUrl.mockReset().mockResolvedValue(true); });
+
+  test("sent: says so once, opens the message and reads the list again", async () => {
+    const before = await send();
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(mockToast.success.mock.calls).toEqual(SENT);
+    expect(reads()).toBe(before + 2); // the requests and the leaderboard
+  });
+
+  test("no WhatsApp: still saved, with a warning beside it", async () => {
+    canOpen.mockResolvedValue(false);
+    await send();
+    expect(mockToast.success.mock.calls).toEqual(SENT);
+    expect(mockToast.warning).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([["with WhatsApp", true], ["without it", false]])("signed out while looking for WhatsApp, %s: the code is never opened, no warning, nothing read", async (_how, there) => {
+    canOpen.mockImplementation(async () => { bumpAuthGeneration(); return there; });
+    const before = await send();
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(mockToast.success.mock.calls).toEqual(SENT); // said before that, to the person who sent it
+    expect(mockToast.warning).not.toHaveBeenCalled();
+    expect(reads()).toBe(before);
+  });
+
+  test.each([["opened", true], ["failed", false]])("signed out while WhatsApp was opening (%s): nothing more is said or read", async (_how, works) => {
+    openUrl.mockImplementation(async () => { bumpAuthGeneration(); if (!works) throw new Error("no"); return true; });
+    const before = await send();
+    expect(mockToast.success.mock.calls).toEqual(SENT);
+    expect(mockToast.warning).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(reads()).toBe(before);
   });
 });
 

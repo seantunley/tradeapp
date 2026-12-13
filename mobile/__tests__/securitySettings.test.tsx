@@ -5,7 +5,7 @@
  * session hands the server's reason to the sign-out handler.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { darkPalette } from "@/src/theme/ThemeContext";
 
 const mockApi = jest.fn<any>();
@@ -13,8 +13,17 @@ const mockStore = { secureSet: jest.fn<any>(), secureGet: jest.fn<any>(), secure
 
 jest.mock("@/src/api", () => ({
   apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token",
-  keepSession: async (t?: string | null) => { if (t) await mockStore.secureSet("app.auth.token", t); },
+  keepSession: async (t?: string | null) => {
+    if (t) await mockStore.secureSet("app.auth.token", t);
+    require("@/src/context/authGeneration").bumpAuthGeneration(); // as the real one does, once
+  },
 }));
+const mockPasskey = { create: jest.fn<any>(), get: jest.fn<any>() };
+jest.mock("@/src/utils/webauthn", () => ({
+  createPasskey: (...a: unknown[]) => mockPasskey.create(...a), getPasskey: (...a: unknown[]) => mockPasskey.get(...a),
+  passkeysAvailable: () => true, passkeyCancelled: (e: any) => e?.name === "NotAllowedError",
+}));
+const changeSession = () => require("@/src/context/authGeneration").bumpAuthGeneration();
 const mockToastSuccess = jest.fn();
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockToastSuccess(...a) } }));
 jest.mock("@/src/utils/storage", () => ({ storage: mockStore }));
@@ -50,7 +59,7 @@ describe("sign-in security settings", () => {
     await fireEvent.press(screen.getByTestId("step-up-confirm"));
     expect(await screen.findByText("ABCD EFGH IJKL MNOP")).toBeTruthy(); // retried after the step-up
     expect(mockApi).toHaveBeenCalledWith("/api/auth/step-up", {
-      method: "POST", body: JSON.stringify({ password: "Correct-Horse-1" }),
+      method: "POST", generation: expect.any(Number), body: JSON.stringify({ password: "Correct-Horse-1" }),
     });
     expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", "fresh");
   });
@@ -72,7 +81,7 @@ describe("sign-in security settings", () => {
     await fireEvent.changeText(await screen.findByTestId("mfa-code-input"), "123456");
     await fireEvent.press(screen.getByTestId("step-up-confirm"));
     await waitFor(() => expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", "renewed"));
-    expect(mockApi).toHaveBeenCalledWith("/api/auth/step-up", { method: "POST", body: JSON.stringify({ code: "123456" }) });
+    expect(mockApi).toHaveBeenCalledWith("/api/auth/step-up", { method: "POST", generation: expect.any(Number), body: JSON.stringify({ code: "123456" }) });
     expect(screen.queryByTestId("step-up")).toBeNull();
     // #725: the removal says so, once (the first try that needed the confirmation said nothing)
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledTimes(1));
@@ -104,7 +113,7 @@ describe("sign-in security settings", () => {
     expect(await screen.findByText("Not set up")).toBeTruthy();
     expect(screen.queryByTestId("security-stale")).toBeNull();
     const changes = mockApi.mock.calls.filter(([, o]: any[]) => o?.method);
-    expect(changes).toEqual([["/api/auth/mfa/totp", { method: "DELETE" }]]);
+    expect(changes).toEqual([["/api/auth/mfa/totp", { method: "DELETE", generation: expect.any(Number) }]]);
     expect(mockToastSuccess).toHaveBeenCalledTimes(1);
   });
 
@@ -116,9 +125,117 @@ describe("sign-in security settings", () => {
     await render(<Screen colors={darkPalette} />);
     await fireEvent.press(await screen.findByText("Remove"));
     await fireEvent.press(screen.getByText("Tap to confirm"));
-    await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/api/auth/mfa/totp", { method: "DELETE" }));
+    await waitFor(() => expect(mockApi).toHaveBeenCalledWith("/api/auth/mfa/totp", { method: "DELETE", generation: expect.any(Number) }));
     expect(mockStore.secureSet).not.toHaveBeenCalled();
     expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
+  describe("the session changes while something is still going on (the 13 Dec review of PR #729)", () => {
+    const FACTORS = { required: false, totp: true, recovery_codes_left: 10, passkeys: 1 };
+    const sent = () => mockApi.mock.calls.filter(([, o]: any[]) => o?.method).map(([path]: any[]) => path);
+    const open = async () => {
+      const Screen = SecuritySection();
+      await render(<Screen colors={darkPalette} />);
+      await screen.findByTestId("add-passkey");
+    };
+    const nothingSaid = () => {
+      expect(mockToastSuccess).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("security-error")).toBeNull();
+      expect(screen.queryByTestId("step-up")).toBeNull();
+    };
+    /** Something the test answers when it chooses. */
+    const held = () => {
+      let answer: (v: unknown) => void = () => undefined;
+      let refuse: (e: unknown) => void = () => undefined;
+      const promise = new Promise((a, r) => { answer = a; refuse = r; });
+      return { promise, answer: (v: unknown) => act(async () => { answer(v); }), refuse: (e: unknown) => act(async () => { refuse(e); }) };
+    };
+    const OPTIONS = "/api/auth/passkeys/register/options";
+    const VERIFY = "/api/auth/passkeys/register/verify";
+
+    test("nothing changes: the passkey is added under one session, and says so once", async () => {
+      server(FACTORS, { [OPTIONS]: () => ({ challenge_id: "c1", options: {} }), [VERIFY]: () => ({ ok: true }) });
+      mockPasskey.create.mockResolvedValue({ id: "k1" });
+      await open();
+      await fireEvent.press(screen.getByTestId("add-passkey"));
+      await waitFor(() => expect(mockToastSuccess.mock.calls).toEqual([["Passkey added", "You can now sign in with it."]]));
+      expect(sent()).toEqual([OPTIONS, VERIFY]);
+      const under = mockApi.mock.calls.filter(([, o]: any[]) => o?.method).map(([, o]: any[]) => o.generation);
+      expect(under[0]).toEqual(expect.any(Number));
+      expect(under[1]).toBe(under[0]);
+    });
+
+    test("before the passkey prompt opens: no prompt, nothing sent", async () => {
+      server(FACTORS, { [OPTIONS]: () => { changeSession(); return { challenge_id: "c1", options: {} }; } });
+      await open();
+      await fireEvent.press(screen.getByTestId("add-passkey"));
+      await act(async () => {});
+      expect(mockPasskey.create).not.toHaveBeenCalled();
+      expect(sent()).toEqual([OPTIONS]);
+      nothingSaid();
+    });
+
+    test.each(["accepted", "refused"])("while the passkey prompt is open, then %s: the old passkey is never sent", async (how) => {
+      const prompt = held();
+      mockPasskey.create.mockReturnValue(prompt.promise);
+      server(FACTORS, { [OPTIONS]: () => ({ challenge_id: "c1", options: {} }), [VERIFY]: () => ({ ok: true }) });
+      await open();
+      await fireEvent.press(screen.getByTestId("add-passkey"));
+      await waitFor(() => expect(mockPasskey.create).toHaveBeenCalledTimes(1));
+      await act(async () => { changeSession(); });
+      if (how === "accepted") await prompt.answer({ id: "k1" }); else await prompt.refuse(new Error("The device said no."));
+      expect(sent()).toEqual([OPTIONS]);
+      nothingSaid();
+    });
+
+    test.each([["a late 'confirm it's you'", 428], ["a late refusal", 400]])("%s is not shown, and nothing is asked again", async (_what, status) => {
+      const answer = held();
+      server(FACTORS, { "/api/auth/mfa/totp": () => answer.promise });
+      await open();
+      await fireEvent.press(screen.getByText("Remove"));
+      await fireEvent.press(screen.getByText("Tap to confirm"));
+      await act(async () => { changeSession(); });
+      await answer.refuse(Object.assign(new Error("No."), { status }));
+      expect(sent()).toEqual(["/api/auth/mfa/totp"]);
+      nothingSaid();
+    });
+
+    test("while the settings are read again: the change is said, the late list is not shown, a reload is offered", async () => {
+      let reads = 0;
+      const second = held();
+      mockApi.mockImplementation(async (path: string, options: { method?: string } = {}) => {
+        if (options.method === "DELETE") return { ok: true, token: "renewed" };
+        if (path === "/api/auth/passkeys") return { passkeys: [] };
+        reads += 1;
+        return reads === 2 ? second.promise : FACTORS;
+      });
+      await open();
+      await fireEvent.press(screen.getByText("Remove"));
+      await fireEvent.press(screen.getByText("Tap to confirm"));
+      await waitFor(() => expect(reads).toBe(2));
+      await act(async () => { changeSession(); });
+      await second.answer({ ...FACTORS, totp: false });
+      expect(mockToastSuccess).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Not set up")).toBeNull();
+      expect(screen.getByTestId("security-stale")).toBeTruthy();
+    });
+
+    test("while confirming with a passkey: it is not sent, and the change is not made", async () => {
+      const prompt = held();
+      mockPasskey.get.mockReturnValue(prompt.promise);
+      server({ ...FACTORS, totp: false }, {
+        "/api/auth/mfa/totp/setup": () => { throw stepUpNeeded(); },
+        "/api/auth/passkey/options": () => ({ challenge_id: "c1", options: {} }),
+      });
+      await open();
+      await fireEvent.press(screen.getByTestId("totp-setup"));
+      await fireEvent.press(await screen.findByTestId("step-up-confirm"));
+      await waitFor(() => expect(mockPasskey.get).toHaveBeenCalledTimes(1));
+      await act(async () => { changeSession(); });
+      await prompt.answer({ id: "k1" });
+      expect(sent()).toEqual(["/api/auth/mfa/totp/setup", "/api/auth/passkey/options"]);
+      expect(mockStore.secureSet).not.toHaveBeenCalled();
+    });
   });
 
   test("a rejected session passes the server's reason to the sign-out handler", async () => {
