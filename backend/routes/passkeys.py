@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from core import login_guard, mfa, passkeys
-from core.auth import current_session, get_current_user, recent_session
+from core.auth import current_session, get_current_user, recent_session, session_key
 from core.db import db
 from routes.auth import issue_session
 from routes.mfa import renewed
@@ -58,7 +58,7 @@ async def my_passkeys(current: dict = Depends(get_current_user)):
 @router.post("/auth/passkeys/register/options")
 async def passkey_register_options(session: tuple = Depends(recent_session)):
     # The challenge (3 minutes) carries the step-up on, for this session (its sid) only.
-    return await passkeys.registration_options(session[0], session[1]["sid"])
+    return await passkeys.registration_options(session[0], session_key(session[1]))
 
 
 @router.post("/auth/passkeys/register/verify")

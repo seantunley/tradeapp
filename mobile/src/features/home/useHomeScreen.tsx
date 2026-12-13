@@ -338,7 +338,8 @@ export function useHomeScreen() {
  // Give Cover permission
   const quickActions: QuickAction[] = ((isAdmin
     ? [
-        { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
+        { key: "users", label: "Users & permissions", hint: "Accounts, roles and access", icon: "people", to: "/(app)/dealers?view=users", tint: "#30B294" },
+        { key: "dealers", label: "Dealers", hint: "Applications and dealerships", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
         // Submissions tile — replaces the old "History" tile on the
         // admin cockpit (History is already reachable from the bottom

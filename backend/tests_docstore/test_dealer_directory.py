@@ -30,3 +30,28 @@ def test_application_projection_and_admin_filtered_directory(monkeypatch):
         directory = await api.get("/api/admin/dealer-directory", headers=admin, params={"q": "B Motors"})
         assert [d["id"] for d in directory.json()["dealerships"]] == ["DB"]
     run(monkeypatch, scenario)
+
+
+def test_directory_name_cursor_pending_dates_and_search_validation(monkeypatch):
+    async def scenario(api, tokens, db):
+        headers = auth(tokens["admin"])
+        path = "/api/admin/dealer-directory"
+        await db.dealerships.insert_many([{"id": "Z", "name": "A Motors"}, {"id": "A", "name": "Zulu"}])
+        cursor, found = "", []
+        for _ in range(4):
+            page = (await api.get(path, headers=headers, params={"limit": 1, "after": cursor})).json()
+            found.append(page["dealerships"][0]["id"])
+            cursor = page["next_after"]
+        assert found == ["DA", "Z", "DB", "A"] and cursor is None
+        for suffix in ("", "/applications", "/hierarchy"):
+            assert (await api.get(path + suffix, headers=headers, params={"q": "a\x00b"})).status_code == 422
+        await db.access_requests.insert_many([
+            {"id": "new", "status": "new", "email": "new@example.com", "created_at": "2026-01-02", "role": "sales"},
+            {"id": "old", "status": "new", "email": "old@example.com", "created_at": "2026-01-01"},
+            {"id": "exists", "status": "new", "email": "A@example.com", "created_at": "2026-01-03"},
+        ])
+        first = (await api.get(path + "/applications?limit=1", headers=headers)).json()
+        assert first["applications"][0]["role"] == "sales"
+        second = (await api.get(path + "/applications", params={"after": first["next_after"]}, headers=headers)).json()
+        assert [r["id"] for r in second["applications"]] == ["old"]
+    run(monkeypatch, scenario)

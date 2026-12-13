@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import jwt as pyjwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field
 
 # Late-import from `server` — safe because by the time this module is
@@ -39,11 +39,11 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 import docstore
 from core import business_events
-from core import login_guard, mfa, turnstile
+from core import login_guard, mfa, session_family, turnstile
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
-                       _resolve_user_from_token)
+                       _session_from_token)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
@@ -226,6 +226,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             "is_manager": is_manager(user),
             "is_cover_agent": is_cover_agent(user),
             "is_pricing_agent": is_manager(user) or is_cover_agent(user),  # older app builds
+            "session_window": _idle_window(user),
         },
     }
 
@@ -511,7 +512,7 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     async with business_events.change():
         if record.get("invitation"):
             locked = await db.users.find_locked({"id": user_id, "email": record["email"],
-                                                 "role": "regional_manager", "invitation_pending": True})
+                                                 "role": "regional_manager", "active": True, "invitation_pending": True})
             if not locked:
                 raise HTTPException(400, "Invitation no longer active. Request a password reset.")
         await db.users.update_one(
@@ -558,8 +559,8 @@ async def logout(authorization: Optional[str] = Header(None)):
     # The web app's cookie session arrives here as the same header: core.session_cookie turns the cookie into one
     # before the request reaches a route, so a cookie-only sign-out is named like any other.
     if authorization and authorization.startswith("Bearer "):
-        try:  # names who signed out on the audit trail, when the session can still say
-            who = await _resolve_user_from_token(authorization[7:])
+        try:  # names who signed out on the audit trail, when the session can still say: BEFORE it is revoked
+            who, _ = await _session_from_token(authorization[7:], request_method="POST", request_path="/api/auth/logout")
             session = "valid"
         except HTTPException:  # expired, revoked or not a session: signing out is still allowed; recorded unnamed
             session = "expired or invalid"
@@ -568,6 +569,16 @@ async def logout(authorization: Optional[str] = Header(None)):
             # name could not be read instead of passing them off as anonymous.
             session = f"could not be read ({type(e).__name__})"
             logger.warning("Sign-out: the session could not be read (%s); recorded without a name", type(e).__name__)
+        # Ends this sign-in's family: a copy of the token authorizes and renews nothing from now on. The token's signature
+        # is checked but not its expiry (an app sending an old sign-out again, or one that went idle first, still revokes
+        # the family it belongs to; only that person's own family is touched). If it cannot be written the sign-out says so
+        # (500) and the app keeps the token to send again: never a quiet "signed out".
+        try:
+            proof = jwt_keys.decode(authorization[7:], verify_exp=False)
+        except Exception:  # noqa: BLE001  silent-ok: not our token: there is nothing it could ever authorize or renew
+            proof = {}
+        if not proof.get("typ") and not proof.get("type") and proof.get("sub") and proof.get("fid"):
+            await session_family.revoke(proof["fid"], "logout", strict=True, user_id=proof["sub"])
     await business_events.emit("auth.logout", "Signed out" if who or session == "none" else f"Signed out; session {session}",
                                "users", (who or {}).get("id"), dealership_id=(who or {}).get("dealership_id"), session=session)
     return {"ok": True}
@@ -582,6 +593,59 @@ async def _own_pictures(user: dict) -> dict:
     return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
 
+def _idle_window(user: dict) -> dict:
+    """How long this person may sit idle and how long before the end to ask. Sent with the user at sign-in and at launch,
+    so an open screen has a deadline from its first moment, even if GET /auth/session never answers (review of PR #717)."""
+    from core.config import SESSION_WARN_SECONDS
+    return {"idle_seconds": mfa.session_seconds(user), "warn_seconds": SESSION_WARN_SECONDS}
+
+
+def _session_view(user: dict, exp, *, family: Optional[str]) -> dict:
+    """What the app needs to keep a session alive for someone who is working: when it ends, the server's clock (so a
+    wrong clock on the device doesn't matter), how long it is idle-valid, and how long before the end to ask. A token
+    from before renewals existed (`family` False) may carry days; its real deadline is the idle window from now."""
+    import time
+    now, window = time.time(), _idle_window(user)
+    return {"expires_at": exp if family else min(float(exp or 0), now + window["idle_seconds"]), "server_time": now, **window,
+            "family": family, "user_id": user["id"]}
+
+
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}  # a session answer is never kept by a browser or a proxy
+
+
+@router.get("/auth/session")
+async def session_info(response: Response, session: tuple = Depends(current_session)):
+    """When this session ends (it slides: the app renews it while the person is working)."""
+    response.headers.update(NO_STORE)
+    user, claims = session
+    return _session_view(user, claims.get("exp"), family=claims.get("fid"))
+
+
+@router.post("/auth/renew")
+async def renew_session(request: Request, response: Response, session: tuple = Depends(current_session)):
+    """A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never
+    be signed out; an idle one is). It continues the session's family (core.session_family): the presented token must be
+    the family's current one (or its recent predecessor, for a second tab); an older one is a replay and revokes the
+    family; a signed-out family doesn't renew. The same methods, the same step-up time (a renewal doesn't make a session
+    look freshly confirmed), the same password and session generation: a sign-out everywhere, a password change or a
+    suspension since ends it like any other token (401). A token with no family (signed in before families) is NOT
+    renewed: the person signs in again (owner's decision). The browser cookie transport (off today) is not supported
+    yet: renewals there would race the Set-Cookie of a newer sign-in."""
+    response.headers.update(NO_STORE)
+    if request.headers.get("x-session-transport") == "cookie":
+        raise HTTPException(409, "Renewing a cookie session is not supported yet.")
+    user, claims = session
+    fid, sid = claims.get("fid"), claims.get("sid")
+    if not fid or not sid:
+        raise HTTPException(401, mfa.SIGNED_OUT)
+    await session_family.guard(fid, user["id"], sid, mfa.SIGNED_OUT)
+    token, user = await mfa.issue_token(user["id"], epoch_was=claims["sv"], pwv=claims.get("pwv"),
+                                        amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
+                                        refused=mfa.SIGNED_OUT, fid=fid, from_sid=sid, renewal=True)
+    decoded = jwt_keys.decode(token)
+    return {"token": token, **_session_view(user, decoded.get("exp"), family=decoded["fid"])}
+
+
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user), startup: bool = False):
     """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
@@ -590,7 +654,7 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
         from core.regional import scope_size
         return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
-                         "dealership_count": await scope_size(db, current)}}
+                         "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
     current["capabilities"] = capabilities(current)
     current["active"] = current.get("active", True)
     if not startup or current.get("role") != "dealer":
@@ -649,6 +713,7 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
     current["is_manager"] = is_manager(current)
     current["is_cover_agent"] = is_cover_agent(current)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
+    current["session_window"] = _idle_window(current)
     # The photos the request's user is read without (core.auth.WITHOUT_PHOTOS, #548) were added above, from the photo
     # store or the record (_own_pictures, #585), for the profile.
     return {"user":{k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
@@ -843,7 +908,7 @@ async def change_password(payload: ChangePasswordRequest, request: Request, sess
     async with docstore.transaction(db):
         # Under the account's row lock, the session must still be the one that asked: same generation, password
         # and factors, the account still allowed to act. A sign-out, reset, lock or promotion since then wins.
-        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (),
+        live = await mfa.hold(user["id"], {"sv": claims.get("sv"), "pwv": claims.get("pwv"), "amr": claims.get("amr") or (), "fid": claims.get("fid"),
                                            "exp": claims.get("exp") or 0})
         if TEST_AMR in (claims.get("amr") or ()) and not test_session_ok(claims, live.get("email")):  # #249 switch
             raise HTTPException(401, "Sign in again with your passkey or authenticator code.")

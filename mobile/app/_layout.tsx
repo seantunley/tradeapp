@@ -13,6 +13,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { rootRedirect } from "@/src/navigation/returnTo";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
@@ -146,13 +147,13 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    if (user?.role === "regional_manager" && segments[0] !== "(app)") {
+    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
+    if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);
       return;
     }
     // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
     // The one navigation owner around signing in (#337, navigation/returnTo): to log in, then back to a texted scan
     // link opened while signed out (cold or warm), or home; the sign-in screens don't navigate themselves.
     const to = rootRedirect({
@@ -280,9 +281,11 @@ export default function RootLayout() {
           <ThemeProvider>
             <ThemedStatusBar />
             <AuthProvider>
-              <ErrorBoundary goHome={() => router.replace("/")} restart={restartApp}>
-                <RootNavigation />
-              </ErrorBoundary>
+              <SessionKeeper>
+                <ErrorBoundary goHome={() => router.replace("/")} restart={restartApp}>
+                  <RootNavigation />
+                </ErrorBoundary>
+              </SessionKeeper>
               <PwaBanners />
               <DialogHost />
             </AuthProvider>

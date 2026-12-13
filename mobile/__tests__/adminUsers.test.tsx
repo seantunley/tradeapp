@@ -29,17 +29,27 @@ function mockError(message: string, status: number, data?: object) {
   return e;
 }
 
+jest.mock("expo-router", () => ({ useFocusEffect: jest.fn(), useRouter: jest.fn() }));
 jest.mock("@/src/api", () => ({
   apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
     const method = opts.method || "GET";
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
+    if (path.startsWith("/api/admin/people?")) return {
+      total: 4, people: [...mockStaff.admins.map(a => ({ ...a, role: "admin" })),
+        { id: "r1", email: "r@example.com", name: "Regional User", status: "invited", role: "regional_manager" },
+        { id: "d1", email: "d@example.com", name: "Dealer User", status: "active", role: "dealer", access_label: "A Motors" }] };
+    if (path.endsWith("/preview")) return { dealership_count: 1 };
+    if ("generation" in opts) throw mockError("Unexpected session generation", 409);
     if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
     if (method !== "GET" && mockStepUpNeeded) {
       mockStepUpNeeded = false;
       throw mockError("Confirm with your passkey or authenticator code", 403, { step_up: "mfa" });
     }
     if (method !== "GET" && mockRefuse) throw mockError(mockRefuse, 409);
+    if (path === "/api/admin/regional-managers") return { id: "r1", email: "r@example.com", scope_version: 0, invitation_sent: true };
+    if (path === "/api/admin/users/r1/regional-scope") return { scope_version: 1 };
+    if (path.includes("/hierarchy")) return { groups: [{ id: "group", name: "A Group" }] };
     if (path === "/api/admin/staff" && method === "GET") return mockStaff;
     if (path === "/api/admin/staff") return { ok: true, id: "new" };
     if (path.endsWith("/security-operator")) {
@@ -93,6 +103,30 @@ describe("cockpit Users & permissions", () => {
     const put = mockCalls.filter((c) => c.method === "PUT");
     expect(put).toHaveLength(2);  // refused for the step-up, then done
     expect(put[1].body).toEqual({ enabled: true, reason: "Second operator" });
+  });
+
+  test("the same user list opens invitations and retries protected changes with fresh authentication", async () => {
+    await open();
+    expect(screen.getByText("Dealer User")).toBeTruthy();
+    expect(screen.getByText("Regional User")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("invite-regional"));
+    for (const [field, value] of [["first_name", "Regional"], ["last_name", "User"], ["email", "r@example.com"]])
+      await fireEvent.changeText(screen.getByTestId("invite-" + field), value);
+    mockStepUpNeeded = true;
+    await fireEvent.press(screen.getByText("Send invitation"));
+    await fireEvent.press(await screen.findByTestId("regional-confirm-confirm"));
+    await fireEvent.press(await screen.findByTestId("mock-step-up-done"));
+    await fireEvent.press(await screen.findByText("A Group"));
+    expect(mockCalls.filter(c => c.path.endsWith("/regional-managers"))).toHaveLength(2);
+    await fireEvent.press(screen.getByText("Review and save"));
+    const button = await screen.findByTestId("regional-confirm-confirm");
+    mockStepUpNeeded = true;
+    await fireEvent.press(button);
+    await fireEvent.press(await screen.findByTestId("mock-step-up-done"));
+    expect(await screen.findByText(/Access saved/)).toBeTruthy();
+    const saves = mockCalls.filter(c => c.path.endsWith("/regional-scope"));
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body.group_ids).toEqual(["group"]);
   });
 
   test("adding an admin sends the form, and a refusal stays in the dialog", async () => {

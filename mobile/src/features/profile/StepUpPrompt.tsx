@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { View, Text, TextInput } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { apiFetch, keepSession } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import type { Palette } from "@/src/theme/ThemeContext";
 import { getPasskey, passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import { CodeField, makeMfaStyles } from "@/src/features/auth/mfaUi";
@@ -23,21 +24,26 @@ export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, o
   const confirm = async () => {
     setBusy(true);
     setError(null);
+    const generation = authGeneration(); // the session being confirmed: every request goes out under it, or not at all
     try {
       let token: string;
       if (byPasskey) {
-        const { challenge_id, options } = await apiFetch("/api/auth/passkey/options", { method: "POST" });
+        const { challenge_id, options } = await apiFetch("/api/auth/passkey/options", { method: "POST", generation });
+        if (generation !== authGeneration()) return;
         const credential = await getPasskey(options);
-        const data = await apiFetch("/api/auth/passkey/verify", { method: "POST", body: JSON.stringify({ challenge_id, credential }) });
+        if (generation !== authGeneration()) return; // the prompt can stay open for minutes
+        const data = await apiFetch("/api/auth/passkey/verify", { method: "POST", generation, body: JSON.stringify({ challenge_id, credential }) });
         if (data.user?.id !== userId) throw new Error("That passkey belongs to another account.");
         token = data.token;
       } else {
         const body = totp ? { code: value.trim() } : { password: value };
-        token = (await apiFetch("/api/auth/step-up", { method: "POST", body: JSON.stringify(body) })).token;
+        token = (await apiFetch("/api/auth/step-up", { method: "POST", generation, body: JSON.stringify(body) })).token;
       }
+      if (generation !== authGeneration()) return;
       await keepSession(token);  // none in cookie mode: the server renewed the cookie
-      onDone();
+      if (authGeneration() === generation + 1) onDone(); // its own renewal and nothing else: the change is retried
     } catch (e: any) {
+      if (generation !== authGeneration()) return;
       if (!passkeyCancelled(e)) setError(e?.message || "That didn't work. Try again.");
     } finally {
       setBusy(false);
