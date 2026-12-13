@@ -33,7 +33,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
-      onPress={() => { if (!active && typeof href === "string") beginNavigation(href); }} style={[s.link, active && s.selected]}>
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[s.link, active && s.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
