@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from core.auth import end_sessions, get_current_user, require_admin
 from core.db import db
-from core.regional import directory_page, name_pattern
+from core.regional import directory_page, name_pattern, next_cursor, read_cursor
 from routes.security_operators import step_up
 from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
@@ -77,9 +77,10 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
             gs = await db.dealer_groups.find({"id": {"$in": groups}}, GROUP_FIELDS).to_list(None)
             if len(gs) != len(groups) or any(g.get("deleted_at") or g.get("archived_at") for g in gs):
                 raise HTTPException(400, "An assigned group is no longer available")
-        if dealers:
-            ds = await db.dealerships.find({"id": {"$in": dealers}}, DEALER_FIELDS).to_list(None)
-            if len(ds) != len(dealers) or any(not live(d) for d in ds):
+        added = sorted(set(dealers) - set(target.get("managed_dealership_ids") or []))
+        if added:
+            ds = await db.dealerships.find({"id": {"$in": added}}, DEALER_FIELDS).to_list(None)
+            if len(ds) != len(added) or any(not live(d) for d in ds):
                 raise HTTPException(400, "Direct assignments must reference live dealerships")
         version = payload.scope_version + 1
         await db.users.update_one({"id": user_id}, end_sessions({"$set": {
@@ -96,10 +97,10 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
 
 
 @router.get("/admin/dealer-directory")
-async def dealer_directory(response: Response, q: str = Query("", max_length=120),
+async def dealer_directory(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                            province: str = Query("", max_length=40), group_id: str = Query("", max_length=100),
                            status: Literal["all", "current", "with_archived_users", "active", "suspended", "archived"] = "all",
-                           after: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=100),
+                           after: str = Query("", max_length=2048), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
     """Read a bounded page of dealerships and counts in the caller's scope."""
     response.headers["Cache-Control"] = "private, no-store"
@@ -109,7 +110,7 @@ async def dealer_directory(response: Response, q: str = Query("", max_length=120
 
 
 @router.get("/admin/dealer-directory/hierarchy")
-async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120),
+async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                            offset: int = Query(0, ge=0, le=100000),
                            limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_directory_reader)):
     """Read a bounded page of groups, with only in-scope dealership identifiers."""
@@ -134,23 +135,31 @@ async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120
 
 
 @router.get("/admin/dealer-directory/applications")
-async def dealer_applications(response: Response, q: str = Query("", max_length=120),
-                              province: str = Query("", max_length=40), after: str = Query("", max_length=100),
+async def dealer_applications(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
+                              province: str = Query("", max_length=40), after: str = Query("", max_length=2048),
                               limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_admin)):
     """Read pending dealer applications, excluding drafts and internal data."""
     response.headers["Cache-Control"] = "private, no-store"
+    stamp, last = read_cursor(after)
+    await docstore.prepare(db, ("access_requests", "users"))
     requests = db.access_requests
     sql = f"""
         SELECT doc->>'id' AS id, doc->>'dealership' AS dealership, doc->>'first_name' AS first_name,
                doc->>'surname' AS surname, doc->>'email' AS email, doc->>'mobile' AS mobile,
-               doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at
-        FROM {requests._tbl}
+               doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
+               doc->>'role' AS role, doc->>'referral_code' AS referral_code,
+               coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
+        FROM {requests._tbl} r
         WHERE doc->>'status' IN ('new', 'pending', 'under_review')
-          AND (doc->>'id') COLLATE "C" > $1 AND ($2::text = '' OR doc->>'province' = $2)
+          AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
+          AND NOT EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')
+                          AND coalesce(u.doc->>'deleted_at','') = '')
+          AND ($2::text = '' OR doc->>'province' = $2)
           AND ($3::text = '' OR strpos(lower(concat_ws(' ', doc->>'dealership', doc->>'first_name',
                                                        doc->>'surname', doc->>'email')), lower($3)) > 0)
-        ORDER BY (doc->>'id') COLLATE "C" LIMIT $4
+        ORDER BY sort_key DESC, (doc->>'id') COLLATE "C" DESC LIMIT $4
     """
     async with docstore._acquire(await requests._conn_pool()) as conn:
-        rows = await conn.fetch(sql, after, province, q.strip(), limit + 1)
-    return {"applications": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last)
+    return {"applications": [{k: v for k, v in row.items() if k != "sort_key"} for row in rows[:limit]],
+            "next_after": next_cursor(rows, limit)}

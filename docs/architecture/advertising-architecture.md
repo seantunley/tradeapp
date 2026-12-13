@@ -87,6 +87,8 @@ sequenceDiagram
 
 Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
 
+In the admin screen a saved or cleared slot closes the editor and shows one message. A refusal keeps the editor open with the server's reason (#725).
+
 ## 4. Observability, recovery and future work
 
 Check active count, end timestamps, slot refs/image bytes, actor and audit history; use storage reference-aware sweep, not arbitrary deletes. Backup must cover slot and trash metadata plus encrypted images and keys. No dedicated campaign performance metrics or paid-placement reconciliation confirmed. If product introduces billing, scheduled starts, campaign targeting or impression analytics, define separate payment/entitlement state and privacy model, idempotent mutation key, unique campaign and slot overlap rules and explicit metric contracts; do not overload current duration logic.
@@ -98,3 +100,4 @@ Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day ca
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-13 | 1.1 | Added what the admin sees after saving or clearing a slot (#725). Only that sentence was checked. |

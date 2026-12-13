@@ -191,6 +191,7 @@ This is a code-derived dictionary, not a live extraction. JSON fields can be abs
 | dealerships.created_at, created_by_admin_id | Creation provenance |
 | dealer_groups.id, name, dealership_ids | Group membership array |
 | user_mfa, passkeys | Factor metadata and public credential material; see security architecture |
+| session_families | One row per sign-in: whose it is, its current and previous token ids (never the tokens), sign-in methods, idle deadline and when it was revoked. Removed at that person's next sign-in, a day after the deadline |
 
 Writers: [admin dealers](../../backend/routes/admin_dealers.py), [groups](../../backend/routes/dealer_groups.py), [auth](../../backend/core/auth.py), [MFA](../../backend/core/mfa.py). Group manager is a membership-based capability, not a presumed regional hierarchy. Never infer cascade-delete behavior from an ER diagram.
 
@@ -409,6 +410,8 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 ## Dealer management centre
 
+The directory materialises page counts once. Composite name and date indexes support keyset paging. Indexed counts per requested ID avoid reading unrelated submission histories. The extra indexes cost storage and write time.
+
 Directory filters and account totals run in PostgreSQL. Name search escapes wildcard characters and can use optional pg_trgm indexes. [Lifetime submission counts](../../backend/routes/admin_dealers.py) group by submitting user across every dealership so the removal decision includes work done for another branch.
 
 ## Revision history
@@ -423,5 +426,6 @@ Directory filters and account totals run in PostgreSQL. Name search escapes wild
 | 2026-12-12 | 2.4 | Added how long lists of values are looked up, and the index on cover_offers.submission_id (#933); only those parts were re-verified |
 | 2026-12-12 | 2.5 | A table that refuses the raw_only backfill no longer stops the others (#937); only that section was re-verified |
 | 2026-12-12 | 2.6 | Added “Panel storage” (#948). Only this section was checked. |
-| 2026-12-13 | 2.7 | Regional access and directory reads (#742). |
-| 2026-12-13 | 2.8 | Dealer management centre (#745). |
+| 2026-12-13 | 2.7 | Added `session_families` (#714). Only that row was checked. |
+| 2026-12-13 | 2.8 | Regional access and directory reads (#742). |
+| 2026-12-13 | 2.9 | Dealer management centre (#745). |

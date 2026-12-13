@@ -29,9 +29,11 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | Runtime | mobile/package.json, app.json | Expo SDK ~57.0.34, React 19.2.3, RN 0.86.3, Metro single web output |
 | Router | mobile/app/_layout.tsx | Auth, theme, providers, splash, worker registration and root routing |
 | Auth/session | src/context/AuthContext.tsx, authGeneration.ts, api.ts | Session transport, login/MFA, acting dealership and generation |
+| Staying signed in | src/features/session | `SessionKeeper` renews the session while someone works, asks "Still there?" before the idle limit and signs out at the limit, online or not. The limit comes with the sign-in, so it holds even if the session's end can't be read; that read is retried after 30 s, doubling to 5 minutes. Browser tabs share one clock; a tab told something by another only listens. An unfinished valuation stays in that tab's memory for the same person (`unfinished.ts`), never on the device |
 | Features | src/features/admin-*, auth, groups, home, operations, scan, submit, submissions, vehicle | Domain screens and hooks |
 | Dealer redesign | src/redesign | Desktop/mobile view components, design system, scoped data hooks |
 | Shared feedback | src/components/feedback | Toasts, dialogs, error boundary |
+| Save messages | src/components/feedback/toast.ts | A save says so once, after the server confirmed it (#725). A re-read that fails afterwards is a separate warning ("saved, but this may be out of date") whose retry only reads. An answer that arrives after a sign-out or a dealership switch says nothing |
 | PWA | src/pwa, public/sw.js | Install, cache, Web Push |
 | Navigation | src/navigation/returnTo.ts | Single root redirect owner |
 
@@ -39,8 +41,8 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 
 | Part | Source | Behaviour |
 | --- | --- | --- |
-| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. My Valuations, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
-| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo, group switcher and menu come first. Cover agents see My Covers below My Valuations throughout the desktop app. Pages outside Home retain the direct Get cover and Give cover links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings. The name and dealership in the footer open Profile. |
+| Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. Each sortable heading is a full-cell button. Paired chevrons mark available sorts and a single arrow shows the active direction. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
 | My Valuations, Home worklist and History’s My cars | [Submissions](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx), [Home](../../mobile/src/redesign/home/HomeRedesign.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) | Sort controls retain TA number, plate and mileage alongside the sortable column headings. The screens keep their own status, amount and routing rules. Home retains its default priority order and saved layout. |
 | Phone lists | [VehicleListCard](../../mobile/src/redesign/CoverList.tsx), [GiveMobile.tsx](../../mobile/src/redesign/give/GiveMobile.tsx) | Phone cards label the live feed countdown. The cover remains open after the car leaves the feed. My Valuations labels the sale price when present on a completed deal and the highest cover otherwise. History’s My cars always labels the highest cover. Waiting keeps the swipe feed and Get cover opens the scanner. [Layout checks](../design/dealer-vehicle-lists/README.md) use synthetic records. |
 | Give cover | [GiveDesktop.tsx](../../mobile/src/redesign/give/GiveDesktop.tsx), [useGiveCover.ts](../../mobile/src/redesign/give/useGiveCover.ts) | Tabs are Waiting, Given and Saved; Declined shows as a tab only while it is open. Columns are vehicle, feed deadline, your status, trade reference and retail. Saved joins the three lists already loaded, one row per vehicle, so it makes no extra request. Every load asks for `worklist=1`, so a car opened before reads Viewed before; `visit=1` is added only on a visit |
@@ -228,13 +230,23 @@ link can distinguish it from `/`. The billing hold is visible in either view. Ho
 of cars with covers to review. Opening the dashboard does not mark any covers seen or request
 the received-cover batch. Worklist and Since use those details.
 
-Desktop places compact actions beside the monthly deal ring and legend. Below them,
-Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
-Each summary includes a separate list of feed deadlines over the next 24 hours.
-Phones keep two rows of counters and the existing actions without the desktop summaries.
-On desktop and phones the [Home colour tokens](../../mobile/src/redesign/tokens.ts) pair
-Get cover with mint, Give cover with blue and TransUnion value lookup with champagne.
-Each card retains a distinct icon and text label. Hover and keyboard focus brighten its border.
+Desktop pairs Get Cover and Give Cover with My Valuations and My Covers. The right column
+shows Receiving cover, Giving cover and Deals done. Each cover summary opens filtered lists
+from the loaded data, including vehicles leaving the feed within 24 hours. The TransUnion
+lookup and counters share a row with the monthly deal ring and legend. Phones retain their
+two rows of counters, three action cards and separate shortcuts for cover agents.
+On wide desktop screens (at least 1230 px), vertical spacing follows the window height.
+The action rows stay in place when Analytics opens. The activity ticker remains in the
+page flow so short windows, wrapped content and account notices can still scroll.
+To check the fit, expand Analytics at 1920 × 928 and 1440 × 900 with five makes and all
+three deal categories. The entire ticker and its controls should be visible without scrolling.
+The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
+giving with blue. Each action has a text label, icon and visible keyboard focus.
+My Covers opens the current month's covered vehicles with access to History. The sidebar
+uses `/?view=covers` and highlights My Covers while that route is active. Home checks
+cover-agent access and waits for the covered vehicles to load. A dealer can still open
+another list or dialog during that wait. Doing so clears the shortcut, as does closing
+the list, changing dealer scope or losing access. The link grants no permissions.
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
@@ -242,8 +254,9 @@ the dashboard and closes local dialogs. Only pressing the lookup tile loads the 
 [TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
 to contact the supplier. The admin modal shares its result formatting and validation.
 
-[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
-collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
+[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above Today on TradeApp.
+The three columns share one collapsible panel at 1230 px and above and stack on narrower
+screens. The dealer's open list supplies offer gaps and waits.
 The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
 the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
 outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
@@ -262,6 +275,8 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
 
 ## Dealer management centre
+
+The management screen retains the first-user form after creation. Empty dealership headers keep their edit, activation and add-user controls. Application dates use South African time. The advertising selector requests only brief records.
 
 The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
 
@@ -287,4 +302,9 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 | 2026-12-12 | 3.13 | Added Body panel editor and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
 | 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
-| 2026-12-13 | 3.16 | Dealer management centre (#745). |
+| 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
+| 2026-12-13 | 3.17 | Documented desktop Home spacing and the expanded Analytics fit check (#963). |
+| 2026-12-13 | 3.18 | Verified sorting across the five dealer vehicle tables and documented the header controls (#956). |
+| 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
+| 2026-12-13 | 3.20 | Added how a save reports its result (#725). Only that row was checked. |
+| 2026-12-13 | 3.21 | Dealer management centre (#745). |

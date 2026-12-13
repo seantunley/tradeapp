@@ -58,6 +58,7 @@ def capabilities(user: dict) -> dict:
 
 # Explicitly allow only reviewed regional business reads and own-account security operations.
 REGIONAL_REQUESTS = frozenset({
+    ("GET", "/api/auth/session"), ("POST", "/api/auth/renew"), ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"), ("GET", "/api/auth/mfa"), ("GET", "/api/auth/passkeys"),
     ("POST", "/api/auth/step-up"), ("POST", "/api/auth/change-password"),
     ("POST", "/api/auth/mfa/totp/setup"), ("POST", "/api/auth/mfa/totp/confirm"),

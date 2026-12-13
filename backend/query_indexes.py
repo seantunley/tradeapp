@@ -29,6 +29,7 @@ QUERY_INDEXES = {
     "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
+    "session_families": ["user_id"],  # one person's sign-ins: old ones are pruned at the next (#714)
     "billing_charges": ["at"],  # the sync loop reads the oldest pending charges first (billing PR 1)
     "report_orders": ["ordered_at", "delivered_at"],
     "vin_report_orders": ["ordered_at", "completed_at"],
@@ -63,6 +64,15 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "dealerships":
+        specs.append((f"{base}__directory", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      (lower(coalesce(doc->>'name','')), {string_key('id')})"""))
+    if coll == "users":
+        specs.append((f"{base}__account_email", """CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl}
+                      (lower(doc->>'email'))"""))
+    if coll == "access_requests":
+        specs.append((f"{base}__pending", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      ((coalesce(doc->>'created_at','') COLLATE "C") DESC, {string_key('id')} DESC)"""))
     return specs
 
 

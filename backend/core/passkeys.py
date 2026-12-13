@@ -20,6 +20,7 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyC
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
 from core import config, mfa
+from core.auth import session_key
 from core.db import db
 
 RP_NAME = "TradeAPP"
@@ -55,7 +56,7 @@ async def register(user: dict, claims: dict, challenge_id: str, credential: dict
     """Adds the passkey, with its audit entry, holding the user's row (mfa.hold): the session that started it
     (`claims`) must still be live, so a sign-out, reset, suspension or promotion racing it wins."""
     ch = await mfa.take_challenge(challenge_id, "passkey_register")
-    if not ch or ch.get("user_id") != user["id"] or ch.get("owner") != claims.get("sid"):
+    if not ch or ch.get("user_id") != user["id"] or ch.get("owner") != session_key(claims):
         raise HTTPException(400, "This passkey request has expired. Try again.")
     try:
         v = verify_registration_response(
