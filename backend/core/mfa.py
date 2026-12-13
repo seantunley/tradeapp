@@ -38,7 +38,8 @@ from fastapi import HTTPException
 from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
                        password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
-from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, logger
+from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
+from core import jwt_keys, session_family
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -47,7 +48,7 @@ RECOVERY_CODES = 10
 TICKET_TTL = 300  # the code step must follow the password within 5 minutes
 ENROL_TTL = 900  # forced set-up: 15 minutes to install an app and scan
 SETUP_TTL = 600  # a started authenticator-app set-up must be confirmed within 10 minutes, by whoever started it
-COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events")
+COLLECTIONS = ("users", "user_mfa", "passkeys", "auth_challenges", "audit_events", "session_families")
 EXPIRED = "Your sign-in has expired. Enter your e-mail and password again."
 LAST = "You need at least one passkey or an authenticator app. Add another before removing this one."
 STALE_SETUP = "This set-up has expired or was started somewhere else. Start the authenticator app set-up again."
@@ -153,6 +154,12 @@ async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT) -> dict:
     user = (await db.users.find_locked({"id": user_id}) or [None])[0]
     if user and (user.get("role"), user.get("dealership_id")) != (seen.get("role"), seen.get("dealership_id")):
         raise HTTPException(409, "Your account changed while this was being saved. Try again.")
+    if claims.get("fid"):
+        # The sign-in's family, under ITS row lock too: a sign-out or a replay either committed before and is seen here, or
+        # waits until this change has committed (a factor, password or passkey change must not complete for a revoked sign-in).
+        family = (await db.session_families.find_locked({"id": claims["fid"], "user_id": user_id}) or [None])[0]
+        if not session_family.is_live(family):
+            raise HTTPException(401, refused)
     return _still(user, dealership, claims, refused)
 
 
@@ -176,12 +183,18 @@ async def after(mark: float) -> None:
 
 async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, auth_time: Optional[float] = None,
                       totp: bool = False, passkey_id: Optional[str] = None,
-                      refused: str = EXPIRED) -> tuple[str, dict]:
+                      refused: str = EXPIRED, fid: Optional[str] = None, from_sid: Optional[str] = None,
+                      renewal: bool = False) -> tuple[str, dict]:
     """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
     account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
     was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
     in `amr` if its role needs one, and the factor just used, else 401. The token is bound to both (sv, pwv), so
-    ending sessions or changing the password at any moment after the check ends it too, however the clocks fall."""
+    ending sessions or changing the password at any moment after the check ends it too, however the clocks fall.
+    Every token belongs to a session family (core.session_family): a sign-in starts one (`fid` None); a renewal or a
+    step-up continues the one it came from (`fid`, and `from_sid`, the token it came from), which must still be live and
+    whose token must be its current one or, for a short grace, its predecessor (then the current token is signed again);
+    `renewal` (the quiet renewal, not a step-up): a family rotates only so often, and the predecessor within the grace is
+    answered with the current token again (a step-up needs the current one)."""
     # Past the last sign-out's tick first (its time cut-off); that time only moves with the generation checked below.
     await after((await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {})
                 .get("sessions_valid_from") or 0)
@@ -192,10 +205,34 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
             raise HTTPException(401, refused)
-        token = sign_token(user_id, user["email"], user["role"], amr=amr, auth_time=auth_time,
+        ttl = session_seconds(user)  # the idle window: shorter for admins (SEC-05, test switch too)
+        family = fid or session_family.new_id()
+        same = {"mode": "rotate"}
+        if fid:  # a renewal: the family decides under its lock whether this is a rotation or the same token again
+            same = await session_family.decide(fid, user_id, from_sid, refused, renewal=renewal)
+        reissue = same["mode"] == "reissue"
+        # Grace is only for a quiet rotation with identical authentication assurance. Never
+        # transfer a more recent step-up or stronger methods to a previously issued token.
+        if reissue and (set(same["amr"]) != set(amr or ()) or same["auth_time"] != auth_time):
+            raise HTTPException(409, "Your session was confirmed in another request. Please reload.")
+        # The current token signed again is built from the family's OWN record of how it signed in, never from the older
+        # token that asked: an older step-up cannot overwrite a newer one.
+        token = sign_token(user_id, user["email"], user["role"], amr=same["amr"] if reissue else amr,
+                           auth_time=same["auth_time"] if reissue else auth_time,
                            pwv=password_version(user.get("password_hash")), epoch=epoch_was,
-                           ttl=ADMIN_SESSION_SECONDS if role_requires_mfa(user) else None)  # SEC-05: shorter for admins (test switch too)
+                           ttl=same["ttl"] if reissue else ttl, fid=family, sid=same.get("sid"))
+        claims = jwt_keys.decode(token)
+        if not fid:
+            await session_family.begin(family, user_id, claims["sid"], ttl, claims["amr"], claims["auth_time"])
+        elif not reissue:
+            await session_family.rotate(fid, same["current_sid"], claims["sid"], ttl, claims["amr"], claims["auth_time"], renewal=renewal)
     return token, user
+
+
+def session_seconds(user: dict) -> int:
+    """How long a session token lasts, which is how long its owner may sit idle: the app renews it while they work
+    (routes/auth.py POST /auth/renew). Admin, manager and group-manager (the roles that need a second factor): shorter."""
+    return ADMIN_SESSION_SECONDS if role_requires_mfa(user) else SESSION_IDLE_SECONDS
 
 
 # ----------------------------------------------------------------------------- TOTP secrets at rest

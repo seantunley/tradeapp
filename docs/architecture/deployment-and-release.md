@@ -122,6 +122,13 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 Ship the expanded server validation and report assets before enabling the new client. Build from the repository root. Check `condition-interior.webp` and `condition-dashboard.webp` alongside the exterior WebP and JSON in `/app/mobile/assets/images/`. Render a report with all three views and verify a second edit can add a private photo. Rolling back to a server with the old ID list can reject new findings.
 
+## Sliding sessions (#714, in review)
+
+Before the release, remove `ADMIN_SESSION_SECONDS` from the API's variables if it still holds the old 43200: it now means
+idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, because the server refuses to start with it on.
+Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
+its session and is signed out one idle window after signing in.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -135,4 +142,5 @@ Ship the expanded server validation and report assets before enabling the new cl
 | 2026-12-12 | 3.4 | Added the dashboard entry path and verification steps (#941). No live deployment inspected. |
 | 2026-12-12 | 3.5 | Added the lint rule for links to the mobile checks (#949); only that sentence was re-verified |
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
-| 2026-12-13 | 3.7 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
+| 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |

@@ -60,6 +60,10 @@ flowchart LR
 
 The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission; archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
 
+An idle sign-out during a valuation sends nothing to the server and creates no record (#714). The form returns when the same
+person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
+sign-in the server has seen live, so an ended one gets no updates.
+
 | Action | Source | Integrity concern |
 | --- | --- | --- |
 | Save/delete draft | routes/drafts.py | Owner/context, media lifetime |
@@ -338,4 +342,5 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
 | 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
-| 2026-12-13 | 3.6 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
+| 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
