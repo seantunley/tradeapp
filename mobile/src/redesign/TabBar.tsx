@@ -24,7 +24,7 @@ export function TabBar() {
         return (
           <Link key={i.key} href={i.to as never} asChild>
             {/* On the Pressable, never the Link: there it replaces the router's press and the browser reloads (#949). */}
-            <Pressable onPress={() => { if (!on) beginNavigation(i.to); }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
+            <Pressable onPress={e => { if (!on) beginNavigation(i.to, e); }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
               <NavIcon name={i.icon} size={22} color={color} />
               <Text style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>

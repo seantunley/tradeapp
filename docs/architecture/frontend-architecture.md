@@ -39,7 +39,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 
 | Part | Source | Behaviour |
 | --- | --- | --- |
-| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. Logo with tagline, then the signed-in name and dealership (opens Profile), the dealership switcher for groups, and the menu links. My Valuations, History and VIN reports are direct links; Trading desk and Rewards show only when switched on. The daily joke sits above Help & support and Settings |
+| Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo, group switcher and menu come first. Cover agents see My Covers below My Valuations throughout the desktop app. Pages outside Home retain the direct Get cover and Give cover links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings. The name and dealership in the footer open Profile. |
 | Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. Each sortable heading is a full-cell button. Paired chevrons mark available sorts and a single arrow shows the active direction. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
 | My Valuations, Home worklist and History’s My cars | [Submissions](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx), [Home](../../mobile/src/redesign/home/HomeRedesign.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) | Sort controls retain TA number, plate and mileage alongside the sortable column headings. The screens keep their own status, amount and routing rules. Home retains its default priority order and saved layout. |
 | Phone lists | [VehicleListCard](../../mobile/src/redesign/CoverList.tsx), [GiveMobile.tsx](../../mobile/src/redesign/give/GiveMobile.tsx) | Phone cards label the live feed countdown. The cover remains open after the car leaves the feed. My Valuations labels the sale price when present on a completed deal and the highest cover otherwise. History’s My cars always labels the highest cover. Waiting keeps the swipe feed and Get cover opens the scanner. [Layout checks](../design/dealer-vehicle-lists/README.md) use synthetic records. |
@@ -70,7 +70,7 @@ Home, My Valuations, Current covers and History start empty lists immediately. T
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
 ## 4. Design and configuration
-TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949).
+TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
@@ -228,13 +228,18 @@ link can distinguish it from `/`. The billing hold is visible in either view. Ho
 of cars with covers to review. Opening the dashboard does not mark any covers seen or request
 the received-cover batch. Worklist and Since use those details.
 
-Desktop places compact actions beside the monthly deal ring and legend. Below them,
-Receiving cover and Giving cover open filtered vehicle lists from the same loaded data.
-Each summary includes a separate list of feed deadlines over the next 24 hours.
-Phones keep two rows of counters and the existing actions without the desktop summaries.
-On desktop and phones the [Home colour tokens](../../mobile/src/redesign/tokens.ts) pair
-Get cover with mint, Give cover with blue and TransUnion value lookup with champagne.
-Each card retains a distinct icon and text label. Hover and keyboard focus brighten its border.
+Desktop pairs Get Cover and Give Cover with My Valuations and My Covers. The right column
+shows Receiving cover, Giving cover and Deals done. Each cover summary opens filtered lists
+from the loaded data, including vehicles leaving the feed within 24 hours. The TransUnion
+lookup and counters share a row with the monthly deal ring and legend. Phones retain their
+two rows of counters, three action cards and separate shortcuts for cover agents.
+The [Home colours](../../mobile/src/redesign/tokens.ts) pair receiving with mint and
+giving with blue. Each action has a text label, icon and visible keyboard focus.
+My Covers opens the current month's covered vehicles with access to History. The sidebar
+uses `/?view=covers` and highlights My Covers while that route is active. Home checks
+cover-agent access and waits for the covered vehicles to load. A dealer can still open
+another list or dialog during that wait. Doing so clears the shortcut, as does closing
+the list, changing dealer scope or losing access. The link grants no permissions.
 The existing cover-agent flag controls access to giving, queue and covered vehicles.
 The [details sheet](../../mobile/src/redesign/home/DashboardDetails.tsx) searches the loaded
 rows and renders 25 at a time. Changing account, acting dealership or agent access remounts
@@ -242,8 +247,9 @@ the dashboard and closes local dialogs. Only pressing the lookup tile loads the 
 [TransUnion sheet](../../mobile/src/redesign/home/TuLookupSheet.tsx). A separate submit is required
 to contact the supplier. The admin modal shares its result formatting and validation.
 
-[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above the ticker and
-collapses without leaving the dashboard. The dealer's open list supplies offer gaps and waits.
+[Home analytics](../../mobile/src/redesign/home/HomeAnalytics.tsx) sits above Today on TradeApp.
+The three columns share one collapsible panel at 1230 px and above and stack on narrower
+screens. The dealer's open list supplies offer gaps and waits.
 The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
 the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
 outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
@@ -282,4 +288,6 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-12 | 3.12 | Added the rule for a press callback on `<Link asChild>` (#949); only that sentence was re-verified |
 | 2026-12-12 | 3.13 | Added Body panel editor and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-12 | 3.14 | Documented the three Home action colours and focus treatment (#953). Only the action cards were checked. |
-| 2026-12-13 | 3.15 | Verified sorting across the five dealer vehicle tables and documented the header controls (#956). |
+| 2026-12-12 | 3.15 | Added how a menu link reports its press (#952); only that sentence was re-verified |
+| 2026-12-13 | 3.16 | Updated the dealer Home layout, My Covers shortcut, analytics and sidebar (#960). Checks covered Home and dealer navigation. |
+| 2026-12-13 | 3.17 | Verified sorting across the five dealer vehicle tables and documented the header controls (#956). |

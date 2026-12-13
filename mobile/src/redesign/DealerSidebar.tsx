@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname, type Href } from "expo-router";
+import { Link, useGlobalSearchParams, usePathname, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import History from "lucide-react-native/icons/history";
 import FileText from "lucide-react-native/icons/file-text";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
@@ -33,7 +34,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
-      onPress={() => { if (!active && typeof href === "string") beginNavigation(href); }} style={[s.link, active && s.selected]}>
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[s.link, active && s.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[s.label, active && s.labelActive]}>{label}</Text>
     </Link>
@@ -42,7 +43,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 
 export function DealerSidebar() {
   const path = usePathname() || "/";
-  const active = activeKey(path);
+  const { view } = useGlobalSearchParams<{ view?: string }>();
   const { user } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
@@ -57,11 +58,18 @@ export function DealerSidebar() {
   const showUser = !!userName && userName !== name;
   const accountName = showUser ? `${userName} · ${name}` : name;
   const accountTooltip = { dataSet: { tooltip: accountName } } as object;
+  const home = path === "/";
+  const canGive = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
+  const coversActive = home && canGive && view === "covers";
+  const active = coversActive ? "" : activeKey(path);
+  const initials = (userName || name).trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
   const account = (
     <View testID="dealer-sidebar-welcome" style={s.identity}>
-      <Text style={s.greeting}>Signed in as</Text>
-      <Text numberOfLines={2} style={s.welcomeName}>{userName || name}</Text>
-      {showUser ? <Text numberOfLines={2} style={s.welcomeDealer}>{name}</Text> : null}
+      <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={2} style={s.welcomeName}>{userName || name}</Text>
+        {showUser ? <Text numberOfLines={2} style={s.welcomeDealer}>{name}</Text> : null}
+      </View>
     </View>
   );
   const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
@@ -72,17 +80,6 @@ export function DealerSidebar() {
         <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
           <Wordmark height={40} tone="onDark" tagline />
         </Link>
-        {showDialog ? (
-          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
-            {account}
-          </Pressable>
-        ) : (
-          <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
-            {account}
-          </Link>
-        )}
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
@@ -94,10 +91,18 @@ export function DealerSidebar() {
             </select>
           </View>
         ) : null}
-        {links.map(item => (
-          <SidebarLink key={item.key} href={item.to as Href} label={item.label} icon={ICONS[item.key]}
-            active={active === item.key} testID={`web-nav-${item.key}`} />
-        ))}
+        {links.map(item => {
+          // Home has prominent Get and Give actions. Keep the direct links on every other screen.
+          if (home && (item.key === "getCover" || item.key === "giveCover")) return null;
+          return <React.Fragment key={item.key}>
+            <SidebarLink href={item.to as Href} label={item.label} icon={ICONS[item.key]}
+              active={active === item.key} testID={`web-nav-${item.key}`} />
+            {canGive && item.key === "submissions" && (
+              <SidebarLink href={{ pathname: "/", params: { view: "covers" } }} label="My Covers"
+                icon={ShieldCheck} active={coversActive} testID="web-nav-my-covers" />
+            )}
+          </React.Fragment>;
+        })}
         <View style={s.spacer} />
         <DadJoke />
         {showDialog ? (
@@ -115,6 +120,17 @@ export function DealerSidebar() {
           </>
         ) : (
           <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
+        )}
+        {showDialog ? (
+          <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
+            onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
+            {account}
+          </Pressable>
+        ) : (
+          <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
+            testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
+            {account}
+          </Link>
         )}
       </ScrollView>
     </View>
@@ -145,11 +161,13 @@ const s = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
   items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
-  brand: { display: "flex", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
-  profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 12, textDecorationLine: "none" },
-  identity: { gap: 2, minWidth: 0 },
-  greeting: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
-  welcomeName: { ...body(700), fontSize: 18, lineHeight: 23, color: C.white },
+  brand: { display: "flex", alignItems: "center", justifyContent: "center", height: 80, borderBottomWidth: 1, borderBottomColor: C.mist, marginBottom: 12, flexShrink: 0, textDecorationLine: "none" },
+  profile: { display: "flex", paddingTop: 16, paddingBottom: 8, paddingHorizontal: 8, marginTop: 12,
+    borderTopWidth: 1, borderTopColor: C.mist, textDecorationLine: "none" },
+  identity: { flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0 },
+  avatar: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: "#213C32" },
+  initials: { ...body(700), color: C.green, fontSize: 14 },
+  welcomeName: { ...body(700), fontSize: 15, lineHeight: 20, color: C.white },
   welcomeDealer: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
   link: { display: "flex", flexDirection: "row", alignItems: "center", gap: 11, minHeight: 42, paddingHorizontal: 9, borderRadius: radius.nav, textDecorationLine: "none" },
   selected: { backgroundColor: "#213C32" },

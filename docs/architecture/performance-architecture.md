@@ -19,7 +19,7 @@ flowchart LR
   V --> R
 ```
 
-Separate cold start, auth bootstrap, warm navigation, API, DB and rendering timings. The docstore uses asyncpg pool and query indexes; list screens should avoid fetching full media. The worker caches eligible static assets, never private API responses. Media manifests reduce hot-record payload. Code inspection cannot establish latency or headroom.
+Separate cold start, auth bootstrap, warm navigation, API, DB and rendering timings. The docstore uses asyncpg pool and query indexes; list screens should avoid fetching full media. The worker caches eligible static assets, never private API responses. Media manifests reduce hot-record payload. Code inspection cannot establish latency or headroom. When client sampling is on, pressing Home or My Valuations in the bottom bar or the sidebar starts one timing in [navigationPerformance.ts](../../mobile/src/utils/navigationPerformance.ts). It ends when that screen shows, or is reported as cancelled after five seconds. A web click with Ctrl, Cmd, Shift or Alt held opens elsewhere, so it starts no timing and leaves the one under way alone (#952).
 
 | Measurement | Proposed practice |
 | --- | --- |
@@ -88,3 +88,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
+| 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |

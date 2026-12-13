@@ -32,7 +32,6 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
         def now(cls, tz=None):
             return datetime(2026, 12, 12, 12, tzinfo=SAST).astimezone(tz)
 
-    monkeypatch.setattr(submissions, "datetime", Clock)
     monkeypatch.setattr(home, "_make_cache", {})
 
     async def scenario(api, tokens, db):
@@ -40,6 +39,8 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
         a = auth(tokens["a"])
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         assert (await api.get(path)).status_code == 401
+        # FastAPI reads each route's types on the first request: the fake clock waits until after it (#955)
+        monkeypatch.setattr(submissions, "datetime", Clock)
         assert (await api.get(path, headers=auth(tokens["admin"]))).status_code == 403
         assert (await api.get(path + "?months_back=6", headers=a)).status_code == 422
         now = Clock.now(SAST)
