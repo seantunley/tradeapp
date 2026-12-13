@@ -55,6 +55,12 @@ sequenceDiagram
 
 Planned JWT rotation: overlap old verification key for valid token lifetime, then remove. Compromise: remove compromised key without overlap. Field-key rotation must preserve old decrypt keys until data and restore points are verified.
 
+## Dealer list access and response minimisation (#914)
+
+In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
+
+In `backend/routes/cover.py`, monthly activity selects the caller's offer ID, submission ID, amount and creation time. The car passes through the cover-agent allowlist. Only the checked plate leaves the plate extractor. Raw disc data, thumbnails, notes and report content stay out of this response. A missing session copy prevents reuse. Versioned watchers request recovery once on an initial null so an invalidated profile cannot silently disable updates for the visit.
+
 ## 3. Encryption
 
 ```mermaid
@@ -83,7 +89,8 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Password | bcrypt cost 12; minimum 12 chars, maximum 72 UTF-8 bytes, dummy check for unknown users, opportunistic rehash; core/auth.py |
 | Login guard | 5 attempts/email and 20/IP per window; 8 concurrent hashes, 5 s queue wait, 200 admissions/min/process; core/login_guard.py |
 | JWT | HS256, kid, current plus previous keys, default expiry 604800 s; core/jwt_keys.py |
-| Privileged session | ADMIN_SESSION_SECONDS 43200 s capped by JWT_EXPIRES_IN |
+| Session length | The idle window, renewed while the person works: SESSION_IDLE_SECONDS 3600 s for a dealer, ADMIN_SESSION_SECONDS 1800 s for an admin, manager or group manager. Both capped by JWT_EXPIRES_IN; core/mfa.py `session_seconds` |
+| Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
 | Password reset | 30 min; max 3 requests/hour/email |
@@ -109,6 +116,21 @@ sequenceDiagram
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
+### Sliding sessions
+
+`POST /api/auth/renew` gives a new token for the same sign-in. It keeps the sign-in methods and the original step-up time, and
+needs the family's current token. The one before it still works for 120 s, so a second tab can recover. Anything older is
+treated as a replay and ends the family. A token with no family is refused wherever `APP_ENV` is production, so everyone signs
+in once more when this is deployed. The server refuses to start with `WEB_SESSION_COOKIE` on, because cookie sessions can't be
+renewed yet.
+
+The app decides when an open screen ends ([keeperRules.ts](../../mobile/src/features/session/keeperRules.ts)): one idle window
+after the person's last work, with a warning `SESSION_WARN_SECONDS` (300 s) before. A renewal that fails or arrives late does
+not move that time. The screen has this deadline from its first moment. The idle window comes with the user at sign-in and at
+launch (`session_window`; 30 minutes if it is missing). `GET /api/auth/session` then gives the server's own end. If that read
+fails or is never answered, the screen still warns and ends on time. The server's own limit is the idle window from the last renewal. If a renewal got through late and the
+device then died, the server would accept the token for up to one more window.
+
 JWT claims are not proof of current role or membership: reload the account, home dealership and session version. Factor changes, security actions and password changes can invalidate sessions. The server uses session cutoffs and generation counters; write_guard rechecks locked rows. Cookie transport only when both flags agree, with Secure/HttpOnly/SameSite Strict and custom header for CSRF. Native/legacy bearer mode uses platform storage. Web browser token storage is an XSS risk to account for; cookie mode not established live. Passkeys are bound to RP ID and origins; changing domain affects enrolled credentials.
 
 ## 6. Cryptographic key register
@@ -123,7 +145,7 @@ JWT claims are not proof of current role or membership: reload the account, home
 | PDF_SEAL_P12_BASE64 / PDF_SEAL_PASSWORD | PDF signing cert and key | Approved replacement certificate; preserve old verification chain |
 | TRADEAPP_ORIGIN_SECRET | Worker-origin authentication | Coordinate both sides, verify direct origin negative test |
 | R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY | Bucket-scoped credentials | Rotate separately from field key |
-| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key |
+| TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key. On web sign in, request access and forgot password the check runs every time and the server refuses a form without its token; its box is drawn only when a click is needed (#929) |
 
 AES-GCM uses random 12-byte nonce, authenticated context field/object name, version and key identifier; see core/field_crypto.py for encoding. A stolen DB/bucket credential is different from application-server compromise, which may include keys. Do not claim every DB field or historical row is encrypted; verify migrations and backup copies. Never commit a key or secret hash as a substitute for escrow.
 
@@ -160,6 +182,10 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
+## Inspection field boundaries (#948, in review)
+
+The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -169,3 +195,6 @@ Detailed provider configuration and observations belong in the private operating
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
+| 2026-12-12 | 3.1 | How the web sign-in check shows itself (#929); only that row was re-verified |
+| 2026-12-12 | 3.2 | Added “Inspection field boundaries” (#948). Only this section was checked. |
+| 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |

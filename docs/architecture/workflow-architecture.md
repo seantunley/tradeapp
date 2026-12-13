@@ -60,6 +60,10 @@ flowchart LR
 
 The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission; archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
 
+An idle sign-out during a valuation sends nothing to the server and creates no record (#714). The form returns when the same
+person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
+sign-in the server has seen live, so an ended one gets no updates.
+
 | Action | Source | Integrity concern |
 | --- | --- | --- |
 | Save/delete draft | routes/drafts.py | Owner/context, media lifetime |
@@ -175,7 +179,28 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
+### Last cover activity on the owner's list
+
+Get cover on a computer shows what last happened to each of the dealer's open cars. [deals.py](../../backend/core/deals.py) `_cover_activity` describes only the latest cover event:
+
+| Latest cover | `last_cover_activity` | Shown as |
+| --- | --- | --- |
+| None | null | Awaiting cover |
+| Active, never changed, the only cover on the car | first | First cover |
+| Active, never changed, other covers exist | new | New cover |
+| Active, its stored `last_price_change` has the time of the latest update and the current price | raised or lowered | Price raised or Price lowered |
+| Declined by the owner | declined | Cover declined, with the time of the decline |
+| Renewed at the same price, closed, or no usable stored price change (older covers) | updated | Cover updated |
+
+A renewal never repeats an earlier price change, and a cover without a usable stored change never claims a direction. A decline has its own time, `declined_at`, and that time decides whether it is the latest event; giving a new price removes it. The label adds two small fields, `last_price_change` and `declined_at`, to the covers the list already reads. It makes no extra query and does not read the cover history. It is built only when the list is asked for it; see [API](api-architecture.md). Test: [test_cover_activity.py](../../backend/tests_docstore/test_cover_activity.py).
+
 ## 5. Historical cover, negotiation and deal outcome invariants
+
+### Opening dealer lists (#914)
+
+Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+
+Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
 [cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
 
@@ -224,6 +249,85 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 
 [Public valuation portal](public-valuation-architecture.md); [Rewards and referral ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Today's platform activity on Home (#811)
+
+The activity strip shows submissions across the platform and the day's count of covers placed.
+The dealer's own worklist and recent activity remain separate. The strip label opens the daily list.
+An event with an authorised submission link opens its vehicle. Other events open the list without
+revealing a dealer or public lead link. The feed cannot place or change a cover.
+
+```mermaid
+flowchart LR
+  Home[Dealer Home] --> Day{Current SAST day?}
+  Day -->|No| Refresh[Clear old activity and refresh]
+  Day -->|Yes| Strip[Activity strip]
+  Strip -->|Label or anonymous event| List[Today on TradeApp]
+  Strip -->|Authorised link| Vehicle[Vehicle detail]
+  Strip -->|Refresh failed| Retry[Open list to retry]
+```
+
+The shared changes check signals new, removed or amended activity independently of dealer lists.
+A price revision does not add another cover. A quiet Home never schedules a separate ticker read.
+
+## Home counts and outcomes (#941)
+
+[Dashboard selectors](../../mobile/src/redesign/home/dashboardModel.ts) reuse the scoped
+[Home reads](../../mobile/src/redesign/home/useHome.ts). The in-progress counter includes
+open cars with and without covers. Available excludes standing covers and expired windows.
+New today is the subset created today in SAST, falling back to the submission date.
+Cars covered this month counts distinct vehicles with a cover created in the current SAST
+month. The final history page may include older records which do not count. When history
+fails, the current month's active vehicles are a lower bound with a retry. A plus sign
+marks incomplete counts. Active and closed filters require a complete standing list.
+Rows missing from an incomplete standing list show status unavailable. Pending and
+failed initial loads cannot produce a zero.
+
+Receiving cover counts each in-progress submission once, split by positive or zero open
+covers. Giving cover splits available vehicles by the agent's recorded previous view.
+The percentage uses the corresponding counter as its denominator. Missing statuses and
+truncated lists suppress the percentage and mark counts as minimums. Empty lists show
+an empty state. Each deadline list reuses the Worklist window (future through exactly
+24 hours), orders vehicles soonest first and displays deadlines in SAST. These vehicles
+overlap the status counts. They do not form a third group.
+
+```mermaid
+flowchart TD
+  Scope[Scoped submissions] --> Done{Deal done is true?}
+  Done -->|Yes| Month{Outcome in selected SAST month?}
+  Done -->|No| Skip[Exclude from total]
+  Month -->|No| Skip
+  Month -->|Yes| Buyer[Group once by buyer kind]
+  Buyer --> Groups[Stock, cover, outside or unclassified]
+  Groups --> Total[Ring and searchable outcome lists]
+  Total --> Vehicle[Own vehicle detail]
+```
+
+Use sold date, then purchase date, then update date as in Home's existing monthly summary.
+The current month and five preceding months are selectable. An unknown buyer on a
+dated, completed deal is shown separately. No-deal reasons never determine these categories.
+The queue and covered lists link to cover detail. Neither list changes a price or records
+an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
+count reconciliation, role checks, navigation and ticker controls.
+
+Collapsing Analytics changes only panel visibility. Deals done still loads the chosen month's summary.
+The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
+ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
+by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
+Each cover counts once when first placed in the period, regardless of later edits or closure.
+The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
+SAST time in the preceding month, capped at month end. Historical months compare full months.
+
+Below-offer comparisons require a saved positive customer offer and a lower positive top open
+cover. Clearing an offer removes the comparison. Waiting starts at submission and requires 24 hours
+without any cover, including closed ones. Exclude vehicles at or beyond their feed deadline and those the server has marked unavailable. Today's changes compare consecutive known prices, date
+changes at the successor version and ignore same-price renewals. A retained latest change is counted
+once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
+
+## Inspecting body panels (#948, in review)
+
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one Bodywork or Windscreen line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -232,3 +336,8 @@ The 12 December review identifies removal of dealer buy-in and retirement of pro
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Added the last cover activity rules (#891); only that section was re-verified |
+| 2026-12-12 | 3.3 | Added the read-only Home activity flow and its navigation rules (#811) |
+| 2026-12-12 | 3.4 | Documented dealer Home counts and monthly outcome grouping (#941). Only this flow was inspected. |
+| 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |

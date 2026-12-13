@@ -1,3 +1,4 @@
+import FileCheck from "lucide-react-native/icons/file-check";
 import React, { useId, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
@@ -44,10 +45,10 @@ export function TrustSeal() {
   );
 }
 
-export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false }: {
+export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false, simple = false }: {
   onPress: () => void; testID: string; pending?: boolean; disabled?: boolean; block?: boolean; preview?: boolean;
   /** The vehicle history is still arriving (#838): the report can't be opened yet. */
-  waiting?: boolean;
+  waiting?: boolean; simple?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const face = `report-${useId().replace(/[^a-z0-9]/gi, "")}`;
@@ -69,12 +70,13 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
           <Rect width="100" height="100" fill={`url(#${face})`} />
         </Svg>
       </View>
-      <View style={s.mark} aria-hidden><TradeAppMark size={29} tone="onDark" /></View>
+      {simple ? <FileCheck size={34} color={C.green} aria-hidden /> :
+        <View style={s.mark} aria-hidden><TradeAppMark size={29} tone="onDark" /></View>}
       <View style={s.labels}>
-        <Text style={s.title}>{pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : "Trust Report"}</Text>
-        <Text style={s.sub}>{waiting ? "Vehicle history still arriving" : "PDF · Verified by TradeApp"}</Text>
+        <Text style={s.title}>{pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : simple ? "Trust Report PDF" : "Trust Report"}</Text>
+        <Text style={[s.sub, simple && { fontSize: 14, lineHeight: 19 }]}>{waiting ? "Vehicle history still arriving" : simple ? "Verified by TradeApp" : "PDF · Verified by TradeApp"}</Text>
       </View>
-      <TrustSeal />
+      {simple ? null : <TrustSeal />}
     </Pressable>
   );
 }

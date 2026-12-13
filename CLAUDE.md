@@ -144,7 +144,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ### Covers
 - **Covers are not blind to the car's owner** (5 Dec 2026). The dealer who loaded the car sees each cover's agent name, phone and dealership, with Call and WhatsApp. Only other covering agents can't see each other's covers. Copy that calls covers blind must match this.
 - **Any cover can be accepted** (6 Dec 2026). Every open cover gets its own "Sell to" action. "Highest" may be marked or sorted first but is never the only choice. The outcome lets the dealer pick any covering dealer, "sold elsewhere", or stock.
-- **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills, no gauge needle on the highest cover. Show the covers' range and let the dealer choose a row.
+- **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills. Let the dealer choose the buyer. The desktop covers panel may show the highest cover with a needle comparing it with trade (owner, 12 Dec 2026, #884; this replaces the earlier ban on that needle).
 - On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses: active, accepted, closed.
 
 ### Cover window (7 Dec 2026, #454)

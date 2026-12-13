@@ -213,7 +213,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
     );
   }
-  const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} detail={desk} />;
+  const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
       <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
@@ -227,7 +227,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   if (desk) {
     return (
       <>
-        <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back}
+        <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back} fromDesk={fromDesk}
           onReports={() => setReportView("vin")} onListings={site => setListingSite(site.site)} onTrustReport={() => setReportView("trust")}
           queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}

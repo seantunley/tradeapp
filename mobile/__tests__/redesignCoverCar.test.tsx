@@ -118,23 +118,25 @@ describe("the covering dealer's car page (#621)", () => {
     await open("c1", { ...data, submission: { ...data.submission, derivative_name: "GTI DSG" } });
     expect(screen.getByTestId("cover-car")).toBeTruthy();
     const header = within(screen.getByTestId("cover-vehicle-header"));
-    expect(header.getByText("2021 VW")).toBeTruthy();
-    expect(header.getByText("Polo GTI DSG")).toBeTruthy();
+    expect(header.getByText("2021 VW Polo")).toBeTruthy();
+    expect(header.getByText("GTI DSG")).toBeTruthy();
     expect(header.getByTestId("vehicle-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
     expect(screen.getByTestId("tu-strip")).toBeTruthy();
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
     const details = within(screen.getByTestId("cover-vehicle-details"));
-    for (const text of ["Make", "VW", "Model", "Polo", "Derivative", "GTI DSG"]) {
-      expect(details.getByText(text, { exact: true })).toBeTruthy();
-    }
-    expect(details.queryByText("Make / Model")).toBeNull();
+    expect(details.queryByText("VIN")).toBeNull();
+    await fireEvent.press(details.getByTestId("cover-identifiers"));
+    expect(details.getByText("WVWZZZ1KZAW000001")).toBeTruthy();
+    await fireEvent.press(details.getByTestId("cover-identifiers"));
+    expect(details.queryByText("VIN")).toBeNull();
     expect(screen.getByText("Live listings")).toBeTruthy();
     expect(screen.getByText("Condition & service")).toBeTruthy();
-    expect(screen.getByText("Reconditioning estimate")).toBeTruthy();
+    expect(screen.getByText("Reconditioning")).toBeTruthy();
     expect(screen.getByText("Recalls & known issues")).toBeTruthy();
     for (const k of ["R 250 000", "R 290 000", "R 380 000"]) expect(screen.getAllByText(k).length).toBeGreaterThan(0);
-    for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
+    for (const k of ["cover-value", "cover-give", "cover-skip"]) expect(screen.getByTestId(k)).toBeTruthy();
+    expect(screen.queryByTestId("cover-decline")).toBeNull();
     expect(screen.getByText("2 of 3")).toBeTruthy(); // Previous / Next through the Give cover queue
     expect(screen.getByTestId("open-trust-report")).toBeTruthy();
     for (const owner of [/No deal/, /Deal done/, /Sell to/, /My offer/i, /Buy-in/i, /Change outcome/, /Order/]) {
@@ -262,7 +264,28 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts().map(p => [p.path, JSON.parse(p.body!)])).toEqual([["/api/submissions/c1/covers", { price_zar: Number(amount) }]]);
   });
 
-  it("declines through the existing endpoint and goes back to Give cover", async () => {
+  it("skips to the next vehicle without posting a cover or a decline", async () => {
+    await open();
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "242300");
+    expect(screen.getByTestId("cover-difference")).toHaveTextContent(/↘\s+R 7 700 below trade/);
+    await fireEvent.press(screen.getByTestId("cover-skip"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
+    expect(posts()).toEqual([]);
+  });
+
+  it("distinguishes an estimated reference and checks the amount before posting", async () => {
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, tu_values_trade: null, tu_values_retail: null,
+      value_estimate: { trade: 250000, retail: 275000, answered: true } } });
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "251000");
+    expect(screen.getByTestId("cover-difference")).toHaveTextContent(/↗\s+R 1 000 above estimated trade/);
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByTestId("confirm-cover")).toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+
+  it("keeps the existing phone decline behaviour", async () => {
+    mockDesk = false;
     await open();
     await fireEvent.press(screen.getByTestId("cover-decline"));
     expect(posts().map((p) => p.path)).toEqual(["/api/cover/submissions/c1/decline"]);
@@ -363,6 +386,7 @@ describe("the covering dealer's car page (#621)", () => {
   });
 
   it("a decline that answers after the page closed goes nowhere", async () => {
+    mockDesk = false;
     const view = await open();
     await fireEvent.press(screen.getByTestId("cover-decline"));
     await view.unmount();

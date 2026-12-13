@@ -8,7 +8,7 @@ document is #897 (part D) and #898 (part E). Nothing here is switched on by merg
 | Part | What it does | Where |
 |---|---|---|
 | A | Crawlers refused in `robots.txt`; private pages and the API marked "don't index" | #894, PR #899 |
-| B | A security check (Cloudflare Turnstile) on web sign-in, request access and forgot password | #895, PR #903 |
+| B | A security check (Cloudflare Turnstile) on web sign-in, request access and forgot password. It always runs, but its box shows only when a click is needed (#929) | #895, PR #903 |
 | C | Hourly read limits per signed-in account: lists, cars, photos, reports | #896, PR #904 |
 | D | When and how the suspicious-activity watch and the read limits start blocking | this document, section 1 |
 | E | Cloudflare bot settings, and checking that requests come from the real phone app | this document, sections 2 and 3 |
@@ -33,6 +33,11 @@ The read limits (#904) add hourly allowances per account (1 200 list reads, 1 50
 reports), also in observe mode by default (`READ_BUDGETS_MODE=observe`).
 
 Admins are never restricted automatically, in either mode. The partner API has its own limits and isn't watched.
+
+Home's dealer analytics endpoint shares the authenticated list budget with the valuation list
+and activity ticker. Each selected month is a list read. Opening a local gap comparison, expanding
+the analytics section or viewing another batch of already loaded rows does not issue a request.
+See [classification tests](../../backend/tests_docstore/test_read_budget.py).
 
 ### Evidence so far
 

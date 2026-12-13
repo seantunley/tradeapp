@@ -517,6 +517,16 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(mockApiFetch.mock.calls.every(([, options]) => options!.signal.aborted)).toBe(true);
   });
 
+  test("a corrected catalogue code searches again: the server reads the car's drive from it", async () => {
+    mockApiFetch.mockResolvedValue({ status: "ok", car: {}, listings: [listing(300000, "exact")] });
+    const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: { ...SUB, mm_code: "A" } } });
+    await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
+    await hook.rerender({ sub: { ...SUB, mm_code: "B" } });
+    expect(mockApiFetch).toHaveBeenCalledTimes(6);
+    expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
+  });
+
   test("a missing year ends loading without issuing a search", async () => {
     const hook = await renderHook(() => useMarket({ ...SUB, year_of_production: null }, true));
     expect(mockApiFetch).not.toHaveBeenCalled();

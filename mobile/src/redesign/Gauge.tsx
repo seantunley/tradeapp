@@ -36,7 +36,7 @@ type Props = {
   /** In a form beside the cover field: bigger scale labels, no title or amount under it. */
   compact?: boolean;
   /** Compares a cover with the trade value under a small dial. */
-  coverComparison?: { estimated: boolean; hasAmount?: boolean; hasReference?: boolean };
+  coverComparison?: { estimated: boolean; hasAmount?: boolean; hasReference?: boolean; dialOnly?: boolean };
   width?: number;
 };
 
@@ -163,6 +163,26 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
     </>
   );
 
+  // The submission panel has its own amount and comparison text. Draw a slim
+  // instrument with a neutral scale and no needle until both figures are known.
+  if (coverComparison?.dialOnly) {
+    const ready = coverComparison.hasAmount && coverComparison.hasReference;
+    return <View style={{ width: "100%", maxWidth: width }} testID="cover-comparison-gauge">
+      <Svg viewBox="4 7 252 138" width="100%" style={{ aspectRatio: 252 / 138 }} aria-hidden>
+        {finish}
+        <Path d={arc(min, max, 117)} stroke={`url(#${gradient}-case)`} strokeWidth={7} fill="none" />
+        <Path d={arc(min, max, 106)} stroke="#424851" strokeWidth={12} fill="none" />
+        {ready && zones.map(zone => <Path key={zone.finish} d={arc(zone.from, zone.to, 106)}
+          stroke={finishes[zone.finish].body} strokeWidth={11} fill="none" />)}
+        {Array.from({ length: 41 }, (_, i) => <Path key={i} d={seg(min + (max - min) * i / 40, i % 5 ? 92 : 84, 99)}
+          stroke="#E9ECEF" strokeWidth={i % 5 ? 1 : 2} />)}
+        {ready ? <G transform={`rotate(${deg} ${cx} ${cy})`}>
+          <Path d="M125 132 L130 23 L135 132 Z" fill="#F6F8FA" />
+          <Circle cx={cx} cy={cy} r={11} fill={`url(#${gradient}-hub)`} stroke="#E4E4E4" strokeWidth={1.2} />
+        </G> : null}
+      </Svg>
+    </View>;
+  }
   if (coverComparison) {
     const hasAmount = coverComparison.hasAmount !== false;
     const known = coverComparison.hasReference !== false;

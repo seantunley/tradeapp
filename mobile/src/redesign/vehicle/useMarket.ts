@@ -56,7 +56,7 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
   const [found, setFound] = useState<{ key?: string; sites: Record<string, Found> }>({ sites: {} });
   const key = sub?.id ? JSON.stringify([sub.id, sub.make_name, sub.model_name, sub.derivative_name,
     sub.year_of_production ?? sub.year, sub.variant_manufacture_range?.min, sub.variant_manufacture_range?.max,
-    sub.fuel_type, sub.transmission]) : undefined;
+    sub.fuel_type, sub.transmission, sub.mm_code]) : undefined;
   useEffect(() => {
     if (!enabled || !key) return;
     const controller = new AbortController();
@@ -92,7 +92,8 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
         .catch(() => unavailable(site));
     }
     return () => controller.abort();
-    // The key covers all query inputs. A new object with the same fields must not restart three searches.
+    // The key covers all query inputs, and mm_code, which the server reads the drive from.
+    // A new object with the same fields must not restart three searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key]);
   const mine = found.key === key ? found.sites : {};

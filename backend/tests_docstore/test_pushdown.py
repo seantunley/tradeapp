@@ -24,6 +24,7 @@ DOCS = [
     {"id": "j", "s": "a\x00b"}, {"id": "k", "s": "a"}, {"id": "l", "s": "ab"},  # jsonb drops NUL: must not sort in SQL
 ]
 
+LONG = ["a", "d", "g", "k"] + [f"z{i}" for i in range(0, 60, 5)]
 
 FILTERS = [
     {"at": {"$gte": "2026-11-01"}},
@@ -45,6 +46,17 @@ FILTERS = [
     {"$and": [{"at": {"$gte": "2026-10"}}, {"n": {"$ne": 5}}]},
     {"id": {"$in": ["a", "c", "zz"]}},
     {"missing": {"$exists": False}, "n": {"$gte": 2}},
+    # Long lists (#933, over query.IN_LIST_MAX strings): strings, arrays, numbers that read like a listed string, NUL text.
+    {"id": {"$in": LONG}},
+    {"id": {"$in": LONG[:10]}},                  # the longest short list: one test per value, as before
+    {"at": {"$in": LONG + ["2026-12-01", "2025-01-01", "ä-unicode"]}},
+    {"tags": {"$in": LONG + ["y"]}},
+    {"n": {"$in": LONG + ["7", "5", "9"]}},      # the string "7" only, never the numbers 5 and 9
+    {"s": {"$in": LONG + ["ab", "a"]}},
+    {"deal": {"$in": LONG + ["done", "price"]}},  # an object's keys are not its values
+    {"deal.price": {"$in": LONG}},
+    {"id": {"$in": LONG + [None, 5]}},           # not all strings
+    {"$or": [{"id": {"$in": LONG}}, {"tags": {"$in": LONG + ["x"]}}], "n": {"$ne": 5}},
     {"s": {"$lt": "ab"}},                       # "a\x00b" matches, but its jsonb copy reads "ab": SQL must let it through
     {"s": {"$gte": "a", "$lte": "ab"}, "id": {"$ne": "k"}},
     {"$or": [{"at": {"$lt": "2026-10-15"}}, {"s": {"$gt": "a"}}]},
@@ -57,6 +69,7 @@ SORT_FILTERS = FILTERS + [
     {"at": "2000-01-01"},                                                 # 450 rows, many ties: insertion order
     {"id": {"$in": ["b", "c", "e", "g", "h", "i", "z1", "z2"]}},          # numbers, strings, null and missing
     {"id": {"$in": ["j", "k", "l"]}},
+    {"id": {"$in": LONG}},
     {"id": {"$in": ["k", "l", "e", "a", "z3"]}},                          # strings and missing only: one-key fast path
 ]
 

@@ -228,6 +228,13 @@ flowchart TD
 
 [mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
+A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
+has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
+`GET /api/auth/session` for the server's end time and calls `POST /api/auth/renew` at most about once a minute. Requests carry
+`X-Session-Family`, the sign-in their screen belongs to. The server answers 409 when the stored token now belongs to another
+sign-in, and the page reloads. Sign-in changes go one at a time and stop after 20 s. A token is stored only if the one it
+replaces is still there. A sign-out the server has not confirmed is kept and sent again at the next successful request.
+
 | Header | Meaning | Boundary |
 | --- | --- | --- |
 | Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
@@ -298,7 +305,8 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
 | DELETE /api/drafts/{draft_id} | Owner check; 404 absent |
-| GET /api/submissions/my | Scoped list, cap MY_CAP=1000 |
+| GET /api/submissions/my | Scoped list, cap MY_CAP=1000. Optional `cover_activity=1` (default off) adds `last_cover_activity` to each car: `first`, `new`, `raised`, `lowered`, `declined`, `updated`, or null with no cover. It also picks the latest cover by instant rather than by timestamp text, and counts a decline at the time of the decline, in `last_cover_at` too. Other callers get the same response as before |
+| GET /api/cover/submissions | Cars taking cover. Optional `worklist=1` (default off) adds `viewed_before` for this account: for one dealership by stored id, for a group viewed together in one read of this account's own views, filtered by its permitted dealerships and the listed cars. `visit=1` records a visit |
 | GET /api/submissions/{sub_id} | Ownership/cover-agent rules; light parameter compatibility depends on off-record media phase |
 | GET /api/submissions/{sub_id}/media | Authorized display media; original flag; cross-dealership cover-agent allowlist excludes disc |
 | GET /api/submissions/{sub_id}/photos/{digest} | Session or scoped grant; content-hash path; private,no-cache, conditional ETag |
@@ -352,6 +360,12 @@ sequenceDiagram
 Other integration routes (Kredo, TU, live listings, report suppliers, AI) are listed in canonical API reference; service-specific settings and fallback described in [integration architecture](integrations-architecture.md). Do not equate every external request with a read-only operation.
 
 ## 10. Change polling, health and lifecycle
+
+### Dealer list contract (#914)
+
+`GET /api/auth/me?startup=1` skips dealer profile and cover originals. Omit the flag for ordinary profile reads. Admin startup keeps both images. The routes in `backend/routes/submissions.py` and `backend/routes/cover.py` add a nullable `change_version` to My Valuations, History, Waiting, Given and Declined, including empty pages. Each samples the session before the first list query. A missing field from an earlier release permits display but cannot establish freshness.
+
+`GET /api/cover/mine?all=1&activity=1` selects a compact history page for Home. It keeps the existing agent check, sort order, limit of 200, page and continuation fields. Deleted cars can leave a page empty while `has_more` remains true. Without both flags the original card contract applies. The shared My Valuations request includes `cover_activity=1` for the additional event field supplied by #902. Servers without that extension ignore the query parameter.
 
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
@@ -428,6 +442,44 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 
 [Public valuation](public-valuation-architecture.md); [Scan routes](licence-disc-scanning-architecture.md); [Rewards](rewards-architecture.md); [Advertising](advertising-architecture.md); [AI](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Dealer Home activity (#811)
+
+The signed-in `GET /api/dealer/recent-submissions-ticker` in `backend/routes/submissions.py` accepts
+`today=true`. It returns the SAST date in `day`, up to 50 `entries` and the platform-wide count of covers
+created since local midnight in `covers_today`. Each source is filtered through the request time before
+limiting. Legacy submissions without a creation timestamp use `submitted_at`. Drafts, retractions and
+deleted public enquiries are excluded. Callers omitting the flag still receive the entries-only envelope.
+
+Only in-scope dealer submissions or those viewed by an admin can include a `submission_id` in today's feed.
+Other dealers' entries use synthetic identifiers, anonymous labels and hourly timestamps. Public enquiries
+have no lead link and also use hourly timestamps. Sorting precedes rounding. The response includes
+`server_time` and a `change_version` matching the signed-in `/api/changes` field `activity_version`.
+The process shares one projected read per SAST day and signal for up to a minute on demand.
+Each request applies its own visibility rules after the read. See `backend/tests_docstore/test_tenancy.py` for scope and day-boundary coverage.
+
+### Dealer Home analytics (#941)
+
+`GET /api/dealer/home-analytics?months_back=0` requires an authenticated dealer. The server
+derives [My Valuations scope](../../backend/routes/submissions.py) from the session. Offsets
+0 through 5 select a SAST calendar month. The [summary](../../backend/services/home_analytics.py)
+returns the SAST day, month, current and previous periods, today's revisions and this month's
+five most requested makes. The selected period includes scoped vehicle headings, references
+and outcome dates and kinds for completed deals. No buyer identities or contact data are required.
+Revision rows contain the owned vehicle, time and amounts. Only aggregate make names and counts
+cross dealerships. A missing session returns 401, a non-dealer 403 and an invalid offset 422.
+
+The response includes the pre-read `change_version`. Compare it with `dealer_version` from
+`/api/changes` for the same session. It excludes queue and vehicle-view changes while retaining
+writes that affect the dealer's own submissions and covers.
+
+When dealer limits are exceeded, `partial` replaces the period and revision results.
+`revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
+ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
+
+## Body panel inputs (#948, in review)
+
+Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -436,3 +488,7 @@ Proposed: version explicit public breaking changes, retain compatibility window 
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
+| 2026-12-12 | 3.2 | Added the optional `cover_activity` parameter of GET /api/submissions/my, with declines, and how GET /api/cover/submissions finds viewed cars (#891); only those rows were re-verified |
+| 2026-12-12 | 3.3 | Documented the optional daily ticker response and visibility rules (#811) |
+| 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
+| 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |

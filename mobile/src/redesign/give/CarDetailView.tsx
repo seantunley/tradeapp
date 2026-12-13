@@ -1,7 +1,7 @@
 /** Give cover car detail, full screen on the phone (#6d; the desktop opens a car under its row, #615). Give or decline moves on. */
 import { carName } from "@/src/utils/carName";
 import React, { useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PHOTO_ORDER } from "@/src/types/vehicle";
@@ -10,6 +10,7 @@ import { rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { C, useTokens } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Label } from "../ui";
@@ -26,11 +27,16 @@ function Photos({ sub }: { sub: any }) {
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label }));
   const [i, setI] = useState(0);
   const cur = list[i];
-  const nav = (d: number) => setI((i + d + list.length) % list.length);
+  const [ahead, setAhead] = useState(0);
+  const [stage, setStage] = useState<StageState>("ready");
+  const uris = list.map((p) => p.uri);
+  const nav = (d: number) => { setAhead(d); setI((i + d + list.length) % list.length); };
   const round = [s.round, { borderColor: C.mist, backgroundColor: C.overPhoto }];
   return (
     <View style={[{ height: 220 }, s.main]}>
-      {cur.uri ? <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+      <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} onState={setStage} />
+      {stage === "loading" ? <Text style={[TYPE.textXs, s.loading, { color: t.text, backgroundColor: C.overPhoto }]}>{`Loading ${cur.label}…`}</Text> : null}
+      {!cur.uri ? <Hatch /> : null}
       {!cur.uri ? <Label size={12} style={{ color: t.muted }}>{cur.label}</Label> : null}
       <Pressable onPress={() => nav(-1)} style={[...round, { left: 12 }]} accessibilityLabel="Previous photo"><NavIcon name="back" size={18} color={t.text} /></Pressable>
       <Pressable onPress={() => nav(1)} style={[...round, { right: 12 }]} accessibilityLabel="Next photo"><NavIcon name="chevron" size={18} color={t.text} /></Pressable>
@@ -155,6 +161,7 @@ const s = StyleSheet.create({
   outline: { borderWidth: 1 },
   main: { overflow: "hidden", alignItems: "center", justifyContent: "center" },
   round: { position: "absolute", top: "50%", marginTop: -20, width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  loading: { position: "absolute", bottom: 24, paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, overflow: "hidden" },
   dots: { position: "absolute", bottom: 10, left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: 5 },
   status: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1.5, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 16 },
   fact: { width: "48.5%", padding: 12, borderWidth: 1, borderRadius: 12 },

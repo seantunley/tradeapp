@@ -16,6 +16,9 @@ No figure is promised to anyone until it has been measured in drills under agree
 | Latency objective | p95 under 500 ms and p99 under 1.5 s for API requests, excluding vendor-bound endpoints (report lookups, CarTrust), which get their own objective once measured. |
 | Error budget | 100% minus the availability target. At the brief's 99.99%, that is about 4.4 minutes a month, which is not achievable with one provider and one region (see [ha-target.md](ha-target.md)). An interim target is set after a month of measurement. A budget that small can't be protected by paging after several bad minutes, so paging uses burn-rate alerts (section 2). |
 
+The authenticated probe can't keep one long-lived token. Since #714 a token lasts one idle window (an hour for a dealer),
+and the hosted server refuses a token with no session family. The probe must renew its session or sign in again.
+
 ## 2. Thresholds and alerts
 
 | Signal | Warn | Page | Owner |

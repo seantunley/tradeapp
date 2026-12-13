@@ -3,7 +3,7 @@ import { View, Text, TextInput, Image } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { formatMoneyInput } from "@/src/utils/format";
-import { PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { panelCosts, PAINT_QUALITY_OPTIONS, ACCIDENT_DAMAGE_OPTIONS, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import { type WheelField } from "@/src/features/submit/fields";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -117,10 +117,13 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
 
           <Text style={styles.sectionTitle}>RECONDITIONING COSTS</Text>
           <Text style={styles.sectionHint}>
-            Add a line per area of the vehicle that needs work. Pick a category,
+            Add any other repairs here. Pick a category,
             enter your estimate, and attach up to {MAX_RECON_PHOTOS} photos to
             show what needs to be done.
           </Text>
+          {panelCosts(view.markedPanels).map(row => (
+            <Text key={row.panel} style={styles.sectionHint}>{row.name} · R {row.amount} included from Body panels</Text>
+          ))}
           {reconItems.map((item, i) => (
             <View key={i} style={styles.reconCard}>
               <View style={styles.reconCardHeadRow}>

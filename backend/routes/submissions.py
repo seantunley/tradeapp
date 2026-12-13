@@ -1,7 +1,9 @@
 """Dealer submissions: create, edit and resubmit, the dealer's list and history, one submission, and the live ticker."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import business_events, photo_store, user_photos
+from core import business_events, live_changes, photo_store, user_photos
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -23,7 +25,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
-from core.util import now_utc
+from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
@@ -418,11 +420,13 @@ async def my_submissions_scope(current: dict) -> dict:
 
 @router.get("/submissions/my")
 async def get_my_submissions(current: dict = Depends(get_current_user),
+                             cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
                              offset: int = Query(0, ge=0, le=10000)):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
+    version = live_changes.list_version(current)
     query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
@@ -489,8 +493,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # Enrich with the highest cover offer + total count so the list UI
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
-    await _enrich_submissions_with_covers(visible)
-    return {"submissions": visible, "truncated": truncated, "limit": page_size,
+    await _enrich_submissions_with_covers(visible, activity=cover_activity)
+    return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
@@ -504,52 +508,63 @@ def _match_search(sub: dict, q: str) -> bool:
     return False
 
 
-@router.get("/dealer/recent-submissions-ticker")
-async def recent_submissions_ticker(
-    limit: int = 20,
-    current: dict = Depends(get_current_user),
-):
-    """Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous
-    (no name, dealership or id): the feed shows market activity, never who is trading what (tenancy)."""
-    limit = max(1, min(int(limit or 20), 50))
-    mine_ids = await dealership_scope(current) or frozenset()  # a group manager's own dealerships
+@router.get("/dealer/home-analytics")
+async def home_analytics(months_back: int = Query(0, ge=0, le=5), current: dict = Depends(get_current_user)):
+    """Dealer-only Home summary. The client cannot choose a dealership or supply a list of vehicle IDs."""
+    from services.home_analytics import dashboard_summary
+    if current.get("role") != "dealer":
+        raise HTTPException(403, "Dealer access required.")
+    version = live_changes.list_version(current, dealer_only=True)
+    summary = await dashboard_summary(db, await my_submissions_scope(current), datetime.now(SAST), months_back)
+    return {**summary, "change_version": version}
+
+
+# Cache the bounded input only. Each request authenticates and applies its own dealership visibility.
+_activity_cache = {}
+_activity_lock = asyncio.Lock()
+
+
+async def _activity_rows(now, start, limit, today):
+    window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
+    date_filter = {"created_at": window} if today else {}
 
     # Dealer-authored submissions — exclude drafts and retracted
     # Edit & Re-submit originals.
+    dealer_fields = {
+        "_id": 0,
+        "id": 1,
+        "dealership_id": 1,
+        "dealer_first_name": 1,
+        "company_name": 1,
+        "year": 1,
+        "year_registered": 1,
+        "make_name": 1,
+        "model_name": 1,
+        "seeking_cover": 1,
+        "created_at": 1,
+        "submitted_at": 1,
+    }
+    dealers = {"retracted": {"$ne": True}, "status": {"$ne": "draft"}}
     dealer_cursor = (
-        db.submissions.find(
-            {
-                "retracted": {"$ne": True},
-            },
-            {
-                "_id": 0,
-                "id": 1,
-                "dealership_id": 1,
-                "dealer_first_name": 1,
-                "company_name": 1,
-                "year": 1,
-                "year_registered": 1,
-                "make_name": 1,
-                "model_name": 1,
-                "derivative_name": 1,
-                "seeking_cover": 1,
-                "created_at": 1,
-                "submitted_at": 1,
-            },
-        )
+        db.submissions.find({**dealers, **date_filter}, dealer_fields)
         .sort("created_at", -1)
         .limit(limit)
     )
     dealer_docs = await dealer_cursor.to_list(limit)
+    if today:
+        # Legacy rows have only submitted_at. Apply the same window and limit before merging.
+        legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
+        dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
 
     # Public (non-dealer) valuation requests — exclude soft-deleted.
     public_cursor = (
         db.public_submissions.find(
-            {"deleted_at": {"$in": [None]}},
+            {"deleted_at": None, **date_filter},
             {
                 "_id": 0,
                 "id": 1,
-                "vehicle": 1,
+                "vehicle.year_registered": 1, "vehicle.year": 1, "vehicle.year_of_production": 1,
+                "vehicle.make": 1, "vehicle.model": 1,
                 "created_at": 1,
             },
         )
@@ -558,6 +573,36 @@ async def recent_submissions_ticker(
     )
     public_docs = await public_cursor.to_list(limit)
 
+    covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
+    return dealer_docs, public_docs, covers
+
+
+async def _today_rows(now, start):
+    async with _activity_lock:
+        signal = live_changes.activity_version()
+        key = (start.date(), signal)
+        if _activity_cache.get("key") != key or time.monotonic() >= _activity_cache.get("expires", 0):
+            rows = await _activity_rows(now, start, 50, True)
+            _activity_cache.update(key=key, rows=rows, expires=time.monotonic() + 60)
+        return signal, _activity_cache["rows"]
+
+
+@router.get("/dealer/recent-submissions-ticker")
+async def recent_submissions_ticker(
+    limit: int = 20,
+    current: dict = Depends(get_current_user),
+    today: bool = False,
+):
+    """Cross-dealer recent-submissions feed for the dealer-home ticker. Other dealerships' entries are anonymous
+    (no name, dealership or id): the feed shows market activity, never who is trading what (tenancy)."""
+    limit = max(1, min(int(limit or 20), 50))
+    mine_ids = await dealership_scope(current) or frozenset()  # a group manager's own dealerships
+    now = datetime.now(timezone.utc)
+    start = now.astimezone(SAST).replace(hour=0, minute=0, second=0, microsecond=0)
+    if today:
+        signal, (dealer_docs, public_docs, covers) = await _today_rows(now, start)
+    else:
+        dealer_docs, public_docs, covers = await _activity_rows(now, start, limit, False)
     merged: list[dict] = []
 
     for s in dealer_docs:
@@ -575,10 +620,9 @@ async def recent_submissions_ticker(
             "year": int(year),
             "make": str(make),
             "model": str(model),
-            "derivative": str(s.get("derivative_name") or ""),
             "action": "cover" if s.get("seeking_cover") else "trade",
-            # Another dealership's entry shows only the hour, so it can't be matched to a car by its exact time.
-            "created_at": str(created) if mine else str(created)[:13] + ":00:00+00:00",
+            **({"submission_id": s["id"]} if today and mine and s.get("id") else {}),
+            "created_at": str(created), "_private_time": not mine,
         })
 
     for p in public_docs:
@@ -596,12 +640,19 @@ async def recent_submissions_ticker(
             "year": int(year),
             "make": str(make),
             "model": str(model),
-            "derivative": str(v.get("derivative") or ""),
             "action": "evaluation",
-            "created_at": str(created),
+            "created_at": str(created), "_private_time": True,
         })
 
     merged.sort(key=lambda e: e["created_at"], reverse=True)
+    # Order by actual arrival, then disclose only an hour for anonymous cars and public enquiries.
+    for item in merged:
+        if item.pop("_private_time"):
+            at = _when(item["created_at"])
+            item["created_at"] = at.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0).isoformat() if at else ""
+    if today:
+        return {"entries": merged[:limit], "day": start.date().isoformat(), "covers_today": covers,
+                "change_version": signal, "server_time": now.isoformat()}
     return {"entries": merged[:limit]}
 
 
@@ -621,6 +672,7 @@ async def submission_history(
     - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
       timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
+    version = live_changes.list_version(current)
     if current["role"] == "admin":
         query: dict = {}
     else:
@@ -676,7 +728,7 @@ async def submission_history(
             s["company_name"] = co.get("company_name") or ""
 
     await _enrich_submissions_with_covers(results)
-    return {"submissions": results, "total": len(results), **({"oldest": oldest} if since else {})}
+    return {"submissions": results, "total": len(results), "change_version": version, **({"oldest": oldest} if since else {})}
 
 
 # The heavy parts of a car (#513): its photos, licence disc photo and the submitter's pictures. The record never carries

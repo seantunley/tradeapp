@@ -318,6 +318,10 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         assert all("Lesedi Moloi" not in copy and "278,004" not in copy and "COVERS RECEIVED" not in copy for copy in text[:2])
         assert all("internal record" not in copy.lower() for copy in text[:2])
         assert "internal use only" in text[2].lower()
+        assert all("DEALER USE ONLY" not in copy for copy in text[:2])
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(internal.content)) as doc:
+            assert all("CONFIDENTIAL — DEALER USE ONLY" in page.extract_text() for page in doc.pages)
         assert all(value in text[2] for value in ("A Motors", "Lesedi Moloi", "278,004", "Declined", "278,058"))
 
         await db.cover_offers.update_one({"id": "cover-00"}, {"$set": {"price_zar": 280777}})
@@ -330,6 +334,7 @@ def test_the_three_editions_are_sealed_separately_and_only_the_dealer_file_print
         skipped = await api.get(dealer_file, params={"include_offer": "false"}, headers=owner)
         assert skipped.status_code == 200 and await pdf_seal.check(skipped.content) is True
         skipped_text = _text(skipped.content)
+        assert "CONFIDENTIAL — DEALER USE ONLY" in skipped_text
         assert "COVERS RECEIVED" in skipped_text and "280,777" in skipped_text
         assert "OFFER TO PURCHASE" not in skipped_text and "249,123" not in skipped_text
 
@@ -371,3 +376,14 @@ def test_the_report_prints_no_offer_and_no_covers(no_certificate):
     text = _text(asyncio.run(_build(sub, cover_offers=covers))).upper()
     assert "COVER" not in text.replace("TRADE COVER", "") and "OFFER PRICES" in text  # only the closing note's wording
     assert "MY OFFER" not in text and "123,456" not in text and "654,321" not in text and "B MOTORS" not in text
+
+
+def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
+    sub = {**SUB, "unseen": False, "panel_photos": {"bonnet": "private-capture"},
+           "marked_panels": [{"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "recon_zar": 2350, "microns": 180}]}
+    text = _text(asyncio.run(_build(sub)))
+    assert "BODY PANELS" in text and "Bonnet" in text and "Scratches, Dents · 180 µm" in text
+    assert "R 2 350" in text and "private-capture" not in text
+    broken = {**sub, "marked_panels": [{"panel": "bonnet", "state": "UNKNOWN"}]}
+    assert "BODY PANELS" not in _text(asyncio.run(_build(broken)))
+    assert "BODY PANELS" not in _text(asyncio.run(_build({**sub, "unseen": True})))

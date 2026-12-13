@@ -36,7 +36,7 @@ export function SaveSearch({ g, onPing, showChips = true }: { g: Give; onPing?: 
   };
   return (
     <>
-      <Btn small kind={desk ? "graphite" : "ghost"} label={desk ? "Save search" : "Save this search"} icon={desk ? "bookmark" : undefined}
+      <Btn small kind={desk ? "graphite" : "ghost"} label={desk ? "Save search" : "Save this search"} icon={desk ? "plus" : undefined}
         style={desk ? s.saveButton : undefined} onPress={() => setForm({ name: autoName(g.f), channels: ["Push"] })} testID="save-search" />
       {showChips && sv.rows?.length ? (
         <>

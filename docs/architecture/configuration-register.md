@@ -29,7 +29,9 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PUSH_IMAGE_URL` | Review classification | Private | Blank | Android push: the full-colour logo shown in the notification (a public https image URL, e.g. the web app's /icons/icon-192.png on a public address). Unset: no image; the status-bar icon is the app's white silhouette. |
 | `MFA_TEST_OFF` | Review classification | Private | Blank | Testing only: the accounts in MFA_TEST_OFF_EMAILS (comma-separated) sign in without two-factor. Locally an empty list means every account; the hosted development server (APP_STAGE=development) needs the list; the commercial service refuses to start with it. Unset it to put two-factor back for everyone at once. |
 | `MFA_TEST_OFF_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `ADMIN_SESSION_SECONDS` | Review classification | Private | 43200 | Admin, manager and group-manager sessions (seconds; default 12 hours) |
+| `SESSION_IDLE_SECONDS` | Review classification | Private | 3600 | How long a dealer's session may sit idle, in whole seconds of at least 120. Blank takes the default. |
+| `ADMIN_SESSION_SECONDS` | Review classification | Private | 1800 | The same for an admin, manager or group manager. It used to be a fixed 12 hours; an old 43200 now means 12 hours idle, so remove it. |
+| `SESSION_WARN_SECONDS` | Review classification | Private | 300 | How long before the end the app asks whether to stay signed in: at least 30, never more than half the shorter window. |
 | `SECRET_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `PUBLIC_PDF_SECRET` | Yes / protect | Private | Secret / withheld | Signs public valuation PDF links. Required in production (at least 32 random characters, or SECRET_KEY); start-up refuses without it. Changing it invalidates links issued before. |
 | `ADMIN_EMAIL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -43,7 +45,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. |
 | `TRADEAPP_ORIGIN_MODE` | Review classification | Private | off | See source and feature-specific reference. |
-| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. |
+| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. Not supported yet: the server refuses to start with it on (#714). |
 | `MIN_APP_VERSION` | Review classification | Private | 0.0.0 | See source and feature-specific reference. |
 | `IOS_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `ANDROID_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -96,7 +98,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PDF_SEAL_ALLOW_UNSIGNED` | Review classification | Private | Blank | A hosted server with no certificate refuses to build the report (it must never issue an unsealed one by accident). true allows unsealed reports on a hosted server that is not the commercial service (APP_STAGE=development), until its certificate is installed. Ignored on the commercial service. Local development and tests need neither. |
 | `MARKET_LISTINGS_STORE` | Review classification | Private | Blank | Keep the listings live listings read in TradeAPP's vehicle market database, and re-check cars open for cover (#345): true or false. OFF unless set to true, everywhere: keeping the sites' data needs its own permission, separate from reading them on demand. Never on while LIVE_LISTINGS_ENABLED is off. |
 | `KREDO_API_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Fresh (paid) TransUnion lookups per person per hour before Submit (#331); a repeat of the same car is reused free. |
+| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. |
 | `KREDO_USERNAME` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `KREDO_CARTRUST_HMAC_HEADER` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -192,6 +194,14 @@ Use the source configuration and [PWA](pwa-architecture.md) for build-time versu
 
 Detailed binding, endpoint and deployment inventories are private. See the [public-safe edge summary](cloudflare-live-configuration-2026-12-09.md).
 
+### Home analytics limits (#941)
+
+[Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
+The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
+per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
+Dealer figures never enter that cache. The existing feed duration determines which vehicles
+can have price changes today. The existing list read budget applies to this endpoint.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -199,3 +209,4 @@ Detailed binding, endpoint and deployment inventories are private. See the [publ
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
+| 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |

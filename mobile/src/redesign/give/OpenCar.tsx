@@ -26,11 +26,12 @@ import { km, rand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
 import { serviceLabel } from "../vehicle/model";
-import { CoverBox, CoverField } from "./CoverBox";
+import { CoverBox, CoverField, ReferenceValues } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
@@ -54,13 +55,29 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
+  const [ahead, setAhead] = useState(0); // the arrow last pointed at or pressed
+  // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
+  const [hero, setHero] = useState<StageState>("ready");
+  const [large, setLarge] = useState<StageState>("ready");
+  const [frameRatio, setFrameRatio] = useState(0);
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  // The thumbnails load the same photos, so a photo's shape is known before it is chosen and it doesn't jump (#877).
+  // getSize reads the loaded copy: in a browser the load event has already lost its image when it arrives here.
+  const learn = (uri: string) => {
+    if (preview?.arrowsOnPhoto && !ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
+  };
   const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
-  const nav = (d: number) => setI((at + d + list.length) % list.length);
+  // Keep the vehicle in frame on tall phone shots and narrower laptops.
+  const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
+  const nav = (d: number) => { setAhead(d); setI((at + d + list.length) % list.length); };
+  const uris = list.map(p => p.uri);
+  const stage = { photos: uris, photo: cur.uri, next: photoAhead(uris, at, ahead), label: `${title}, ${cur.label}` };
+  const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
-    <Pressable onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
+    <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
       <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
     </Pressable>
   );
@@ -74,24 +91,26 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
         ]}>
-        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={() => learn(p.uri)} />
       </Pressable>
     );
   });
   return (
     <View style={[{ gap: preview ? 6 : 8 }, fill && s.grow]}>
-      <View style={box}>
-        <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "contain" : "cover"}
-          accessibilityLabel={`${title}, ${cur.label}`} />
+      <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
+        if (layout.height) setFrameRatio(layout.width / layout.height);
+      } : undefined}>
+        <PhotoStage {...stage} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
             {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
+        {preview?.arrowsOnPhoto ? <Text style={[s.count, s.detailCount]}>{hero === "loading" ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text> : null}
         {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
           <Maximize size={16} color={C.white} aria-hidden />
-        </Pressable> : <Text style={s.count}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>}
+        </Pressable> : <Text style={s.count}>{caption(hero)}</Text>}
       </View>
       {thumbs ? (
         <View style={[preview ? s.filmstrip : s.thumbs, preview?.arrowsOnPhoto && s.detailFilmstrip]}>
@@ -103,11 +122,11 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
           <View style={s.largePhoto}>
-            <Image source={{ uri: cur.uri }} style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={`${title}, ${cur.label}`} />
+            <PhotoStage {...stage} resizeMode="contain" onState={setLarge} />
           </View>
           <View style={s.lightboxNav}>
             {list.length > 1 ? arrow(-1, s.arrow) : null}
-            <Text style={s.factLabel}>{`${at + 1} of ${list.length} · ${cur.label}`}</Text>
+            <Text style={s.factLabel}>{caption(large)}</Text>
             {list.length > 1 ? arrow(1, s.arrow) : null}
           </View>
         </Sheet>
@@ -130,8 +149,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, detail, editingDraft }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; detail?: boolean; editingDraft?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
@@ -140,7 +159,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   const sub = d.sub;
   const mine = d.mine;
   const declinedMine = mine?.status === "declined";
-  const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline || detail ? "Place cover" : "Give cover";
+  const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
@@ -169,13 +188,14 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} detail={detail} />
+        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
   }
   return (
     <>
       {action}
+      {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <ReferenceValues sub={sub} /> : null}
       <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
         amount={d.val} previous={mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
     </>
@@ -333,9 +353,10 @@ const s = StyleSheet.create({
   thumbOn: { opacity: 1, borderColor: C.white },
   thumbs: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filmstrip: { flexDirection: "row", alignItems: "center", gap: 4 },
-  detailFilmstrip: { justifyContent: "center", gap: 7 },
+  detailFilmstrip: { justifyContent: "center", gap: 7, paddingHorizontal: 4, paddingBottom: 7 },
   previewThumb: { flexShrink: 1, minWidth: 0 },
-  detailThumb: { width: 92 },
+  detailThumb: { flex: 1, minWidth: 0, maxWidth: "20%", height: "auto", aspectRatio: 1.36, opacity: 1 },
+  detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
   arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },

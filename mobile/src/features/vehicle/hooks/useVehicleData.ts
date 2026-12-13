@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { useDesk } from "@/src/redesign/tokens";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { type KredoHistory, type CoverOffer, type CoverActivitySummary, type CartrustReport } from "@/src/features/vehicle/vehicleTypes";
@@ -226,7 +227,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const coverFlight = useRef<AbortController | null>(null);
   const coverScope = `${view}|${coverSubId ?? ""}`;
   const activityScope = useRef<string | null>(null);
-  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null } | null>(null);
+  const desktop = useDesk() && !isAdmin && !isCoverMode;
+  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null; loadedAt: string | null } | null>(null);
   const loadCoverOffers = useCallback(async (withActivity = false) => {
     if (!coverSubId) return false;
     // After opening the desk, subsequent reloads for this car (including a sale conflict) keep the same payload.
@@ -239,23 +241,26 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       const r = await apiFetch(`/api/submissions/${coverSubId}/covers${query}`, { signal: request.signal });
       if (request.signal.aborted) return false;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
-      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null });
+      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null, loadedAt: new Date().toISOString() });
       setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
-      if (!request.signal.aborted && (error?.status === 401 || error?.status === 403)) {
-        setCoverOffers([]);
-        setActivitySnapshot(null);
-        setTotalCoverOffers(null);
+      if (!request.signal.aborted) {
+        if (error?.status === 401 || error?.status === 403) {
+          setCoverOffers([]);
+          setTotalCoverOffers(null);
+        }
+        setActivitySnapshot({ scope: coverScope, summary: null, loadedAt: null });
       }
       return false;
     }
   }, [coverScope, coverSubId, setCoverOffers]);
   useEffect(() => {
     let active = true;
-    queueMicrotask(() => { if (active) void loadCoverOffers(); });
+    // Request the confirmed price revisions in the initial desktop read.
+    queueMicrotask(() => { if (active) void loadCoverOffers(desktop); });
     return () => { active = false; coverFlight.current?.abort(); };
-  }, [loadCoverOffers, scope]);
+  }, [loadCoverOffers, scope, desktop]);
   // Cover-mode: pull my own cover from the cover endpoint.
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;
@@ -311,6 +316,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     coverSubId,
     loadCoverOffers,
     coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
+    coversLoadedAt: activitySnapshot?.scope === coverScope ? activitySnapshot.loadedAt : undefined,
     totalCoverOffers,
     loadCoverMeta,
     orderCartrust,

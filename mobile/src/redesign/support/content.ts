@@ -33,13 +33,13 @@ export const GUIDES: readonly Guide[] = [
   { topic: "Reports & values", title: "Record My Offer", icon: "key", summary: "Save your purchase offer to the customer.", steps: [
     "Open the vehicle.",
     "Enter My Offer, your purchase offer to the customer, and select Save.",
-    "Choose Trust Report + Offer to give the customer a sealed copy that includes it.",
+    "Open Trust Report and switch on Purchase Offer to include it.",
   ] },
   { topic: "Reports & values", title: "Share a Trust Report", icon: "vinReports", summary: "Choose the right version for the customer or your file.", steps: [
     "Open the vehicle and select Trust Report.",
-    "Choose Trust Report for the vehicle report alone, or Trust Report + Offer to add My Offer for the customer.",
-    "Choose Dealer File for your own records. It lists every cover received and is for internal use only.",
-    "Preview it, then print or download it. Every report is digitally sealed.",
+    "Leave both switches off for just the vehicle report. Switch on Purchase Offer to include My Offer. Use Add offer if you have permission.",
+    "Choose Dealer File for your own records by switching on Covers Received. It lists other dealers’ names and prices, with or without My Offer.",
+    "Select Generate PDF to preview, then print or download. For a customer copy, Email saves an Outlook draft on a computer or lets you choose your mail app on a phone.",
   ] },
   { topic: "Covers", title: "Give cover on other dealers' vehicles", icon: "giveCover", summary: "Find vehicles in the live feed and price them.", steps: [
     "Open Give cover and filter the live feed.",
@@ -57,7 +57,7 @@ export const GUIDES: readonly Guide[] = [
 export const FAQ: readonly Faq[] = [
   ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Work through the steps and check the details before you submit."],
   ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle."],
-  ["Getting started", "Where do I find my vehicles?", "On a computer, open My Valuations in the menu; finished vehicles move to Valuation History. On a phone, use My Valuations and History."],
+  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to History."],
   ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
   ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from when you send it for cover, or from when you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
@@ -67,15 +67,15 @@ export const FAQ: readonly Faq[] = [
   ["Covers", "Where can I see new covers?", "Use Recent activity on Home, or the Trading desk if your dealership has it. Open the vehicle to review its covers."],
   ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and switch on its alerts. Choose push, email or WhatsApp."],
   ["Covers", "What does Viewed before mean?", "It marks a vehicle in the cover feed that you have already opened."],
-  ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose a version. Covering dealers open it from the vehicle in Give cover."],
-  ["Reports & values", "Which Trust Report do I give the customer?", "Trust Report or Trust Report + Offer, which adds your My Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],
-  ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. It appears only on Trust Report + Offer and the Dealer File."],
+  ["Reports & values", "Where do I find the Trust Report?", "Open your vehicle and select Trust Report, then choose what to include and select Generate PDF. Covering dealers open it from the vehicle in Give cover."],
+  ["Reports & values", "Which Trust Report do I give the customer?", "Use the Customer copy with or without Purchase Offer. The Dealer File lists other dealers' names and cover prices, so keep it for internal use."],
+  ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. It appears only when you switch on Purchase Offer."],
   ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeAPP marks it in amber. The estimate uses the M&M code, year and model."],
   ["Reports & values", "What does Check valuation mean?", "TradeAPP has declined this valuation. Open the vehicle to check its details, or contact support."],
-  ["Reports & values", "Where are VIN reports?", "On a computer, select Settings at the bottom of the menu, then VIN reports. On a phone, open More, then VIN reports."],
+  ["Reports & values", "Where are VIN reports?", "On a computer, select VIN reports in the menu. On a phone, open More, then VIN reports."],
   ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
   ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
-  ["Account", "Where do I manage my profile?", "On a computer, select your name at the bottom of the menu. On a phone, open More, then Profile."],
+  ["Account", "Where do I manage my profile?", "On a computer, select your name at the top of the menu. On a phone, open More, then Profile."],
   ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
 ];
 

@@ -183,6 +183,31 @@ def test_old_and_new_servers_side_by_side_and_the_way_back(monkeypatch):
     assert fps[0] == fps[1] == fps[2]  # the valuation PDF is built from the same inputs throughout
 
 
+def test_dealer_startup_skips_original_photos_without_changing_profile_or_admin(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import auth as routes
+        reads = []
+        original = routes._own_pictures
+
+        async def tracked(user):
+            reads.append(user["id"])
+            return await original(user)
+
+        monkeypatch.setattr(routes, "_own_pictures", tracked)
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PIC, "cover_photo": FRONT, "referral_code": "DEALER"}})
+        dealer = auth(tokens["a"])
+        launch = (await api.get("/api/auth/me?startup=1", headers=dealer)).json()["user"]
+        assert reads == []
+        profile = (await api.get("/api/auth/me", headers=dealer)).json()["user"]
+        assert profile == {**launch, "profile_pic": PIC, "cover_photo": FRONT}
+        assert "profile_pic" not in launch and "cover_photo" not in launch
+        assert (await api.get("/api/auth/me?startup=1", headers=auth(tokens["admin"]))).status_code == 200
+        assert reads == ["ua", "adm"]
+        assert (await api.get("/api/auth/me?startup=1")).status_code == 401
+
+    run(monkeypatch, scenario)
+
+
 def test_people_pictures_live_in_the_photo_store_and_show_as_links(monkeypatch):
     """#585: a dealer's profile picture and cover photo move off their user record into the photo store. A car page and
     the covers list show them as photo links in the car's context (revalidated on every view); a cover agent gets the

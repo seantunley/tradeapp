@@ -60,6 +60,14 @@ def test_cover_views_are_explicit_idempotent_and_private(monkeypatch):
         assert (await read(branch))["car"]["viewed_before"] is True
         assert await db.cover_vehicle_views.count_documents({}) == 2
 
+        # A view made for a dealership the user no longer reaches, or by someone else, never counts (#902 review).
+        await db.submissions.insert_one({"id": "car2", "dealership_id": "DC", "status": "priced", "created_at": RECENT,
+                                         "year": 2021, "make_name": "VW", "model_name": "Golf"})
+        await db.cover_vehicle_views.insert_many([
+            {"_id": "v1", "id": "v1", "user_id": "ua", "dealership_id": "DB", "submission_id": "car2"},
+            {"_id": "v2", "id": "v2", "user_id": "ub", "dealership_id": "DA", "submission_id": "car2"}])
+        assert {k: v["viewed_before"] for k, v in (await read(all_dealers)).items() if k.startswith("car")} == {"car": True, "car2": False}
+
         await db.cover_offers.insert_one({
             "id": "cover", "submission_id": "car", "agent_user_id": "ua", "agent_dealership_id": "DA",
             "status": "active", "price_zar": 100000, "created_at": RECENT,
@@ -68,3 +76,23 @@ def test_cover_views_are_explicit_idempotent_and_private(monkeypatch):
         assert (await read(b))["car"]["viewed_before"] is False
 
     run(monkeypatch, scenario)
+
+
+def test_a_large_group_reads_views_once_without_a_key_per_dealership_and_car(monkeypatch):
+    """#902 review: 200 dealerships x 500 cars was 100,000 keys, built even for a user who had opened nothing."""
+    async def scenario(api, tokens, db):
+        from routes import cover
+        keys = []
+        real = cover._view_id
+        monkeypatch.setattr(cover, "_view_id", lambda *a: keys.append(a) or real(*a))
+        group, queue = [f"D{i}" for i in range(200)], [f"c{i}" for i in range(500)]
+        await docstore.prepare(db, ["cover_vehicle_views"])
+        empty = await cover._viewed("ua", group, queue)
+        await db.cover_vehicle_views.insert_many([
+            {"_id": f"x{i}", "id": f"x{i}", "user_id": u, "dealership_id": d, "submission_id": c} for i, (u, d, c) in enumerate([
+                ("ua", "D7", "c1"), ("ua", "D8", "c1"), ("ua", "D199", "c499"), ("ua", "elsewhere", "c2"), ("ub", "D7", "c3"),
+                ("ua", "D7", "not waiting")])])
+        return empty, await cover._viewed("ua", group, queue), keys
+
+    empty, seen, keys = run(monkeypatch, scenario)
+    assert empty == set() and seen == {"c1", "c499"} and keys == []

@@ -7,6 +7,12 @@
 
 ## Scope resolution
 
+### Switching dealerships during a Home load (#914)
+
+A manager's session digest can cover several dealerships. `mobile/src/redesign/useScopedLoad.ts` pairs it with user, acting dealership and question. The screen holds one result. Publishing a partial result clears the previous refresh marker before the preview can replace it. If B replaces A and is then cancelled, A loads again even when both digests match. An aborted B completion cannot publish rows or mark them reusable. See `mobile/__tests__/reloadGate.test.tsx`.
+
+The shared vehicle request ends when its last reader leaves and cannot join across an authentication generation or a committed write. Cover activity continues to filter offers by the authenticated agent before selecting associated cars. A dealership switch cannot turn the compact history request into another agent's history.
+
 ```mermaid
 flowchart TD
   A[Authenticated account] --> B{Role and current scope}
@@ -70,6 +76,12 @@ sequenceDiagram
 ```
 recheck_reach reads preliminary home then rechecks under locks; if home/role changes meanwhile 409. A suspension/revocation either precedes locked check or waits for existing transaction. Scope/permissions are stored data, not environment variables. Related settings JWT_EXPIRES_IN, ADMIN_SESSION_SECONDS, MFA_TEST_OFF, WEBAUTHN_RP_ID/ORIGINS and cookie flags in security/configuration register. Regional hierarchy not present in inspected baseline; update roles, data model, route checks, lock protocol, access matrix, group selection UI and migrations only when actual implementation merges. Required tests: test_tenancy, test_dealer_groups, test_session_binding, test_admin_staff, test_user_manager, test_sensitive_reads. Test group deletion, removed member, suspended home vs selected site, legacy ownership, demotion during write, direct URL and paid side effects.
 
+An admin who grants or removes Manager or Give Cover access sees which access changed, after the server confirmed it (#725). The message changes no permission: the server decides on each request.
+
+
+The session family is checked before any dealership scope is worked out (#714). It proves only that the sign-in is still
+live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
+so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
 ## 3. Authoritative access evaluation and database locking
 
@@ -137,3 +149,5 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
+| 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
+| 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |

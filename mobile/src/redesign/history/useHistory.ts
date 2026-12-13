@@ -59,8 +59,8 @@ export function useHistory() {
     const from: number | null = need;
     const since = from === null ? "" : `?since=${encodeURIComponent(sastMonthStart(from).toISOString())}`;
     const r: any = await apiFetch(`/api/history${since}`, { signal });
-    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from };
-  }, { skipUnchanged: true, key: (): string => String(need) });
+    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from, version: r?.change_version };
+  }, { skipUnchanged: true, key: (): string => String(need), versionOf: result => result.version });
   const now: Date = load.data?.now ?? mounted;
   const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
   const { reload } = load;
