@@ -274,9 +274,11 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
-## Body panel editor (#948, in review)
+## Vehicle condition editor (#965)
 
-The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls and SVG highlights over a bundled illustration. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The owner editor compares the selected set in a stable order.
+The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
+
+After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Revision history
 
@@ -306,3 +308,4 @@ The final inspection step follows Photos. `PanelMap.tsx` places fifteen controls
 | 2026-12-13 | 3.19 | Added how the app keeps a session alive and keeps an unfinished valuation (#714). Only that row was checked. |
 | 2026-12-13 | 3.20 | Added how a save reports its result (#725). Only that row was checked. |
 | 2026-12-13 | 3.21 | Added when the Market summary searches again and when it cancels (#921). Only that section was checked. |
+| 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |

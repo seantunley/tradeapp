@@ -47,12 +47,40 @@ export const PANELS: [string, string][] = [
   ["left_front_fender", "Left front fender"], ["left_front_door", "Left front door"], ["left_rear_door", "Left rear door"],
   ["left_rear_quarter", "Left rear quarter"], ["right_front_fender", "Right front fender"],
   ["right_front_door", "Right front door"], ["right_rear_door", "Right rear door"], ["right_rear_quarter", "Right rear quarter"],
+  ["left_headlight", "Left headlight"], ["right_headlight", "Right headlight"],
+  ["left_taillight", "Left taillight"], ["right_taillight", "Right taillight"],
+  ["left_mirror", "Left mirror"], ["right_mirror", "Right mirror"],
+  ["left_front_seat", "Left front seat"], ["right_front_seat", "Right front seat"],
+  ["left_front_trim", "Left front door trim"], ["right_front_trim", "Right front door trim"],
+  ["left_rear_trim", "Left rear door trim"], ["right_rear_trim", "Right rear door trim"],
+  ["rear_seats", "Rear seats"], ["boot_lining", "Boot lining"], ["carpets", "Carpets"],
+  ["dashboard", "Dashboard"], ["steering_wheel", "Steering wheel"], ["centre_console", "Centre console"],
+  ["infotainment", "Infotainment"], ["glovebox", "Glovebox"], ["roof_lining", "Roof lining"],
 ];
 export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
+/** Same order as clean_panels so a photo-only change leaves the assessment untouched. */
+export function statesFor(panel?: string | null): readonly string[] {
+  if (panel?.endsWith("light")) return ["Cracked", "Cloudy", "Moisture", "Not working", "Needs replacing"];
+  if (panel?.endsWith("_mirror")) return ["Cracked", "Scratches", "Broken", "Not working", "Needs replacing"];
+  if (panel?.endsWith("_seat") || panel === "rear_seats") return ["Torn", "Stained", "Worn", "Burn mark", "Needs replacing"];
+  if (panel?.endsWith("_trim") || panel === "centre_console" || panel === "glovebox")
+    return ["Scratches", "Broken", "Worn", "Missing", "Needs replacing"];
+  switch (panel) {
+    case "windscreen": case "rear_window": return [...PANEL_STATES, "Chipped", "Cracked"];
+    case "carpets": return ["Stained", "Torn", "Missing", "Needs replacing"];
+    case "boot_lining": return ["Torn", "Stained", "Missing", "Needs replacing"];
+    case "roof_lining": return ["Sagging", "Stained", "Torn", "Needs replacing"];
+    case "dashboard": return ["Cracked", "Scratches", "Worn", "Peeling", "Needs replacing"];
+    case "steering_wheel": return ["Worn", "Peeling", "Scratches", "Damaged trim", "Needs replacing"];
+    case "infotainment": return ["Cracked", "Scratches", "Not working", "Needs replacing"];
+    default: return PANEL_STATES;
+  }
+}
+
 export type MarkedPanel = { panel: string; state: string | null; additional_states?: string[]; recon_zar?: number; microns: number | null };
 
 export function panelConditions(mark?: Partial<MarkedPanel>): string[] {
-  return PANEL_STATES.filter(state => state === mark?.state || mark?.additional_states?.includes(state));
+  return statesFor(mark?.panel).filter(state => state === mark?.state || mark?.additional_states?.includes(state));
 }
 
 export function panelCosts(marks: MarkedPanel[] = []) {
@@ -63,8 +91,11 @@ export function panelCostTotal(marks: MarkedPanel[] = []) {
   return marks.reduce((total, mark) => total + (mark.recon_zar ?? 0), 0);
 }
 
+export const photoSlots = (panel: string) => [panel, panel + "__2", panel + "__3"];
+export const photographedParts = (slots: string[]) => [...new Set(slots.map(key => key.split("__")[0]))];
+
 export function photosOfMarkedPanels(photos: Record<string, string>, marks: MarkedPanel[]): Record<string, string> {
-  return Object.fromEntries(marks.flatMap(({ panel }) => photos[panel] ? [[panel, photos[panel]]] : []));
+  return Object.fromEntries(marks.flatMap(({ panel }) => photoSlots(panel).filter(key => photos[key]).map(key => [key, photos[key]])));
 }
 
 function panelName(id: string) { return PANELS.find(([k]) => k === id)?.[1] ?? id; }

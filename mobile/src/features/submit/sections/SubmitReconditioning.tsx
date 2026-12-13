@@ -122,7 +122,7 @@ export function SubmitReconditioning({ view }: { view: SubmitVehicleVM }) {
             show what needs to be done.
           </Text>
           {panelCosts(view.markedPanels).map(row => (
-            <Text key={row.panel} style={styles.sectionHint}>{row.name} · R {row.amount} included from Body panels</Text>
+            <Text key={row.panel} style={styles.sectionHint}>{row.name} · R {row.amount} included from Vehicle condition</Text>
           ))}
           {reconItems.map((item, i) => (
             <View key={i} style={styles.reconCard}>

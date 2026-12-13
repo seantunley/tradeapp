@@ -50,6 +50,8 @@ type SheetProps = {
   onClose: () => void;
   title: string;
   titleDetail?: string;
+  /** Optional desktop view selector, pinned beside the title as the form scrolls. */
+  headerControl?: React.ReactNode;
   children?: React.ReactNode;
   /** Buttons: stacked full width on the phone (pass `block`), a row on the right on desktop, in the order given. */
   actions?: React.ReactNode;
@@ -60,7 +62,7 @@ type SheetProps = {
   testID?: string;
 };
 
-export function Sheet({ open, onClose, title, titleDetail, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
+export function Sheet({ open, onClose, title, titleDetail, headerControl, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
   const desk = useDesk();
   const reduce = useReduceMotion();
   const win = useWindowDimensions();
@@ -156,6 +158,7 @@ export function Sheet({ open, onClose, title, titleDetail, children, actions, wi
                   style={[heading(700), desk ? s.titleDesk : s.titlePhone, s.title]}>{title}{titleDetail ? (
                     <Text style={[body(400), { fontSize: 15, textTransform: "none", color: C.paper }]}>   {titleDetail}</Text>
                   ) : null}</Text>
+                {headerControl}
                 <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6}
                   style={({ hovered }) => [s.x, hovered && s.xHover]}
                   testID={testID ? `${testID}-x` : undefined}>
