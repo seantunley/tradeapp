@@ -20,3 +20,75 @@ def test_my_submissions_says_when_cut(monkeypatch):
     one, two = run(monkeypatch, scenario)
     assert one["truncated"] is False and [s["id"] for s in one["submissions"]] == ["a1"]
     assert two["truncated"] is True and two["limit"] == 1 and [s["id"] for s in two["submissions"]] == ["a2"]
+
+
+def test_opt_in_pages_keep_dealership_scope_and_order(monkeypatch):
+    async def scenario(api, tokens, db):
+        from test_api_core import RECENT
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "pending", "created_at": RECENT}
+        await db.submissions.insert_many([
+            {**car, "id": "a1"}, {**car, "id": "a2"},
+            {**car, "id": "a1-retracted", "retracted": True},
+            {**car, "id": "a1-archived", "status": "priced", "created_at": "2000-01-01T00:00:00+00:00"},
+        ])
+        headers = auth(tokens["a"])
+        first = await api.get("/api/submissions/my?limit=1", headers=headers)
+        second = await api.get("/api/submissions/my?limit=1&offset=1", headers=headers)
+        invalid = await api.get("/api/submissions/my?limit=201", headers=headers)
+        return first, second, invalid
+
+    first, second, invalid = run(monkeypatch, scenario)
+    assert first.status_code == second.status_code == 200
+    one, two = first.json(), second.json()
+    assert {one["submissions"][0]["id"], two["submissions"][0]["id"]} == {"a1", "a2"}
+    assert one["next_offset"] == 1 and one["has_more"]
+    assert two["next_offset"] is None and not two["has_more"]
+    assert invalid.status_code == 422
+
+
+def test_admin_bucket_paging_and_counts_match_legacy_dates(monkeypatch):
+    async def scenario(api, tokens, db):
+        from test_api_core import RECENT
+        await db.submissions.insert_many([
+            {"id": "archived", "status": "priced", "submitted_at": "2000-01-01T00:00:00+00:00"},
+            {"id": "incoming", "status": "pending", "created_at": RECENT},
+        ])
+        headers = auth(tokens["admin"])
+        page = await api.get("/api/admin/submissions?bucket=incoming&limit=1", headers=headers)
+        archived = await api.get("/api/admin/submissions?bucket=archived&limit=1", headers=headers)
+        counts = await api.get("/api/admin/submissions/counts", headers=headers)
+        denied = await api.get("/api/admin/submissions?limit=1", headers=auth(tokens["a"]))
+        return page, archived, counts, denied
+
+    page, archived, counts, denied = run(monkeypatch, scenario)
+    assert page.status_code == archived.status_code == counts.status_code == 200
+    assert page.json()["counts"] == counts.json()["counts"]
+    assert counts.json()["counts"]["incoming"] == 2
+    assert counts.json()["counts"]["archived"] == 1
+    assert len(page.json()["submissions"]) == 1 and page.json()["has_more"]
+    assert [s["id"] for s in archived.json()["submissions"]] == ["archived"]
+    assert denied.status_code == 403
+
+
+def test_admin_default_page_and_counts_report_the_queue_cutoff(monkeypatch):
+    from routes import admin_submissions
+    monkeypatch.setattr(admin_submissions, "ADMIN_QUEUE_CAP", 2)
+
+    async def scenario(api, tokens, db):
+        from test_api_core import RECENT
+        await db.submissions.insert_many([
+            {"id": "a-first", "status": "pending", "created_at": RECENT},
+            {"id": "a-second", "status": "pending", "created_at": RECENT},
+            {"id": "old", "status": "priced", "created_at": "2000-01-01T00:00:00+00:00"},
+        ])
+        headers = auth(tokens["admin"])
+        page = (await api.get("/api/admin/submissions", headers=headers)).json()
+        counts = (await api.get("/api/admin/submissions/counts", headers=headers)).json()
+        return page, counts
+
+    page, counts = run(monkeypatch, scenario)
+    assert [row["id"] for row in page["submissions"]] == ["a-first", "a-second"]
+    assert page["truncated"] and page["next_offset"] == 2
+    assert page["counts_truncated"] and counts["counts_truncated"]
+    assert page["counts"] == counts["counts"]
+    assert sum(counts["counts"].values()) == 2

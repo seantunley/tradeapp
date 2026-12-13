@@ -8,6 +8,8 @@ import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import { storage } from "@/src/utils/storage";
+import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
+import { startVisibleRefresh } from "./visibleRefresh";
 import { AdminSidebar } from "./AdminSidebar";
 import { NAV_GROUPS, type AdminDestination } from "./nav";
 
@@ -60,15 +62,24 @@ export function AdminShell() {
   // nothing. A failed read keeps the last count; apiFetch has reported it if the server failed.
   useEffect(() => {
     if (user?.role !== "admin") return;
-    let live = true;
-    const read = () => apiFetch("/api/admin/findings/summary")
-      .then((s: any) => { if (live && typeof s?.open === "number") setFindings(s.open); })
-      .catch((e: any) => console.warn("[admin] open findings not read", e?.message));
-    read();
+    const controller = new AbortController();
+    const read = () => apiFetch("/api/admin/findings/summary", { signal: controller.signal })
+      .then((s: any) => { if (!controller.signal.aborted && typeof s?.open === "number") setFindings(s.open); })
+      .catch((e: any) => { if (!controller.signal.aborted) console.warn("[admin] open findings not read", e?.message); });
     const every = findingsRefreshMs();
-    const id = every === null ? null : setInterval(read, every);
-    return () => { live = false; if (id) clearInterval(id); };
-  }, [user?.role, pathname]);
+    const stop = startVisibleRefresh(read, every, () =>
+      isAppVisible() && (typeof document === "undefined" || document.visibilityState !== "hidden"),
+      (resume) => {
+        const off = onAppVisible(resume);
+        const visible = () => { if (document.visibilityState === "visible") resume(); };
+        if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
+        return () => {
+          off();
+          if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
+        };
+      });
+    return () => { stop(); controller.abort(); };
+  }, [user?.role, user?.id, pathname]);
 
   useEffect(() => {
     void storage.getItem<boolean>(COLLAPSED_KEY, false).then((v) => setCollapsed(!!v));

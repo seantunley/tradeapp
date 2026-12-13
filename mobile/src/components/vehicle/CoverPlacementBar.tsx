@@ -12,7 +12,8 @@
 // P3 modularization pass — Round C (Aug 2026).
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, TextInput, ActivityIndicator } from "react-native";
+import { View, Text, TextInput } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { DECLINED_CAN_REPRICE, OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
@@ -102,7 +103,7 @@ export function CoverPlacementBar({
             onPress={onDecline}
           >
             {decliningCover ? (
-              <ActivityIndicator color="#fff" />
+              <TradeAppLoading color="#fff" />
             ) : (
               <>
                 <Ionicons name="close-circle" size={16} color="#fff" />
@@ -118,7 +119,7 @@ export function CoverPlacementBar({
           disabled={placingCover || decliningCover}
         >
           {placingCover ? (
-            <ActivityIndicator color={colors.onPrimary} />
+            <TradeAppLoading color={colors.onPrimary} />
           ) : (
             <Text style={styles.coverBtnText}>
               {coverMeta.my_cover ? "Update" : "Place Cover"}

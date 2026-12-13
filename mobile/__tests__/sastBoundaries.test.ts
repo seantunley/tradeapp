@@ -38,7 +38,7 @@ describe("SAST on a device in another zone", () => {
     expect(inSpan(EVE, [JAN, JAN])).toBe(true);
     expect(inSpan("2026-12-31T21:59:00Z", [JAN, JAN])).toBe(false); // 23:59 SAST on the 31st
     expect(sastMonthStart(JAN).toISOString()).toBe("2026-12-31T22:00:00.000Z"); // the API's since: 00:00 SAST
-    expect(toCsv([{ raw: { reference: "TA-1", created_at: EVE }, status: "Ready to sell" }])).toContain(",2027-01-01,");
+    expect(toCsv([{ raw: { reference: "TA-1", created_at: EVE }, status: "In Progress" }])).toContain(",2027-01-01,");
   });
 
   it("home: this month's counts are SAST months", () => {

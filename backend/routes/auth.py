@@ -39,7 +39,7 @@ from pydantic import BaseModel, EmailStr, Field
 # defined every name we pull in below.
 import docstore
 from core import business_events
-from core import login_guard, mfa
+from core import login_guard, mfa, turnstile
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
@@ -88,8 +88,9 @@ WRONG_DETAILS = "That email and password don't match. Check both, or reset your 
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request):
     import governance
+    await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
     email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
-    attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
+    attempt =await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     user = await db.users.find_one({"email": email})
     try:
         async with login_guard.hashing():
@@ -364,6 +365,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
     import governance
+    await turnstile.require_for_web(request, turnstile.ACTION_FORGOT_PASSWORD)
     generic = {
         "status": "ok",
         "message": "If that email is registered, a reset link has been sent.",
@@ -526,6 +528,10 @@ async def download_grant(payload: DownloadGrantRequest, session: tuple = Depends
     if not payload.path.startswith("/api/") or "?" in payload.path or ".." in payload.path:
         raise HTTPException(400, "Invalid path")
     user, claims = session
+    # A download a held dealership can't make is refused here already (402 with its message), so the app shows the
+    # message instead of opening a link that answers with a bare refusal (#887). Nothing while billing is off.
+    from billing import suspension
+    await suspension.guard(user, "GET", payload.path)
     return {"token": sign_download_grant(user["id"], payload.path, claims, user), "expires_in": DOWNLOAD_GRANT_SECONDS}
 
 
@@ -562,15 +568,18 @@ async def _own_pictures(user: dict) -> dict:
 
 
 @router.get("/auth/me")
-async def me(current: dict = Depends(get_current_user)):
+async def me(current: dict = Depends(get_current_user), startup: bool = False):
+    """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
     from core.tenancy import capabilities, is_regional
     if is_regional(current):
+        from core.regional import scope_size
         return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
-                         "dealership_ids": current["dealership_ids"]}}
+                         "dealership_count": await scope_size(db, current)}}
     current["capabilities"] = capabilities(current)
     current["active"] = current.get("active", True)
-    current.update(await _own_pictures(current))
+    if not startup or current.get("role") != "dealer":
+        current.update(await _own_pictures(current))
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

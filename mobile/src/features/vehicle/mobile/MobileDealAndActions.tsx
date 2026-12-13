@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import { DealOutcomeCard } from "@/src/components/vehicle/DealOutcomeCard";
@@ -105,12 +106,12 @@ export function MobileDealAndActions({ view }: { view: VehicleDetailView }) {
                   <Text style={styles.docBtnSubtitle}>
                     {sub.status === "priced"
                       ? "Includes condition, tyre estimate & any purchased reports"
-                      : "Snapshot of your submission (no valuation yet)"}
+                      : "Vehicle details as entered (checks pending)"}
                   </Text>
                 </View>
               </View>
               {downloadingPdf ? (
-                <ActivityIndicator color={colors.text} />
+                <TradeAppLoading color={colors.text} />
               ) : (
                 <Ionicons name="download-outline" size={22} color="#E31C24" />
               )}

@@ -1,9 +1,9 @@
 """Query indexes: what keeps lists and reports fast as the tables grow.
 
 The GIN index every table has already answers equality look-ups (by id, dealership, status, ...). Sorting by a
-date or name, and filtering on a date range, need a B-tree on that field; QUERY_INDEXES lists those fields (taken
-from the app's actual sorts and ranges). Each listed field gets:
-  - a B-tree on the field's string value, exactly docstore's sort and range expression (docstore.query.string_key),
+date or name, filtering on a date range, and looking up a long list of ids (#933) need a B-tree on that field;
+QUERY_INDEXES lists those fields (taken from the app's actual sorts, ranges and long lists). Each listed field gets:
+  - a B-tree on the field's string value, exactly docstore's sort, range and list expression (docstore.query.string_key),
   - a small partial index on the rows where the field is not a string, so docstore's check "is every candidate a
     string here?" (which decides whether the index order is Mongo's order) reads an index, not the table.
 Each listed table also gets a partial index on NUL-bearing rows, for the same check.
@@ -21,19 +21,20 @@ from docstore.query import NUL_ROWS, not_string, string_key
 logger = logging.getLogger(__name__)
 
 QUERY_INDEXES = {
-    "submissions": ["created_at", "priced_at"],
-    "users": ["created_at", "id"],
-    "dealerships": ["name", "created_at", "id"],
+    "submissions": ["created_at", "priced_at", "dealer_id", "dealership_id"],
+    "users": ["created_at", "id", "dealership_id"],
+    "dealerships": ["name", "created_at", "id", "province"],
     "dealer_groups": ["id"],
     "access_requests": ["id"],
-    "cover_offers": ["created_at"],
+    "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
+    "billing_charges": ["at"],  # the sync loop reads the oldest pending charges first (billing PR 1)
     "report_orders": ["ordered_at", "delivered_at"],
     "vin_report_orders": ["ordered_at", "completed_at"],
     "public_submissions": ["created_at", "deleted_at"],
     "reward_redemptions": ["requested_at"],
-    "reward_ledger": ["at"],
+    "reward_ledger": ["at", "user_id"],
     "submission_drafts": ["updated_at"],
     "partner_api_clients": ["created_at"],
     "partner_api_calls": ["started_at"],
@@ -89,6 +90,13 @@ async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
             state.update({r["stxname"]: True for r in await conn.fetch(
                 "SELECT s.stxname FROM pg_statistic_ext s JOIN pg_namespace n ON n.oid = s.stxnamespace "
                 "WHERE n.nspname = $1", db._schema)})
+            # Keep literal substring search available on installations without pg_trgm.
+            if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_trgm')"):
+                for coll in ("dealerships", "dealer_groups"):
+                    if only is None or coll in only:
+                        wanted.append((coll, _table_name(coll)[:24] + "__name_trgm",
+                                       "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} "
+                                       "USING gin (lower(doc->>'name') gin_trgm_ops)"))
             changed = set()
             for coll, name, sql in wanted:
                 if state.get(name):

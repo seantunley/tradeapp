@@ -20,9 +20,9 @@ GET  /api/public/valuation/{ref}/pdf?t=<hmac-token>
 
 Design notes
 ------------
-- **Turnstile**: Cloudflare Turnstile server-side verification. When
-  `TURNSTILE_SECRET` is unset (dev) verification is bypassed with a
-  warning log — production MUST set it.
+- **Turnstile**: Cloudflare Turnstile server-side verification, in
+  `core/turnstile.py`. When `TURNSTILE_SECRET` is unset (dev) verification
+  is bypassed with a warning log — production MUST set it.
 - **Rate limits** — enforced via a tiny per-IP + per-phone counter in
   Mongo (`public_valuation_ratelimit` collection with TTL index).
 - **PDF token** — HMAC-SHA256 over `reference|priced_at`, keyed with
@@ -44,9 +44,9 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from core import turnstile
 from core.config import IS_PRODUCTION
 from pydantic import BaseModel, EmailStr, Field
 
@@ -57,15 +57,6 @@ router = APIRouter()
 # -----------------------------------------------------------------------------
 # Config
 # -----------------------------------------------------------------------------
-TURNSTILE_SECRET = os.getenv("TURNSTILE_SECRET", "").strip()
-TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-TURNSTILE_EXPECTED_HOSTNAMES = {
-    h.strip().lower()
-    for h in (os.getenv("TURNSTILE_HOSTNAMES") or "").split(",")
-    if h.strip()
-}
-# Expected action registered on the widget (matches data-action on the frontend widget).
-TURNSTILE_ACTION_PUBLIC_VALUATION = "public_valuation"
 
 # Signs the public valuation PDF links. Production requires a real secret: with the well-known fallback anyone
 # could forge a link to any lead's PDF (#37 RR-11). Setting or changing it invalidates every link issued before.
@@ -179,70 +170,6 @@ def _client_ip(request: Request) -> str:
     """The caller's address as our proxy saw it (a caller-supplied X-Forwarded-For can't dodge the limits)."""
     import governance
     return governance.request_ip(request) or "unknown"
-
-
-async def _verify_turnstile(
-    token: Optional[str],
-    ip: str,
-    expected_action: str = TURNSTILE_ACTION_PUBLIC_VALUATION,
-) -> None:
-    """Canonical Cloudflare siteverify.
-
-    - Fail closed in production (secret set): requires success, matching
-      action, and hostname on the allowlist.
-    - Dev shortcut: if TURNSTILE_SECRET is unset, verification is skipped
-      with a warning log so local dev is unblocked.
-    """
-    if not TURNSTILE_SECRET:
-        if IS_PRODUCTION:  # fail closed: an unconfigured check must not wave everyone through
-            logger.error("TURNSTILE_SECRET is not set in production: public form refused")
-            raise HTTPException(503, "This form is temporarily unavailable. Please try again later.")
-        logger.warning("Turnstile secret is not set — allowing (development only)")
-        return
-    # Test bypass — only takes effect when the operator explicitly sets
-    # TURNSTILE_TEST_BYPASS_TOKEN. Lets CI/integration tests drive the
-    # happy path without solving a real browser challenge.
-    bypass = os.getenv("TURNSTILE_TEST_BYPASS_TOKEN", "").strip()
-    if bypass and token and not IS_PRODUCTION and hmac.compare_digest(token, bypass):
-        logger.info("Turnstile bypass token accepted (CI/test only)")
-        return
-    if not token or not isinstance(token, str) or len(token) == 0 or len(token) > 2048:
-        raise HTTPException(400, "Turnstile challenge missing or invalid")
-    if not TURNSTILE_EXPECTED_HOSTNAMES:
-        # Refuse to run without an allowlist in production — prevents
-        # tokens from arbitrary domains from being accepted.
-        logger.error("TURNSTILE_HOSTNAMES is empty — refusing to verify")
-        raise HTTPException(500, "Anti-abuse configuration missing")
-    async with httpx.AsyncClient(timeout=10.0) as cli:
-        try:
-            r = await cli.post(
-                TURNSTILE_VERIFY_URL,
-                data={
-                    "secret": TURNSTILE_SECRET,
-                    "response": token,
-                    "remoteip": ip,
-                },
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-            )
-            if r.status_code != 200:
-                raise RuntimeError(f"siteverify http {r.status_code}")
-            data = r.json()
-        except Exception as e:
-            logger.warning("Turnstile verify network error: %s", e)
-            raise HTTPException(502, "Anti-abuse verification unavailable")
-    if not data.get("success"):
-        logger.info("Turnstile rejected: %s", data)
-        raise HTTPException(403, "Anti-abuse check failed. Please refresh and retry.")
-    # Enforce action — a token minted for a different surface must not be
-    # accepted here.
-    if data.get("action") and data.get("action") != expected_action:
-        logger.info("Turnstile action mismatch: got=%s want=%s", data.get("action"), expected_action)
-        raise HTTPException(403, "Anti-abuse token action mismatch")
-    # Enforce hostname allowlist.
-    host = (data.get("hostname") or "").lower()
-    if host and host not in TURNSTILE_EXPECTED_HOSTNAMES:
-        logger.info("Turnstile hostname mismatch: %s not in allowlist", host)
-        raise HTTPException(403, "Anti-abuse token from unexpected host")
 
 
 async def _rate_limit(db, ip: str, phone: str) -> None:
@@ -372,7 +299,7 @@ async def submit_public_valuation(
         raise HTTPException(400, "A valid mobile number is required.")
 
     try:
-        await _verify_turnstile(payload.turnstile_token, ip, TURNSTILE_ACTION_PUBLIC_VALUATION)
+        await turnstile.verify(payload.turnstile_token, ip, turnstile.ACTION_PUBLIC_VALUATION)
     except HTTPException as e:
         logger.warning("public_valuation REJECT turnstile ip=%s reason=%s", ip, e.detail)
         raise

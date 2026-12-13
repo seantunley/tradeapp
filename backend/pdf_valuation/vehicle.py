@@ -80,6 +80,11 @@ async def add_vehicle(ctx: PdfContext) -> None:
         ["VIN", value_cell(sub.get("vin"), mono=True)],
         ["Engine number", value_cell(sub.get("engine_number"), mono=True)],
     ])
+    if ctx.cover_agent:
+        v_rows.extend([label, value_cell(value, mono=True)] for label, value in (
+            ("Plate", sub.get("license_number")),
+            ("M&M code", sub.get("tu_values_mm_code") or sub.get("mm_code")),
+        ) if value)
 
     # Condition assessment. An "unseen" vehicle was never inspected: no ratings, damage or paint entries, so the
     # PDF doesn't imply an inspection took place.

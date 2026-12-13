@@ -112,7 +112,7 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
         </Grid>
       </View>
       <Check on={vm.unseen} onPress={() => vm.setUnseen(!vm.unseen)} testID="unseen"
-        label="I haven't seen the car: value it as if perfect, subject to view and less to spend" />
+        label="I haven’t inspected the car. Covers are subject to inspection." />
       <Extras vm={vm} />
     </View>
   );

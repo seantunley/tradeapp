@@ -1,0 +1,262 @@
+"""Invoice records, manual payments and the month-end check (#872).
+
+**Records.** Lago's invoice webhooks keep one small `billing_invoices` row per finalised invoice (id = Lago's id): number,
+payer, period, the lines (name, units, amount), subtotal, VAT, total, due date, state, paid amount and the issued, paid,
+overdue and voided times. Nothing else of Lago's payload is kept, and no PDF: the dealer screens read only these rows,
+never Lago. `finalised()` is the one place a new invoice arrives (the sealed PDF, #864, is wired in there).
+
+**Due date.** Issued on the 1st, due on the 7th: the issuing date plus config.NET_PAYMENT_TERM_DAYS, the term Lago is
+given on every customer (clients._payer), so Lago and TradeAPP agree.
+
+**Month-end check.** Lago v1.57.0 bills an event only into the period still open when it arrives: once a period is
+invoiced, a late event is kept but never billed. Lago's grace period (draft invoices that still take events) would fix
+that, but it is a licensed feature: every path that sets `invoice_grace_period` checks `License.premium?`
+(Customers::UpsertFromApiService#assign_premium_attributes, upsert_from_api_service.rb:210-214; CreateService:186-190;
+BillingEntities::UpdateInvoiceIssuingDateSettingsService:42; Organizations::UpdateService:64). So after each invoice
+TradeAPP counts its own charges for that payer and period, item by item, against the invoice's units. Any that are missing
+are sent again as new events (`<key>:late`, dated now), which Lago bills on the payer's next invoice at the payer's own
+prices; the invoice is marked and the owner told. A charge is never dropped silently.
+
+**Payments.** An admin records a payment (cents, date, reference). TradeAPP keeps it and the invoice's paid amount; paid
+in full, the invoice is paid and a hold for it lifted at once. Lago is told off the request path (dunning.py): unlicensed,
+v1.57.0 can only mark an invoice paid, by `PUT /invoices/:id {payment_status: "succeeded"}` (Api::V1::InvoicesController
+#update_params, invoices_controller.rb:342-351; Invoices::UpdateService has no licence check). Its payments API (POST
+/payments) answers 403 without a licence (Payments::ManualCreateService#check_preconditions, manual_create_service.rb:80),
+so a part payment lives in TradeAPP only. Xero matching later records payments through record_payment()."""
+from __future__ import annotations
+
+import hashlib
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import HTTPException
+
+import docstore
+from core import notify_outbox
+from core.db import db
+from core.util import now_utc
+
+from billing import capture, config, items, notices, suspension
+
+COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_pdfs"  # PDFS: {id, pdf}, read only to serve one
+# Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers).
+TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
+          "dealer_groups", "dealerships", "users")
+WAKE = {"fn": None}  # set by the dunning loop: Lago has something to be told
+LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0}
+
+
+def _wake() -> None:
+    if WAKE["fn"]:
+        WAKE["fn"]()
+
+
+def _int(v) -> int:
+    try:
+        return int(round(float(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def trim(inv: dict) -> dict:
+    """The fields TradeAPP keeps of Lago's invoice (V1::InvoiceSerializer with fees and billing_periods)."""
+    period = next(iter(inv.get("billing_periods") or []), {}) or {}
+    lines = []
+    for f in inv.get("fees") or []:
+        item = f.get("item") or {}
+        units, amount = float(f.get("units") or 0), _int(f.get("amount_cents"))
+        if not units and not amount:
+            continue
+        lines.append({"type": str(item.get("type") or "")[:20], "code": str(item.get("code") or "")[:60],
+                      "name": str(item.get("invoice_display_name") or item.get("name") or "")[:120],
+                      "units": units, "amount_cents": amount, "vat_cents": _int(f.get("taxes_amount_cents"))})
+    issued = str(inv.get("issuing_date") or "")[:10]
+    row = {
+        "id": str(inv["lago_id"]), "number": str(inv.get("number") or "")[:40],
+        "payer": str((inv.get("customer") or {}).get("external_id") or "")[:60],
+        "type": str(inv.get("invoice_type") or "")[:20], "currency": str(inv.get("currency") or config.CURRENCY)[:3],
+        "period_from": period.get("charges_from_datetime") or period.get("subscription_from_datetime"),
+        "period_to": period.get("charges_to_datetime") or period.get("subscription_to_datetime"),
+        "issuing_date": issued,
+        "due_date": (date.fromisoformat(issued) + timedelta(days=config.NET_PAYMENT_TERM_DAYS)).isoformat() if issued else None,
+        "lines": lines[:200], "subtotal_cents": _int(inv.get("fees_amount_cents")),
+        "vat_cents": _int(inv.get("taxes_amount_cents")), "total_cents": _int(inv.get("total_amount_cents")),
+        "lago_status": str(inv.get("status") or "")[:20], "lago_payment_status": str(inv.get("payment_status") or "")[:20],
+        "lago_updated_at": str(inv.get("updated_at") or ""),
+    }
+    # Not every webhook carries everything (invoice.payment_status_updated has no billing_periods): what a payload leaves
+    # out is left out here too, so the stored copy keeps it.
+    if "billing_periods" not in inv:
+        row.pop("period_from"), row.pop("period_to")
+    if "fees" not in inv:
+        row.pop("lines")
+    return row
+
+
+async def apply(webhook_type: str, inv: dict) -> None:
+    """One invoice webhook, inside the receiver's transaction: a small upsert, and its consequences (notices, a hold
+    lifted). Drafts and other customers' invoices are ignored; an older copy never overwrites a newer one."""
+    if not isinstance(inv, dict) or not inv.get("lago_id"):
+        return
+    row = trim(inv)
+    if not row["payer"].startswith(("grp-", "dlr-")) or row["lago_status"] not in ("finalized", "voided"):
+        return
+    old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1, "check": 1,
+                                                      "period_from": 1, "period_to": 1, "lines": 1})
+    # A payload without billing_periods (payment status) leaves the invoice incomplete: no month-end check or PDF until
+    # the period arrives, from invoice.created (Lago may deliver it later) or a fetch by the jobs loop (dunning.py).
+    complete = "period_from" in row
+    if old and old.get("lago_updated_at", "") > row["lago_updated_at"]:
+        await _backfill(old, row)  # an older copy: its state is stale, but what the stored one lacks is still true
+        return
+    now = now_utc()
+    if row["lago_status"] == "voided":
+        row.update(state="void", voided_at=now)
+    elif row["lago_payment_status"] == "succeeded" or (old or {}).get("state") == "paid":
+        row["state"] = "paid"
+    else:
+        row["state"] = "open"
+    if webhook_type == "invoice.payment_overdue":
+        row["overdue_at"] = now
+    sets = {k: v for k, v in row.items()}
+    if not old:
+        sets.update(issued_at=now, paid_cents=0, check="pending" if complete else "incomplete")
+    elif complete and old.get("check") == "incomplete":
+        sets["check"] = "pending"
+        docstore.after_commit(_wake)
+    await db[COLL].update_one({"id": row["id"]}, {"$set": sets}, upsert=True)
+    if row["state"] == "paid" and (old or {}).get("state") != "paid":
+        await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now}})
+        inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0)}
+        await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
+    if not old:
+        await finalised(row)
+
+
+async def _backfill(old: dict, row: dict) -> None:
+    """Fields the stored invoice lacks, from a copy that is older but has them (invoice.created delivered after a
+    payment-status update). Its state, amounts and dates are never taken: the stored copy is newer."""
+    fills = {k: row[k] for k in ("period_from", "period_to", "lines") if k in row and not old.get(k)}
+    if not fills:
+        return
+    if "period_from" in fills and old.get("check") == "incomplete":
+        fills["check"] = "pending"
+        docstore.after_commit(_wake)
+    await db[COLL].update_one({"id": row["id"]}, {"$set": fills})
+
+
+async def finalised(inv: dict) -> None:
+    """A new invoice from Lago. The month-end check runs off the request path (dunning.py); the sealed invoice PDF and its
+    email (#864) are added here."""
+    docstore.after_commit(_wake)
+
+
+async def _paid(inv: dict, paid_now: int, by: str) -> None:
+    """An invoice has just been paid in full: the client and the owner are told, and the payer's hold for an unpaid
+    invoice is lifted unless another invoice of theirs is also past the hold date."""
+    await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
+    await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
+                           [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
+    hold = await suspension.state(inv["payer"])
+    if hold and hold.get("reason") == "unpaid" and not await overdue_for_hold(inv["payer"], exclude=inv["id"]):
+        if await suspension.lift(inv["payer"], by):
+            await notices.to_client("reinstated", inv["payer"], None, hold["since"])
+
+
+def hold_date(inv: dict) -> str | None:
+    """The SAST date from which an unpaid invoice puts its payer on hold."""
+    if not inv.get("due_date"):
+        return None
+    return (date.fromisoformat(inv["due_date"]) + timedelta(days=config.SUSPEND_AFTER_DUE_DAYS)).isoformat()
+
+
+async def overdue_for_hold(payer: str, exclude: str | None = None, today: str | None = None) -> list[dict]:
+    from billing.dunning import today_sast
+    today = today or today_sast()
+    rows = await db[COLL].find({"payer": payer, "state": "open"}, {"_id": 0, "id": 1, "due_date": 1}).to_list(500)
+    return [r for r in rows if r["id"] != exclude and (hold_date(r) or "9999") <= today]
+
+
+async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, reference: str, by: dict) -> dict:
+    """An admin's payment against an invoice (also where a bank-feed match will record one). One transaction: the
+    payment, the invoice's paid amount and state, the notices and, paid in full, the hold lifted."""
+    pid = "pay-" + hashlib.sha256(f"{invoice_id}|{amount_cents}|{paid_on}|{reference.lower()}".encode()).hexdigest()[:20]
+    await docstore.prepare(db, TABLES)
+    async with docstore.transaction(db):
+        inv = (await db[COLL].find_locked({"id": invoice_id}) or [None])[0]
+        if not inv:
+            raise HTTPException(404, "Invoice not found")
+        if inv.get("state") != "open":
+            raise HTTPException(409, "This invoice is not open for payment.")
+        due = inv["total_cents"] - int(inv.get("paid_cents") or 0)
+        if amount_cents > due:
+            raise HTTPException(400, f"That is more than the {notices.rands(due)} still due.")
+        if await db[PAYMENTS].find_one({"id": pid}, {"_id": 1}):
+            raise HTTPException(409, "This payment is already recorded.")
+        await db[PAYMENTS].insert_one({"_id": pid, "id": pid, "invoice_id": invoice_id, "payer": inv["payer"],
+                                       "amount_cents": amount_cents, "paid_on": paid_on, "reference": reference,
+                                       "by": by.get("id"), "at": now_utc()})
+        paid = int(inv.get("paid_cents") or 0) + amount_cents
+        sets = {"paid_cents": paid}
+        if paid >= inv["total_cents"]:
+            sets.update(state="paid", paid_at=now_utc(), lago_mark="pending")
+        await db[COLL].update_one({"id": invoice_id}, {"$set": sets})
+        inv.update(sets)
+        to = config.admin_email()
+        if sets.get("state") == "paid":
+            await _paid(inv, amount_cents, by.get("id") or "admin")
+            docstore.after_commit(_wake)
+        else:
+            await notices.to_client("paid", inv["payer"], {**inv, "_paid_now": amount_cents}, pid)
+            if to:
+                await notices.to_owner("payment", pid, f"Payment recorded on invoice {inv.get('number')}",
+                                       [f"{notices.rands(amount_cents)} from {inv['payer']} ({reference}); "
+                                        f"{notices.rands(inv['total_cents'] - paid)} still due."])
+    return {"id": pid, "invoice": {k: v for k, v in inv.items() if k in ("id", "state", "paid_cents", "total_cents")}}
+
+
+# ---------------------------------------------------------------- the month-end check
+
+async def check_missed(inv: dict) -> dict:
+    """Compare TradeAPP's charges for this invoice's payer and period with the invoice's units, item by item; mark any
+    missing as late (dunning.py sends them, dated now, so the next invoice carries them). Returns {item: missing}."""
+    missed: dict[str, int] = {}
+    if inv.get("type") == "subscription" and inv.get("period_from") and inv.get("period_to") and inv.get("state") != "void":
+        # Lago's period ends on its last second (…T21:59:59Z): everything before the next second is in it.
+        span = {"$gte": _utc(inv["period_from"]), "$lt": _utc(inv["period_to"], 1)}
+        billed: dict[str, float] = {}
+        for line in inv.get("lines") or []:
+            if line.get("type") == "charge":
+                billed[line["code"]] = billed.get(line["code"], 0) + float(line.get("units") or 0)
+        for code in items.ITEMS:
+            base = {"payer": inv["payer"], "item": code}
+            mine = {**base, "at": span, "status": {"$ne": "rejected"}, "late": None}
+            own = await db[capture.CHARGES].count_documents(mine)
+            carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
+            short = own + carried - int(round(billed.get(code, 0)))
+            if short <= 0:
+                continue
+            # The likeliest late ones: those not yet sent, then the newest.
+            rows = await db[capture.CHARGES].find(mine, {"_id": 0, "id": 1, "status": 1, "at": 1}) \
+                .sort("at", -1).to_list(5000)
+            rows.sort(key=lambda r: r["status"] != "pending")
+            for r in rows[:short]:
+                await db[capture.CHARGES].update_one({"_id": r["id"], "late": None},
+                                                     {"$set": {"late": {"state": "pending", "from_invoice": inv["id"], "at": None}}})
+            missed[code] = min(short, len(rows))
+    await docstore.prepare(db, TABLES)
+    async with docstore.transaction(db):
+        await db[COLL].update_one({"id": inv["id"]}, {"$set": {"check": "done", "missed": missed or None}})
+        if missed:
+            names = ", ".join(f"{n} x {items.ITEMS[c]}" for c, n in missed.items())
+            await notices.to_owner("missed", inv["id"], f"Charges carried to the next invoice ({inv['payer']})",
+                                   [f"Invoice {inv.get('number')} for {inv['payer']} did not include {names}: they "
+                                    "reached the billing system after the month was invoiced.",
+                                    "They are being billed on this client's next invoice. Check the client is still "
+                                    "billed; if not, they have to be invoiced by hand."])
+    return missed
+
+
+def _utc(ts: str, plus_s: int = 0) -> str:
+    """Lago's time as the ISO form the charge rows use (UTC, +00:00), so the store compares like with like."""
+    t = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(timezone.utc) + timedelta(seconds=plus_s)
+    return t.isoformat()

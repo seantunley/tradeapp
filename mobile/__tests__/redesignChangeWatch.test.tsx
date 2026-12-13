@@ -78,6 +78,26 @@ describe("the shared watcher", () => {
     jest.useRealTimers();
   });
 
+  it("lets versioned lists restore a missing first signal once per session without retrying every poll", async () => {
+    const restore = jest.fn();
+    const ordinary = jest.fn();
+    function Versioned() {
+      useChangeWatch(restore, true, undefined, true);
+      return null;
+    }
+    answers = [reply(null), reply(null), reply(null), reply("e1.aa")];
+    await render(<><Versioned /><Watcher onChange={ordinary} /></>);
+    await poll();
+    await poll();
+    expect(restore.mock.calls).toEqual([[null]]);
+    expect(ordinary).not.toHaveBeenCalled();
+    bumpAuthGeneration();
+    await poll();
+    await poll();
+    expect(restore.mock.calls).toEqual([[null], [null], ["e1.aa"]]);
+    expect(ordinary.mock.calls).toEqual([["e1.aa"]]);
+  });
+
   it("reloads on the baseline, a change, and once when the signal is lost; not on the same version", async () => {
     const onChange = jest.fn();
     answers = [reply("e1.aa"), reply("e1.aa"), reply("e1.bb"), reply(null), reply(null), reply("e1.bb")];
@@ -89,6 +109,7 @@ describe("the shared watcher", () => {
     }
     // baseline, same, changed, signal lost (one reload re-establishes it), still none, fresh baseline
     expect(counts).toEqual([1, 1, 2, 3, 3, 4]);
+    expect(onChange.mock.calls).toEqual([["e1.aa"], ["e1.bb"], [null], ["e1.bb"]]);
   });
 
   it("an answer from an earlier visit is dropped when the screen is left and opened again meanwhile", async () => {

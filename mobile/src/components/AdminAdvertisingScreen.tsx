@@ -11,12 +11,12 @@ import {
   StyleSheet,
   ScrollView,
   Image,
-  ActivityIndicator,
   Platform,
   Modal,
   Pressable,
   useWindowDimensions,
 } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
@@ -239,7 +239,7 @@ export default function AdminAdvertisingScreen() {
         {/* Slot grid */}
         {loading ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <TradeAppLoading size="large" color={colors.primary} />
           </View>
         ) : (
           Platform.OS === "web" ? (
@@ -543,7 +543,7 @@ function SlotEditorModal({
               </View>
               <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={pickingImage}>
                 {pickingImage ? (
-                  <ActivityIndicator size="small" color={colors.text} />
+                  <TradeAppLoading size="small" color={colors.text} />
                 ) : (
                   <>
                     <Ionicons name="image-outline" size={16} color={colors.text} />
@@ -667,7 +667,7 @@ function SlotEditorModal({
                 disabled={deleting || saving}
               >
                 {deleting ? (
-                  <ActivityIndicator size="small" color={colors.danger} />
+                  <TradeAppLoading size="small" color={colors.danger} />
                 ) : (
                   <>
                     <Ionicons name="trash-outline" size={14} color={colors.danger} />
@@ -685,7 +685,7 @@ function SlotEditorModal({
               disabled={saving || !imageDataUrl || !dealershipId}
             >
               {saving ? (
-                <ActivityIndicator size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
+                <TradeAppLoading size="small" color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
               ) : (
                 <>
                   <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? colors.onPrimary : "#000"} />

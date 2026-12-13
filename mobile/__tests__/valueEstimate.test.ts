@@ -6,7 +6,7 @@ import {
   carValues, ESTIMATE_LINE, ESTIMATE_LINE_UNASKED, ESTIMATE_TAG, estimateLine, tuFigures, valueLabel,
 } from "@/src/features/vehicle/tuAnswer";
 import { rand } from "@/src/redesign/format";
-import { coverHint } from "@/src/redesign/give/useCarDetail";
+import { coverHint } from "@/src/redesign/give/view";
 import { marketLine } from "@/src/redesign/vehicle/model";
 
 const EST = { trade: 617000, retail: 729784.89, mm_code: "5020560", year: 2025 };

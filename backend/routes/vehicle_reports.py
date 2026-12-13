@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
+from billing import capture as billing_capture
 from core import business_events
 from core.auth import get_current_user, get_user_flexible
 from core.car_fields import car_fields
@@ -25,7 +26,7 @@ from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
-REPORT_PDF_VERSION = "2026-12-07"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
+REPORT_PDF_VERSION = "2026-12-11"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
@@ -86,7 +87,7 @@ async def report_catalog(
 async def list_submission_reports(sub_id: str, current: dict = Depends(get_current_user)):
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "dealer_id": 1, "dealership_id": 1})
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await _can_access_submission(sub, current):
         raise HTTPException(403, "Not authorized")
     reports = await db.report_orders.find(
@@ -129,7 +130,7 @@ async def order_submission_report(
         )
     sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "make_name", "make", "reference"))  # #555
     if not sub:
-        raise HTTPException(404, "Submission not found")
+        raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Not authorized")
     # NOTE: previously this endpoint required status == "priced" so a
@@ -170,7 +171,7 @@ async def order_submission_report(
         {"submission_id": sub_id, "type": payload.type}
     )
     if existing:
-        raise HTTPException(409, "This report has already been ordered for this submission")
+        raise HTTPException(409, "This report has already been ordered for this valuation")
     if payload.type == "outvin_spec":
         from services.outvin_client import NOT_SET_UP, configured
         if not configured():  # before the claim: no order, trash or audit row for a report that can't run (#368)
@@ -188,7 +189,7 @@ async def order_submission_report(
                 "vin": vin, "type": payload.type, "status": "processing", "ordered_at": now_ts, "ordered_by": current["id"],
             })
     except DuplicateKeyError:
-        raise HTTPException(409, "This report has already been ordered for this submission")
+        raise HTTPException(409, "This report has already been ordered for this valuation")
 
     try:
         # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
@@ -400,10 +401,12 @@ async def order_submission_report(
         "note": note,
         "mocked": False,
     }
-    done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
-    if not done.matched_count:
-        # Cancelled while the vendor was answering: a stale completion is dropped.
-        raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+    async with billing_capture.atomic():  # the delivery and its charge commit together (billing, #863)
+        done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
+        if not done.matched_count:
+            # Cancelled while the vendor was answering: a stale completion is dropped.
+            raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
+        await billing_capture.report(payload.type, order_id, dealership_id, current)
     await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
                                dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
                                submission_id=sub_id, status=order.get("status"))
@@ -430,14 +433,14 @@ async def download_report_pdf(
         or new copy is served (core/stored_documents)."""
         sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
         if not sub:
-            raise HTTPException(404, "Submission not found")
+            raise HTTPException(404, "Valuation not found")
         if not await _can_access_submission(sub, user):
             raise HTTPException(403, "Not authorized")
         order = await db.report_orders.find_one(
             {"submission_id": sub_id, "type": report_type}, {"_id": 0}
         )
         if not order:
-            raise HTTPException(404, "Report has not been ordered for this submission")
+            raise HTTPException(404, "Report has not been ordered for this valuation")
         if (order.get("status") or "") != "delivered":
             raise HTTPException(400, "Report has not been delivered yet")
         seen.update(dealership_id=sub.get("dealership_id"), order_id=order.get("id") or "")

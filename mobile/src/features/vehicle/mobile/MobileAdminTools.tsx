@@ -1,5 +1,6 @@
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { formatZAR } from "@/src/utils/format";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
@@ -76,7 +77,7 @@ export function MobileAdminTools({ view }: { view: VehicleDetailView }) {
                   disabled={declining}
                 >
                   {declining ? (
-                    <ActivityIndicator color={colors.text} />
+                    <TradeAppLoading color={colors.text} />
                   ) : (
                     <>
                       <Ionicons name="close-circle-outline" size={18} color={colors.text} />

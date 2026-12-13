@@ -18,7 +18,8 @@
 // This component is purely presentational and forwards the callbacks.
 // -----------------------------------------------------------------------------
 import React, { useState } from "react";
-import { View, Text, ActivityIndicator } from "react-native";
+import { View, Text } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
@@ -269,7 +270,7 @@ export function VinLinkedReportsCard({
                       disabled={busy}
                     >
                       {busy ? (
-                        <ActivityIndicator color={colors.onPrimary} size="small" />
+                        <TradeAppLoading color={colors.onPrimary} size="small" />
                       ) : !canOrderReports ? (
                         <>
                           <Ionicons name="lock-closed-outline" size={14} color={colors.onPrimary} />
@@ -458,7 +459,7 @@ export function VinLinkedReportsCard({
                 </TouchableOpacity>
               ) : cartrust?.status === "pending" ? (
                 <View style={styles.reportOrderedBadge}>
-                  <ActivityIndicator color={colors.text} size="small" />
+                  <TradeAppLoading color={colors.text} size="small" />
                   <Text style={styles.reportOrderedBadgeText}>Ordered</Text>
                 </View>
               ) : !isAdmin && !isCoverMode ? (
@@ -478,7 +479,7 @@ export function VinLinkedReportsCard({
                   disabled={cartrustLoading}
                 >
                   {cartrustLoading ? (
-                    <ActivityIndicator color={colors.onPrimary} size="small" />
+                    <TradeAppLoading color={colors.onPrimary} size="small" />
                   ) : (
                     <Text style={styles.orderBtnText}>Order</Text>
                   )}

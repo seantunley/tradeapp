@@ -1,8 +1,7 @@
 /**
  * Page frames (Car Feed, #476). Phone: the logo bar, then content in the 18px gutter, scrolling as one page.
  * Desktop: content in the 40px gutter under the top bar. A `fit` page fills the window and never scrolls itself:
- * its lists scroll inside their own bordered block (Panel `scroll`, DTable). Under 640 high it scrolls as a page
- * again, as the prototype does.
+ * its lists scroll inside their own bordered block. PageControls can scroll independently on short windows.
  */
 import React from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
@@ -10,6 +9,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
+import { ScrollRegion } from "./ScrollRegion";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
 type PageProps = {
@@ -25,8 +25,8 @@ type PageProps = {
 export function Page({ children, fit, head = true, style, testID }: PageProps) {
   const desk = useDesk();
   const { height } = useWindowDimensions();
-  if (desk && fit && height >= 640) return <View testID={testID} style={[s.desk, s.fit, style]}>{children}</View>;
-  if (desk) return <ScrollView testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollView>;
+  if (desk && fit) return <View testID={testID} style={[s.desk, s.fit, height < 640 && s.fitShort, style]}>{children}</View>;
+  if (desk) return <ScrollRegion testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollRegion>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
       <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
@@ -34,6 +34,19 @@ export function Page({ children, fit, head = true, style, testID }: PageProps) {
         <View style={[s.phone, style]}>{children}</View>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Keep the controls reachable while reserving the rest of a short desktop window for its table or feed. */
+export function PageControls({ children, gap = 12, fraction = 0.5, testID }: {
+  children: React.ReactNode; gap?: number; fraction?: number; testID?: string;
+}) {
+  const { height } = useWindowDimensions();
+  return (
+    <ScrollRegion testID={testID} style={[s.controls, { maxHeight: Math.floor(height * fraction) }]}
+      contentContainerStyle={{ gap }} keyboardShouldPersistTaps="handled">
+      {children}
+    </ScrollRegion>
   );
 }
 
@@ -52,7 +65,7 @@ export function Main({ children, style }: { children: React.ReactNode; style?: S
 
 export function Rail({ children, width }: { children: React.ReactNode; width?: number }) {
   const w = useWindowDimensions().width;
-  return <ScrollView style={[s.rail, { width: width ?? railWidth(w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>;
+  return <ScrollRegion style={[s.rail, { width: width ?? railWidth(w) }]} contentContainerStyle={{ gap: 16 }}>{children}</ScrollRegion>;
 }
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
@@ -74,9 +87,9 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
   return (
     <View style={[desk ? s.headDesk : s.headPhone, style]}>
       <View style={{ flexShrink: 1, minWidth: 0 }}>
-        <Text accessibilityRole="header" style={[heading(700), { fontSize: 40, lineHeight: 39, color: C.white }]}>{title}</Text>
+        <Text accessibilityRole="header" style={[heading(700), desk ? s.desktopTitle : s.phoneTitle]}>{title}</Text>
         {sub == null ? null : typeof sub === "string"
-          ? <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
+          ? <Text style={[desk ? TYPE.textSm : TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{sub}</Text>
           : <View style={{ marginTop: 6 }}>{sub}</View>}
       </View>
       {right ? <View style={s.headRight}>{right}</View> : null}
@@ -85,13 +98,17 @@ export function PageHead({ title, sub, right, style }: { title: string; sub?: Re
 }
 
 const s = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, minHeight: 0 },
   desk: { paddingHorizontal: LAYOUT.gutterDesk, paddingTop: LAYOUT.pageTop, gap: 16 },
   fit: { flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: LAYOUT.pageBottom },
+  fitShort: { paddingTop: 12, paddingBottom: 12, gap: 10 },
+  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
   phoneFrame: { flex: 1, backgroundColor: C.void },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },
   headDesk: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", gap: 24 },
+  desktopTitle: { fontSize: 36, lineHeight: 40, color: C.white },
+  phoneTitle: { fontSize: 40, lineHeight: 39, color: C.white },
   headPhone: { gap: 14 },
   headRight: { flexDirection: "row", alignItems: "center", gap: 10 },
   columns: { flex: 1, minHeight: 0, flexDirection: "row", gap: 20 },

@@ -1,7 +1,8 @@
-import { useLayoutEffect, useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, Modal, Platform, StyleSheet, type ModalProps } from "react-native";
 
 import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { SheetFocusContext } from "@/src/redesign/sheetFocusContext";
 
 const NATIVE_DRIVER = Platform.OS !== "web";
 
@@ -15,6 +16,10 @@ const NATIVE_DRIVER = Platform.OS !== "web";
  */
 export function PopupModal({ children, visible, transparent, ...props }: ModalProps) {
   const [enter] = useState(() => new Animated.Value(1));
+  const yieldFocus = useContext(SheetFocusContext);
+  useLayoutEffect(() => {
+    if (visible && Platform.OS === "web") return yieldFocus?.();
+  }, [visible, yieldFocus]);
   // Before paint, so a re-opened pop-up never shows a flat frame before it tilts in.
   useLayoutEffect(() => {
     if (!visible || !transparent) return;

@@ -121,7 +121,7 @@ describe("Profile notification switches", () => {
     await reply(second, {}); // b's save answers first
     await fail(first);       // then a's fails
     expect(h.result.current.shown).toEqual({ a: true, b: false });
-    expect(mockToast.error).toHaveBeenCalledTimes(1);
+    expect(h.result.current.saveErrors).toEqual({ a: true, b: false });
     expect(puts()).toHaveLength(2);
   });
 
@@ -132,10 +132,20 @@ describe("Profile notification switches", () => {
     await act(async () => { h.unmount(); });                // signed in as someone else (or another dealership)
     const next = await renderHook(() => usePrefs());
     const reload = mockCalls[mockCalls.length - 1];
-    expect(reload.init).toBeUndefined();                    // a fresh GET for the new session
+    expect(reload.init.signal.aborted).toBe(false);         // a fresh GET for the new session
     await reply(puts()[0], {});                             // the old session's first save answers
     expect(puts()).toHaveLength(1);                         // its queued choice is dropped, not sent
     await reply(reload, { catalog: { a: { label: "A" } }, preferences: { a: false } });
     expect(next.result.current.shown).toEqual({ a: false });
+  });
+
+  it("retries a failed initial load and uses the server’s settings when it succeeds", async () => {
+    const h = await renderHook(() => usePrefs());
+    await fail(mockCalls[0]);
+    expect(h.result.current.loadError).toBe(true);
+    await act(async () => h.result.current.retry());
+    await reply(mockCalls[1], { catalog: { a: { label: "A" } }, preferences: { a: false } });
+    expect(h.result.current.loadError).toBe(false);
+    expect(h.result.current.shown).toEqual({ a: false });
   });
 });

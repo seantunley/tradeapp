@@ -6,7 +6,7 @@ import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
-import { type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
+import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
 
@@ -94,6 +94,7 @@ export function useSubmitFields() {
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
   const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
+  const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
   const [factoryWarrantyStatus, setFactoryWarrantyStatus] = useState<WarrantyStatus>(null);
   const [maintenancePlanStatus, setMaintenancePlanStatus] = useState<WarrantyStatus>(null);
   const [servicePlanStatus, setServicePlanStatus] = useState<WarrantyStatus>(null);
@@ -185,7 +186,7 @@ export function useSubmitFields() {
     setReconItems([]);
     setBodyType(null);
     setOverallCondition(null);
-    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]);
+    setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
     setError(null);
@@ -226,7 +227,8 @@ export function useSubmitFields() {
     extras_fitted: extrasFitted,
     extras_other: extrasOther,
     marked_panels: markedPanels,
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, extrasFitted, extrasOther, markedPanels]);
+    panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
+  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -307,6 +309,8 @@ export function useSubmitFields() {
     setExtrasOther,
     markedPanels,
     setMarkedPanels,
+    panelPhotos,
+    setPanelPhotos,
     factoryWarrantyStatus,
     setFactoryWarrantyStatus,
     maintenancePlanStatus,

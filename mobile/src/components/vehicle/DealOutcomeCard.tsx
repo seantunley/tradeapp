@@ -28,7 +28,8 @@
 // prop it is passed.
 // -----------------------------------------------------------------------------
 import React from "react";
-import { View, Text, ActivityIndicator, StyleSheet } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import { spacing, radius, fonts } from "@/src/theme";
@@ -127,7 +128,7 @@ export function DealOutcomeCard({
               ]}
             >
               {updating && active ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <TradeAppLoading size="small" color="#fff" />
               ) : (
                 <>
                   <Ionicons
@@ -177,7 +178,7 @@ export function DealOutcomeCard({
             activeOpacity={0.85}
           >
             {downloadingRecon ? (
-              <ActivityIndicator size="small" color={colors.text} />
+              <TradeAppLoading size="small" color={colors.text} />
             ) : (
               <>
                 <Ionicons name="construct-outline" size={16} color={colors.text} />

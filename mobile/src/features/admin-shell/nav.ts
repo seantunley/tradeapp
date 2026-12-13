@@ -8,6 +8,7 @@ import Inbox from "lucide-react-native/icons/inbox";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Megaphone from "lucide-react-native/icons/megaphone";
 import PlugZap from "lucide-react-native/icons/plug-zap";
+import Receipt from "lucide-react-native/icons/receipt";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import UserCog from "lucide-react-native/icons/user-cog";
 import type { LucideIcon } from "lucide-react-native";
@@ -40,6 +41,10 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "dealers", label: "Dealers", icon: Building2, testID: "cockpit-view-dealers" },
       { key: "rating", label: "Dealer rating (trial)", icon: Gauge, testID: "cockpit-view-rating" },
     ],
+  },
+  {
+    label: "Money",
+    items: [{ key: "billing", label: "Billing", icon: Receipt, testID: "cockpit-view-billing" }],
   },
   {
     label: "Rewards and ads",

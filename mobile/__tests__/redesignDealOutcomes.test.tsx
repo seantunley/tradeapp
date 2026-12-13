@@ -87,7 +87,7 @@ describe("Deal outcomes", () => {
     mockParams = { bucket: "deal_done" };
     await open();
     expect(screen.getByTestId("bucket-pill-deal_done").props.accessibilityState.selected).toBe(true);
-    expect(screen.getByText("Sold")).toBeTruthy();
+    expect(screen.getAllByText("Deal Done")).toHaveLength(2);
     expect(screen.getByText("+R 12 000")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("bucket-pill-no_deal"));
     expect(screen.getByTestId("outcome-row-TA-n1")).toBeTruthy();

@@ -26,4 +26,8 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
     if not claims or claims.get("typ") or claims.get("type") or type(claims.get("sv")) is not int:
         raise HTTPException(401, SESSION_ENDED)
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
-    return {"version": live_changes.version_for(claims)}
+    version = live_changes.version_for(claims)
+    if version is None:
+        return {"version": None}
+    return {"version": version, "activity_version": live_changes.activity_version(),
+            "dealer_version": live_changes.version_for(claims, dealer_only=True)}

@@ -1,9 +1,10 @@
 """The submission form the app sends (validated on arrival)."""
 from __future__ import annotations
 
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
@@ -14,7 +15,15 @@ PANELS = ("front_bumper", "bonnet", "windscreen", "roof", "rear_window", "boot",
           "left_front_fender", "left_front_door", "left_rear_door", "left_rear_quarter",
           "right_front_fender", "right_front_door", "right_rear_door", "right_rear_quarter")
 PANEL_STATES = ("Scratches", "Dents", "Resprayed", "Needs replacing")  # "No damage" is a panel left unmarked
+PANEL_RECON_MAX = 10_000_000
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
+OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
+ServiceHistory = Literal[
+    "Full Service History with Agents",
+    "Full Service History with Agents & Non-Agents",
+    "Partial Service History",
+    "No Service History",
+]
 
 
 def clean_extras(value) -> list[str]:
@@ -36,24 +45,74 @@ def clean_extras_other(value) -> Optional[str]:
 
 
 def clean_panels(value) -> list[dict]:
-    """The marked body panels: [{panel, state, microns}], each panel from PANELS once, with a state from PANEL_STATES
-    and/or a whole-number paint-meter reading. A panel with neither isn't marked and is left out. In PANELS's order."""
+    """Normalise old and new clients into one ordered record per panel. Readings remain separate from rand."""
     if value is None:
         return []
     if not isinstance(value, list) or len(value) > len(PANELS):
         raise ValueError("marked_panels must be a list of panels")
     seen: dict[str, dict] = {}
+    ids = set()
     for i, p in enumerate(value):
-        if not isinstance(p, dict) or p.get("panel") not in PANELS or p["panel"] in seen:
+        if not isinstance(p, dict) or p.get("panel") not in PANELS or p["panel"] in ids:
             raise ValueError(f"marked panel {i + 1}: panel must be one of {', '.join(PANELS)}, each once")
+        ids.add(p["panel"])
         state, microns = p.get("state"), p.get("microns")
         if state is not None and state not in PANEL_STATES:
             raise ValueError(f"marked panel {i + 1}: state must be one of {', '.join(PANEL_STATES)}")
+        additional = p.get("additional_states", [])
+        if (not isinstance(additional, list) or len(additional) > len(PANEL_STATES)
+                or any(item not in PANEL_STATES for item in additional)):
+            raise ValueError(f"marked panel {i + 1}: additional states must be a list of known conditions")
+        # Old builds replace only state, leaving stale or repeated additional choices behind.
+        choices = [item for item in PANEL_STATES if item == state or item in additional]
+        state = choices[0] if choices else None
+        additional = choices[1:]
+        cost = p.get("recon_zar")
+        if cost is not None and (type(cost) is not int or not 0 <= cost <= PANEL_RECON_MAX):
+            raise ValueError(f"marked panel {i + 1}: recon must be whole rand between R0 and R10,000,000")
         if microns is not None and (isinstance(microns, bool) or not isinstance(microns, int) or not 1 <= microns <= MICRONS_MAX):
             raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
-        if state or microns:
+        if state or microns or cost:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+            if cost:
+                seen[p["panel"]]["recon_zar"] = cost
+            if additional:
+                seen[p["panel"]]["additional_states"] = additional
     return [seen[k] for k in PANELS if k in seen]
+
+
+def panel_name(key: str) -> str:
+    return "Boot or tailgate" if key == "boot" else key.replace("_", " ").capitalize()
+
+
+def panel_recon_lines(marks):
+    """Derived rows use ordinary recon accounting and suppliers, never private inspection media."""
+    for mark in marks or []:
+        if (isinstance(mark, dict) and mark.get("panel") in PANELS and type(mark.get("recon_zar")) is int
+                and 0 < mark["recon_zar"] <= PANEL_RECON_MAX):
+            key = mark["panel"]
+            category = "Windscreen" if key == "windscreen" else "Bodywork"
+            yield {"body_panel": key, "category": category, "label": category,
+                   "area": f"Panel · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
+
+
+def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
+    """One optional uploaded image per marked panel. Never fetch a dealer-supplied URL."""
+    from core.media_safety import check_image_value
+
+    if not isinstance(value, dict):
+        raise ValueError("Panel photos must be keyed by panel.")
+    marked = {mark["panel"] for mark in marks}
+    for panel, photo in value.items():
+        if panel not in marked:
+            raise ValueError("A panel photo must belong to a marked panel.")
+        check_image_value(photo, "Panel photo")
+        if not isinstance(photo, str) or not (
+            re.match(r"^data:image/(jpeg|png|webp);base64,", photo)
+            or (allow_upload and re.fullmatch(r"upload:[0-9a-f]{32}", photo))
+        ):
+            raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
+    return value
 
 
 class VehicleSubmission(BaseModel):
@@ -127,12 +186,7 @@ class VehicleSubmission(BaseModel):
     ]] = None
 
     # Service history — optional when `unseen=True`.
-    service_history: Optional[Literal[
-        "Full Service History with Agents",
-        "Full Service History with Agents & Non-Agents",
-        "Partial Service History",
-        "No Service History",
-    ]] = None
+    service_history: Optional[ServiceHistory] = None
     last_service_date: Optional[str] = None   # ISO date or None → "TBC"
     last_service_mileage: Optional[int] = None
 
@@ -146,11 +200,32 @@ class VehicleSubmission(BaseModel):
     body_type: Optional[Literal["Hatchback", "Sedan", "SUV", "Bakkie"]] = None
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
-    overall_condition: Optional[Literal["Excellent", "Very good", "Good", "Fair"]] = None
+    overall_condition: Optional[OverallCondition] = None
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None
     marked_panels: list[dict] = []
+    panel_photos: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _panel_details(self):
+        clean_panel_photos(self.panel_photos, [] if self.unseen else self.marked_panels, allow_upload=True)
+        # Rebuild tagged rows even on resubmission. Older clients copy category and area but drop
+        # the tag, so recognise an unchanged echo of our generated line as well.
+        derived = list(panel_recon_lines([] if self.unseen else self.marked_panels))
+        echoes = {(row["area"], row["category"], row["amount_zar"]) for row in derived}
+        manual = []
+        for row in self.reconditioning_items:
+            if "body_panel" in row:
+                if row["body_panel"] not in PANELS:
+                    raise ValueError("Unknown body panel on a recon line")
+                continue
+            if (not row.get("photos") and not row.get("photo") and isinstance(row.get("category"), str)
+                    and (row.get("area"), row["category"], row.get("amount_zar")) in echoes):
+                continue
+            manual.append(row)
+        self.reconditioning_items = manual + derived
+        return self
 
     @field_validator("extras_fitted", mode="before")
     @classmethod

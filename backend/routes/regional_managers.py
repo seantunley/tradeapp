@@ -1,15 +1,16 @@
 """Regional scope administration and a deliberately narrow dealership directory."""
 from __future__ import annotations
 
-import re
 from typing import Literal
 
 import docstore
 import governance
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from core.auth import end_sessions, get_current_user, require_admin
 from core.db import db
+from core.regional import directory_page, name_pattern
+from routes.security_operators import step_up
 from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
 
@@ -18,11 +19,12 @@ DEALER_FIELDS = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1,
                  "active": 1, "archived_at": 1, "deleted_at": 1}
 GROUP_FIELDS = {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "deleted_at": 1, "archived_at": 1}
 MANAGER_FIELDS = {"_id": 0, "id": 1, "email": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
-                  "managed_group_ids": 1, "managed_dealership_ids": 1, "managed_provinces": 1, "active": 1}
+                  "scope_version": 1, "managed_group_ids": 1, "managed_dealership_ids": 1, "managed_provinces": 1, "active": 1}
 
 
 class RegionalAssignment(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    scope_version: int = Field(ge=0, strict=True)
     group_ids: list[str] = Field(default_factory=list, max_length=50)
     dealership_ids: list[str] = Field(default_factory=list, max_length=500)
     provinces: list[Literal[PROVINCES]] = Field(default_factory=list, max_length=9)  # type: ignore[valid-type]
@@ -45,8 +47,11 @@ async def list_regional_managers(response: Response, offset: int = Query(0, ge=0
 
 
 @router.put("/admin/users/{user_id}/regional-scope")
-async def set_regional_scope(user_id: str, payload: RegionalAssignment, current: dict = Depends(require_admin)):
+async def set_regional_scope(user_id: str, payload: RegionalAssignment, request: Request,
+                             current: dict = Depends(require_admin)):
     """Assign or replace regional scope; an empty assignment revokes all reach without granting dealer writes."""
+    if required := step_up(request):
+        return required
     groups, dealers, provinces = sorted(set(payload.group_ids)), sorted(set(payload.dealership_ids)), sorted(set(payload.provinces))
     if any(not x or len(x) > 100 for x in groups + dealers):
         raise HTTPException(400, "Invalid assignment identifier")
@@ -61,95 +66,70 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, current:
         for uid in sorted([current["id"], user_id]):
             await db.users.find_locked({"id": uid})
         await recheck_admin(current)
-        target = await db.users.find_one({"id": user_id})
-        if not live(target) or target.get("role") not in ("dealer", REGIONAL_ROLE):
-            raise HTTPException(404, "Active dealer or regional manager account not found")
-        if target.get("role") == "dealer" and not (groups or dealers or provinces):
-            raise HTTPException(400, "Choose at least one assignment to create a regional manager")
-        for g in await db.dealer_groups.find({"id": {"$in": groups}}, GROUP_FIELDS).to_list(len(groups) or 1):
-            if g.get("deleted_at") or g.get("archived_at"):
+        if required := step_up(request):
+            return required
+        target = await db.users.find_one({"id": user_id}, {**MANAGER_FIELDS, "role": 1, "archived_at": 1, "deleted_at": 1})
+        if not live(target) or not is_regional(target):
+            raise HTTPException(404, "Active regional account required")
+        if target.get("scope_version", 0) != payload.scope_version:
+            raise HTTPException(409, "Assignments changed. Reload the manager and review the latest access.")
+        if groups:
+            gs = await db.dealer_groups.find({"id": {"$in": groups}}, GROUP_FIELDS).to_list(None)
+            if len(gs) != len(groups) or any(g.get("deleted_at") or g.get("archived_at") for g in gs):
                 raise HTTPException(400, "An assigned group is no longer available")
-        if groups and await db.dealer_groups.count_documents({"id": {"$in": groups}}) != len(groups):
-            raise HTTPException(400, "An assigned group does not exist")
-        ds = await db.dealerships.find({"id": {"$in": dealers}}, DEALER_FIELDS).to_list(len(dealers) or 1)
-        if len(ds) != len(dealers) or any(not live(d) for d in ds):
-            raise HTTPException(400, "Direct assignments must reference live dealerships")
+        if dealers:
+            ds = await db.dealerships.find({"id": {"$in": dealers}}, DEALER_FIELDS).to_list(None)
+            if len(ds) != len(dealers) or any(not live(d) for d in ds):
+                raise HTTPException(400, "Direct assignments must reference live dealerships")
+        version = payload.scope_version + 1
         await db.users.update_one({"id": user_id}, end_sessions({"$set": {
-            "role": REGIONAL_ROLE, "managed_group_ids": groups, "managed_dealership_ids": dealers,
+            "scope_version": version, "managed_group_ids": groups, "managed_dealership_ids": dealers,
             "managed_provinces": provinces, "is_manager": False, "is_cover_agent": False, "is_pricing_agent": False,
         }, "$unset": {"dealer_group_id": ""}}))
         await governance.record("regional_manager.scope_changed", "Regional Manager assignment changed; sessions revoked",
                                 entity_type="users", entity_id=user_id,
-                                details={"group_ids": groups, "dealership_ids": dealers, "provinces": provinces})
-    return {"ok": True, "user_id": user_id}
-
-
-async def _scope_query(current: dict) -> dict:
-    scope = await dealership_scope(current)
-    return {} if scope is None else {"id": {"$in": sorted(scope)}}
+                                db=db, must_commit_with_change=True,
+                                details={"version": version,
+                                         "before": {k: target.get("managed_" + k, []) for k in ("group_ids", "dealership_ids", "provinces")},
+                                         "after": {"group_ids": groups, "dealership_ids": dealers, "provinces": provinces}})
+    return {"ok": True, "user_id": user_id, "scope_version": version}
 
 
 @router.get("/admin/dealer-directory")
 async def dealer_directory(response: Response, q: str = Query("", max_length=120),
                            province: str = Query("", max_length=40), group_id: str = Query("", max_length=100),
-                           status: Literal["all", "current", "active", "suspended", "archived"] = "all",
+                           status: Literal["all", "current", "with_archived_users", "active", "suspended", "archived"] = "all",
                            after: str = Query("", max_length=100), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
     """Read a bounded page of dealerships and counts in the caller's scope."""
     response.headers["Cache-Control"] = "private, no-store"
-    clauses = [await _scope_query(current), {"deleted_at": None}]
-    if province:
-        clauses.append({"province": province})
-    if group_id:
-        group = await db.dealer_groups.find_one({"id": group_id, "deleted_at": None, "archived_at": None}, GROUP_FIELDS)
-        clauses.append({"id": {"$in": (group or {}).get("dealership_ids", [])}})
-    if q.strip():
-        clauses.append({"name": {"$regex": re.escape(q.strip()), "$options": "i"}})
-    if status == "current":
-        clauses.append({"archived_at": None})
-    elif status == "active":
-        clauses.append({"active": {"$ne": False}, "archived_at": None})
-    elif status == "suspended":
-        clauses.append({"active": False, "archived_at": None})
-    elif status == "archived":
-        clauses.append({"archived_at": {"$nin": [None, ""]}})
-    if after:
-        clauses.append({"id": {"$gt": after}})
-    rows = await db.dealerships.find({"$and": clauses}, DEALER_FIELDS).sort("id", 1).limit(limit + 1).to_list(limit + 1)
-    more = len(rows) > limit
-    rows = rows[:limit]
-    ids = [d["id"] for d in rows]
-    counts = {}
-    if ids:
-        async for u in db.users.find({"role": "dealer", "dealership_id": {"$in": ids}, "deleted_at": None},
-                                     {"_id": 0, "dealership_id": 1, "active": 1, "archived_at": 1}):
-            entry = counts.setdefault(u["dealership_id"], {"users": 0, "active_users": 0, "archived_users": 0})
-            entry["users"] += 1
-            entry["active_users"] += int(live(u))
-            entry["archived_users"] += int(bool(u.get("archived_at")))
-        groups = await db.dealer_groups.find({"dealership_ids": {"$in": ids}, "deleted_at": None, "archived_at": None},
-                                              GROUP_FIELDS).to_list(None)
-    else:
-        groups = []
-    for d in rows:
-        d.update(counts.get(d["id"], {"users": 0, "active_users": 0, "archived_users": 0}))
-        d["groups"] = [{"id": g["id"], "name": g["name"]} for g in groups if d["id"] in (g.get("dealership_ids") or [])]
-    return {"dealerships": rows, "next_after": rows[-1]["id"] if more else None}
+    if is_regional(current) and status == "with_archived_users":
+        raise HTTPException(403, "Administrator access required")
+    return await directory_page(db, await dealership_scope(current), q, province, group_id, status, after, limit)
 
 
 @router.get("/admin/dealer-directory/hierarchy")
-async def dealer_hierarchy(response: Response, offset: int = Query(0, ge=0, le=100000),
+async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120),
+                           offset: int = Query(0, ge=0, le=100000),
                            limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_directory_reader)):
     """Read a bounded page of groups, with only in-scope dealership identifiers."""
     response.headers["Cache-Control"] = "private, no-store"
     scope = await dealership_scope(current)
-    query = {"deleted_at": None, "archived_at": None}
-    if scope is not None:
-        query["dealership_ids"] = {"$in": sorted(scope)}
-    rows = await db.dealer_groups.find(query, GROUP_FIELDS).sort("id", 1).skip(offset).limit(limit + 1).to_list(limit + 1)
-    for g in rows:
-        if scope is not None:
-            g["dealership_ids"] = [i for i in g.get("dealership_ids", []) if i in scope]
+    if scope == frozenset():
+        return {"groups": [], "next_offset": None}
+    groups = db.dealer_groups
+    sql = f"""
+        SELECT doc->>'id' AS id, doc->>'name' AS name,
+               ARRAY(SELECT member FROM jsonb_array_elements_text(doc->'dealership_ids') member
+                     WHERE $1::text[] IS NULL OR member = ANY($1)) AS dealership_ids
+        FROM {groups._tbl}
+        WHERE coalesce(doc->>'deleted_at','') = '' AND coalesce(doc->>'archived_at','') = ''
+          AND ($1::text[] IS NULL OR (doc->'dealership_ids') ?| $1)
+          AND ($2::text IS NULL OR lower(doc->>'name') LIKE lower($2) ESCAPE '!')
+        ORDER BY (doc->>'id') COLLATE "C" LIMIT $3 OFFSET $4
+    """
+    async with docstore._acquire(await groups._conn_pool()) as conn:
+        rows = await conn.fetch(sql, None if scope is None else list(scope), name_pattern(q) if q.strip() else None, limit + 1, offset)
     return {"groups": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 
@@ -159,15 +139,18 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                               limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_admin)):
     """Read pending dealer applications, excluding drafts and internal data."""
     response.headers["Cache-Control"] = "private, no-store"
-    clauses = [{"status": {"$in": ["new", "pending", "under_review"]}}]
-    if province:
-        clauses.append({"province": province})
-    if q.strip():
-        search = {"$regex": re.escape(q.strip()), "$options": "i"}
-        clauses.append({"$or": [{f: search} for f in ("dealership", "first_name", "surname", "email")]})
-    if after:
-        clauses.append({"id": {"$gt": after}})
-    fields = {"_id": 0, "id": 1, "dealership": 1, "first_name": 1, "surname": 1, "email": 1,
-              "mobile": 1, "province": 1, "role": 1, "status": 1, "created_at": 1}
-    rows = await db.access_requests.find({"$and": clauses}, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
+    requests = db.access_requests
+    sql = f"""
+        SELECT doc->>'id' AS id, doc->>'dealership' AS dealership, doc->>'first_name' AS first_name,
+               doc->>'surname' AS surname, doc->>'email' AS email, doc->>'mobile' AS mobile,
+               doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at
+        FROM {requests._tbl}
+        WHERE doc->>'status' IN ('new', 'pending', 'under_review')
+          AND (doc->>'id') COLLATE "C" > $1 AND ($2::text = '' OR doc->>'province' = $2)
+          AND ($3::text = '' OR strpos(lower(concat_ws(' ', doc->>'dealership', doc->>'first_name',
+                                                       doc->>'surname', doc->>'email')), lower($3)) > 0)
+        ORDER BY (doc->>'id') COLLATE "C" LIMIT $4
+    """
+    async with docstore._acquire(await requests._conn_pool()) as conn:
+        rows = await conn.fetch(sql, after, province, q.strip(), limit + 1)
     return {"applications": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
