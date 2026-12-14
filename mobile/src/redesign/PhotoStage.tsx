@@ -7,7 +7,7 @@
  * photo still stands in, so the screen's own caption can say so too. A photo that fails says so and offers Try again;
  * choosing it again asks once more. Nothing retries by itself.
  */
-import React, { useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { Image, StyleSheet, Text, View, type ImageProps } from "react-native";
 
 import { TYPE } from "./fonts";
@@ -34,8 +34,27 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
 }
 
 /** Which view the photo shows, bottom right on the photo itself (#1036). */
-export function PhotoName({ name }: { name: string }) {
-  return <Text numberOfLines={1} pointerEvents="none" style={s.name} testID="photo-name">{name}</Text>;
+export function PhotoName({ name, inset }: { name: string; inset?: { right: number; bottom: number } }) {
+  return <Text numberOfLines={1} pointerEvents="none" style={[s.name, inset]} testID="photo-name">{name}</Text>;
+}
+
+/** The name on a photo shown whole ("contain"): at the photo's own corner, not in the empty band beside it. */
+function NameOnWhole({ uri, name }: { uri: string; name: string }) {
+  const [frame, setFrame] = useState({ w: 0, h: 0 });
+  const [ratio, setRatio] = useState<{ uri: string; value: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    // The copy already on screen, so nothing more is downloaded. (The load event has lost its size in a browser, #877.)
+    Image.getSize(uri, (w, h) => { if (live && h) setRatio({ uri, value: w / h }); }, () => {});
+    return () => { live = false; };
+  }, [uri]);
+  const r = ratio?.uri === uri ? ratio.value : 0;
+  return <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="photo-name-frame"
+    onLayout={({ nativeEvent: { layout } }) => setFrame({ w: layout.width, h: layout.height })}>
+    {r && frame.h ? <PhotoName name={name} inset={{
+      right: 10 + Math.max(0, (frame.w - frame.h * r) / 2), bottom: 10 + Math.max(0, (frame.h - frame.w / r) / 2),
+    }} /> : null}
+  </View>;
 }
 
 export function PhotoStage({ photos, photo, next, label, name, resizeMode = "cover", onLoad, onState, testID }: {
@@ -79,7 +98,9 @@ export function PhotoStage({ photos, photo, next, label, name, resizeMode = "cov
         onError={() => setFailed(known => including(known, uri))}
         {...(uri === shown ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}
-    {shown && !broken && shownName ? <PhotoName name={shownName} /> : null}
+    {!shown || broken || !shownName ? null
+      : (typeof resizeMode === "function" ? resizeMode(shown) : resizeMode) === "contain" ? <NameOnWhole uri={shown} name={shownName} />
+        : <PhotoName name={shownName} />}
     {broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
   </>;
 }

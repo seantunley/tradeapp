@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Image, StyleSheet } from "react-native";
 
 let mockVm: Record<string, any> = {};
 let mockUser: Record<string, unknown> = { id: "u1", role: "dealer" };
@@ -186,10 +186,22 @@ describe("no empty block between photos (#943)", () => {
     await settle(A);
     await fireEvent.press(screen.getByLabelText("Next photo"));
     expect(screen.getByText("Loading Rear…")).toBeTruthy();
+    expect(screen.getByTestId("photo-name")).toHaveTextContent("Front"); // the photo still on show (#1036)
     expect(screen.queryByLabelText("Enlarge Rear photo")).toBeNull();
     await settle(B);
-    expect(screen.getByText("Rear · 2 / 2")).toBeTruthy();
+    expect(screen.getByText("2 / 2")).toBeTruthy();
+    expect(screen.getByTestId("photo-name")).toHaveTextContent("Rear"); // #1036
     expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
+  });
+
+  it("on a photo shown whole, the name sits on the photo's own corner, not in the band beside it (#1036)", async () => {
+    const size = jest.spyOn(Image, "getSize").mockImplementation(((_uri: string, ok: (w: number, h: number) => void) => ok(200, 100)) as never);
+    await render(<PhotoStage photos={[A]} photo={A} name="Front" resizeMode="contain" />);
+    await settle(A);
+    expect(screen.queryByTestId("photo-name")).toBeNull(); // not before its place is known
+    await fireEvent(screen.getByTestId("photo-name-frame"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 400 } } });
+    expect(StyleSheet.flatten(screen.getByTestId("photo-name").props.style)).toMatchObject({ right: 10, bottom: 110 });
+    size.mockRestore();
   });
 
   it("never keeps another car's photo", async () => {
