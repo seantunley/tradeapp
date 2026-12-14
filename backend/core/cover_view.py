@@ -47,7 +47,7 @@ from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, PANEL_STATES, PANELS
+from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
 PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
@@ -367,7 +367,7 @@ _SUBMISSION = _obj(
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
     marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
-                             recon_zar=_num(1, 10_000_000),
+                             recon_zar=_num(1, 10_000_000), other=_label(OTHER_MAX), tread_mm=_num(0, TREAD_MAX),
                              additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)

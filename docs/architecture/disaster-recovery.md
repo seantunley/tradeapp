@@ -102,7 +102,9 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Restoring inspection evidence (#965)
+## Restoring inspection evidence (#965, #1012)
+
+After restoring a newer inspection, confirm that tyre and rim slot IDs resolve separately, the tread and Other descriptions survived and the mechanical cost appears once. Use a server that understands all 52 part IDs. Restore the eight selector illustrations with the client release.
 
 Restore the matching server, the map JSON and all three WebP illustrations. Restore the submission, its `submission_media` manifest and the private objects together. Compare `panel_photo_ids` against the manifest and retrieve an original and a later addition through the owner account. Confirm a new report shows the findings while leaving the photos private.
 
@@ -126,3 +128,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Updated restoring inspection evidence for wheel and mechanical findings (#1012). Only this section was checked. |

@@ -324,9 +324,11 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965)
+## Inspecting a vehicle (#965, #1012)
 
-After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
+
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new paint measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
@@ -344,3 +346,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.8 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |

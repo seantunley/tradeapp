@@ -400,7 +400,9 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
-## Vehicle condition storage (#965)
+## Vehicle condition storage (#965, #1012)
+
+The wheel and mechanical extension adds ten position-specific wheel parts and six systems. The array can hold 52 unique parts. `tread_mm` is numeric, including zero. `other` holds the trimmed description only when the selected states include Other. These optional fields use the same JSON records and revision lock as the original marks.
 
 The draft and submission document keep the ordered `marked_panels` array. A priced panel carries `recon_zar` and produces one `reconditioning_items` row identified by `body_panel`. Manual lines have no such key. Condition revisions update both arrays and `reconditioning_total_zar` under the same lock with before/after audit data. No new column, index or migration is needed.
 
@@ -420,3 +422,4 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | 2026-12-12 | 2.6 | Added “Panel storage” (#948). Only this section was checked. |
 | 2026-12-13 | 2.7 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 2.8 | Updated vehicle condition storage for #965. Review limited to this section. |
+| 2026-12-14 | 2.9 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |

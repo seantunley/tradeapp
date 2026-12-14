@@ -132,11 +132,13 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
-## Vehicle condition in the Trust Report (#965)
+## Vehicle condition in the Trust Report (#965, #1012)
+
+After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. Other descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
 
 `backend/pdf_valuation/panels.py` groups the numbered map and ordered conditions with their recon costs after vehicle details. Where a historical measurement exists, the conditions line includes it in µm even when the panel has a rand cost. Unseen vehicles and empty inspections skip this section. Invalid legacy panel data omits the map with a log warning so report generation can continue. The reconditioning total sums the ordinary and linked rows once. The renderer caches only static artwork and layout, and the fingerprint includes these assets. Private panel photos stay out of the report.
 
-The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
+The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each illustrated block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
 
 ## Revision history
 
@@ -148,3 +150,4 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 | 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
