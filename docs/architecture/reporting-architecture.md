@@ -69,6 +69,10 @@ Admission wait 30 s, caller build timeout 120 s; build keeps slot until actually
 Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_trust_report_seal, test_trust_report_privacy, test_valuation_pdf_golden, test_report_transunion_values, mobile authedPdf/vinReportPdfGuard. Verify deployed cert validity/trust, R2 coverage, audience isolation and version invalidation after brand change. No real customer PDF downloaded.
 
 
+### Checking recovered documents (#277, 14 December 2026)
+
+`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. It reads non-empty `pdf_key` and `certificate_key` fields in `result_data` on every VIN order, including those in trash, regardless of the report type. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
+
 ## 4. Stored document version and build pipeline
 
 [core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
@@ -157,3 +161,4 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
 | 2026-12-14 | 3.4 | Updated the owner report pipeline and disabled-storage checks in review for #925 and #439. |
+| 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |

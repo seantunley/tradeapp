@@ -35,18 +35,12 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
+from core.media_refs import MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, keys as _keys
 from core.storage import BLOBS, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
 
-MEDIA = "submission_media"
-# Named here so the one sweep knows every holder of photo bytes, whichever PR writes them (#587 review):
-USER_MEDIA = "user_media"     # a person's profile picture and cover photo (core/user_photos, #585)
-UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used yet (#565)
-# Records that name photo bytes in a field of their own row, not in a manifest: a draft's photos (#590) and an
-# advertising slot's image (#592). Named here, in every build, so no build's sweep knows fewer holders than another's.
-ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 PANEL_PHOTOS = "panel_photos"  # private inspection photos, keyed by panel ID in the submission manifest only
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
@@ -156,10 +150,6 @@ async def confirm_cutover(by: str, steps: dict) -> None:
 async def withdraw_cutover() -> None:
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
     _CONFIRMED[0] = 0
-
-
-def _key(kind: str, data: bytes) -> str:
-    return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
 
 
 # ----------------------------------------------------------------------------- display copies (pure, run in a thread)
@@ -1126,22 +1116,6 @@ def _bundle_keys(entry: dict) -> set:
     from services import cartrust_files
     wanted |= cartrust_files.bundle_keys(entry)  # a trashed car's supplier PDFs (#588)
     return wanted
-
-
-def _keys(doc) -> set:
-    """Every blob key a manifest or upload names, at any depth, in lists too (a recon line's photos, #591): its
-    entries' `original`/`display` keys and an upload's `thumb_key`."""
-    out = set()
-    if isinstance(doc, list):
-        for v in doc:
-            out |= _keys(v)
-    elif isinstance(doc, dict):
-        out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
-        if isinstance(doc.get("thumb_key"), str):
-            out.add(doc["thumb_key"])
-        for v in doc.values():
-            out |= _keys(v)
-    return out
 
 
 async def move_existing(batch: int = MOVE_BATCH) -> int:

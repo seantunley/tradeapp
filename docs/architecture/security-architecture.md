@@ -81,6 +81,10 @@ flowchart LR
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
 
+### Offline file verification (#277, 14 December 2026)
+
+`core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
+
 ### Report and media integrity (#923 and #925, in review)
 
 The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
@@ -236,3 +240,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
 | 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Noted that the sign-in links only gained room for the keyboard focus ring (#1003). Only that sentence was checked. |
+| 2026-12-14 | 3.10 | Documented offline authentication and key access limits (#277). Only this section was checked. |
