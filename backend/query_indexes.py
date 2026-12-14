@@ -26,9 +26,11 @@ HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')}
 HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
 
 QUERY_INDEXES = {
-    "submissions": ["created_at", "priced_at"],
-    "users": ["created_at"],
-    "dealerships": ["name", "created_at"],
+    "submissions": ["created_at", "priced_at", "dealer_id", "dealership_id"],
+    "users": ["created_at", "id", "dealership_id"],
+    "dealerships": ["name", "created_at", "id", "province"],
+    "dealer_groups": ["id"],
+    "access_requests": ["id"],
     "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
@@ -38,7 +40,7 @@ QUERY_INDEXES = {
     "vin_report_orders": ["ordered_at", "completed_at"],
     "public_submissions": ["created_at", "deleted_at"],
     "reward_redemptions": ["requested_at"],
-    "reward_ledger": ["at"],
+    "reward_ledger": ["at", "user_id"],
     "submission_drafts": ["updated_at"],
     "partner_api_clients": ["created_at"],
     "partner_api_calls": ["started_at"],
@@ -69,6 +71,21 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "submissions":
+        date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
+        specs += [
+            (f"{base}__regional_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({date_key})"),
+            (f"{base}__regional_dealer_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key('dealership_id')}, {date_key})"),
+        ]
+    if coll == "dealerships":
+        specs.append((f"{base}__directory", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      (lower(coalesce(doc->>'name','')), {string_key('id')})"""))
+    if coll == "users":
+        specs.append((f"{base}__account_email", """CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl}
+                      (lower(doc->>'email'))"""))
+    if coll == "access_requests":
+        specs.append((f"{base}__pending", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      ((coalesce(doc->>'created_at','') COLLATE "C") DESC, {string_key('id')} DESC)"""))
     if coll == "cover_offers":
         # The usual page reads in index order. The small partial index answers "can this agent use that order?"
         specs += [
@@ -123,6 +140,13 @@ async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
             state.update({r["stxname"]: True for r in await conn.fetch(
                 "SELECT s.stxname FROM pg_statistic_ext s JOIN pg_namespace n ON n.oid = s.stxnamespace "
                 "WHERE n.nspname = $1", db._schema)})
+            # Keep literal substring search available on installations without pg_trgm.
+            if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_trgm')"):
+                for coll in ("dealerships", "dealer_groups"):
+                    if only is None or coll in only:
+                        wanted.append((coll, _table_name(coll)[:24] + "__name_trgm",
+                                       "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} "
+                                       "USING gin (lower(doc->>'name') gin_trgm_ops)"))
             changed = set()
             for coll, name, sql in wanted:
                 if state.get(name):

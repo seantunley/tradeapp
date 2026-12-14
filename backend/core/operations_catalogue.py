@@ -11,9 +11,10 @@ import os
 CATALOGUE: tuple[dict, ...] = (
     {"id": "web", "name": "Web app", "group": "clients", "depends_on": ["api"]},
     {"id": "mobile", "name": "Android and iOS apps", "group": "clients", "depends_on": ["api"]},
-    {"id": "edge", "name": "Cloudflare edge (WAF, rate limits)", "group": "edge", "depends_on": ["api"],
-     "enabled_by": "CLOUDFLARE_ZONE_ID", "needs": "Cloudflare Pro in front of the API (security module SD-5)"},
-    {"id": "api", "name": "API (FastAPI)", "group": "app", "depends_on": ["database"]},
+    {"id": "edge", "name": "Edge zone probe", "group": "edge", "depends_on": ["api"],
+     "enabled_by": "CLOUDFLARE_ZONE_ID", "needs": "Confirm edge routing and configure its monitoring signal"},
+    {"id": "api", "name": "API (FastAPI)", "group": "app",
+     "depends_on": ["database", "storage", "vehicle_reports", "authentication", "email", "push", "ai"]},
     {"id": "background_jobs", "name": "Background jobs", "group": "app", "depends_on": ["database"]},
     {"id": "database", "name": "PostgreSQL (primary)", "group": "data", "depends_on": []},
     {"id": "replication", "name": "Database replica (HA)", "group": "data", "depends_on": ["database"],
@@ -22,7 +23,7 @@ CATALOGUE: tuple[dict, ...] = (
      "enabled_by": "OPS_HA_ENABLED", "needs": "A second API instance in another zone behind the edge"},
     {"id": "backups", "name": "Backups and offline escrow", "group": "data", "depends_on": ["database"],
      "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Backup job reporting its last good run (SD-4)"},
-    {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage"]},
+    {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage", "File storage SDK"]},
     {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
     {"id": "webhooks", "name": "Vendor webhooks (CarTrust)", "group": "providers", "depends_on": ["api"]},
     {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": [],
@@ -31,13 +32,13 @@ CATALOGUE: tuple[dict, ...] = (
      # A provider without its settings makes no calls: the card says "not configured" instead of leaving it out (#368).
      "setup": {"OutVIN": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD")}},
     {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [], "measured_by": ["E-mail"]},
-    {"id": "push", "name": "Push notifications (FCM, APNs)", "group": "providers", "depends_on": [],
+    {"id": "push", "name": "Push notifications", "group": "providers", "depends_on": [],
      "measured_by": ["Google (FCM)", "Apple Push"]},
     {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": [], "measured_by": ["OpenAI", "Anthropic"]},
     {"id": "external_monitor", "name": "External uptime monitor", "group": "edge", "depends_on": ["api"],
      "enabled_by": "OPS_EXTERNAL_MONITOR_URL", "needs": "An outside monitor watching /api/operations/live"},
-    {"id": "deployment", "name": "Deployments (Vercel, Railway)", "group": "app", "depends_on": [],
-     "measured_by": ["Vercel", "Railway"]},
+    {"id": "deployment", "name": "Web deployment inventory", "group": "app", "depends_on": [],
+     "measured_by": ["Vercel"]},
 )
 
 IDS = tuple(s["id"] for s in CATALOGUE)
@@ -73,6 +74,7 @@ def topology(statuses: dict[str, dict]) -> dict:
         status = "planned" if planned(s) else live.get("status", "unknown")
         nodes.append({"id": s["id"], "name": s["name"], "group": s["group"], "status": status,
                       "source": live.get("source") or ("not built yet" if status == "planned" else "not monitored"),
+                      **({"providers": s["measured_by"]} if s.get("measured_by") else {}),
                       **({"needs": s["needs"]} if status == "planned" else {})})
     edges = [{"from": s["id"], "to": d} for s in CATALOGUE for d in s["depends_on"]]
     return {"nodes": nodes, "edges": edges}

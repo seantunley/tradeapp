@@ -30,6 +30,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Application workflows and business lifecycle](workflow-architecture.md)
 - [Progressive web app architecture](pwa-architecture.md)
 - [Permissions and tenancy](tenancy-architecture.md)
+- [Regional permissions and dealer directory](regional-permissions.md)
 - [API architecture and contracts](api-architecture.md)
 - [Disaster recovery and restoration runbook](disaster-recovery.md)
 - [Deployment, CI/CD and release management](deployment-and-release.md)

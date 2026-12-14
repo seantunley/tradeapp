@@ -239,6 +239,63 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 
 [Scan telemetry](licence-disc-scanning-architecture.md); [AI report jobs](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Dealer impact and topology (#1043)
+
+Source review on 14 December 2026 against base `0f57c88` and the changes in #1043. The following replaces earlier descriptions of dashboard polling, data flows and acknowledgement. It describes code. It does not certify the deployment, provider settings, recovery readiness or notification delivery.
+
+```mermaid
+flowchart TD
+  A["Admin console"] --> B["Snapshot"]
+  A --> C["Worker panel"]
+  A --> D["Incident pages"]
+  B --> E["Existing health checks"]
+  B --> F["Local counters"]
+  B --> G["Incident store"]
+  D --> G
+  C --> H["Server cache"]
+  H --> I["Cloudflare analytics"]
+  F --> J["Workflow windows"]
+  F --> K["Topology and traffic"]
+  L["Storage SDK"] --> F
+  M["API and HTTP clients"] --> F
+```
+
+### What the operator can conclude
+
+| Signal | Source and window | Interpretation |
+|---|---|---|
+| Sign-in | Login, passkey options and verification, MFA verification and enrolment POSTs | One attempt can make several calls. The route shortcut opens login only. Authentication refusals appear under 4xx. |
+| Home | First screen commits on web, iOS and Android with a successful or failed outcome | Optional sampling, visible only to a security operator. Excludes warm visits and cancelled loads. No server latency threshold applies to a device. |
+| Get Cover and Give Cover | Submission creation and cover placement POSTs | A request count cannot establish how many vehicles or dealers were affected. Confirm whether the write completed before any retry. |
+| Photos and Trust Report | Photo upload POSTs and PDF requests | Compare with file storage. Shared storage traffic has no per-report attribution. |
+| Service map | Declared `depends_on` edges and measured provider families in `core/operations_catalogue.py` | Dashed links are relationships. Solid links have observed calls in this process. The probe measures database connectivity. Client channels remain unattributed. Services lists the whole catalogue including planned components. |
+| Traffic | One clock for the process, 5 or 15 minutes including the current minute | Provider failures include no response, 5xx and HTTP 401, 403 and 429. Other HTTP 4xx responses are answers. File storage measures a complete SDK call. The API health label uses its last completed minute. |
+| Worker | One configured script over the last 15 completed minutes in its own provider clock | Requests, Worker errors, subrequests and p99 CPU in milliseconds. Provider analytics can lag. Worker errors exclude application failures returned as normal HTTP responses. No assertion of global origin coverage, cache hit rate or end-to-end latency. |
+
+`core/ops_workflows.py` selects six fixed groups. The API meter and opt-in client meter keep per-minute group counts and merged logarithmic histograms for two 15-minute periods plus the running minute. Route-level retention stays at 15 minutes. p95 needs 20 observations at the displayed granularity, so a window can have a value while individual points show gaps. A restart makes the first partial minute unknown. The previous value requires both windows to be complete. API thresholds apply to server failures and p95. These colours are diagnostic. They never open incidents or change the two-reading confirmation policy.
+
+The Authentication node and Sign-in row both use `ops_workflows.assess`. Below 20 requests, suppress p95. A slow success alone leaves health unknown, one to four server failures prompt a check and five failures allow a rate assessment. The worse result wins when an independent HTTPS probe is configured. The map includes the running minute, while Overview uses completed minutes. Compare the same traffic before interpreting a difference.
+
+Home counts failed client samples even at low volume. It prompts a check only with at least five failures and a failure rate at or above the configured API warning rate. It never grades device latency against backend targets. Provider cards use inclusive warning and critical thresholds for both failure rate and p95. For example, at the default 5,000 ms critical limit the card reads Critical even with zero failures. The provider paging rule still depends on failures and confirmation.
+
+### Investigation and incident lifecycle
+
+Start with the named workflow and open its endpoint, topology, releases or the relevant runbook. The investigation banner retains sample count, failures, p95, server and SAST interval. Subsequent panels are live and may come from a different process. Use the server labels to check comparability. A nearby release is evidence to investigate, not proof of cause.
+
+The highest severity wins across workflow warnings. During investigation, a service-only snapshot leaves workflow health unassessed. Return to Overview for a fresh workflow reading. An omitted measurement cannot confirm recovery.
+
+Open counts use `shared.open_total` even when the snapshot contains only the newest 100 records. The list requests keyset pages when open rows exceed that cap, and always for resolved history. `core/ops_reads.py` limits the page first, then reads each row's latest delivery and acknowledgement using `ops_alert_events_incident` and `ops_actions_ack`. [Install the second index on existing stores](deployment-and-release.md#operations-console-rollout-1043) to avoid repeated scans. New activity can move a row during paging. Return to page one and refresh to reconcile. Live observations outside the snapshot are labelled separately. A webhook acceptance, a human acknowledgement and a resolution are distinct.
+
+The acknowledgement form posts `note` (3–500 trimmed characters), retains the draft on refusal and displays the outcome on both entry screens. Include the owner, action and next update in the note. This is a human handover, with no scheduled reminder. Only a security operator with the operations store available sees the active control on the new server. The server still checks the session and role transactionally. Retirement continues to require a reason, recent strong authentication and a valid target.
+
+### Traffic, failure and recovery
+
+The overview keeps a five-second snapshot cadence in automatic mode. Reuse the completed workflow window until the minute changes, and discard it on a server or sampling-grant change. The topology view asks for a single enriched snapshot every ten seconds. A legacy server uses separate five-minute topology and flow reads. History runs only for Overview and Performance. Web releases run only for Infrastructure. The wall reads the displayed rotating panel and its persistent traffic panels. Hidden views suspend recurring reads. Manual mode reads on opening a view or on request. A failed poll preserves the last observation with an unknown-current-health warning. A reading also expires after 30 seconds in automatic mode or five minutes in manual mode.
+
+Open the Worker panel explicitly. `core/ops_edge.py` uses a fixed HTTPS endpoint, a four-second deadline and a process-local, single-flight 60-second cache keyed by a digest of the configuration. An empty integration, invalid settings, a rejected response and an empty result have separate states. The console receives no raw provider error, account identifier, token or event log. Worker analytics never participate in readiness, paging or the collector. See the [configuration register](configuration-register.md) for setup and the [release procedure](deployment-and-release.md) for removal.
+
+Infrastructure shows configuration checks for operators. Verify actual alert receipt, backup restoration and external reachability independently. Optional Console traffic measures completed dashboard reads locally by view. It records counts, failures, elapsed time and an estimate of decoded JSON bytes where supported. It never retains response bodies or sends measurements elsewhere. Leave Operations to discard them.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -251,3 +308,4 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 | 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |

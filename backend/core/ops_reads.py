@@ -45,10 +45,21 @@ async def incidents_page(store, *, resolved: bool, before: Optional[tuple[dateti
     if before:
         cursor_sql, args = " AND (last_seen, id) < ($3, $4)", args + list(before)
     async with store.pool.acquire(timeout=2) as conn:
-        rows = await conn.fetch(f"""SELECT id, instance, service, severity, message, opened_at, last_seen,
-                acknowledged_at, resolved_at, handed_over_at
-            FROM ops.incidents WHERE (resolved_at IS NOT NULL) = $1{cursor_sql}
-            ORDER BY last_seen DESC, id DESC LIMIT $2""", *args)
+        # Page first. Resolve alert and acknowledgement evidence for at most one page,
+        # including incidents outside the 100 rows in the main snapshot.
+        rows = await conn.fetch(f"""SELECT i.*, e.sent_at AS notified_at,
+                CASE WHEN e.attempts > 0 AND e.sent_at IS NULL THEN e.next_attempt END AS last_attempt,
+                e.dead_at IS NOT NULL AS alert_failed,
+                a.actor_email AS acknowledged_by, a.reason AS acknowledged_note
+            FROM (SELECT id, instance, service, severity, message, opened_at, last_seen,
+                    acknowledged_at, resolved_at, handed_over_at, unconfirmed_since
+                  FROM ops.incidents WHERE (resolved_at IS NOT NULL) = $1{cursor_sql}
+                  ORDER BY last_seen DESC, id DESC LIMIT $2) i
+            LEFT JOIN LATERAL (SELECT sent_at, attempts, next_attempt, dead_at FROM ops.alert_events
+                    WHERE incident_id=i.id ORDER BY id DESC LIMIT 1) e ON true
+            LEFT JOIN LATERAL (SELECT actor_email, reason FROM ops.actions
+                    WHERE incident_id=i.id AND action='acknowledge' ORDER BY id DESC LIMIT 1) a ON true
+            ORDER BY i.last_seen DESC, i.id DESC""", *args)
     page = [_plain(r) for r in rows[:limit]]
     more = len(rows) > limit
     return {"incidents": page, "next": {"last_seen": page[-1]["last_seen"], "id": page[-1]["id"]} if more else None}

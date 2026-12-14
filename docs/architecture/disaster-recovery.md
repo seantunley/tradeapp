@@ -166,17 +166,27 @@ until that row's own end, at most one idle window after the recovery point. If t
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
+## Regional invitation storage at startup
+
+After restoring regional accounts, verify that [startup](../../backend/core/startup.py) can initialise password_resets before testing invitation recovery. A manager whose link expired can request password recovery for the original account. Check that the account remains unassigned until an administrator confirms access.
+
 ## Recon link recovery (#609, in review)
 
 Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
 
 ## Notification settings after a restore (#866, stage 1)
 
-Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action.
+Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action. The outbox row and its delivery share one attempt count, and an outbox row marked `dead` has closed its delivery (#1038). So after a restore, an open delivery whose outbox row is dead or missing (or a count that differs) means the two tables came back from different points: settle it by hand.
 
 ## Recon photo uploads (#1029)
 
 A recon photo added but not yet submitted exists as a `photo_uploads` row and its stored copies. Restoring to a point before the upload loses that row. The server then refuses the submission with a message to add the photo again, and the app sends the photo itself once. Nothing is saved with a missing photo. After submission the manifest names the copies, as for any recon photo.
+
+## Rebuilding the Operations view (#1043)
+
+After failover, expect a new process identity, partial chart windows and no comparison until enough complete minutes accumulate. Workflow and file storage counters, console transfer estimates and the Worker response cache live only in memory. They need no restore. Recover the independent operations store through its existing procedure and reconcile incident acknowledgements there before retiring a stopped server.
+
+A configured backup reporting address only proves that a setting exists. Confirm a successful restore separately. If the Worker panel is blank after a recovery, verify its three backend settings against the target account. Missing analytics must never block readiness, logins, storage reads or the incident collector.
 
 ## Revision history
 
@@ -200,3 +210,6 @@ A recon photo added but not yet submitted exists as a `photo_uploads` row and it
 | 2026-12-14 | 3.9 | Added “Recon photo uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.12 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.13 | Reconciling deliveries with the outbox after a restore (#1038). Only this section was checked. |
+| 2026-12-14 | 3.14 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |

@@ -148,6 +148,12 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 
 [The photo store](../../backend/core/photo_store.py) signs a link only for a decoded WebP bound to the matching line and index. Identical entries within a record reuse a grant. Existing inline values win and other legacy entries retain display fallback. No new objects or manifest fields are written. Six generated photos across two lines took 2,467,149 bytes as inline JSON and 4,253 bytes with signed paths in a local example. Viewing each distinct image still requires a separate authorized request.
 
+## Storage diagnostics (#1043)
+
+`backend/core/r2.py` measures each logical `R2Blobs._run` call around the existing bounded dispatch. Timing includes thread queueing, SDK retries and body consumption inside the operation. A successful return is counted once, an exception once, and a cancelled wait has no inferred provider result. The instrumentation does not open another connection, retry a write or change the caller's result if the meter fails.
+
+The fixed `File storage SDK` label appears in Operations alongside any separately metered HTTP storage traffic. These are local call counts, not storage invoices or a bucket audit. No key, object path, content, signature, namespace or dealership is included. The separate storage meter never feeds the provider paging policy.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -167,3 +173,4 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-14 | 3.7 | Updated vehicle condition photos for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.8 | Added “Reconditioning photos sent by upload” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |

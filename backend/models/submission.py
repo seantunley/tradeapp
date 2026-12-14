@@ -84,6 +84,7 @@ def area_word(score) -> str:
 
 
 def condition_score(ratings: dict) -> int:
+    """The stored `condition`, as services/submission_builder works it out on submission."""
     return round(sum(ratings[key] * weight for key, weight in AREA_WEIGHTS.items()))
 ServiceHistory = Literal[
     "Full Service History with Agents",

@@ -2,13 +2,19 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-287 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+303 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/access-requests` | no session |  |
+
+## admin/access-network
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/access-network` | admin | Search organisations by their own name or any branch. Fetch branches only on selection. |
 
 ## admin/ads
 
@@ -51,6 +57,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/covers` | admin | Platform-wide cover-offer ledger for the admin cockpit. |
 
+## admin/dealer-directory
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope. |
+| GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
+| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. |
+| GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
+| GET | `/api/admin/dealer-directory/team` | admin or regional manager (scoped) | Read the minimal team directory for one authorised dealership. |
+
 ## admin/dealer-groups
 
 | Method | Path | Access | Summary |
@@ -59,6 +75,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/dealer-groups` | admin |  |
 | DELETE | `/api/admin/dealer-groups/{group_id}` | admin |  |
 | PATCH | `/api/admin/dealer-groups/{group_id}` | admin |  |
+| GET | `/api/admin/dealer-groups/{group_id}/reporting-impact` | admin | Preview branch removal (repeated removed parameters) or group deletion (no parameters). |
 
 ## admin/dealer-rating
 
@@ -137,6 +154,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
 | GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
 
+## admin/people
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/people` | admin | One admin-only directory. Return display fields for a page, never password or factor data. |
+
 ## admin/public-submissions
 
 | Method | Path | Access | Summary |
@@ -148,6 +171,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/public-submissions/{sub_id}/market-values` | admin | Fetch Kredo Trade + Retail values for a public submission. |
 | POST | `/api/admin/public-submissions/{sub_id}/price` | admin |  |
 | POST | `/api/admin/public-submissions/{sub_id}/restore` | admin | Restore a soft-deleted lead back to its previous silo (Pending or Priced). Clears the `deleted_*` markers. If the lead was priced before deletion its price + pr |
+
+## admin/regional-managers
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/regional-managers` | admin | List regional assignments (admin only). |
+| POST | `/api/admin/regional-managers` | admin | Create a dedicated regional account with no dealership reach until assigned. |
+| POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
+| GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
+| PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/report-orders
 
@@ -229,6 +262,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | DELETE | `/api/admin/users/{user_id}/mfa` | admin (checked in the handler) | For someone who lost their phone or passkeys: removes all their passkeys and their authenticator app, and ends their sessions, sign-in tickets and challenges, together. Needs a recent step-up (428). |
 | PATCH | `/api/admin/users/{user_id}/permissions` | admin | Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}. |
 | PATCH | `/api/admin/users/{user_id}/pricing-agent` | admin | Legacy single toggle: grants or removes BOTH manager and cover-agent permissions. |
+| PUT | `/api/admin/users/{user_id}/regional-scope` | admin | Assign or replace regional scope; an empty assignment revokes all reach without granting dealer writes. |
 | PUT | `/api/admin/users/{user_id}/security-operator` | admin |  |
 
 ## admin/vehicle-specs
@@ -278,6 +312,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/passkeys/register/options` | signed in, recent step-up | Starts adding a passkey. Needs a recent step-up (428). |
 | POST | `/api/auth/passkeys/register/verify` | signed in |  |
 | DELETE | `/api/auth/passkeys/{passkey_id}` | signed in, recent step-up | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
+| POST | `/api/auth/regional-sign-out` | signed in | End all sessions for the signed-in regional manager. |
 | POST | `/api/auth/register` | no session | Public self-registration is closed: always refused (403). |
 | POST | `/api/auth/renew` | signed in | A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never be signed out; an idle one is). It continues the ses |
 | POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
@@ -384,6 +419,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/operations/client-performance` | signed in | Accept bounded sampled client performance measurements without raw URLs or identifying fields. |
 | GET | `/api/operations/database` | admin | Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables, replication, and size against the plan limit (OPS_D |
 | GET | `/api/operations/deployments` | admin |  |
+| GET | `/api/operations/edge` | admin | Read aggregate Worker measurements for the configured account and script only. |
 | GET | `/api/operations/encryption` | admin | What is encrypted, checked from here: the database connection's TLS, keys present (never their values), and certificate expiry for the public hosts. At-rest enc |
 | GET | `/api/operations/endpoints` | admin | Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`, that route's per-minute series for the drill-down. |
 | GET | `/api/operations/flows` | admin | Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called. |

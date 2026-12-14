@@ -6,6 +6,8 @@ export type MeterRow = {
   per_minute: number;
   client_errors: number;
   server_errors: number;
+  failures?: number;
+  status?: string;
   error_rate: number;
   p50_ms: number | null;
   p95_ms: number | null;
@@ -13,9 +15,9 @@ export type MeterRow = {
   last_server_error: string | null;
 };
 
-export type MinutePoint = { at: string; requests: number; server_errors: number; p95_ms: number | null };
+export type MinutePoint = { at: string; failures?: number | null; requests: number; server_errors: number; p95_ms: number | null };
 
-export type Endpoints = { scope: string; accuracy: string; minutes: number; rows: MeterRow[]; series: MinutePoint[] };
+export type Endpoints = { instance?: string; scope: string; accuracy: string; minutes: number; rows: MeterRow[]; series: MinutePoint[] };
 
 export type Flows = {
   scope: string;
@@ -23,7 +25,7 @@ export type Flows = {
   /** What outbound counting covers and how a failure is classed. */
   outbound_scope?: string;
   minutes: number;
-  inbound: { requests: number; per_minute: number; server_errors: number };
+  inbound: { requests: number; per_minute: number; server_errors: number; p95_ms?: number | null; complete?: boolean };
   outbound: MeterRow[];
   series: { api: MinutePoint[]; providers: Record<string, MinutePoint[]> };
 };
@@ -35,9 +37,16 @@ export type TopologyNode = {
   status: string; // healthy | degraded | failed | unknown | planned
   source: string;
   needs?: string;
+  providers?: string[];
 };
 
-export type Topology = { nodes: TopologyNode[]; edges: { from: string; to: string }[]; flows: MeterRow[] };
+export type Topology = {
+  instance?: string;
+  observed_at?: string;
+  minutes?: number;
+  database_ms?: number | null;
+  traffic?: Omit<Flows, "outbound">;
+  nodes: TopologyNode[]; edges: { from: string; to: string }[]; flows: MeterRow[] };
 
 /** Every figure is null when it didn't arrive within the server's deadline (unknown, not zero). */
 export type Database = {

@@ -170,7 +170,7 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 - **Reconditioning** is the total that the Reconditioning section prints, from the same function.
 - A car that nobody rated, such as a public lead, gets neither "None marked" nor "None listed". An unseen car has no condition block.
 
-The stored ratings and their other readers, such as the market estimate, are unchanged. Editing the overall word on the vehicle page does not change the four ratings; how those two stay in step is still open in #1037.
+The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings together on the vehicle page, so the headline and the areas stay in step.
 
 ## Recon images in exports (#609, in review)
 
@@ -183,6 +183,12 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 ## Recon photos sent by upload (#1029)
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
+
+## Diagnosing a slow Trust Report (#1043)
+
+Operations counts requests for `GET /api/cover/submissions/{sub_id}/trust-report.pdf` using the route template. Compare completed 15-minute windows, request volume, 4xx responses, server errors and p95. For a delay, open the live route series and inspect the file storage SDK time over the same period. Storage also serves other workflows, so simultaneous changes cannot identify a specific report or missing image.
+
+No PDF, image, report identifier, ownership field or dealer information is sent to the Worker analytics query. This diagnostic path neither generates another report nor relaxes the normal report permissions, original-photo checks or delivery rules.
 
 ## Revision history
 
@@ -202,4 +208,5 @@ Reports read a recon photo in the same way however it was sent. [The photo store
 | 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
-| 2026-12-14 | 3.11 | Added “The condition block” (#1037). Only this section was checked. |
+| 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |

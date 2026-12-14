@@ -586,7 +586,8 @@
       "id": "notifications-architecture",
       "doc": "docs/architecture/notifications-architecture.md",
       "globs": [
-        "backend/notifications/**"
+        "backend/notifications/**",
+        "mobile/src/features/admin-notifications/**"
       ]
     },
     {
@@ -604,6 +605,8 @@
         "backend/core/ops_readiness.py",
         "backend/core/ops_reads.py",
         "backend/core/ops_telemetry.py",
+        "backend/core/ops_workflows.py",
+        "backend/core/ops_edge.py",
         "backend/core/ops_tls.py",
         "backend/routes/client_errors.py",
         "backend/routes/operations.py",
@@ -769,6 +772,8 @@
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
         "backend/routes/dealer_groups.py",
+        "backend/routes/regional_managers.py",
+        "backend/core/regional.py",
         "backend/routes/mfa.py",
         "backend/routes/passkeys.py",
         "mobile/src/context/**",

@@ -1,12 +1,13 @@
-import { manualMonitoring, OperationsRefresh } from "./economy";
+import type { Investigation } from "./views/WorkflowBoard";
+import { manualMonitoring, OperationsRefresh, ReadScope } from "./economy";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { type as typeScale, useTheme } from "@/src/theme";
-import { currentIssues, formatClock, formatSpan, headline, vitals } from "./model";
+import { currentIssues, formatClock, formatDateTime, formatSpan, headline, issueCount, vitals } from "./model";
 import { NocWall } from "./NocWall";
 import type { OperationsData } from "./useOperationsData";
-import { StatusMark, useLayout, useOpsStyles, type IconName } from "./ui";
+import { Button, RevealDetails, StatusMark, useLayout, useOpsStyles, type IconName } from "./ui";
 import { DatabaseView } from "./views/DatabaseView";
 import { EndpointsView } from "./views/EndpointsView";
 import { IncidentsView } from "./views/IncidentsView";
@@ -80,17 +81,30 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const theme = useTheme();
   const [view, setView] = useState<View_>("overview");
   const [wall, setWall] = useState(false);
+  const viewport = React.useRef<ScrollView>(null);
+  const origin = React.useRef<View>(null);
+  const reveal = useCallback((target: View) => {
+    if (!origin.current || !target.measureLayout) return;
+    target.measureLayout(origin.current, (_x,y) => viewport.current?.scrollTo({y,animated:false}));
+  }, []);
+  const [minutes, setMinutes] = useState(5);
+  const [evidence, setEvidence] = useState<Investigation | null>(null);
+  const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:wall ? "wall" : view} : undefined, [ops.meter,view,wall]);
+  const [workflow, setWorkflow] = useState<string | null>(null);
+  useEffect(() => {
+    ops.setScope?.({ view: wall ? "wall" : view, minutes });
+  }, [ops.setScope, view, minutes, wall]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
-  if (wall) return <NocWall ops={ops} onExit={() => setWall(false)} />;
+  if (wall) return <ReadScope.Provider value={measurement}><NocWall ops={ops} onExit={() => setWall(false)} /></ReadScope.Provider>;
 
   const item = ([id, label, icon]: [View_, string, IconName], chip: boolean) => {
     const active = view === id;
-    const badge = id === "incidents" && issues.length ? issues.length : 0;
+    const badge = id === "incidents" ? issueCount(ops.data, issues) : 0;
     return (
-      <Pressable key={id} testID={`ops-nav-${id}`} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => setView(id)}
+      <Pressable key={id} testID={`ops-nav-${id}`} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => { setEvidence(null); setView(id); }}
         style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: chip ? 7 : 9,
           borderRadius: 8, backgroundColor: active ? c.primary : "transparent" }, chip && !active && { borderWidth: 1, borderColor: c.border }, pressed && s.pressed]}>
         <Ionicons name={icon} size={17} color={active ? c.onPrimary : c.textSecondary} />
@@ -101,11 +115,35 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   };
 
   const content = (
-    <>
-      {view === "overview" ? <OverviewView ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}
+    <ReadScope.Provider value={measurement}>
+    <RevealDetails.Provider value={reveal}>
+    <View ref={origin} collapsable={false}>
+      {evidence && <View style={[s.card,{padding:14,gap:8,marginBottom:14}]}>
+        <View style={{flexDirection:"row",alignItems:"center",gap:12,flexWrap:"wrap",justifyContent:"space-between"}}>
+          <Text style={s.bodyStrong}>{evidence.name} · Investigation</Text>
+          <Button label="Back to dealer workflows" onPress={()=>{setEvidence(null); setView("overview");}}/>
+        </View>
+        <Text style={s.meta}>Original reading · {formatDateTime(evidence.start)} – {formatClock(evidence.end)} SAST · Server {evidence.server.slice(0,8) || "unknown"}</Text>
+        <Text style={s.body}>{evidence.volume} samples · {evidence.failures} failed · p95 {evidence.p95==null ? "unavailable" : Math.round(evidence.p95)+" ms"}</Text>
+        <Text style={s.meta}>Cause unconfirmed. The readings below update independently.</Text>
+        {evidence.server && ops.data?.instance?.id && evidence.server!==ops.data.instance.id &&
+          <Text style={[s.meta,{color:c.warning}]}>The current snapshot came from a different server.</Text>}
+        <View style={{flexDirection:"row",gap:8,flexWrap:"wrap"}}>
+          {evidence.route && view!=="endpoints" && <Button label="Endpoint" onPress={()=>open("endpoints")}/>}
+          {view!=="topology" && <Button label="Traffic" onPress={()=>{setMinutes(15);open("topology");}}/>}
+          {view!=="infrastructure" && <Button label="Releases" onPress={()=>open("infrastructure")}/>}
+          {view!=="runbooks" && <Button label="Runbook" onPress={()=>open("runbooks")}/>}
+          {view!=="incidents" && <Button label="Incidents" onPress={()=>open("incidents")}/>}
+        </View>
+      </View>}
+      {ops.historyFailed && (view === "overview" || view === "performance") &&
+        <Text style={[s.hint,{color:c.warning}]}>History unavailable. {ops.historyAt ? "Last received " + formatClock(ops.historyAt) + " SAST." : "No reading yet."}</Text>}
+      {ops.deploymentsFailed && view === "infrastructure" &&
+        <Text style={[s.hint,{color:c.warning}]}>Release history unavailable. {ops.deploymentsAt ? "Last received " + formatClock(ops.deploymentsAt) + " SAST." : "No reading yet."}</Text>}
+      {view === "overview" ? <OverviewView workflow={workflow} setWorkflow={setWorkflow} investigate={(selection, destination) => { setEvidence(selection); if(destination==="topology") setMinutes(15); open(destination); }} ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}
       {view === "incidents" ? <IncidentsView ops={ops} issues={issues} onOpenView={open} /> : null}
-      {view === "endpoints" ? <EndpointsView /> : null}
-      {view === "topology" ? <TopologyView /> : null}
+      {view === "endpoints" ? <EndpointsView route={evidence?.route} server={evidence?.server} /> : null}
+      {view === "topology" ? <TopologyView ops={ops} minutes={minutes} setMinutes={setMinutes} /> : null}
       {view === "database" ? <DatabaseView /> : null}
       {view === "performance" ? <PerformanceView ops={ops} /> : null}
       {view === "trends" ? <TrendsView /> : null}
@@ -113,9 +151,10 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       {view === "scans" ? <ScanView /> : null}
       {view === "security" ? <SecurityView /> : null}
       {view === "protection" ? <ProtectionView /> : null}
-      {view === "runbooks" ? <RunbooksView openView={open} /> : null}
+      {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
       {view === "thresholds" ? <ThresholdsView /> : null}
-    </>
+    </View></RevealDetails.Provider>
+    </ReadScope.Provider>
   );
 
   // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
@@ -153,7 +192,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
               </View>
             ))}
           </ScrollView>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 24, paddingBottom: 48 }}>{content}</ScrollView>
+          <ScrollView ref={viewport} key={view} style={{ flex: 1 }} contentContainerStyle={{ padding: 24, paddingBottom: 48 }}>{content}</ScrollView>
         </View>
       ) : (
         <>
@@ -162,7 +201,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
             contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
             {nav.flatMap((g) => g.items).map((i) => item(i, true))}
           </ScrollView>
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>{content}</ScrollView>
+          <ScrollView ref={viewport} key={view} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>{content}</ScrollView>
         </>
       )}
     </View>

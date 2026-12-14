@@ -271,6 +271,20 @@ The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the ses
 
 On web, `securityCheck.tsx` continues to gate password submission by button and Enter when a site key is configured. The slow-check indicator changes presentation only. A token is reset after each attempt. Password and passkey requests share the in-flight guard. The existing second step handles authenticator setup, codes and recovery.
 
+## Regional access and directory reads
+
+[Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. Only a regional account or a dealer with a home in the selected group can receive access. Legacy assignments without a group grant nothing. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
+
+## Regional invitations and account settings
+
+Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
+
+The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
+
+## Regional analytics read boundary
+
+The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the network analytics path. The [report query](../../backend/core/regional.py) derives its live dealership set from authenticated grants or administrator authority. It returns counts, conversion and turnaround statistics and up to 20 dealership summaries. Callers cannot provide arbitrary dealership IDs or receive vehicle records. The endpoint disables caching and performs no outcome updates.
+
 ## Signed media revalidation (#609, in review)
 
 [The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.
@@ -278,6 +292,12 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 ## Recon photo references (#1029)
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
+
+## Operations controls and external reads (#1043)
+
+The aggregate Worker read is admin-only. The backend chooses the account, script, query and HTTPS address. It disallows redirects and environment proxies, imposes a deadline, returns only validated numeric aggregates and suppresses upstream error text. Missing credentials disable that read. The client never handles credentials. The account-wide view is independent of dealer permissions and cannot be filtered by dealer, VIN or IP.
+
+Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
 
 ## Revision history
 
@@ -306,3 +326,7 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.14 | Added “Recon photo references” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.15 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
+| 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |

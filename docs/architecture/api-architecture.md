@@ -576,6 +576,32 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+### The four area ratings (#1037)
+
+`PATCH /api/submissions/{sub_id}/condition` also accepts `mechanical_condition`, `cosmetic_condition`, `interior_condition` and `history_condition`, each a whole number from 1 to 10. A null, a string or a boolean gets 422. A vehicle submitted unseen holds placeholder ratings, so a rating edit on it gets 422. The same revision, cover confirmation and ownership checks apply as for `overall_condition`. GET returns the four ratings and `unseen`. An older app that sends only the overall word leaves the ratings as they are.
+
+## Regional access and directory reads
+
+[Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
+
+GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
+
+## Dealer management centre
+
+Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
+
+[Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
+
+## Regional invitations and account settings
+
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
+
+The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
+
+## Regional network performance
+
+[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. The priced count requires a trade value. Conversion counts explicit decisions only and is null when there are none. Automatic expiries count as unanswered. The report omits turnaround and sold totals.
+
 ## Opt-in recon photos (#609, in review)
 
 `GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
@@ -621,6 +647,20 @@ offer already exists. That request leaves the price and offer history intact. Th
 uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
 checks two simultaneous first offers and a later negotiated change.
 
+## Operations reads (#1043)
+
+All routes below require an administrator and responses use private, no-store caching. No dealership identifier or arbitrary provider address is accepted. The generated [API inventory](../../API_REFERENCE.md) includes the new edge read.
+
+| GET under `/api/operations` | Contract |
+|---|---|
+| `snapshot` | Optional `workflows=true` adds completed 15-minute comparisons. Optional `topology_minutes` from 1 to 15 adds catalogue, measured edges, instance and matching traffic series to the existing collection. Unless requested, these sections are absent. Operator-only fields include configuration checks and enabled Home samples. |
+| `edge` | Server-scoped Worker totals and p99 CPU, or a bounded status. A disconnected integration is a successful status response with no figures. |
+| `endpoints` | `series_only=true` with `key` omits repeated route rows. Existing requests retain the route inventory. Instance identifies the server for each response. |
+| `flows` and `topology` | Existing callers retain the standalone reads. Flow series distinguish 5xx from refused and throttled calls. Storage SDK is a separate destination. |
+| `incidents` | Open or resolved keyset pages retain acknowledgement and delivery evidence. Use both fields in `next` for the next page. |
+
+The server remains authoritative for `POST /api/operations/incidents/acknowledge`. The client now sends the required `note` alongside `incident_id`. The existing retirement endpoints keep the separate `reason` contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -656,3 +696,9 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.22 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.23 | Documented note-only PATCH behaviour (#1033). Reviewed vehicle condition inputs only. |
 | 2026-12-14 | 3.24 | Added the notification cockpit routes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.25 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.26 | Dealer management centre (#745). |
+| 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.28 | Regional network performance (#751). |
+| 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.30 | Area ratings on the condition edit (#1037). Only this section was checked. |

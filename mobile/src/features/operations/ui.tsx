@@ -7,6 +7,21 @@ import type { Level } from "./model";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
+export const RevealDetails = React.createContext<(target: View) => void>(() => {});
+
+/** When a panel stacks below a long list, bring it into view after a selection. */
+export function useDetailsTarget() {
+  const target = React.useRef<View>(null);
+  const reveal = React.useContext(RevealDetails);
+  const { width } = useWindowDimensions();
+  const show = () => {
+    if (width < 1200) requestAnimationFrame(() => {
+      if (target.current) reveal(target.current);
+    });
+  };
+  return [target, show] as const;
+}
+
 export function useLayout() {
   const { width } = useWindowDimensions();
   return { width, wide: width >= 1000, compact: width < 600 };
@@ -94,7 +109,9 @@ export const PaletteOverride = React.createContext<Palette | null>(null);
  * informational; darker shades on a light background so they keep their contrast.
  */
 const STATUS = {
-  dark: { success: "#22C55E", warning: "#F59E0B", danger: "#F43F5E", info: "#38BDF8" },
+  dark: { success: "#22C55E", warning: "#F59E0B", danger: "#F43F5E", info: "#38BDF8",
+    bg: "#101113", card: "#191b1e", cardElev: "#22252a", paper: "#111315", border: "#33373e",
+    borderLight: "#414751", textSecondary: "#b1b8c1", textDisabled: "#9098a3", inputBg: "#141619" },
   light: { success: "#15803D", warning: "#B45309", danger: "#C62828", info: "#0369A1" },
 };
 export type OpsPalette = Palette & { info: string };

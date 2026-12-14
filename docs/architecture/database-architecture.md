@@ -397,7 +397,7 @@ counter. No pool sizes, server settings or idle lifetimes change.
 | ops.snapshots | instance text | observed_at timestamptz, payload jsonb |
 | ops.history | instance, observed_at | payload jsonb; time index |
 | ops.incidents | id text | instance, service, severity, message, opened_at, last_seen, acknowledged_at, resolved_at, notified_at, last_attempt, handed_over_at, unconfirmed_since, host, successor; partial unique active instance/service |
-| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email |
+| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email. The partial index `ops_actions_ack` orders acknowledgement IDs newest first per incident. |
 | ops.alert_events | bigint identity | incident_id, kind, severity, service, instance, message, created_at, attempts, next_attempt, claim_token, sent_at, dead_at, replayed_at; due and incident indexes |
 | ops.operator_actions | action_id text | kind, actor_id, reason, result jsonb, at |
 | ops.meta | key text | value text; schema_version=5, stable namespace UUID |
@@ -458,6 +458,10 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+### Area ratings (#1037)
+
+An edit to any of the four area ratings also rewrites `submissions.condition`, their weighted whole number (mechanical 30%, cosmetic 25%, interior 25%, general 20%), in the same transaction. Submission works it out the same way. The number is left alone when one of the four ratings is missing. There is no new field, index or migration.
+
 ## Notification records (#866, stage 1)
 
 | Collection | Contract |
@@ -466,6 +470,26 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
 
 Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
+
+## Regional access and directory reads
+
+[Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
+
+## Dealer management centre
+
+The directory materialises page counts once. Composite name and date indexes support keyset paging. Indexed counts per requested ID avoid reading unrelated submission histories. The extra indexes cost storage and write time.
+
+Directory filters and account totals run in PostgreSQL. Name search escapes wildcard characters and can use optional pg_trgm indexes. [Lifetime submission counts](../../backend/routes/admin_dealers.py) group by submitting user across every dealership so the removal decision includes work done for another branch.
+
+## Regional invitations and account settings
+
+The people query joins dealership and group names for filtering and sorts before paging. It transfers up to 100 display records per call and counts matches in the same query. Assignment labels are loaded for one selected manager. Suspension removes unused links from password_resets in the same transaction as revocation.
+
+The [password setup flow](../../backend/routes/auth.py) uses the existing password_resets collection. [Startup](../../backend/core/startup.py) prepares that table before any invitation transaction can hold a pooled connection. The service records a one-time invitation in the transaction that provisions the user. Delivery happens after commit. A failed send leaves no assigned access and permits recovery through the existing password reset flow.
+
+## Regional network performance
+
+[Network reporting](../../backend/core/regional.py) aggregates adjacent submission periods using PostgreSQL grouping sets. Small scopes use indexed dealership ID lookups. Larger scopes use a membership filter to avoid repeated scans. The effective date uses created_at with submitted_at as a fallback. Naive dates are interpreted as UTC. Two additional indexes trade write and storage cost for period lookups with or without a dealership. The query unpacks each candidate once with jsonb_to_record and filters membership before aggregation. A worker runs one report at a time and cancels abandoned work. Measure full-network comparisons under concurrent load and verify the expression indexes before rollout.
 
 ## Atomic cover cancellation (#873)
 
@@ -502,3 +526,9 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
 | 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 2.16 | Regional access and directory reads (#742). |
+| 2026-12-13 | 2.17 | Dealer management centre (#745). |
+| 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 2.19 | Regional network performance (#751). |
+| 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
+| 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
