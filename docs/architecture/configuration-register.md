@@ -274,6 +274,20 @@ The server reads these settings only for the administrator's Worker panel. All d
 
 Leaving a field blank produces `not_configured` without an outbound request. Invalid scope produces `invalid_configuration`. A timeout, permission failure or malformed response produces `unavailable`. No rows produce `no_data`. Remove the credential and restart to disconnect. The existing zone health probe and the Worker analytics query are independent.
 
+## Optional Cloudflare security analytics (#1053, in review)
+
+These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
+
+| Variable | Scope | Activation check |
+| --- | --- | --- |
+| `OPS_CF_ZONE_ID` | Zone identifier, 32 hexadecimal characters | Confirm the zone owns the selected hostname under #1055. |
+| `OPS_CF_SECURITY_HOST` | Exact proxied hostname | Omit scheme, port, wildcard and path. Compare a known request in the dashboard. |
+| `OPS_CF_SECURITY_TOKEN` | Dedicated analytics-read secret | Scope to the intended resource, confirm permitted datasets under #1056 and never expose it in public build variables. |
+
+Remove the three settings and revoke only this token to disconnect. The hostname, zone and provider credentials have not been inspected for this change.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -294,3 +308,4 @@ Leaving a field blank produces `not_configured` without an outbound request. Inv
 | 2026-12-14 | 2.10 | Condition change feed and notification settings (#873). Checked this change only. |
 | 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
 | 2026-12-14 | 2.12 | Optional server-side Worker metrics settings (#1043). Only this change was reviewed. |
+| 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |

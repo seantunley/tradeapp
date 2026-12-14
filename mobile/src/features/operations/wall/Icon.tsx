@@ -56,6 +56,13 @@ import OctagonAlert from "lucide-react-native/icons/octagon-alert";
 import ChartSpline from "lucide-react-native/icons/chart-spline";
 import Unplug from "lucide-react-native/icons/unplug";
 import Cpu from "lucide-react-native/icons/cpu";
+import ScanEye from "lucide-react-native/icons/scan-eye";
+import StepBack from "lucide-react-native/icons/step-back";
+import StepForward from "lucide-react-native/icons/step-forward";
+import Start from "lucide-react-native/icons/skip-back";
+import ShieldBan from "lucide-react-native/icons/shield-ban";
+import Bot from "lucide-react-native/icons/bot";
+import CloudLightning from "lucide-react-native/icons/cloud-lightning";
 const glyphs = {
   Activity,
   Timer,
@@ -114,6 +121,13 @@ const glyphs = {
   ChartSpline,
   Unplug,
   Cpu,
+  ScanEye,
+  StepBack,
+  StepForward,
+  Start,
+  ShieldBan,
+  Bot,
+  CloudLightning,
 };
 export type Glyph = keyof typeof glyphs;
 export function Icon({ name }: { name: Glyph }) {

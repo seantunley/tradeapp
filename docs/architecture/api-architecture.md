@@ -672,6 +672,12 @@ The admin snapshot exposes `topology.traffic.sources` when the topology is reque
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
+## Security wall and frozen replay (#1053, in review)
+
+An administrator reads `GET /api/operations/security/wall` for the most recent 900 seconds. The optional `replay=true` query returns a fixed 24-hour history without current configuration or actionable finding IDs. Both are private, non-cacheable reads. Per-source status accompanies time-bounded masked records, even if the optional edge connection is missing. The route accepts no caller-supplied zone, hostname, time range or SQL filters. The existing finding acknowledgement remains the only write exposed through the wall.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -715,3 +721,4 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
 | 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
+| 2026-12-14 | 3.33 | Security wall and frozen replay (#1053). Review limited to this change. |

@@ -256,6 +256,12 @@ Deploy the compatible [API read options](api-architecture.md#operations-wall-rea
 
 In an admin session check wide and narrow layouts, open a service and an incident, then exit to Operations. Confirm a hidden or paused wall stops recurring reads. In manual mode check that opening the wall leaves detailed database diagnostics idle until requested. Test unavailable shared history and unconfigured Worker analytics separately. Roll back the console first if necessary. The API continues to serve callers without the new flags. Release verification on real devices and hosted infrastructure is separate from local bundle checks.
 
+## Security NOC release (#1053, in review)
+
+Release the administrator API route before the matching web and native clients. Confirm that a signed-out read of both wall modes returns 401. Check application events with an authorised test administrator and confirm that the optional zone feed remains visibly disconnected when the three sample settings are empty. The sample environment file contains names only. Keep all credentials in the API host's secret store.
+
+Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -288,3 +294,4 @@ In an admin session check wide and narrow layouts, open a service and an inciden
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
