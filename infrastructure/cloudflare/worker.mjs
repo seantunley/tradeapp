@@ -9,8 +9,8 @@ function stripFrontendSessions(headers) {
   }
   const cookies = headers.get("Cookie");
   if (!cookies?.includes("__Host-tradeapp_session")) return;
-  const other = cookies.split(/[;,]/).map(item => item.trim())
-    .filter(item => item && !item.startsWith("__Host-tradeapp_session"));
+  const other = cookies.split(";").map(item => item.trim())
+    .filter(item => item && !/(?:^|,\s*)__Host-tradeapp_session/.test(item));
   if (other.length) headers.set("Cookie", other.join("; "));
   else headers.delete("Cookie");
 }

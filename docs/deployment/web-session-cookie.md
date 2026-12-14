@@ -9,6 +9,9 @@ non-authorizing `session_ref`, `session: cookie` and a null token. The app store
 sends as `X-Session-Reference`. Each selector names one host-only `__Host-tradeapp_session_*` cookie. The cookie contains
 the signed session, uses Secure, HttpOnly, SameSite=Strict and Path=/, and expires with the JWT. A request requires both
 the selector and its matching cookie to authenticate. Native and legacy clients keep the bearer protocol.
+Only the selected name is parsed across all Cookie fields. The server ignores malformed unrelated values and rejects
+duplicate selected names. A malformed successful JSON response on a session route returns a generic 502 so a partial
+token cannot reach the browser. The edge preserves commas in ordinary cookie values when removing credentials.
 
 The [middleware](../../backend/core/session_cookie.py) checks the allowed Origin even for initial sign-in and sign-out.
 The browser preflights the custom headers on cross-origin requests. A mixed transport or a cookie request to a disabled

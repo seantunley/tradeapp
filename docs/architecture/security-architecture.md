@@ -126,6 +126,8 @@ Secure, HttpOnly, host-only cookie per family and rotation. A response includes 
 app commits it only when the generation and prior credential still match. A late response therefore cannot overwrite
 a newer selection. The server requires the matching cookie and both custom headers before granting access. All unsafe
 cookie-mode requests including initial sign-in require an exact allowed Origin. Mixed bearer and cookie mode is refused.
+An unrelated malformed cookie cannot hide a selected credential. The server rejects duplicate selected names, including
+duplicates across Cookie fields, and withholds malformed JSON from a successful authentication response.
 After a successful revocation the API expires the selected cookie and its predecessor. Failed revocations leave proof
 available for retry until cookie expiry. This limits token theft through browser storage. A compromised active page can
 still issue requests, so the script policy and origin allowlist remain important.
@@ -215,3 +217,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
 | 2026-12-14 | 3.5.1 | Updated rotation, origin checks and revocation boundaries (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.5.2 | Clarified exact cookie matching and failure behaviour for incomplete responses in #983. |

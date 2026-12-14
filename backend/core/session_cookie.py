@@ -10,7 +10,6 @@ import json
 import os
 import re
 import time
-from http.cookies import CookieError, SimpleCookie
 
 from core import jwt_keys
 
@@ -45,17 +44,25 @@ def _clear(key: str) -> tuple[bytes, bytes]:
     return b"set-cookie", f"{COOKIE}{key}=; Max-Age=0; {ATTRIBUTES}".encode()
 
 
-def _select(headers: dict, key: str) -> tuple[str, str]:
-    if key:
-        try:
-            jar = SimpleCookie(headers.get(b"cookie", b"").decode("latin-1"))
-            item = jar.get(COOKIE + key)
-            if item:
-                previous, _, token = item.value.partition(":")
-                if re.fullmatch(r"(?:[0-9a-f]{64})?", previous) and re.fullmatch(r"[A-Za-z0-9_.-]+", token):
-                    return previous, token
-        except CookieError:
-            pass  # Malformed cookies confer no authority.
+def _select(headers: list, key: str) -> tuple[str, str]:
+    """Only parse the exact selected credential. Unrelated cookies can contain non-standard values."""
+    if not key:
+        return "", ""
+    name = (COOKIE + key).encode("ascii")
+    found = None
+    for field, raw in headers:  # HTTP/2 permits more than one Cookie field
+        if field != b"cookie":
+            continue
+        for pair in raw.split(b";"):
+            candidate, _, value = pair.strip().partition(b"=")
+            if candidate == name:
+                if found is not None:
+                    return "", ""  # Never guess between two copies of the selected credential.
+                found = value
+    if found is not None:
+        previous, _, token = found.decode("latin-1").partition(":")
+        if re.fullmatch(r"(?:[0-9a-f]{64})?", previous) and re.fullmatch(r"[A-Za-z0-9_.-]+", token):
+            return previous, token
     return "", ""
 
 
@@ -90,7 +97,7 @@ class SessionCookieMiddleware:
         if reference and not selected:
             return await _refuse(send, "Invalid session reference.")
         key = "".join(selected.groups()) if selected else ""
-        previous, token = _select(headers, key)
+        previous, token = _select(scope["headers"], key)
         if token:
             # All normal signature, expiry, family, generation and step-up checks still run in the application.
             scope = {**scope, "headers": [*scope["headers"], (b"authorization", f"Bearer {token}".encode())]}
@@ -129,7 +136,11 @@ def _moving_token(send, key: str, previous: str):
         body, headers = b"".join(chunks), list(start.get("headers", []))
         ctype = dict(headers).get(b"content-type", b"")
         if 200 <= start.get("status", 500) < 300 and ctype.startswith(b"application/json"):
-            data = json.loads(body or b"null")
+            try:
+                data = json.loads(body or b"null")
+            except (ValueError, RecursionError):
+                # A broken successful response could contain part of a credential. Never expose it to JS.
+                return await _refuse(send, "The sign-in response was incomplete. Please try again.", 502)
             if isinstance(data, dict) and isinstance(data.get("token"), str) and data["token"]:
                 reference, cookie = _issue(data["token"], key)
                 headers.append((b"set-cookie", cookie))

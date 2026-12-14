@@ -62,7 +62,7 @@ test('frontend receives neither session cookies nor identity headers, and cache 
   const headers = {
     'Authorization': 'Bearer fixture', 'X-Session-Transport': 'cookie', 'X-Session-Reference': 'selected',
     'X-Session-Family': 'family', 'X-Dealership-Id': 'dealer',
-    'Cookie': 'theme=dark; __Host-tradeapp_session_first=one; lang=en; __Host-tradeapp_session_second=two',
+    'Cookie': 'theme=dark,muted; __Host-tradeapp_session_first=one; lang=en; __Host-tradeapp_session_second=two',
   };
   await request(asset, { headers });
   await request('/', { headers: { Cookie: '__Host-tradeapp_session=legacy' } });
@@ -70,7 +70,7 @@ test('frontend receives neither session cookies nor identity headers, and cache 
   assert.equal(calls.put.length, 0);
   const upstream = calls.fetch[0].headers;
   for (const name of Object.keys(headers).filter(k => k !== 'Cookie')) assert.equal(upstream.has(name), false);
-  assert.equal(upstream.get('Cookie'), 'theme=dark; lang=en');
+  assert.equal(upstream.get('Cookie'), 'theme=dark,muted; lang=en');
   assert.equal(calls.fetch[1].headers.has('Cookie'), false);
 });
 

@@ -101,6 +101,42 @@ def test_rotation_and_logout_cannot_overwrite_a_later_login(monkeypatch):
     assert confirmed.json()["user"]["id"] == "ub"
 
 
+def test_unrelated_cookie_syntax_never_hides_the_selected_session(monkeypatch):
+    async def scenario(api, tokens, db):
+        web = _web(monkeypatch)
+        login = await api.post("/api/auth/login", json=LOGIN, headers=web)
+        selected = _select(web, login)
+        pair = selected["Cookie"]
+        results = []
+        for raw in ('consent={"a":1}; ' + pair, 'theme=two words; ' + pair + '; list=a,b',
+                    pair + '; ' + pair, 'other_' + pair, pair + ' bad'):
+            results.append((await api.get("/api/auth/me", headers={**selected, "Cookie": raw})).status_code)
+        return results
+
+    assert run(monkeypatch, scenario) == [200, 200, 401, 401, 401]
+
+
+def test_split_cookie_fields_and_invalid_json_are_handled_without_exposing_credentials():
+    import asyncio
+    from core.session_cookie import COOKIE, _moving_token, _select
+
+    pair = (COOKIE + "a" * 64 + "=:example.token").encode()
+    assert _select([(b"cookie", pair), (b"cookie", b"analytics=a b")], "a" * 64) == ("", "example.token")
+    assert _select([(b"cookie", pair), (b"cookie", pair)], "a" * 64) == ("", "")
+    messages = []
+
+    async def send(message):
+        messages.append(message)
+
+    async def exercise():
+        wrapped = _moving_token(send, "", "")
+        await wrapped({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+        await wrapped({"type": "http.response.body", "body": b'{"token":"partial-value"'})
+
+    asyncio.run(exercise())
+    assert messages[0]["status"] == 502 and "partial-value" not in str(messages)
+
+
 def test_failed_logout_leaves_the_cookie_available_for_retry(monkeypatch):
     async def scenario(api, tokens, db):
         from core import session_family
