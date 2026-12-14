@@ -319,6 +319,9 @@ describe("Trust Report builder", () => {
     await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));
     expect(screen.queryByTestId("report-path")).toBeNull();
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 244 000")).toBeTruthy();
+    expect(screen.queryByText("Edit offer")).toBeNull();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
     if (offer) await fireEvent.press(screen.getByTestId("trust-report-offer"));
     if (covers) await fireEvent.press(screen.getByTestId("trust-report-covers"));
     expect(screen.queryByTestId("report-path")).toBeNull();
@@ -357,6 +360,23 @@ describe("Trust Report builder", () => {
     expect(patches()).toHaveLength(0);
   });
 
+  it.each([{ layout: "phone", desk: false }, { layout: "desktop", desk: true }])(
+    "removes the $layout add form when another manager records an offer", async ({ desk }) => {
+    mockDesk = desk;
+    const r = await render(<VehicleRedesign view={view()} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(screen.getByTestId("trust-report-offer")).toBeDisabled();
+    await fireEvent.press(screen.getByText("Add offer"));
+    await fireEvent.changeText(screen.getByTestId("trust-report-offer-amount"), "145000");
+    await r.rerender(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 160000 } })} />);
+    expect(screen.queryByTestId("trust-report-save-offer")).toBeNull();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 160 000")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("trust-report-offer"));
+    expect(screen.getByTestId("trust-report-offer")).toBeChecked();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("saves only the purchase offer from the prompt when a buy-in is already recorded", async () => {
     const deal = { done: true, purchase_price_zar: 280000 };
     const v = view({ deal });
@@ -370,11 +390,13 @@ describe("Trust Report builder", () => {
     await fireEvent.changeText(screen.getByTestId("trust-report-offer-amount"), "262 500");
     await fireEvent.press(screen.getByTestId("trust-report-save-offer"));
     const [patch] = patches();
-    expect(JSON.parse(patch.init!.body!)).toEqual({ dealer_offer_zar: 262500 });
+    expect(JSON.parse(patch.init!.body!)).toEqual({ dealer_offer_zar: 262500, offer_if_absent: true });
     expect(screen.queryByTestId("report-path")).toBeNull();
     const saved = { ...deal, dealer_offer_zar: 262500 };
     await act(async () => { patch.resolve({ deal: saved }); });
     await r.rerender(<VehicleRedesign view={view({ deal: saved })} />);
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+    expect(screen.getByTestId("trust-report-offer")).toBeChecked();
     expect(screen.queryByTestId("report-path")).toBeNull();
     await fireEvent.press(screen.getByTestId("trust-report-generate"));
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");

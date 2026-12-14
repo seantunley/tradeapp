@@ -570,6 +570,15 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 `GET /api/cover/submissions/{sub_id}` on the cover POST. A stale page receives HTTP 409.
 [API tests](../../backend/tests_docstore/test_submission_condition.py) cover changed prices, audit rollback and renewal.
 
+## First offer from a Trust Report (#1024)
+
+The builder sends `offer_if_absent: true` with a positive `dealer_offer_zar` to the existing
+[deal PATCH](../../backend/routes/submission_edits.py). Under the deal lock, the server checks the
+saved offer, including the original top-level field for older vehicles. HTTP 409 means another
+offer already exists. That request leaves the price and offer history intact. The vehicle page
+uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
+checks two simultaneous first offers and a later negotiated change.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -595,3 +604,4 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
 | 2026-12-14 | 3.12 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.13 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.14 | Checked the conditional first-offer write (#1024). |

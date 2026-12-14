@@ -93,6 +93,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     },
     save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
+    addOffer: (n: number) => patch({ dealer_offer_zar: n, offer_if_absent: true }),
     saveOffer: (n: number | null) => patch({ dealer_offer_zar: n }),
   };
 }
