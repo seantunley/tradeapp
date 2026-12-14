@@ -108,6 +108,12 @@ This runbook addition was checked against the proposed code on 14 December 2026.
 
 A configuration failure on the mail server or SMS account logs one ERROR (`notifications: <provider> suspended`) and records the audit event `notifications.provider_suspended`. Messages then wait, and are not lost. To recover, correct the settings in the cockpit and run "Check connection". Uncertain deliveries are not an availability signal: an admin settles each one from the provider's own log. A message the outbox gives up on logs `notifications: <id> closed after the outbox gave up`, shows `dead` (`outbox_gave_up`) in the delivery log, and emails support once, like any dead notice (#1038).
 
+## How to interpret Operations alarms (#1043)
+
+The map uses a single process's API minute, latest database probe and measured outbound destinations. Five- and fifteen-minute traffic windows include the running minute. Dealer workflow comparisons end at the last minute boundary. Compare clocks and server identities before attributing a delay to a dependency. A missing or partial interval is insufficient evidence of recovery.
+
+The Worker panel reads a separate account-scoped dataset. Successful script execution does not establish origin success. A storage SDK failure can explain a slow report without changing the existing outbound alert inputs. Neither these new counters nor a slow dashboard query change readiness, uptime targets or paging thresholds. The independent collector continues while an administrator's screen is hidden.
+
 ## Revision history
 
 | Date | Change |
@@ -116,3 +122,4 @@ A configuration failure on the mail server or SMS account logs one ERROR (`notif
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
 | 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |
 | 2026-12-14 | Added the signal for a message the outbox gives up on (#1038). Only this guidance was checked. |
+| 2026-12-14 | Service health and analytics window boundaries (#1043). Only this change was reviewed. |

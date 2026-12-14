@@ -4,6 +4,8 @@ import {
   formatDateTime,
   formatSpan,
   issueTitle,
+  issueCount,
+  fromStored,
   parseTime,
   resolvedIncidents,
   serviceName,
@@ -12,6 +14,8 @@ import {
 import type { OperationsData } from "../useOperationsData";
 import { Button, Card, Empty, Row, Segmented, StatusMark, tint, useOpsStyles } from "../ui";
 import { IssueRow } from "./IssueRow";
+import { useInsight } from "../noc/useInsight";
+import type { StoredIncident } from "../types";
 
 export function IncidentsView({
   ops,
@@ -28,11 +32,12 @@ export function IncidentsView({
   const nowMs = parseTime(data?.observed_at);
   const resolved = resolvedIncidents(data);
   const storeOn = data?.shared_status === "available";
+  const total = issueCount(data, issues);
   const stopped = (data?.shared?.instances ?? []).filter((i) => i.stale).map((i) => i.id);
 
   return (
     <View style={{ gap: 16 }}>
-      {stopped.length > 1 ? <RetireStopped ids={stopped} ops={ops} /> : null}
+      {stopped.length > 1 && data?.controls?.can_acknowledge !== false ? <RetireStopped ids={stopped} ops={ops} /> : null}
       {ops.notice ? (
         <View style={[s.card, { padding: 14 }, ops.notice.tone === "error" && { borderColor: c.danger }]}>
           <Text style={[s.body, ops.notice.tone === "error" && { color: c.danger }]}>{ops.notice.text}</Text>
@@ -62,12 +67,13 @@ export function IncidentsView({
         value={show}
         onChange={setShow}
         options={[
-          { value: "open", label: "Open", badge: issues.length || undefined },
+          { value: "open", label: "Open", badge: total || undefined },
           { value: "resolved", label: "Resolved" },
         ]}
       />
 
-      {show === "open" ? (
+      {storeOn && (show === "resolved" || (data?.shared?.open_total ?? 0) > 100) ?
+        <Pages key={show} state={show} ops={ops} onOpenView={onOpenView} issues={issues} /> : show === "open" ? (
         <Card style={issues.length ? { borderColor: c.danger } : undefined}>
           {issues.length ? (
             <View style={{ marginTop: -11, marginBottom: -11 }}>
@@ -127,6 +133,48 @@ export function IncidentsView({
       )}
     </View>
   );
+}
+
+type Cursor = { last_seen: string; id: string };
+type Page = { incidents: StoredIncident[]; next: Cursor | null };
+
+function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved"; ops: OperationsData; issues: Issue[];
+  onOpenView: (id: string) => void }) {
+  const {s,c} = useOpsStyles();
+  const [stack, setStack] = useState<Cursor[]>([]);
+  const before = stack[stack.length-1];
+  const q = before ? "&before_seen="+encodeURIComponent(before.last_seen)+"&before_id="+encodeURIComponent(before.id) : "";
+  const page = useInsight<Page>("/api/operations/incidents?state="+state+q, 60000);
+  const next = page.data?.next;
+  const now = parseTime(ops.data?.observed_at);
+  const actions = <View style={{flexDirection:"row", gap:10, alignItems:"center", flexWrap:"wrap"}}>
+    <Button label="Previous" disabled={!before} onPress={()=>setStack(a=>a.slice(0,-1))}/>
+    <Text style={s.meta}>Page {stack.length+1}</Text>
+    <Button label="Next" disabled={!next || page.failing} onPress={()=>next && setStack(a=>[...a,next])}/>
+    <Button label="Reload list" onPress={page.reload} />
+  </View>;
+  return <Card title={state === "resolved" ? "Resolved incidents" : "Recorded incidents"} hint="Most recent activity first">
+    {actions}
+    {page.failing && <Text style={[s.hint,{color:c.warning}]}>Could not update this page. Reload to retry.</Text>}
+    {!page.data && !page.failing && <Text style={s.meta}>Loading incidents…</Text>}
+    {page.data?.incidents.length===0 && <Text style={s.meta}>No {state} incidents on this page.</Text>}
+    {page.data?.incidents.map(record=>{
+      const issue = fromStored(record);
+      return state==="open" ? <IssueRow key={record.id} issue={issue} data={ops.data} nowMs={now} busy={ops.busy || page.failing}
+        onAction={async (...args)=>{ const result=await ops.act(...args); page.reload(); return result; }} onOpenView={onOpenView}/> :
+        <Row key={record.id}><StatusMark level="ok"/><View style={{flex:1}}>
+          <Text style={s.bodyStrong}>{issue.title}</Text>
+          <Text style={s.meta}>{serviceName(record.service)} · {record.severity} · {formatDateTime(issue.openedAt)} – {formatDateTime(parseTime(record.resolved_at))}</Text>
+          {record.notified_at && <Text style={s.meta}>Webhook accepted · {formatDateTime(parseTime(record.notified_at))}</Text>}
+          {record.acknowledged_at && <Text style={s.meta}>Acknowledged {record.acknowledged_by ?? ""} · {formatDateTime(parseTime(record.acknowledged_at))} {record.acknowledged_note ?? ""}</Text>}
+        </View></Row>;
+    })}
+    {(page.data?.incidents.length??0)>12 && actions}
+    {state==="open" && issues.filter(i=>!i.incidentId).map(i=><View key={i.key}>
+      <Text style={s.meta}>Live observation · may also appear in recorded incidents</Text>
+      <IssueRow issue={i} data={ops.data} nowMs={now} busy={ops.busy} onAction={ops.act} onOpenView={onOpenView}/>
+    </View>)}
+  </Card>;
 }
 
 /** Several servers have stopped reporting (a release replaced them, or they crashed): retire them all at once. */

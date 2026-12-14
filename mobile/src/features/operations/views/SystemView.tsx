@@ -1,4 +1,5 @@
 import React from "react";
+import { ReadCosts } from "./ReadCosts";
 import { Text, View } from "react-native";
 import { fonts } from "@/src/theme";
 import {
@@ -28,11 +29,28 @@ export function SystemView({ ops }: { ops: OperationsData }) {
   const instances = data.shared?.instances ?? [];
   const { monitored, unmonitored } = serviceGroups(data);
   const version = data.deployment.version;
+  const checks = data.readiness_checks;
+  const checklist = checks ? [
+    ["MFA test exception", checks.mfa_exception ? "Active · remove before production" : "Off", checks.mfa_exception],
+    ["Database economy mode", data.economy?.enabled ? "On · review before production" : "Off", data.economy?.enabled],
+    ["Billing", checks.billing==="configured" ? "Configured" : checks.billing==="disabled" ? "Off by design" : "Setup pending", checks.billing==="incomplete"],
+    ["Backup reporting", checks.backup_reporting ? "Reporting URL set" : "Setup pending", !checks.backup_reporting],
+    ["External monitoring", checks.external_monitor ? "Monitor URL set" : "Setup pending", !checks.external_monitor],
+    ["Alert delivery", data.alerting?.store && data.alerting.webhook ? "Settings present" : "Setup pending", !(data.alerting?.store && data.alerting.webhook)],
+  ] as const : [];
   const column = wide ? { flex: 1, minWidth: 0, gap: 16 } : { alignSelf: "stretch" as const, gap: 16 };
 
   return (
     <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
       <View style={column}>
+        {ops.deploymentsAt && !ops.deploymentsFailed && <Text style={s.meta}>Release inventory received at {formatDateTime(ops.deploymentsAt)} SAST</Text>}
+        {checks && <Card title="Launch checks" hint={checks.stage+" · These are settings. Verify delivery, restores and external coverage separately."}>
+          {checklist.map(([name,value,warn],i)=><Row key={name} first={i===0}>
+            <Text style={[s.body,{flex:1}]}>{name}</Text>
+            <Text style={[s.meta,{flex:1,textAlign:"right"},warn&&{color:c.warning}]}>{value}</Text>
+          </Row>)}
+        </Card>}
+        {ops.meter && <ReadCosts meter={ops.meter}/>}
         <Card title="Servers" hint="Each running copy of the app reports in every few seconds.">
           {instances.length ? (
             <View style={{ marginTop: -6 }}>

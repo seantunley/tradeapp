@@ -262,6 +262,18 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 
 The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is how long a dealer has to submit after adding one. `PHOTO_UPLOAD_SLOTS` limits how many the server processes at once, and each recon photo now takes a turn there when it is added. With `PHOTOS_OFF_RECORD` unset, or before the second cutover stage is recorded, the record keeps the uploaded photo itself on its line. No setting was added.
 
+## Operations Worker analytics (#1043)
+
+The server reads these settings only for the administrator's Worker panel. All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
+
+| Backend name | Accepted value | Handling |
+|---|---|---|
+| `OPS_CF_ACCOUNT_ID` | Account identifier, 32 hexadecimal characters | Fixed server-side scope for the GraphQL query. |
+| `OPS_CF_WORKER` | Exact script name, 1–128 letters, digits, hyphens or underscores | Use the script serving that environment. No request parameter can override it. |
+| `OPS_CF_ANALYTICS_TOKEN` | Dedicated read-only analytics credential scoped to that account | Keep in backend secrets. Never reuse the Worker origin secret, R2 keys or a deployment token. |
+
+Leaving a field blank produces `not_configured` without an outbound request. Invalid scope produces `invalid_configuration`. A timeout, permission failure or malformed response produces `unavailable`. No rows produce `no_data`. Remove the credential and restart to disconnect. The existing zone health probe and the Worker analytics query are independent.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -281,3 +293,4 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 | 2026-12-14 | 2.9 | Checked the Home deal window and existing limits (#1017). |
 | 2026-12-14 | 2.10 | Condition change feed and notification settings (#873). Checked this change only. |
 | 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
+| 2026-12-14 | 2.12 | Optional server-side Worker metrics settings (#1043). Only this change was reviewed. |

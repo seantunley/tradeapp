@@ -7,6 +7,9 @@ import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from ".
 
 const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
 
+const BACKLOG: Record<string, string> = { trash_retention: "Eligible trash", cover_expiry: "Overdue covers",
+  notify_outbox: "Pending notices", audit_event_retry: "Pending audit events", weekly_summary: "Pending summaries" };
+
 function Fact({
   label,
   value,
@@ -63,7 +66,7 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
     <View style={{ gap: 16 }}>
       {data.client_performance ? <Card title="Client responsiveness" hint={data.client_performance.scope}>
         {!data.client_performance.enabled ? <Text style={s.meta}>Collection disabled.</Text> : null}
-        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key}
+        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key.split("/").map(part => part.replace(/_/g, " ")).join(" · ")}
           value={[`${r.requests} samples`, `P50 ${r.p50_ms ?? "—"} ms`, r.requests >= 20 && `P95 ${r.p95_ms ?? "—"} ms`,
             r.requests >= 100 && `P99 ${r.p99_ms ?? "—"} ms`].filter(Boolean).join(" · ")} />) : <Text style={s.meta}>No sampled readings yet.</Text>}
       </Card> : null}
@@ -125,12 +128,12 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
                     <Row key={job.id} first={i === 0}>
                       <View style={{ flex: 1, gap: 4 }}>
                         <Text style={s.body}>{JOB_NAMES[job.id] ?? serviceName(job.id)}</Text>
-                        {job.status === "disabled" ? <Text style={s.meta}>Automatic trash retention is disabled.</Text> : (
+                        {job.status === "disabled" ? <Text style={s.meta}>{JOB_NAMES[job.id] ?? serviceName(job.id)} is disabled.</Text> : (
                           <>
                             <Text style={s.meta}>Last attempt: {job.last_attempt ? formatDateTime(parseTime(job.last_attempt)) : "Not observed"}</Text>
                             <Text style={s.meta}>Last successful check: {job.last_success ? formatDateTime(parseTime(job.last_success)) : "Not observed"}</Text>
                             <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ? formatDateTime(parseTime(job.next_run)) : "Unknown"}</Text>
-                            <Text style={s.meta}>Eligible trash backlog: {job.backlog ?? "Not measured"}</Text>
+                            <Text style={s.meta}>{BACKLOG[job.id] ?? "Pending work"} · {job.backlog ?? "Not measured"}</Text>
                             {job.health_error || job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.health_error || job.last_error}</Text> : null}
                           </>
                         )}

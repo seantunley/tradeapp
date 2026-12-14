@@ -12,16 +12,29 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
             await api.get("/api/auth/me", headers=auth(tokens["a"]))
         await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))  # 403: another dealership's car
         out = {"dealer": [(await api.get(f"/api/operations/{p}", headers=auth(tokens["a"]))).status_code
-                          for p in ("endpoints", "flows", "database", "encryption")]}
+                          for p in ("endpoints", "flows", "database", "encryption", "edge", "snapshot?workflows=true&topology_minutes=5")]}
         out["endpoints"] = (await api.get("/api/operations/endpoints?key=GET%20/api/auth/me", headers=adm)).json()
         out["database"] = (await api.get("/api/operations/database", headers=adm)).json()
         out["encryption"] = (await api.get("/api/operations/encryption", headers=adm)).json()
         out["flows"] = (await api.get("/api/operations/flows", headers=adm)).json()
         out["topology"] = (await api.get("/api/operations/topology", headers=adm)).json()
+        monkeypatch.delenv("OPS_CF_ANALYTICS_TOKEN", raising=False)
+        edge = await api.get("/api/operations/edge", headers=adm)
+        assert edge.json() == {"status": "not_configured"} and "no-store" in edge.headers["cache-control"]
+        path = "/api/operations/snapshot"
+        assert (await api.get(path + "?topology_minutes=16", headers=adm)).status_code == 422
+        out["extra"] = (await api.get(path + "?workflows=true&topology_minutes=5", headers=adm)).json()
+        out["series"] = (await api.get("/api/operations/endpoints?series_only=true&key=GET%20/api/auth/me", headers=adm)).json()
         return out
 
     out = run(monkeypatch, scenario)
-    assert out["dealer"] == [403, 403, 403, 403]
+    assert out["dealer"] == [403] * 6
+    snap = out["extra"]
+    assert snap["topology"]["instance"] == snap["instance"]["id"] == out["series"]["instance"]
+    assert len(snap["topology"]["traffic"]["series"]["api"]) == 5
+    assert not snap["controls"]["can_acknowledge"]
+    assert {r["key"] for r in snap["workflows"]["rows"]} == {"sign_in", "photos", "get_cover", "give_cover", "trust_report"}
+    assert out["series"]["rows"] == [] and sum(p["requests"] or 0 for p in out["series"]["series"]) == 3
     rows = {r["key"]: r for r in out["endpoints"]["rows"]}
     me = rows["GET /api/auth/me"]
     assert me["requests"] == 3 and me["server_errors"] == 0 and me["p95_ms"] is not None

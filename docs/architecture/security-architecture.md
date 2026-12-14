@@ -293,6 +293,12 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
 
+## Operations controls and external reads (#1043)
+
+The aggregate Worker read is admin-only. The backend chooses the account, script, query and HTTPS address. It disallows redirects and environment proxies, imposes a deadline, returns only validated numeric aggregates and suppresses upstream error text. Missing credentials disable that read. The client never handles credentials. The account-wide view is independent of dealer permissions and cannot be filtered by dealer, VIN or IP.
+
+Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -323,3 +329,4 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
+| 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |

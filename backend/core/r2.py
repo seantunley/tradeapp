@@ -32,11 +32,12 @@ import hashlib
 import logging
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from urllib.parse import urlsplit
 
-from core import field_crypto
+from core import field_crypto, ops_telemetry
 
 logger = logging.getLogger(__name__)
 logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prints signed requests: never shown
@@ -129,6 +130,25 @@ class R2Blobs:
         return f"{self.namespace}/{key}"
 
     async def _run(self, fn, *args):
+        # Botocore does not go through the HTTP client meter. Count each logical
+        # operation once on the event loop, including queue time, retries and reads.
+        start = time.monotonic()
+        status = 599
+        try:
+            result = await self._dispatch(fn, *args)
+            status = 200
+            return result
+        except asyncio.CancelledError:
+            status = None  # A cancelled wait gives no reliable provider outcome.
+            raise
+        finally:
+            if status is not None:
+                try:
+                    ops_telemetry.storage.add(ops_telemetry.STORAGE_KEY, status, (time.monotonic() - start) * 1000)
+                except Exception:  # silent-ok: telemetry must never affect a read, write or original exception
+                    pass
+
+    async def _dispatch(self, fn, *args):
         """`fn` on one of this store's threads (botocore is synchronous; its client is thread-safe). A caller cancelled
         while its call runs waits for the call to end (botocore's timeouts bound that) before the cancellation goes
         on, so nothing it holds (a lock, a transaction) is let go while the call can still change the bucket. A call

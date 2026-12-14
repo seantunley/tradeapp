@@ -23,6 +23,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 | Object | Purpose |
 | --- | --- |
+| `ops.ops_actions_ack` (#1043) | Partial index on `ops.actions (incident_id, id DESC)` for `action = 'acknowledge'` in the independent Operations database. The [schema script](../../backend/operations_schema.sql) creates it explicitly. Application startup and collection retention are unchanged. |
 | Schema `docstore_internal` | Holds functions shared by every collection table, outside the application schema, so dropping or moving that schema never removes them |
 | Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
@@ -123,3 +124,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.15 | Dealer management centre (#745). |
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
+| 2026-12-14 | 3.18 | Registered the Operations acknowledgement index outside the collection store (#1043). |
