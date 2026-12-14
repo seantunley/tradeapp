@@ -250,6 +250,10 @@ Deploy the API before the UI. Check that an administrator can request a five-min
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
+## Regional managers open cars, view only (#1054)
+
+[server.py](../../backend/server.py) loads one more router, [regional_cars.py](../../backend/routes/regional_cars.py). There is no migration, setting, secret or new package. Deploy the API before the web app: the web app's **View the cars** button needs the two new reads. Going back to the previous release removes the button and the reads; nothing is stored apart from audit entries.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -281,3 +285,4 @@ If analytics are enabled later, compare one completed 15-minute UTC window for t
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.23 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |

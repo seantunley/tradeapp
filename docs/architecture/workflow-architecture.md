@@ -459,6 +459,10 @@ A message has one attempt count, the outbox's, which its delivery copies (#1038)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
 
+## Regional managers open cars, view only (#1054)
+
+Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -493,3 +497,4 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
+| 2026-12-14 | 3.25 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |

@@ -299,6 +299,19 @@ The aggregate Worker read is admin-only. The backend chooses the account, script
 
 Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
 
+## Regional managers open cars, view only (#1054)
+
+A regional manager gained two reads and one kind of photo link. The boundary stays an allowlist: [`check_regional_request`](../../backend/core/tenancy.py) refuses any method and address that is not listed, before the route runs.
+
+| Risk | Control | Test |
+| --- | --- | --- |
+| A car of another dealership | The car's dealership must be in the live assignment. Otherwise the answer is the same 404 as for a car that does not exist. | `test_regional_cars.py` |
+| Personal or supplier data | The covering agent's allowlist, then a second allowlist in [the route](../../backend/routes/regional_cars.py). The test looks for an ID number, phone, email, plate, note, offer, supplier name and the covering agent's name. | `test_regional_cars.py` |
+| A leaked photo link | It opens one address for a limited time, ends with the session, and the assignment is checked again on every view. | `test_regional_cars.py` |
+| Another document through a photo link | [`_user_for_claims`](../../backend/core/auth.py) accepts a regional manager's link for a car photo address only. The photo route never returns the licence disc or an inspection photo to them. | `test_regional_cars.py` |
+| A change to a car | Every car, cover, report and outcome address is called as a regional manager and must be refused; the car is compared before and after. | `test_regional_cars.py` |
+| Nobody knows who looked | Each opened car is written to the audit trail with the person, the car and the dealership. | `test_regional_cars.py` |
+
 ## Revision history
 
 | Date | Version | Change |
@@ -330,3 +343,4 @@ Only a security operator receives readiness settings and optional client measure
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
 | 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.20 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
