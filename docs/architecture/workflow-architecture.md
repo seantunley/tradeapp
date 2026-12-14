@@ -348,4 +348,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
-| 2026-12-14 | #990 | Dealer worklist and access decisions. Reviewed the changed contract only. |
+| 2026-12-14 | 3.8 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |

@@ -93,4 +93,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |
-| 2026-12-14 | #990 | Overlapping Home work. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | Overlapping Home work (#990). Reviewed the changed contract only. |

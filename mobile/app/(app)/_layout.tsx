@@ -5,6 +5,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
@@ -22,6 +23,7 @@ export default function AppLayout() {
   const colors = useThemeColors();
   const { user, loading } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
+  const choose = useChooseDealership();
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
   const isAdmin = user?.role === "admin";
@@ -58,7 +60,7 @@ export default function AppLayout() {
     <DealerDialogs enabled={isWebDealerWide}>
     {redesign && Platform.OS === "web" ? <DealerContextMenu /> : null}
     <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
-      {isWebDealerWide ? null : <DealershipSwitcher />}
+      {isWebDealerWide ? null : <DealershipSwitcher onChoose={choose} />}
       {redesign ? <SkipLink /> : null}
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       {redesign && isWebDealerWide ? <DealerSidebar /> : null}
