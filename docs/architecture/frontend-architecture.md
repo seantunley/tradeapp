@@ -314,6 +314,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## TransUnion logo (#1025)
+
+[TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
+
 ## Vehicle condition editor (#965)
 
 The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
@@ -390,3 +394,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.31 | Deferred administration modules (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.32 | Recon photos in vehicle details in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.33 | Added “TransUnion logo” (#1025). Only that section was checked. |
