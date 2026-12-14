@@ -462,15 +462,81 @@ def test_out_of_attempts_is_dead_in_the_log(monkeypatch):
         await _install(api)
         mail.result = NotSubmitted("server_unreachable")
         delivery_id = await _test_send(api)
-        await db.notification_deliveries.update_one({"id": delivery_id},
-                                                    {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1}})
+        await db.notify_outbox.update_one({"id": delivery_id}, {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1}})
         await _drain()
         return (await db.notification_deliveries.find_one({"id": delivery_id}, {"_id": 0}),
                 await db.notify_outbox.find_one({"id": delivery_id}, {"_id": 0}))
 
     row, box = with_governance(monkeypatch, scenario)
     assert row["status"] == "dead" and row["reason"] == "server_unreachable"
+    assert row["attempts"] == box["attempts"] == notify_outbox.MAX_ATTEMPTS  # the outbox's count decides (#1038)
     assert box["status"] == "failed" and box["last_error"].startswith("dead")
+
+
+def _fail_settings_once(monkeypatch):
+    """The next read of the settings fails (a database error before the message reaches `sending`)."""
+    from notifications import dispatch
+    real, calls = dispatch.settings.load, []
+
+    async def load(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("database unavailable")
+        return await real(*a, **kw)
+    monkeypatch.setattr(dispatch.settings, "load", load)
+
+
+async def _due_now(db, delivery_id):
+    from datetime import datetime, timezone
+    await db.notify_outbox.update_one({"id": delivery_id}, {"$set": {"next_at": datetime.now(timezone.utc).isoformat()}})
+
+
+@db_only
+def test_a_try_that_stops_before_sending_is_counted_once_in_both(monkeypatch):
+    """#1038: the delivery records the outbox's attempt number, so a try that never reached `sending` can't leave the
+    two counts apart."""
+    mail = _mail(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        delivery_id = await _test_send(api)
+        _fail_settings_once(monkeypatch)
+        await _drain()  # try 1 stops before sending
+        await _due_now(db, delivery_id)
+        mail.result = NotSubmitted("server_unreachable")
+        await _drain()  # try 2 reaches the server and is not submitted
+        return (await db.notification_deliveries.find_one({"id": delivery_id}, {"_id": 0}),
+                await db.notify_outbox.find_one({"id": delivery_id}, {"_id": 0}))
+
+    row, box = with_governance(monkeypatch, scenario)
+    assert box["status"] == "pending" and box["attempts"] == 2
+    assert row["status"] == "queued" and row["attempts"] == 2
+
+
+@db_only
+def test_the_outbox_giving_up_closes_a_waiting_delivery(monkeypatch):
+    """#1038: the outbox's last try fails before `sending`; the delivery is closed as dead, not left queued."""
+    _mail(monkeypatch)
+    from core import notify_outbox
+    told = []
+
+    async def tell(key, error):
+        told.append(key)
+    monkeypatch.setattr(notify_outbox, "_tell_support", tell)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        delivery_id = await _test_send(api)
+        await db.notify_outbox.update_one({"id": delivery_id}, {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1}})
+        _fail_settings_once(monkeypatch)
+        await _drain()
+        return (delivery_id, await db.notification_deliveries.find_one({"id": delivery_id}, {"_id": 0}),
+                await db.notify_outbox.find_one({"id": delivery_id}, {"_id": 0}))
+
+    delivery_id, row, box = with_governance(monkeypatch, scenario)
+    assert box["status"] == "dead" and told == [delivery_id]
+    assert row["status"] == "dead" and row["reason"] == "outbox_gave_up"
+    assert row["attempts"] == box["attempts"] == notify_outbox.MAX_ATTEMPTS  # both end on the same count
 
 
 @db_only
