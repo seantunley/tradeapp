@@ -105,6 +105,98 @@ tr.sel td{background:var(--elev)}
   .dialog{width:100%}
   .hide-m{display:none}
 }
+[hidden]{display:none!important}
+:root{--dim:#abaeb2}
+.shell{grid-template-columns:232px minmax(0,1fr)}
+h3,.btn,.note,.empty,.prov .top .end,.sheet-actions{flex-wrap:wrap}
+.btn{text-decoration:none;justify-content:center}
+a[href],button[data-detail]{cursor:pointer}
+a[href]:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.btn:disabled{opacity:.65}
+.tabs{overflow-x:auto;scrollbar-width:thin}
+.main,.card,.grid>*,.field,.kv>div,.prov,.dialog,.head>*,.note>span{min-width:0;overflow-wrap:anywhere}
+.sw,.rank{flex-shrink:0}
+.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kv div .badge{display:inline-flex;margin-top:3px;white-space:normal;color:var(--green)}
+.kv div .badge.b-info{color:var(--blue)}
+.kv div>span:first-child{margin-bottom:3px}
+.total{font-variant-numeric:tabular-nums}
+.inline-link{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.sheet-actions{display:flex;gap:8px;align-items:center}
+.dialog{max-width:100%;overscroll-behavior:contain}
+body:has(.backdrop.on){overflow:hidden}
+.log-grid{grid-template-columns:minmax(0,2.4fr) minmax(290px,1fr);align-items:start}
+.log-card{padding:0;overflow:auto}
+.log-grid .mono{overflow-wrap:anywhere}
+.log-grid table{font-variant-numeric:tabular-nums}
+.log-grid .detail-link{font:inherit;color:var(--text);background:none;border:0;text-decoration:underline;text-underline-offset:3px;text-align:left}
+.timeline li.pending::before{background:var(--amber)}
+.note>span:last-child{flex:1}
+.callout{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 16px;background:#2a261b;border:1px solid #68512b;border-radius:10px;margin-bottom:16px;color:var(--text2)}
+.callout strong{color:var(--amber)}
+.callout .btn{margin-left:auto}
+@media (max-width:1280px){
+  .log-grid,.g3{grid-template-columns:minmax(0,1fr)}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .prov .top .end{margin-left:0}
+  .log-grid .detail{grid-row:1}
+}
+@media (max-width:1110px){
+  .side{display:none}
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .main{padding:20px}
+}
+@media (max-width:890px){
+  .g2{grid-template-columns:minmax(0,1fr)}
+  .tabs{flex-wrap:wrap}
+  .tabs a{padding:10px 8px;min-height:44px;display:flex;align-items:center}
+}
+@media (max-width:700px){
+  .main{padding:15px}
+  .card{padding:14px}
+  .log-card{padding:0;overflow:visible;background:transparent;border:0}
+  .log-card table,.log-card tbody{display:block}
+  .log-card thead{display:none}
+  .log-card tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;padding:12px;border:1px solid var(--border);background:var(--card);border-radius:10px;margin-bottom:10px}
+  .log-card tr.sel{border-color:#938269;background:var(--elev)}
+  .log-card td{padding:0;border:0;min-width:0;overflow-wrap:anywhere}
+  .log-card td:nth-child(2){grid-area:1/1;font-weight:650}
+  .log-card td:nth-child(1){grid-area:1/2;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(3){grid-area:2/1;color:var(--text2)}
+  .log-card td:nth-child(4){grid-area:3/1}
+  .log-card td:nth-child(6){grid-area:3/2;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(7){grid-area:2/2;text-align:right}
+  .log-card td:nth-child(5){grid-area:4/1;display:block;color:var(--text2)}
+  .log-card td:nth-child(8){grid-area:4/2;display:block;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(8)::before{content:"Attempts · "}
+  .btn,.btn.sm{min-height:44px}
+  .empty .btn{margin-left:0}
+  .dialog{padding:18px}
+  .card .sub{line-height:1.5}
+  .filters .input{min-width:0!important;width:100%}
+  .callout .btn{width:100%;margin:0}
+  .list a{flex-wrap:wrap}
+  .note{gap:6px}
+}
+@media (max-width:440px){
+  .tabs{display:grid;grid-template-columns:1fr 1fr}
+  .tabs a{white-space:normal;padding:8px 2px;font-size:13px}
+  .kv{grid-template-columns:minmax(0,1fr)}
+  .head .act,.sheet-actions{flex-wrap:wrap}
+  .g4{gap:10px}
+  .stat .v{font-size:24px}
+  .prov{padding:12px}
+  .stat{padding:10px}
+  .badge{font-size:11px}
+  .sheet-actions .btn{flex:1}
+  .sheet-actions .btn.danger{flex:1 0 100%}
+}
+@media (max-width:370px){
+  .log-card tr{grid-template-columns:minmax(0,1fr) 105px}
+  .log-card .badge{white-space:normal}
+  .g4{grid-template-columns:minmax(0,1fr)}
+  .tabs .n{display:none}
+}
 </style>
 </head>
 <body>
@@ -119,31 +211,32 @@ tr.sel td{background:var(--elev)}
 
   <div class="main">
     <div class="head">
-      <div><h1>Notifications</h1><p>Every email and SMS TradeAPP sends: which provider sends it, the wording, and what happened to each message.</p></div>
-      <div class="act"><button class="btn">Send test</button><button class="btn pri">Add provider</button></div>
+      <div><h1>Notifications</h1><p>Track email and SMS delivery, manage providers and review messages that need attention.</p></div>
+      <div class="act"><a class="btn" href="#channels">Manage providers</a><a class="btn pri" href="#log">Review messages</a></div>
     </div>
     <nav class="tabs">
       <a href="#overview" data-v="overview">Overview</a>
       <a href="#channels" data-v="channels">Channels and providers</a>
       <a href="#templates" data-v="templates">Templates<span class="n">14</span></a>
-      <a href="#log" data-v="log">Delivery log<span class="n">3 dead</span></a>
+      <a href="#log" data-v="log">Delivery log<span class="n">1 uncertain</span></a>
     </nav>
 
     <!-- OVERVIEW -->
     <section class="view" id="overview">
+      <div class="callout"><strong>1 SMS needs review</strong><span>We paused retries while the provider confirms whether it accepted the message.</span><a class="btn sm" href="#log">View record</a></div>
       <div class="grid g4">
-        <div class="card stat"><div class="k">Sent, last 24 h</div><div class="v">1 284</div><div class="s">Email 1 141 · SMS 143</div></div>
-        <div class="card stat"><div class="k">Delivered</div><div class="v">98.6%</div><div class="s">From provider reports</div></div>
-        <div class="card stat"><div class="k">Waiting or retrying</div><div class="v">7</div><div class="s">Oldest 2 min · 4 in SMS quiet hours</div></div>
-        <div class="card stat"><div class="k">SMS cost today</div><div class="v">R 61.20</div><div class="s">153 segments × R 0.40 · cap 200/h</div></div>
+        <div class="card stat"><div class="k">Accepted, last 24 h</div><div class="v">1 284</div><div class="s">Email 1 141 · SMS 143</div></div>
+        <div class="card stat"><div class="k">Delivered</div><div class="v">98.6%</div><div class="s">1 266 of 1 284 accepted · 24 h</div></div>
+        <div class="card stat"><div class="k">Waiting or retrying</div><div class="v">7</div><div class="s">3 due · 4 scheduled for later</div></div>
+        <div class="card stat"><div class="k">Estimated SMS cost today</div><div class="v">R 61.20</div><div class="s">153 segments × R 0.40 · SAST</div></div>
       </div>
       <div class="grid g2" style="margin-top:16px">
         <div class="card"><h3>Email <span class="badge b-ok">Healthy</span></h3><div class="sub">Resend, primary. No second provider yet.</div>
           <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
-            <tr><td>Delivered</td><td>1 128</td><td>7 902</td></tr><tr><td>Bounced</td><td>9</td><td>41</td></tr><tr><td>Marked as spam</td><td>0</td><td>1</td></tr><tr><td>Dead after 10 attempts</td><td>1</td><td>2</td></tr></table></div>
-        <div class="card"><h3>SMS <span class="badge b-warn">Slow</span></h3><div class="sub">BulkSMS, primary. 3 timeouts in the last 10 minutes; circuit still closed.</div>
+            <tr><td>Delivered</td><td>1 128</td><td>7 902</td></tr><tr><td>Awaiting receipt</td><td>4</td><td>7</td></tr><tr><td>Bounced</td><td>9</td><td>41</td></tr><tr><td>Marked as spam</td><td>0</td><td>1</td></tr><tr><td>Dead after 10 attempts</td><td>1</td><td>2</td></tr></table></div>
+        <div class="card"><h3>SMS <span class="badge b-warn">Slow</span></h3><div class="sub">BulkSMS, primary. One submission awaits confirmation.</div>
           <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
-            <tr><td>Delivered</td><td>138</td><td>911</td></tr><tr><td>Failed (bad number)</td><td>3</td><td>14</td></tr><tr><td>Opted out (STOP)</td><td>1</td><td>4</td></tr><tr><td>Dead after 10 attempts</td><td>2</td><td>2</td></tr></table></div>
+            <tr><td>Delivered</td><td>138</td><td>911</td></tr><tr><td>Awaiting receipt</td><td>2</td><td>5</td></tr><tr><td>Failed after acceptance</td><td>3</td><td>14</td></tr><tr><td>Opted out (STOP)</td><td>1</td><td>4</td></tr><tr><td>Dead after 10 attempts</td><td>2</td><td>2</td></tr></table></div>
       </div>
     </section>
 
@@ -152,27 +245,27 @@ tr.sel td{background:var(--elev)}
       <div class="grid g2">
         <div class="card">
           <h3>Email <span class="sw on"></span><span class="badge b-ok">On</span></h3>
-          <div class="sub">Messages go to the first healthy provider in this order. A provider is skipped for 5 minutes after 5 timeouts or server errors in 2 minutes.</div>
+          <div class="sub">New messages go to the first healthy provider. If acceptance is uncertain, the same message stays with its original account.</div>
           <div class="prov">
-            <div class="top"><span class="rank">1</span><b>Resend</b><span class="badge b-ok">Healthy</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
+            <div class="top"><span class="rank">1</span><b>Resend</b><span class="badge b-ok">Healthy</span><div class="end"><span class="sw on"></span><button class="btn sm" disabled>Test</button><a class="btn sm" href="#install">Replace key</a></div></div>
             <div class="kv">
-              <div><span>From</span>TradeAPP &lt;noreply@tradeapp.co.za&gt;</div>
-              <div><span>API key</span><span class="mono" style="color:var(--text)">re_••••••••Q7fA</span></div>
-              <div><span>Installed</span>14 Dec 2026, 07:12 by sean@…</div>
+              <div><span>From</span>TradeAPP &lt;mail@tradeapp.example&gt;</div>
+              <div><span>API key</span><span class="mono" style="color:var(--text)">•••• Q7fA</span></div>
+              <div><span>Installed</span>Cockpit · 14 Dec 2026, 07:12 SAST</div>
               <div><span>Delivery reports</span><span class="badge b-ok">Signed, receiving</span></div>
             </div>
           </div>
-          <div class="empty"><span class="rank">2</span>No second email provider. Add one to keep email going if Resend is down.<button class="btn sm">Add provider</button></div>
+          <div class="empty"><span class="rank">2</span>No backup email provider.<button class="btn sm">Add provider</button></div>
         </div>
 
         <div class="card">
           <h3>SMS <span class="sw on"></span><span class="badge b-ok">On</span></h3>
-          <div class="sub">Only for people who verified their number and said yes. Quiet hours 20:00 to 07:00 SAST (sign-in codes ignore them).</div>
+          <div class="sub">Requires a verified number and consent. Optional messages wait from 20:00 to 07:00 SAST. STOP replies are active.</div>
           <div class="prov">
             <div class="top"><span class="rank">1</span><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
             <div class="kv">
-              <div><span>Sender</span>TradeAPP</div>
-              <div><span>Token</span><span class="mono" style="color:var(--text)">••••••••3B1C</span></div>
+              <div><span>Sender</span>Reply number · ••• 0163</div>
+              <div><span>Token</span><span class="mono" style="color:var(--text)">•••• 3B1C</span></div>
               <div><span>Source</span><span class="badge b-info">From server settings</span></div>
               <div><span>Delivery reports</span><span class="badge b-ok">Receiving</span></div>
             </div>
@@ -181,16 +274,16 @@ tr.sel td{background:var(--elev)}
         </div>
 
         <div class="card">
-          <h3>Limits</h3><div class="sub">Over a limit, messages wait; they are not dropped.</div>
+          <h3>Limits</h3><div class="sub">Messages over budget wait only until their expiry.</div>
           <table style="margin-top:8px">
-            <tr><td>SMS per person per day</td><td class="mono">10</td></tr>
-            <tr><td>SMS for everyone per hour</td><td class="mono">200</td></tr>
+            <tr><td>SMS segments per person or number per day</td><td class="mono">10</td></tr>
+            <tr><td>SMS segments across all dealers per rolling hour</td><td class="mono">200</td></tr>
             <tr><td>Email per person per hour</td><td class="mono">30</td></tr>
             <tr><td>SMS unit cost (for the cost summary)</td><td class="mono">R 0.40 per segment</td></tr>
           </table>
         </div>
         <div class="card">
-          <h3>Later channels</h3><div class="sub">Built on the same queue; switched on when they move over.</div>
+          <h3>Later channels</h3><div class="sub">Each channel moves to the shared service after testing.</div>
           <table style="margin-top:8px">
             <tr><td>Push (phones and browsers)</td><td><span class="badge b-off">Not moved yet</span></td></tr>
             <tr><td>WhatsApp</td><td><span class="badge b-off">Not moved yet</span></td></tr>
@@ -207,17 +300,17 @@ tr.sel td{background:var(--elev)}
           <div class="filters"><span class="chip on">All</span><span class="chip">Email</span><span class="chip">SMS</span><span class="chip">Drafts 1</span></div>
           <a class="on"><span>New cover on my vehicle</span><span class="badge b-ok">Live v3</span></a>
           <a><span>Cover accepted</span><span class="badge b-warn">Draft v2</span></a>
-          <a><span>Valuation ready</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Vehicle checks complete</span><span class="badge b-ok">Live v1</span></a>
           <a><span>Scan link (SMS)</span><span class="badge b-ok">Live v2</span></a>
           <a><span>Weekly trading summary</span><span class="badge b-ok">Live v4</span></a>
           <a><span>Tax invoice issued</span><span class="badge b-ok">Live v1</span></a>
           <a><span>Payment reminder</span><span class="badge b-ok">Live v1</span></a>
           <a><span>Account on hold</span><span class="badge b-ok">Live v1</span></a>
-          <a><span>Sign-in code</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Number verification</span><span class="badge b-ok">Live v1</span></a>
           <a><span>Access request (to support)</span><span class="badge b-ok">Live v1</span></a>
         </div>
         <div class="card">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3>New cover on my vehicle</h3><span class="badge b-ok">Live v3</span><span class="chip on">Email</span><span class="chip">SMS</span><span class="chip">Push</span><div style="margin-left:auto;display:flex;gap:8px"><button class="btn sm">History</button><button class="btn sm">Save draft</button><button class="btn sm pri">Publish v4</button></div></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3>New cover on my vehicle</h3><span class="badge b-ok">Live v3</span><span class="chip on">Email</span><span class="chip">SMS</span><span class="chip">Push</span><div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">History</button><button class="btn sm">Save draft</button><button class="btn sm pri">Publish v4</button></div></div>
           <div class="grid g2" style="margin-top:14px">
             <div>
               <div class="field"><label>Subject</label><div class="input">New cover on your <span class="var">{{car}}</span></div></div>
@@ -227,14 +320,14 @@ tr.sel td{background:var(--elev)}
 
 You can sell to any covering dealer from the vehicle page.</div></div>
               <div class="field"><label>Variables</label><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">first_name</span><span class="chip">car</span><span class="chip">covering_dealership</span><span class="chip">amount</span><span class="chip">time_sast</span><span class="chip">vehicle_link</span></div></div>
-              <div class="note"><span>✓</span><span>Wording check passed: no restricted words, every variable is known, times in SAST.</span></div>
+              <div class="note"><span>✓</span><span>Wording and variables checked. Times use SAST.</span></div>
             </div>
             <div>
               <div class="field"><label>Preview with sample data</label></div>
-              <div class="preview"><h4>New cover on your 2021 Toyota Hilux 2.8 GD-6</h4><p>Hi Dave,</p><p style="margin-top:8px">Sandton Auto placed a cover of R 412 000 on your 2021 Toyota Hilux 2.8 GD-6 at 09:41, 14 Dec 2026.</p><p style="margin-top:8px">You can sell to any covering dealer from the vehicle page.</p><p style="margin-top:14px;color:#555;font-size:12px">Change what TradeAPP sends you in Profile, Notifications.</p></div>
+              <div class="preview"><h4>New cover on your 2021 Toyota Hilux 2.8 GD-6</h4><p>Hi Dave,</p><p style="margin-top:8px">Sandton Auto placed a cover of R 412 000 on your 2021 Toyota Hilux 2.8 GD-6 at 09:41 SAST on 14 Dec 2026.</p><p style="margin-top:8px">You can sell to any covering dealer from the vehicle page.</p><p style="margin-top:14px;color:#555;font-size:12px">Manage your alerts under Notifications in your profile.</p></div>
               <div class="field" style="margin-top:14px"><label>SMS version</label></div>
-              <div class="sms">TradeAPP: Sandton Auto placed a R 412 000 cover on your 2021 Hilux. Open the app to see it. Reply STOP to opt out.</div>
-              <div class="sub" style="margin-top:6px">118 of 160 characters · 1 segment</div><div class="meter"><i style="width:74%"></i></div>
+              <div class="sms">You have new cover on your car. Sign in to TradeAPP to view it. Reply STOP to opt out.</div>
+              <div class="sub" style="margin-top:6px">86 of 160 GSM units · 1 segment</div><div class="meter"><i style="width:54%"></i></div>
             </div>
           </div>
         </div>
@@ -243,33 +336,46 @@ You can sell to any covering dealer from the vehicle page.</div></div>
 
     <!-- DELIVERY LOG -->
     <section class="view" id="log">
-      <div class="filters"><span class="chip on">All channels</span><span class="chip">Email</span><span class="chip">SMS</span><span class="chip">Status: any</span><span class="chip on">Dead 3</span><span class="chip">Failed 12</span><span class="chip">Dealership: any</span><span class="chip">Last 7 days</span><input class="input" style="min-width:220px" placeholder="Search masked recipient or event"></div>
-      <div class="grid g3" style="grid-template-columns:minmax(0,2.4fr) minmax(300px,1fr)">
-        <div class="card" style="padding:0;overflow:auto">
-          <table>
-            <thead><tr><th>Time (SAST)</th><th>Event</th><th>Channel</th><th>To</th><th class="hide-m">Dealership</th><th>Provider</th><th>Status</th><th class="hide-m">Tries</th></tr></thead>
+      <div class="filters"><span class="chip on">All channels</span><span class="chip">Email</span><span class="chip">SMS</span><span class="chip on">All statuses</span><span class="chip">Needs review</span><span class="chip">Dead</span><span class="chip">All dealerships</span><span class="chip">Today · SAST</span></div>
+      <div class="grid log-grid">
+        <div class="card log-card">
+          <table aria-label="Delivery log for today in SAST">
+            <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>To</th><th>Dealership</th><th>Provider</th><th>Status</th><th>Tries</th></tr></thead>
             <tbody>
-              <tr class="sel"><td>09:41:07</td><td>Payment reminder</td><td>SMS</td><td class="mono">082 ••• 4471</td><td class="hide-m">Northcliff Motors</td><td>BulkSMS</td><td><span class="badge b-bad">Dead</span></td><td class="hide-m">10</td></tr>
-              <tr><td>09:41:02</td><td>New cover</td><td>Email</td><td class="mono">d•••@northcliff…</td><td class="hide-m">Northcliff Motors</td><td>Resend</td><td><span class="badge b-ok">Delivered</span></td><td class="hide-m">1</td></tr>
-              <tr><td>09:40:55</td><td>New cover</td><td>SMS</td><td class="mono">082 ••• 0142</td><td class="hide-m">Northcliff Motors</td><td>BulkSMS</td><td><span class="badge b-info">Waiting · quiet hours</span></td><td class="hide-m">0</td></tr>
-              <tr><td>09:38:12</td><td>Tax invoice issued</td><td>Email</td><td class="mono">a•••@sandtonauto…</td><td class="hide-m">Sandton Auto</td><td>Resend</td><td><span class="badge b-warn">Bounced</span></td><td class="hide-m">1</td></tr>
-              <tr><td>09:36:40</td><td>Scan link</td><td>SMS</td><td class="mono">071 ••• 9035</td><td class="hide-m">Sandton Auto</td><td>BulkSMS</td><td><span class="badge b-ok">Delivered</span></td><td class="hide-m">2</td></tr>
-              <tr><td>09:31:19</td><td>Weekly summary</td><td>Email</td><td class="mono">m•••@menlynmotors…</td><td class="hide-m">Menlyn Motors</td><td>Resend</td><td><span class="badge b-ok">Sent</span></td><td class="hide-m">1</td></tr>
-              <tr><td>09:30:02</td><td>Sign-in code</td><td>SMS</td><td class="mono">083 ••• 2210</td><td class="hide-m">Menlyn Motors</td><td>BulkSMS</td><td><span class="badge b-bad">Failed · bad number</span></td><td class="hide-m">1</td></tr>
+              <tr class="sel"><td>09:41:07</td><td><button class="detail-link" data-detail="uncertain">New cover</button></td><td>SMS</td><td class="mono">082 ••• 4471</td><td>Northcliff Motors</td><td>BulkSMS</td><td><span class="badge b-warn">Uncertain</span></td><td>1</td></tr>
+              <tr><td>09:41:02</td><td>New cover</td><td>Email</td><td class="mono">d•••@north…</td><td>Northcliff Motors</td><td>Resend</td><td><span class="badge b-ok">Delivered</span></td><td>1</td></tr>
+              <tr><td>09:40:55</td><td>New cover</td><td>SMS</td><td class="mono">082 ••• 0142</td><td>Northcliff Motors</td><td>—</td><td><span class="badge b-info">Queued</span></td><td>0</td></tr>
+              <tr><td>09:38:12</td><td>Tax invoice</td><td>Email</td><td class="mono">a•••@sand…</td><td>Sandton Auto</td><td>Resend</td><td><span class="badge b-warn">Bounced</span></td><td>1</td></tr>
+              <tr><td>09:36:40</td><td>Scan link</td><td>SMS</td><td class="mono">071 ••• 9035</td><td>Sandton Auto</td><td>—</td><td><span class="badge b-off">Expired</span></td><td>0</td></tr>
+              <tr><td>09:31:19</td><td>Cover accepted</td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-info">Accepted</span></td><td>1</td></tr>
+              <tr><td>09:30:02</td><td><button class="detail-link" data-detail="dead">Weekly summary</button></td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-bad">Dead</span></td><td>10</td></tr>
             </tbody>
           </table>
         </div>
-        <div class="card">
-          <h3>Payment reminder · SMS <span class="badge b-bad">Dead</span></h3>
-          <div class="sub mono">billing:reminder:INV-2026-0112:u_7f2…:sms</div>
-          <ul class="timeline" style="margin-top:12px">
-            <li>Queued with the invoice reminder<span>09:01:00</span></li>
-            <li class="bad">BulkSMS timed out after 30 s (attempts 1 to 9)<span>09:01:30 to 09:40:30, waits growing to 1 h</span></li>
-            <li class="bad">Given up after 10 attempts; support emailed<span>09:41:07</span></li>
-          </ul>
-          <div class="note warn"><span>!</span><span>A retry may send a duplicate if BulkSMS accepted an earlier try without answering. The recipient sees at most one extra SMS.</span></div>
-          <div style="display:flex;gap:8px"><button class="btn pri">Retry now</button><button class="btn">Copy key</button></div>
-        </div>
+        <aside aria-live="polite" class="detail">
+          <div class="card" data-state="uncertain">
+            <h3>New cover · SMS <span class="badge b-warn">Uncertain</span></h3>
+            <div class="sub mono">Ref NT-7F2B · 14 Dec 2026</div>
+            <ul class="timeline" style="margin-top:16px">
+              <li>Queued and authorised<span>09:40:37 SAST</span></li>
+              <li>One segment reserved<span>09:40:37 SAST</span></li>
+              <li class="pending">No reply within 30 seconds<span>09:41:07 SAST</span></li>
+            </ul>
+            <div class="note warn"><span>!</span><span>BulkSMS may have accepted this message. Retries and provider changes are paused to avoid a second text and charge.</span></div>
+            <p class="sub">Check the provider record using the reference above. A missing delivery report cannot confirm a failed send.</p>
+          </div>
+          <div class="card" data-state="dead" hidden>
+            <h3>Weekly summary · Email <span class="badge b-bad">Dead</span></h3>
+            <div class="sub mono">Ref NT-3B87 · 14 Dec 2026</div>
+            <ul class="timeline" style="margin-top:16px">
+              <li>Queued<span>04:12:30 SAST</span></li>
+              <li class="bad">Ten connection failures before submission<span>Last attempt at 09:30:02 SAST</span></li>
+            </ul>
+            <div class="note">No submission reached the provider. Check the current recipient, deadline and preferences before retrying.</div>
+            <div class="field"><label>Reason for retry</label><div class="input">Required</div></div>
+            <button class="btn pri" disabled>Confirm identity and retry</button>
+          </div>
+        </aside>
       </div>
     </section>
   </div>
@@ -277,25 +383,57 @@ You can sell to any covering dealer from the vehicle page.</div></div>
 
 <!-- INSTALL CREDENTIALS -->
 <div class="backdrop" id="install">
-  <div class="dialog">
-    <h2>Install Resend API key</h2>
-    <div class="sub" style="color:var(--text2)">Email provider · replaces the key installed 14 Dec 2026</div>
-    <div class="note"><span>🔒</span><span>The key is encrypted before it is saved and can't be shown again, even to admins. Only the last 4 characters are kept for display. Server settings stay as the fallback.</span></div>
-    <div class="field"><label>API key</label><div class="input mono">••••••••••••••••••••••••••••••</div></div>
-    <div class="field"><label>Delivery report signing secret</label><div class="input mono">whsec_••••••••••••••••••••</div></div>
-    <div class="field"><label>Delivery report address (paste into Resend)</label><div class="input mono" style="color:var(--text2)">https://api.tradeapp.co.za/api/notifications/webhooks/resend</div></div>
-    <div class="field"><label>Confirm with your authenticator code</label><div class="input mono">4 8 1 _ _ _</div></div>
-    <div class="note warn"><span>!</span><span>Before saving, TradeAPP checks the key with Resend. A key that fails the check is not saved.</span></div>
-    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn pri">Check and install</button><button class="btn">Cancel</button><button class="btn danger" style="margin-left:auto">Remove key</button></div>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="key-title">
+    <h2 id="key-title">Replace Resend API key</h2>
+    <div class="sub" style="color:var(--text2)">Email · active key ending Q7fA · installed 14 Dec 2026</div>
+    <div class="note">Keep sending with the current key until the replacement passes its checks. You will only see the last four characters after installation.</div>
+    <div class="field"><label>New API key</label><div class="input mono">•••••••••••••••••••••••</div></div>
+    <div class="field"><label>Delivery report signing secret</label><div class="input mono">•••••••••••••••••••••••</div></div>
+    <div class="field"><label>Delivery report address</label><div class="input mono" style="color:var(--text2)">https://api.tradeapp.example/api/notifications/webhooks/resend</div></div>
+    <div class="field"><label>Confirm your identity</label><div class="input">Use a passkey or authenticator</div></div>
+    <div class="note warn">Removing the installed key pauses this provider. Switching to server settings requires a separate confirmation.</div>
+    <div class="sheet-actions"><button class="btn pri" disabled>Check replacement</button><a class="btn" href="#channels">Cancel</a><button class="btn danger" disabled>Remove key</button></div>
   </div>
 </div>
 
 <script>
-function show(){var h=(location.hash||"#channels").slice(1),v=h==="install"?"channels":h;
-  document.querySelectorAll(".view").forEach(function(e){e.classList.toggle("on",e.id===v)});
-  document.querySelectorAll(".tabs a").forEach(function(a){a.classList.toggle("on",a.dataset.v===v)});
-  document.getElementById("install").classList.toggle("on",h==="install");}
-addEventListener("hashchange",show);show();
+// Local review navigation. Never read, store or transmit credentials or recipient data.
+const sheet = document.querySelector('#install');
+const main = document.querySelector('.shell');
+function show() {
+  const name = location.hash.slice(1);
+  const modal = name === 'install';
+  const view = ['overview','templates','log'].includes(name) ? name : 'channels';
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === view));
+  document.querySelectorAll('.tabs a').forEach(a => {
+    a.classList.toggle('on', a.dataset.v === view);
+    if (a.dataset.v === view) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  });
+  if (view === 'log') select('uncertain');
+  const returning = sheet.classList.contains('on') && !modal;
+  sheet.classList.toggle('on',modal);
+  main.inert = modal;
+  if (modal) sheet.querySelector('a').focus({preventScroll:true});
+  else if (returning) main.querySelector('[href="#install"]').focus({preventScroll:true});
+  else window.scrollTo(0,0);
+}
+function select(state) {
+  document.querySelectorAll('[data-detail]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.detail === state));
+    button.closest('tr').classList.toggle('sel',button.dataset.detail === state);
+  });
+  document.querySelectorAll('[data-state]').forEach(e => e.hidden = e.dataset.state !== state);
+}
+document.querySelectorAll('[data-detail]').forEach(button => button.addEventListener('click', () => {
+  select(button.dataset.detail);
+  document.querySelector('[data-state]:not([hidden])').scrollIntoView({block:'nearest'});
+}));
+addEventListener('keydown',event => {
+  if (event.key === 'Escape' && sheet.classList.contains('on')) location.hash = 'channels';
+});
+addEventListener('hashchange',show);
+show();
 </script>
 </body>
 </html>

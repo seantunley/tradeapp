@@ -34,22 +34,22 @@ th{font-size:12px;font-weight:600;color:var(--dusk);text-transform:uppercase;let
 th:first-child{text-align:left;width:auto}
 td{border-top:1px solid var(--mist);padding:14px 8px;vertical-align:middle;text-align:center}
 td:first-child{text-align:left}
-td .t{font-size:16px}
+td .t{font-size:16px;font-weight:600}
 td .d{color:var(--sand);font-size:13px}
 .tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;color:var(--void);background:var(--amber);vertical-align:2px}
-.toggle{position:relative;display:inline-block;width:52px;height:30px;border-radius:999px;background:var(--mist);border:0;vertical-align:middle}
+.toggle{flex:none;position:relative;display:inline-block;width:52px;height:30px;border-radius:999px;background:var(--mist);border:0;vertical-align:middle}
 .toggle::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:var(--sand)}
 .toggle[aria-checked=true]{background:var(--white)}
 .toggle[aria-checked=true]::after{transform:translateX(22px);background:var(--void)}
-.toggle[aria-disabled=true]{opacity:.35}
-.lock{font-size:12px;color:var(--dusk);display:block;margin-top:4px}
+.toggle[aria-disabled=true]{opacity:.57;cursor:default}
+.lock{font-size:12px;color:var(--sand);display:block;margin-top:4px}
 .callout{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--slate);font-size:14px;color:var(--sand)}
 .callout b{color:var(--white)}
 .callout.warn{border:1px solid rgba(255,184,107,.4)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--mist)}
 .row:first-of-type{border-top:0}
 .row .k{color:var(--dusk);font-size:13px}
-.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:999px;font:600 14px "Schibsted Grotesk",sans-serif;border:1px solid var(--white);background:transparent;color:var(--white)}
+.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:999px;font:600 14px "Schibsted Grotesk",sans-serif;border:1px solid var(--white);background:transparent;color:var(--white)}
 .btn.primary{background:var(--white);color:var(--void)}
 .code{display:flex;gap:8px;margin:12px 0}
 .code span{width:44px;height:52px;border-radius:14px;background:var(--void);border:1px solid var(--mist);display:grid;place-items:center;font:600 22px Antonio,sans-serif}
@@ -71,9 +71,47 @@ td .d{color:var(--sand);font-size:13px}
   td{border:0;padding:0;text-align:left}
   td.c{display:inline-flex;flex-direction:column;align-items:center;gap:4px;width:32%;margin-top:10px;font-size:12px;color:var(--dusk)}
   td.c::before{content:attr(data-ch)}
-  .lock{display:none}
+  .lock{display:block;margin-top:0;font-size:11px;text-align:center}
   .bottomnav{display:flex;position:relative;height:72px;background:var(--void);border-top:1px solid var(--mist);justify-content:space-around;align-items:center;font-size:12px;color:var(--dusk)}
   .bottomnav b{color:var(--white)}
+}
+[hidden]{display:none!important}
+body{overflow-wrap:anywhere}
+main,.panel,.row>*{min-width:0}
+button:not(:disabled),a[href]{cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--amber);outline-offset:4px}
+button.toggle{margin:7px 0}
+tr td.c{color:var(--sand)}
+th:not(:first-child){color:var(--sand)}
+.topbar nav a,.row .k,.bottomnav{color:#aaa49d}
+.row{flex-wrap:wrap}
+.sms-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:18px}
+.sms-actions .btn{height:auto;min-height:44px;text-align:center}
+.sms-actions .btn:disabled{opacity:.6}
+.sms-state{margin-top:4px;color:var(--sand);font-size:13px}
+.code{gap:6px}
+.code span{min-width:0}
+@media (min-width:701px) and (max-width:1170px){
+  :root{--gut:24px}
+  .rail{display:none}
+  .page{display:block}
+  .topbar{gap:12px}
+  .topbar nav a{padding:0 6px}
+  main{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:960px){
+  .topbar nav,.topbar .pill{display:none}
+  main{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:700px){
+  tr td.c{font-size:13px;vertical-align:top}
+  .toggle{margin:7px 0}
+  .code span{flex:1;max-width:44px}
+  .panel .lead{font-size:14px}
+  .sms-actions .btn{padding:0 12px}
+  tr{scroll-margin-top:60px}
+  .topbar img{max-width:67%}
+  .bottomnav{gap:6px;flex-wrap:wrap}
 }
 </style>
 </head>
@@ -93,60 +131,112 @@ td .d{color:var(--sand);font-size:13px}
   <main>
     <section class="panel wide">
       <h2>Notifications</h2>
-      <p class="lead">Choose how TradeAPP tells you about each thing. Push goes to this phone and browser, email to dave@northcliff.example.com, SMS to your verified mobile number.</p>
+      <p class="lead">Choose how to hear about your vehicles and account. Push alerts go to your registered devices. Email goes to d•••@northcliff.example.com.</p>
       <table>
         <thead><tr><th>What</th><th>Push</th><th>Email</th><th>SMS</th></tr></thead>
         <tbody>
-          <tr><td><div class="t">New cover on my vehicles</div><div class="d">When a dealer places a binding cover on your vehicle.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">New cover on my vehicles</div><div class="d">When a dealer places cover on your vehicle.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push for New cover on my vehicles"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email for New cover on my vehicles"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS for New cover on my vehicles"></button></td></tr>
           <tr><td><div class="t">My cover was accepted<span class="tag">New</span></div><div class="d">When a dealer sells you a car you covered.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
-          <tr><td><div class="t">Vehicles waiting for my cover</div><div class="d">When a new car matches one of your saved Give cover searches. Each search also picks its own channels.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email"></button></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
-          <tr><td><div class="t">TradeAPP valuation ready</div><div class="d">When valuation checks are complete for a vehicle you sent for cover.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email"></button></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
-          <tr><td><div class="t">Weekly trading summary</div><div class="d">Every Monday: last week's cars, covers and deals.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-disabled="true" aria-label="SMS"></button><span class="lock">Not by SMS</span></td></tr>
-          <tr><td><div class="t">Invoices and payment reminders</div><div class="d">Managers only. Tax invoices on the 1st, reminders on the 7th and 14th.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-disabled="true" aria-label="Email"></button><span class="lock">Always by email</span></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS"></button></td></tr>
-          <tr><td><div class="t">Sign-in and security</div><div class="d">New sign-ins, password changes and sign-in codes.</div></td>
-            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
-            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-disabled="true" aria-label="Email"></button><span class="lock">Always by email</span></td>
-            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push for My cover was accepted"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email for My cover was accepted"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS for My cover was accepted"></button></td></tr>
+          <tr><td><div class="t">Vehicles waiting for my cover</div><div class="d">When a car matches a saved Give cover search. Your search settings also apply.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push for Vehicles waiting for my cover"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email for Vehicles waiting for my cover"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" disabled aria-disabled="true" aria-label="SMS for saved searches"></button><span class="lock">Not by SMS</span></td></tr>
+          <tr><td><div class="t">Vehicle checks complete</div><div class="d">When the checks finish on a vehicle you sent for cover.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push for Vehicle checks complete"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email for Vehicle checks complete"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS for Vehicle checks complete"></button></td></tr>
+          <tr><td><div class="t">Weekly trading summary</div><div class="d">See last week’s cars, covers and deals every Monday.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push for Weekly trading summary"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email for Weekly trading summary"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" disabled aria-disabled="true" aria-label="SMS for Weekly trading summary"></button><span class="lock">Not by SMS</span></td></tr>
+          <tr><td><div class="t">Invoices and payment reminders</div><div class="d">For authorised billing contacts. Required emails stay on.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push for Invoices and payment reminders"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" disabled aria-disabled="true" aria-label="Email for Invoices and payment reminders"></button><span class="lock">Always by email</span></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS for Invoices and payment reminders"></button></td></tr>
+          <tr><td><div class="t">Account security</div><div class="d">Important account changes and password resets.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push for Account security"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" disabled aria-disabled="true" aria-label="Email for Account security"></button><span class="lock">Always by email</span></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS for Account security"></button></td></tr>
         </tbody>
       </table>
     </section>
 
-    <section class="panel">
+    <section class="panel" id="sms">
       <h2>SMS messages</h2>
-      <p class="lead">SMS is off until you verify your mobile number and say yes. Reply STOP to any TradeAPP SMS, or turn SMS off here, to stop them at once.</p>
-      <div class="row"><div><div class="k">Mobile number</div><div>082 555 0142</div></div><span class="ok">Verified 14 Dec 2026</span></div>
-      <div class="row"><div><div class="k">SMS from TradeAPP</div><div>Allowed for the items ticked above</div></div><button class="toggle" role="switch" aria-checked="true" aria-label="Allow SMS"></button></div>
-      <div class="callout"><div><b>Quiet hours</b><br>SMS waits until 07:00 if it would arrive between 20:00 and 07:00. Sign-in codes are always sent at once.</div></div>
+      <p class="lead">You can stop SMS here or reply STOP to a message. Messages already sent may still arrive.</p>
+      <div class="row"><div><div class="k">Mobile number</div><div>082 ••• 0142</div></div><span id="proof" class="ok">Verified</span></div>
+      <div class="row">
+        <div><div>Allow SMS from TradeAPP</div><div class="sms-state" aria-live="polite" id="sms-state">Only for the items you select above</div></div>
+        <button class="toggle" id="allow" role="switch" aria-checked="true" aria-label="Allow SMS from TradeAPP"></button>
+      </div>
+      <div class="callout"><div><b>Quiet hours</b><br>Optional texts wait from 20:00 to 07:00 SAST. A verification code you request can arrive at any time.</div></div>
     </section>
 
-    <section class="panel">
-      <h2>Verify a new number</h2>
-      <p class="lead">Shown when the mobile number changes or SMS is switched on for the first time.</p>
-      <div class="k small">We sent a 6-digit code to 082 ••• 0142</div>
-      <div class="code"><span class="on">4</span><span class="on">8</span><span class="on">1</span><span></span><span></span><span></span></div>
-      <p class="small" style="margin-bottom:14px">The code works for 10 minutes. Didn't get it? Send again in 0:42.</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary">Verify and allow SMS</button><button class="btn">Cancel</button></div>
+    <section class="panel" id="contact">
+      <h2>Change your number</h2>
+      <p class="lead">Changing your number turns SMS off. Verify the new number, then choose whether to allow texts and which alerts you want.</p>
+      <div class="sms-actions"><a class="btn" href="#verify">Review number change</a></div>
+    </section>
+
+    <section class="panel" id="verify" hidden>
+      <h2>Verify your number</h2>
+      <p class="lead">Enter the six digits sent to 082 ••• 0138. You can decide whether to allow SMS after you verify.</p>
+      <div class="code" aria-label="Six-digit verification code, three digits entered"><span class="on">4</span><span class="on">8</span><span class="on">1</span><span></span><span></span><span></span></div>
+      <p class="small">The code expires in 10 minutes. You can request another in 42 seconds.</p>
+      <div class="sms-actions"><button class="btn primary" disabled>Verify number</button><a class="btn" href="#sms">Cancel</a></div>
     </section>
   </main>
 </div>
 <nav class="bottomnav"><span>Home</span><span>Submissions</span><span>Give cover</span><span>History</span><b>More</b></nav>
+<script>
+// Local examples only. No entered data, messages, network requests or saved choices.
+const allow = document.querySelector('#allow');
+const sms = [...document.querySelectorAll('td[data-ch="SMS"] button:not([disabled])')];
+const selected = button => button.getAttribute('aria-checked') === 'true';
+const set = (button, on) => button.setAttribute('aria-checked', String(on));
+let allowed = true;
+let beforeChange = null;
+function update() {
+  const change = location.hash === '#verify';
+  if (change && !beforeChange) beforeChange = sms.map(selected);
+  if (!change && beforeChange) {
+    sms.forEach((button, index) => set(button, beforeChange[index]));
+    beforeChange = null;
+  }
+  document.querySelector('#verify').hidden = !change;
+  document.querySelector('#contact').hidden = change;
+  document.querySelector('#sms .row .k + div').textContent = change ? '082 ••• 0138' : '082 ••• 0142';
+  const proof = document.querySelector('#proof');
+  proof.textContent = change ? 'Verification needed' : 'Verified';
+  proof.className = change ? 'small' : 'ok';
+  allow.disabled = change;
+  allow.setAttribute('aria-disabled', String(change));
+  set(allow, allowed && !change);
+  sms.forEach(button => {
+    const off = !allowed || change;
+    button.disabled = off;
+    button.setAttribute('aria-disabled', String(off));
+    if (off) set(button, false);
+  });
+  document.querySelector('#sms-state').textContent = change ? 'Verify the new number first' :
+    !allowed ? 'Off for all alerts' : sms.some(selected) ? 'Only for the items selected above' : 'Choose an SMS alert above';
+}
+document.querySelectorAll('button.toggle').forEach(button => button.addEventListener('click', () => {
+  if (button === allow) allowed = !allowed;
+  else set(button, !selected(button));
+  update();
+}));
+window.addEventListener('hashchange', () => {
+  update();
+  if (location.hash === '#verify') document.querySelector('#verify').scrollIntoView();
+});
+update();
+</script>
 </body>
 </html>

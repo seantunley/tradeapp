@@ -113,7 +113,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - The repo is public on purpose, so GitHub Actions stays free. Don't suggest making it private. Everything committed is world-readable.
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
-  - Exception (owner, 14 Dec 2026, #866): notification provider keys (email and SMS) may be installed by an admin in the cockpit, sealed with `core/field_crypto` in Neon, write-only and audited, with the Railway variables as fallback. The AI provider key already works this way. The encryption key itself stays in Railway.
+  - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
 - Vendor documentation (the local `api docs/` folder) stays out of the repo. Committed Postman collections or examples use placeholders, such as `{{api_key}}`.
 - No PDF ever goes to GitHub (4 Dec 2026): `*.pdf` is in `.gitignore`, `.githooks/pre-commit` refuses staged PDFs (enable it with `git config core.hooksPath .githooks`), and CI fails on any tracked PDF.
