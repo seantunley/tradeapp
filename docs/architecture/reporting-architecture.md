@@ -142,9 +142,17 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 | Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
 | On | On | `valuation-dealer-file.pdf` | Internal |
 
+In the [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) a saved
+Purchase Offer is read-only. The switch controls inclusion in the PDF. When no positive offer
+is recorded, the switch explains why it is disabled. An authorised manager can choose **Add offer**.
+Saving records My Offer on the vehicle and switches it on for the report. Any further price changes
+belong on the vehicle page. A recorded buy-in remains separate from the offer.
+
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
-## Vehicle condition in the Trust Report (#965, #1012)
+## Vehicle condition in the Trust Report (#965, #1012, #1033)
+
+The [Trust Report](../../backend/pdf_valuation/panels.py) groups recorded services in DETAILING after the mechanical findings. It shows the service, any price and the redacted Other description. Service instructions and photo links stay off this section. Older manual Valet lines remain in ordinary recon.
 
 After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. The renderer applies the cover view’s contact filter to Other descriptions before wrapping. Email addresses and long digit runs become `[hidden]` in the PDF. The original description stays on the inspection. Descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
 
@@ -159,6 +167,10 @@ Only an opted-in vehicle detail read supplies display links. [The photo store](.
 ## The car's model in reports (#1020)
 
 The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
+
+## Recon photos sent by upload (#1029)
+
+Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
 
 ## Revision history
 
@@ -175,3 +187,6 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 | 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |
+| 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

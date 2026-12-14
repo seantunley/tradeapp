@@ -1,7 +1,9 @@
 """The condition editor's access, media continuity and transactional audit."""
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import docstore
+import pytest
 
 from test_api_core import RECENT, auth, run, pytestmark
 
@@ -132,5 +134,187 @@ def test_panel_pricing_and_manual_recon_share_one_revision_and_total(monkeypatch
         assert duplicate.status_code == 422
         removed = await change(4, marked_panels=[PANEL])
         assert removed["reconditioning_total_zar"] == 700 and removed["recon_sources"] == [0]
+
+    run(monkeypatch, scenario)
+
+def test_detailing_costs_preserve_legacy_valet_and_require_other_description(monkeypatch):
+    async def scenario(api, tokens, db):
+        from models.submission import VehicleSubmission
+        from test_lifecycle import CAR
+
+        valet = {"category": "Valet", "amount_zar": 850}
+        marks = [{"panel": "detail_polish", "state": "Required", "recon_zar": 650, "note": "Use soft pad"},
+                 {"panel": "detail_underbody", "state": "Required", "recon_zar": 250}]
+        form = {**CAR, "unseen": False, "service_history": "Partial Service History", "marked_panels": marks,
+                "reconditioning_items": [valet]}
+        from core.cover_view import for_cover_agent
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError, match="needs a description"):
+            VehicleSubmission(**{**form, "marked_panels": [{"panel": "detail_other", "state": "Other"}]})
+        created = VehicleSubmission(**form)
+        shared = for_cover_agent({"marked_panels": created.marked_panels})
+        assert shared["marked_panels"][0]["panel"] == "detail_polish"
+        assert "note" not in shared["marked_panels"][0]
+        assert sum(row["amount_zar"] for row in created.reconditioning_items) == 1750
+        assert VehicleSubmission(**created.model_dump()).reconditioning_items == created.reconditioning_items
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": [valet]}})
+
+        async def edit(revision, items):
+            return await api.patch(PATH, headers=auth(tokens["b"]), json={"revision": revision, "marked_panels": items})
+
+        other = {"panel": "detail_other", "state": "Other", "other": "  "}
+        for bad in [other, {"panel": "detail_other", "recon_zar": 1},
+                    {"panel": "detail_valet", "state": "Required", "recon_zar": 850}]:
+            assert (await edit(0, marks + [bad])).status_code == 422
+        saved = (await edit(0, marks)).json()
+        assert saved["reconditioning_total_zar"] == 1750 and saved["recon_sources"] == [0, None, None]
+        assert saved["marked_panels"][0]["note"] == "Use soft pad"
+        assert (await edit(1, marks)).json()["revision"] == 1
+        revised = (await edit(1, [{**other, "other": "Clean soft top", "recon_zar": 200}])).json()
+        assert revised["reconditioning_total_zar"] == 1050
+        assert (await edit(2, [])).json()["reconditioning_total_zar"] == 850
+
+    run(monkeypatch, scenario)
+
+
+def test_private_detailing_notes_are_audited_without_disturbing_covers(monkeypatch):
+    from core import notify_outbox
+    from models.submission import panel_recon_lines
+
+    async def scenario(api, tokens, db):
+        owner = auth(tokens["b"])
+        initial = {"panel": "detail_polish", "state": "Required", "microns": None, "recon_zar": 650}
+        lines = list(panel_recon_lines([initial]))
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "marked_panels": [initial], "reconditioning_items": lines, "reconditioning_total_zar": 650,
+            "condition_revision": 3, "cover_revision": 2, "cover_relisted_at": RECENT,
+        }})
+        await db.cover_offers.insert_one({"id": "standing", "submission_id": "sub-b", "status": "active",
+                                         "agent_user_id": "ua", "agent_dealership_id": "DA", "price_zar": 100000})
+        async def change(revision, mark, **changes):
+            return await api.patch(PATH, headers=owner, json={"revision": revision, "marked_panels": [mark], **changes})
+
+        for revision, note in enumerate(["Soft pad", "Use clean cloth", ""], start=3):
+            response = await change(revision, {**initial, "note": note})
+            assert response.status_code == 200, response.text
+            assert response.json()["revision"] == revision + 1 and "cancelled_covers" not in response.json()
+            stored = await db.submissions.find_one({"id": "sub-b"})
+            assert stored["marked_panels"][0].get("note", "") == note
+            assert stored["cover_revision"] == 2 and stored["cover_relisted_at"] == RECENT
+            assert stored["reconditioning_items"] == lines and stored["reconditioning_total_zar"] == 650
+
+        audit = db[docstore.AUDIT_COLLECTION]
+        assert await audit.count_documents({"entity_id": "sub-b", "event": "submission.condition_updated"}) == 3
+        # A note must never mask a simultaneous material edit.
+        noted = {**initial, "note": "Soft pad"}
+        for response in (await change(6, {**noted, "recon_zar": 700}),
+                         await change(6, noted, overall_condition="Fair"),
+                         await change(6, noted, reconditioning_items=[{"category": "Rims", "amount_zar": 250}])):
+            assert response.status_code == 409 and response.json()["detail"]["code"] == "confirm_cover_cancellation"
+        assert (await db.cover_offers.find_one({"id": "standing"}))["status"] == "active"
+        assert await audit.count_documents({"event": "cover.cancelled"}) == 0
+        assert await db[notify_outbox.COLL].count_documents({}) == 0
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("final_change", [
+    {"reconditioning_items": [{"category": "Valet", "amount_zar": 850}]},
+    {"marked_panels": [{"panel": "detail_valet", "state": "Required", "recon_zar": 850}]},
+])
+def test_changed_condition_confirms_exact_covers_and_logs_each_closure(monkeypatch, final_change):
+    from core import business_events, notify_outbox
+    from core.deals import auto_expire_pending_deal_outcomes, open_for_cover
+
+    monkeypatch.setenv("APP_BASE_URL", "https://trade.example.test")
+    monkeypatch.setattr(notify_outbox, "_nudge", lambda: None)
+
+    async def scenario(api, tokens, db):
+        owner, agent = auth(tokens["b"]), auth(tokens["a"])
+        old = (datetime.now(timezone.utc) - timedelta(days=31)).isoformat()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "status": "priced", "created_at": old, "overall_condition": "Good", "marked_panels": [],
+        }})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True, "dealer_info": {"first_name": "Sipho"}}})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.insert_one({"id": "uc", "role": "dealer", "dealership_id": "DC", "email": "c@example.com"})
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        base = {"submission_id": "sub-b", "created_at": RECENT, "price_zar": 100000}
+        await db.cover_offers.insert_many([
+            {**base, "id": "one", "agent_user_id": "ua", "agent_dealership_id": "DA", "status": "active"},
+            {**base, "id": "two", "agent_user_id": "uc", "agent_dealership_id": "DC", "price_zar": 120000},
+            {**base, "id": "past", "status": "closed"}, {**base, "id": "won", "status": "accepted"},
+            {**base, "id": "declined", "status": "declined"},
+            {**base, "id": "other", "submission_id": "other", "status": "active"},
+        ])
+        log = "/api/submissions/sub-b/deal-log"
+        async def patch(**changes):
+            return await api.patch(PATH, headers=owner, json={"revision": 0, **changes})
+
+        assert (await patch(overall_condition="Good")).json()["revision"] == 0
+        for change in [{"overall_condition": "Fair"}, {"marked_panels": [PANEL]},
+                       final_change]:
+            prompt = await patch(**change)
+            assert prompt.status_code == 409, prompt.text
+            detail = prompt.json()["detail"]
+            assert detail["code"] == "confirm_cover_cancellation" and detail["count"] == 2
+        assert await db.cover_offers.count_documents({"status": "cancelled"}) == 0
+        assert not (await db.submissions.find_one({"id": "sub-b"})).get("condition_revision")
+        assert await db[notify_outbox.COLL].count_documents({}) == 0
+        assert not [r for r in (await api.get(log, headers=owner)).json()["entries"] if "cancelled" in r["what"]]
+        await db.cover_offers.update_one({"id": "one"}, {"$set": {"price_zar": 110000}})
+        retry = await patch(**change, confirm_covers=detail["token"])
+        assert retry.status_code == 409
+        change["confirm_covers"] = retry.json()["detail"]["token"]
+
+        emit = business_events.emit
+        async def fail_second(event, *args, **kwargs):
+            if event == "cover.cancelled" and args[2] == "two":
+                raise RuntimeError("audit failure")
+            await emit(event, *args, **kwargs)
+
+        monkeypatch.setattr(business_events, "emit", fail_second)
+        assert (await patch(**change)).status_code == 500
+        assert await db.cover_offers.count_documents({"status": "cancelled"}) == 0
+        assert await db[notify_outbox.COLL].count_documents({}) == 0
+        monkeypatch.setattr(business_events, "emit", emit)
+        saved = await patch(**change)
+        assert saved.status_code == 200, saved.text
+        assert sorted(saved.json()["cancelled_covers"]) == ["one", "two"]
+        assert (await patch(**change)).status_code == 409
+        car = await db.submissions.find_one({"id": "sub-b"})
+        assert car["created_at"] == old and open_for_cover(car) and car["reconditioning_total_zar"] == 850
+        assert await auto_expire_pending_deal_outcomes() == 0
+        states = {c["id"]: c["status"] for c in await db.cover_offers.find({}).to_list(None)}
+        assert states == {"one": "cancelled", "two": "cancelled", "won": "accepted", "past": "closed",
+                          "declined": "declined", "other": "active"}
+        notices = await db[notify_outbox.COLL].find({}).to_list(None)
+        assert sorted(n["channel"] for n in notices) == ["email", "email", "push", "push"]
+        assert all("/cover/sub-b" in str(n["payload"]) for n in notices)
+        entries = (await api.get(log, headers=owner)).json()["entries"]
+        closed = [r for r in entries if "cancelled because the vehicle condition changed" in r["what"]]
+        assert len(closed) == 2, entries
+        assert sorted(row["detail"] for row in closed) == ["R 110 000", "R 120 000"]
+        assert all(row["at"] and "Sipho" in row["who"] and row["kind"] == "covers" for row in closed)
+        assert any("A Motors" in r["what"] for r in closed) and any("C Motors" in r["what"] for r in closed)
+        offers = "/api/submissions/sub-b/covers"
+        sale = await api.patch("/api/submissions/sub-b/deal", headers=owner, json={
+            "done": True, "sold": True, "recon_cost_zar": 850, "purchase_price_zar": 90000,
+            "buyer": {"kind": "cover", "cover_id": "one", "expected_price_zar": 110000,
+                                    "expected_version": RECENT}, "sale_price_zar": 110000,
+        })
+        assert sale.status_code == 409 and "cover has closed" in sale.text, sale.text
+        queue = (await api.get("/api/cover/submissions", headers=agent)).json()
+        assert any(r["id"] == "sub-b" and not r["my_cover"] for r in queue["submissions"]), queue
+        assert (await api.post(offers, headers=agent, json={"price_zar": 105000})).status_code == 409
+        fresh = (await api.get("/api/cover/submissions/sub-b", headers=agent)).json()
+        renewed = await api.post(offers, headers=agent, json={"price_zar": 105000, "cover_revision": fresh["cover_revision"]})
+        assert renewed.status_code == 200, renewed.text
+        cover = renewed.json()["cover"]
+        assert cover["status"] == "active" and "cancelled_at" not in cover
+        assert cover["history"][-1]["event"] == "cancelled"
+        after = (await api.get(log, headers=owner)).json()["entries"]
+        assert all(r in after for r in closed)
 
     run(monkeypatch, scenario)

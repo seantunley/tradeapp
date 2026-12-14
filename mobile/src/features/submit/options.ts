@@ -50,6 +50,18 @@ export const MECHANICAL: Record<string, readonly string[]> = {
   brakes: ["Worn pads", "Worn discs", "Vibration", "Brake noise"],
 };
 export const WHEELS = WHEEL_POSITIONS.flatMap(pos => [pos + "_tyre", pos + "_rim"]);
+export const DETAILING = {
+  detail_valet: "Valet", detail_polish: "Polish", detail_underbody: "Underbody wash", detail_engine: "Engine bay clean",
+  detail_odour: "Odour removal", detail_seats: "Seat shampoo", detail_headlights: "Headlight polish", detail_other: "Other",
+};
+export const isDetail = (id?: string | null): id is keyof typeof DETAILING =>
+  !!id && Object.prototype.hasOwnProperty.call(DETAILING, id);
+
+export function manualValet(lines: { body_panel?: string; category?: string | null; label?: string | null; amount_zar?: number | null }[]) {
+  const valet = lines.filter(line => !line.body_panel && (line.category || line.label) === "Valet");
+  return valet.length ? valet.reduce((total, line) => total + Number(line.amount_zar || 0), 0) : undefined;
+}
+
 export const OTHER_MAX = 120;
 export const TREAD_MAX = 50;
 
@@ -71,10 +83,12 @@ export const PANELS: [string, string][] = [
   ["infotainment", "Infotainment"], ["glovebox", "Glovebox"], ["roof_lining", "Roof lining"],
   ...[...WHEELS, ...Object.keys(MECHANICAL)].map((key): [string, string] =>
     [key, key[0].toUpperCase() + key.slice(1).replace(/_/g, " ")]),
+  ...Object.entries(DETAILING).map(([key, label]): [string, string] => [key, key === "detail_other" ? "Other detailing" : label]),
 ];
 export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
 /** Same order as clean_panels so a photo-only change leaves the assessment untouched. */
 export function statesFor(panel?: string | null): readonly string[] {
+  if (isDetail(panel)) return panel === "detail_other" ? ["Other"] : ["Required"];
   const options = [...partStates(panel), "Other"];
   if (panel && Object.prototype.hasOwnProperty.call(MECHANICAL, panel)) options.push("No issues found");
   return options;
@@ -100,7 +114,7 @@ function partStates(panel?: string | null): readonly string[] {
   }
 }
 
-export type MarkedPanel = { panel: string; state: string | null; additional_states?: string[]; other?: string; tread_mm?: number; recon_zar?: number; microns: number | null };
+export type MarkedPanel = { panel: string; state: string | null; additional_states?: string[]; other?: string; note?: string; tread_mm?: number; recon_zar?: number; microns: number | null };
 
 export function panelConditions(mark?: Partial<MarkedPanel>): string[] {
   return statesFor(mark?.panel).filter(state => state === mark?.state || mark?.additional_states?.includes(state));
@@ -114,6 +128,7 @@ export function panelDetails(mark: Partial<MarkedPanel>) {
 
 export function panelError(marks: MarkedPanel[]) {
   const missing = marks.find(m => panelConditions(m).includes("Other") && !m.other?.trim());
+  if (missing?.panel === "detail_other") return "Describe the other detailing service.";
   return missing ? "Describe the other issue on " + panelName(missing.panel) + "." : null;
 }
 
@@ -165,6 +180,8 @@ export const RECON_CATEGORIES = [
   "Windscreen",
 ] as const;
 
+// Old Valet lines can still be read and edited. New services start on the Detailing tab.
+export const manualCategories = (current?: string | null) => RECON_CATEGORIES.filter(c => c !== "Valet" || c === current);
 export type ReconCategory = typeof RECON_CATEGORIES[number];
 
 // Max photos a dealer can attach per recon line item.

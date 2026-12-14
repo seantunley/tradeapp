@@ -131,6 +131,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             if (photos.length === 0 && typeof r?.photo === "string" && r.photo) {
               photos.push(r.photo);
             }
+            photos.forEach(uploadInBackground); // as the car's own photos above (#1029)
             return {
               category,
               amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",

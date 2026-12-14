@@ -5,9 +5,9 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { sendWithUploads } from "@/src/utils/photoUploads";
+import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -81,6 +81,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     resetForm,
     validate,
   } = prev;
+  useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
+    ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
   const performSubmit = async (tuQuoteId: string | null = null) => {
@@ -209,12 +211,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
       const key = submitKey.current as string;
       const inspectionPhotos = unseen ? {} : photosOfMarkedPanels(panelPhotos, markedPanels);
-      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos }, generation, sent => apiFetch(endpoint, {
+      const recon = payload.reconditioning_items;
+      const reconPhotos = Object.fromEntries(recon.flatMap((r, i) => r.photos.map((p, j) => [reconSlot(i, j), p])));
+      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos, ...reconPhotos }, generation, sent => apiFetch(endpoint, {
         method: "POST", headers: { ...forDealership, "Idempotency-Key": key },
         body: JSON.stringify({
           ...payload,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
           panel_photos: Object.fromEntries(Object.keys(inspectionPhotos).map(panel => [panel, sent[panel]])),
+          reconditioning_items: recon.map((r, i) => ({ ...r, photos: r.photos.map((_p, j) => sent[reconSlot(i, j)]) })),
         }),
         generation,
       }));
@@ -362,7 +367,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           const idx = parseInt(wheelField.split(":")[1] || "0", 10);
           return {
             title: "Recon Category",
-            options: [...RECON_CATEGORIES],
+            options: manualCategories(reconItems[idx]?.category),
             value: reconItems[idx]?.category ?? null,
             onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
           };

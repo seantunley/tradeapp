@@ -60,6 +60,13 @@ PART_STATES = {k: (*v, "Other") for k, v in PART_STATES.items()}
 # An untouched system is uninspected. An explicit all-clear is separate from a fault.
 for system in MECHANICAL:
     PART_STATES[system] += ("No issues found",)
+DETAILING = {
+    "detail_valet": "Valet", "detail_polish": "Polish",
+    "detail_underbody": "Underbody wash", "detail_engine": "Engine bay clean",
+    "detail_odour": "Odour removal", "detail_seats": "Seat shampoo",
+    "detail_headlights": "Headlight polish", "detail_other": "Other detailing",
+}
+PART_STATES.update({key: ("Other",) if key == "detail_other" else ("Required",) for key in DETAILING})
 OTHER_MAX = 120
 TREAD_MAX = 50
 PANELS = tuple(PART_STATES)
@@ -117,6 +124,14 @@ def clean_panels(value, *, draft=False) -> list[dict]:
         choices = [item for item in allowed if item == state or item in additional]
         state = choices[0] if choices else None
         additional = choices[1:]
+        note = p.get("note")
+        if p["panel"] in DETAILING and not state:
+            raise ValueError("Choose a detailing service before adding a cost")
+        if note is not None:
+            if (p["panel"] not in DETAILING or not isinstance(note, str) or len(note) > OTHER_MAX
+                    or (note and not note.isprintable())):
+                raise ValueError(f"Use one line of up to {OTHER_MAX} characters for detailing notes")
+            note = note.strip().replace("<", "‹").replace(">", "›")
         other = p.get("other")
         if other is not None and (not isinstance(other, str) or len(other) > OTHER_MAX or not other.isprintable()):
             raise ValueError(f"Describe other damage in one line of up to {OTHER_MAX} characters")
@@ -140,6 +155,8 @@ def clean_panels(value, *, draft=False) -> list[dict]:
             raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
         if state or microns or cost or tread is not None:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+            if note:
+                seen[p["panel"]]["note"] = note
             if other:
                 seen[p["panel"]]["other"] = other
             if tread is not None:
@@ -152,9 +169,19 @@ def clean_panels(value, *, draft=False) -> list[dict]:
 
 
 def panel_name(key: str) -> str:
+    if key in DETAILING:
+        return DETAILING[key]
     if key.endswith("_trim"):
         return key.replace("_trim", "_door_trim").replace("_", " ").capitalize()
     return "Boot or tailgate" if key == "boot" else key.replace("_", " ").capitalize()
+
+
+def duplicate_valet(rows, marks):
+    """Manual Valet lines from older clients retain their photos and supplier."""
+    return any(m["panel"] == "detail_valet" for m in marks or []) and any(
+        not row.get("body_panel") and (row.get("category") or row.get("label")) == "Valet"
+        for row in rows
+    )
 
 
 def panel_recon_lines(marks):
@@ -170,6 +197,8 @@ def panel_recon_lines(marks):
                 area = "Wheel"
             elif key in MECHANICAL:
                 category = area = "Mechanical"
+            elif key in DETAILING:
+                category, area = "Valet", "Detailing"
             yield {"body_panel": key, "category": category, "label": category,
                    "area": f"{area} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
 
@@ -191,6 +220,18 @@ def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
         ):
             raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
     return value
+
+
+# How the app names an uploaded photo on a recon line (#1029): `upload://<id>`, not a car photo's `upload:<id>`. A server
+# from before recon uploads refuses the whole form for it (422, "not a link") before saving anything, and the app then
+# sends the photos themselves; `upload:<id>` there would be dropped without a word (#1032 review). Never change one alone.
+_RECON_UPLOAD = re.compile(r"upload://([0-9a-f]{32})")
+
+
+def _recon_photo(value):
+    """A recon line's photo; an uploaded one by its usual reference, as the car's photos (core/photo_store.uploaded)."""
+    m = _RECON_UPLOAD.fullmatch(value) if isinstance(value, str) else None
+    return f"upload:{m.group(1)}" if m else value
 
 
 class VehicleSubmission(BaseModel):
@@ -302,6 +343,8 @@ class VehicleSubmission(BaseModel):
                     and (row.get("area"), row["category"], row.get("amount_zar")) in echoes):
                 continue
             manual.append(row)
+        if not self.unseen and duplicate_valet(manual, self.marked_panels):
+            raise ValueError("Valet is already included in recon")
         self.reconditioning_items = manual + derived
         return self
 
@@ -398,6 +441,8 @@ class VehicleSubmission(BaseModel):
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
             from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
+                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
             pics = item.get("photos") if isinstance(item.get("photos"), list) else []
             if len(pics) > MAX_RECON_PHOTOS:
                 raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")

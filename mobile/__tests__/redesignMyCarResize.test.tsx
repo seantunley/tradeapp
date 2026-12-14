@@ -58,9 +58,9 @@ const covers = [
   { id: "a", price_zar: 310000, status: "active", agent_name: "Sipho", updated_at: "2026-12-01T10:00:00Z" },
   { id: "b", price_zar: 305000, status: "active", agent_name: "Annelie", updated_at: "2026-12-01T11:00:00Z" },
 ];
-function view(over: { deal?: object; feed_until?: string; canEdit?: boolean; covers?: object[] } = {}) {
+function view(over: { deal?: object; dealer_offer_zar?: number; feed_until?: string; canEdit?: boolean; covers?: object[] } = {}) {
   let sub: any = { id: "s1", status: "priced", price: 300000, make_name: "VW", model_name: "Polo", deal: over.deal ?? { done: null },
-    tu_values_trade: 300000, tu_values_retail: 340000, feed_until: over.feed_until ?? FUTURE };
+    dealer_offer_zar: over.dealer_offer_zar, tu_values_trade: 300000, tu_values_retail: 340000, feed_until: over.feed_until ?? FUTURE };
   return {
     sub, coversLoadedAt: "2026-12-12T10:00:00Z", coverOffers: over.covers ?? covers, setSub: (f: (p: any) => any) => { sub = f(sub); }, loadCoverOffers: jest.fn(),
     canEditDealerOffer: over.canEdit ?? true, orderedReportTypes: new Set(), REPORT_CATALOG: {}, carouselPhotos: [],
@@ -188,6 +188,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByText("−R 2 000")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("covers-sort-amount"));
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Change offer");
   await fireEvent.press(screen.getByTestId("edit-my-offer"));
   await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
   await fireEvent.press(screen.getByText("Cancel"));
@@ -286,10 +287,19 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("leaves My Offer empty when only the purchase price is recorded", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
-    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
-    else expect(screen.getByTestId("my-offer").props.value).toBe("");
+    if (desk) {
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
+      expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Place offer"); // #1028
+    } else expect(screen.getByTestId("my-offer").props.value).toBe("");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
+
+  if (desk) it.each([[0, "R 0", "Change offer"], [180000, "R 180 000", "Change offer"], [null, "—", "Place offer"]])(
+    "an offer of %s reads %s and its button says %s", async (amount, shown, label) => { // a saved R0 is an offer (#1030 review)
+      await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: amount } })} />);
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent(shown);
+      expect(screen.getByRole("button", { name: label })).toBe(screen.getByTestId("edit-my-offer"));
+    });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
@@ -310,6 +320,22 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 });
 
 describe("Trust Report builder", () => {
+  it("keeps R0 read-only without falling back to a previous amount", async () => {
+    await render(<VehicleRedesign view={view({ dealer_offer_zar: 160000, deal: { dealer_offer_zar: 0 } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    const option = screen.getByTestId("trust-report-offer");
+    expect(within(option).getByText("R 0")).toBeTruthy();
+    expect(option).toBeDisabled();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+  });
+
+  it("keeps the legacy offer read-only when the nested amount is null", async () => {
+    await render(<VehicleRedesign view={view({ dealer_offer_zar: 160000, deal: { dealer_offer_zar: null } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 160 000")).toBeTruthy();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+  });
+
   it.each([
     { offer: false, covers: false, file: "valuation.pdf" },
     { offer: true, covers: false, file: "valuation-with-offer.pdf" },
@@ -319,6 +345,9 @@ describe("Trust Report builder", () => {
     await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 244000 } })} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));
     expect(screen.queryByTestId("report-path")).toBeNull();
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 244 000")).toBeTruthy();
+    expect(screen.queryByText("Edit offer")).toBeNull();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
     if (offer) await fireEvent.press(screen.getByTestId("trust-report-offer"));
     if (covers) await fireEvent.press(screen.getByTestId("trust-report-covers"));
     expect(screen.queryByTestId("report-path")).toBeNull();
@@ -357,6 +386,23 @@ describe("Trust Report builder", () => {
     expect(patches()).toHaveLength(0);
   });
 
+  it.each([{ layout: "phone", desk: false }, { layout: "desktop", desk: true }])(
+    "removes the $layout add form when another manager records an offer", async ({ desk }) => {
+    mockDesk = desk;
+    const r = await render(<VehicleRedesign view={view()} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(screen.getByTestId("trust-report-offer")).toBeDisabled();
+    await fireEvent.press(screen.getByText("Add offer"));
+    await fireEvent.changeText(screen.getByTestId("trust-report-offer-amount"), "145000");
+    await r.rerender(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 160000 } })} />);
+    expect(screen.queryByTestId("trust-report-save-offer")).toBeNull();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 160 000")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("trust-report-offer"));
+    expect(screen.getByTestId("trust-report-offer")).toBeChecked();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("saves only the purchase offer from the prompt when a buy-in is already recorded", async () => {
     const deal = { done: true, purchase_price_zar: 280000 };
     const v = view({ deal });
@@ -370,11 +416,13 @@ describe("Trust Report builder", () => {
     await fireEvent.changeText(screen.getByTestId("trust-report-offer-amount"), "262 500");
     await fireEvent.press(screen.getByTestId("trust-report-save-offer"));
     const [patch] = patches();
-    expect(JSON.parse(patch.init!.body!)).toEqual({ dealer_offer_zar: 262500 });
+    expect(JSON.parse(patch.init!.body!)).toEqual({ dealer_offer_zar: 262500, offer_if_absent: true });
     expect(screen.queryByTestId("report-path")).toBeNull();
     const saved = { ...deal, dealer_offer_zar: 262500 };
     await act(async () => { patch.resolve({ deal: saved }); });
     await r.rerender(<VehicleRedesign view={view({ deal: saved })} />);
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+    expect(screen.getByTestId("trust-report-offer")).toBeChecked();
     expect(screen.queryByTestId("report-path")).toBeNull();
     await fireEvent.press(screen.getByTestId("trust-report-generate"));
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");

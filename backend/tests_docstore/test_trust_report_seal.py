@@ -426,11 +426,12 @@ def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
     assert {state for key in MAP_PARTS for state in PART_STATES[key]} <= set(layout["colors"])
     full = _text(asyncio.run(_build({**sub, "marked_panels": [
         {"panel": key, "state": PART_STATES[key][0], "additional_states": [s for s in PART_STATES[key][1:] if s != "No issues found"],
-         "other": "Loose mount" if key == "suspension" else "W" * 120,
+         "other": ("Loose mount" if key == "suspension" else "W" * 120) if "Other" in PART_STATES[key] else None,
          **({"tread_mm": 2.5} if key == "left_front_tyre" else {})}
         for key in PANELS]})))
     assert "Right taillight" in full and "Right front seat" in full and "Steering wheel" in full
     assert "Left front tyre" in full and "Spare rim" in full and "Tread 2.5 mm" in full
+    assert "DETAILING" in full and "Underbody wash" in full and "Headlight polish" in full
     assert "Suspension" in full and "Loose mount" in full and "Brakes" in full
     assert "private-capture" not in full
     broken = {**sub, "marked_panels": [{"panel": "bonnet", "state": "UNKNOWN"}]}
