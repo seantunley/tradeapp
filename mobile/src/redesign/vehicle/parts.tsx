@@ -124,7 +124,7 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
       </> : <>
         <Text style={[body(600), { fontSize: 16, color: C.paper }]}>My offer to customer</Text>
         <Text testID="customer-offer" style={[body(700), { fontSize: 19, color: C.white }]}>{rand(offer.saved)}</Text>
-        {x.canEdit ? <Btn small kind="graphite" icon="edit" label="Edit" accessibilityLabel="Edit my offer to customer"
+        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved ? "Change offer" : "Place offer"}
           testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
       </>}
     </View>

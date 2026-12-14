@@ -188,6 +188,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByText("−R 2 000")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("covers-sort-amount"));
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Change offer");
   await fireEvent.press(screen.getByTestId("edit-my-offer"));
   await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
   await fireEvent.press(screen.getByText("Cancel"));
@@ -286,8 +287,10 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("leaves My Offer empty when only the purchase price is recorded", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
-    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
-    else expect(screen.getByTestId("my-offer").props.value).toBe("");
+    if (desk) {
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
+      expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Place offer"); // #1028
+    } else expect(screen.getByTestId("my-offer").props.value).toBe("");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
 
