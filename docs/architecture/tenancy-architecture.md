@@ -177,6 +177,10 @@ The offline checker resolves live media manifests to their parents and checks ea
 
 Test actual HTTP routes in addition to core helper tests. Verify both row filters and response field allowlists. Live Neon catalog shows no RLS and no physical FK constraints for application schema; application helpers are security-critical. Do not claim every endpoint covered simply because helper exists. Changes to hierarchical permissions require an updated role graph, migration/rollback plan, route inventory, lock order, cached profile invalidation and tests for mixed old/new clients.
 
+## Regional access and directory reads
+
+[Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -191,3 +195,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
+| 2026-12-13 | 3.7 | Regional access and directory reads (#742). |

@@ -163,3 +163,6 @@ Dealer Home reads the dealer's vehicles, cover queue, cover history and standing
 Measure time to the first usable worklist separately from the arrival of offer details and photos. Compare cold and warm navigation under the same workload. Railway request timings measure individual API calls and cannot establish how long a dealer waited for the screen.
 
 The performance programme tracks implementation and measurements in [the integration repair](https://github.com/seantunley/tradeapp/pull/855) and [its tracking issue](https://github.com/seantunley/tradeapp/issues/854). Earlier experiments were integrated into the #753 candidate branch. Production behaviour is determined by the deployed revision and its enabled features.
+
+## Proposed regional permission layer
+See [Regional permission architecture](regional-permissions.md). Additive role and scoped reads in the existing FastAPI/PostgreSQL topology; no deployment or infrastructure change.
