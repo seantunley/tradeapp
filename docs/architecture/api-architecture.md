@@ -351,7 +351,7 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 | Route | Inputs/output and scope |
 | --- | --- |
-| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership |
+| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership. On a reconditioning line the ref is written `upload://<id>` |
 | GET /api/drafts | Own drafts, light projection excluding photos/disc/recon; admin handled separately |
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
@@ -606,3 +606,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
+| 2026-12-14 | 3.16 | Photo upload references on reconditioning lines (#1029). Only that row was checked. |

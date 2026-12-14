@@ -456,6 +456,10 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+## Recon photo uploads (#1029)
+
+A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -473,3 +477,4 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
+| 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |

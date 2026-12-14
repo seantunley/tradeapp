@@ -140,6 +140,10 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+## Recon photos and the photo store (#1029)
+
+Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -151,3 +155,4 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
