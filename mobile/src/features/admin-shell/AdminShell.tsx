@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import WebAdminDashboard from "@/src/components/WebAdminDashboard";
+import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";

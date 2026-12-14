@@ -57,6 +57,41 @@ test('anonymous hashed asset is stored under isolated namespace', async t => {
   assert.match(calls.put[0].key.url, /\/__tradeapp_internal_cache\/v2\/_expo\/static\//);
 });
 
+test('frontend receives neither session cookies nor identity headers, and cache eligibility stays private', async t => {
+  const { calls, request } = setup(t, { cached: true });
+  const headers = {
+    'Authorization': 'Bearer fixture', 'X-Session-Transport': 'cookie', 'X-Session-Reference': 'selected',
+    'X-Session-Family': 'family', 'X-Dealership-Id': 'dealer',
+    'Cookie': 'theme=dark,muted; __Host-tradeapp_session_first=one; lang=en; __Host-tradeapp_session_second=two',
+  };
+  await request(asset, { headers });
+  await request('/', { headers: { Cookie: '__Host-tradeapp_session=legacy' } });
+  assert.equal(calls.match.length, 0);
+  assert.equal(calls.put.length, 0);
+  const upstream = calls.fetch[0].headers;
+  for (const name of Object.keys(headers).filter(k => k !== 'Cookie')) assert.equal(upstream.has(name), false);
+  assert.equal(upstream.get('Cookie'), 'theme=dark,muted; lang=en');
+  assert.equal(calls.fetch[1].headers.has('Cookie'), false);
+});
+
+test('API keeps the selected credential and separate rotation cookies on a startup request', async t => {
+  const originHeaders = new Headers();
+  originHeaders.append('Set-Cookie', '__Host-tradeapp_session_next=new; Secure; HttpOnly; Path=/');
+  originHeaders.append('Set-Cookie', '__Host-tradeapp_session_old=; Max-Age=0; Secure; HttpOnly; Path=/');
+  const { calls, request } = setup(t, { originHeaders });
+  const headers = {
+    'CF-Connecting-IP': '192.0.2.1', 'X-Session-Transport': 'cookie', 'X-Session-Reference': 'selected',
+    'X-Session-Family': 'family', 'X-Dealership-Id': 'dealer', Cookie: '__Host-tradeapp_session_selected=fixture',
+  };
+  const res = await request('/api/auth/me?startup=1', { headers });
+  assert.equal(res.status, 200);
+  assert.equal(new URL(calls.fetch[0].url).search, '?startup=1');
+  for (const [key, value] of Object.entries(headers)) assert.equal(calls.fetch[0].headers.get(key), value);
+  assert.deepEqual(res.headers.getSetCookie(), originHeaders.getSetCookie());
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(calls.put.length, 0);
+});
+
 test('eligible cache hit avoids origin', async t => {
   const { calls, request } = setup(t, { cached: true });
   const res = await request(asset);

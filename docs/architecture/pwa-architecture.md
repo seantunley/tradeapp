@@ -52,11 +52,21 @@ sequenceDiagram
   S->>B: Generic push and event ID
   B->>S: Notification tap
   S->>A: Focus or open app with event ID
-  A->>API: Fetch permitted details for current user
+  A->>API: Fetch permitted details with the selected session
   API-->>A: Authorized result
 ```
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
+
+Cookie builds share a non-authorizing selector between tabs. SessionKeeper runs across reloads while a selected cookie
+and the server family remain valid. The browser can apply an out-of-order response, but the app commits its selector
+only against the original generation and selection. With no selector the app skips the startup profile request and a
+signed-out read cannot raise an expiry notice. A failed sign-out retains the old selector for revocation retry while
+its cookie exists. Test paired flags, offline logout and account changes using the [browser checklist](../deployment/web-session-cookie.md).
+On a shared host the browser can send the API cookie even for a static asset. The
+[edge proxy](../../infrastructure/cloudflare/worker.mjs) checks cache eligibility on the original request, then removes
+the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
+the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
 A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
@@ -103,6 +113,10 @@ api.ts attaches bearer token or cookie transport, captures authGeneration before
 Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
 
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
+
+### First sign-in and later launches (#962)
+
+A new web session requests the same compact dealer view as a restored session. The app adds the startup query at dispatch, so credential ordering, challenge handling and error reporting continue to use the original paths. The service worker still excludes the API. Test both a clean sign-in and a reload, including the group switcher and the province on a new submission.
 
 ## 6. Configuration and native/web separation
 | Variable | Location | Meaning |
@@ -169,5 +183,7 @@ The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing pr
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
+| 2026-12-14 | 3.1.1 | Covered selected cookies, activity renewal and offline logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
-| 2026-12-14 | 3.3 | Private image revalidation in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |

@@ -22,7 +22,7 @@ export function ValueSourceBadge({ values, testID, plain }: { plain?: boolean; v
     ? "The vehicle’s trade and retail reference figures come from TransUnion."
     : estimateLine(values.answered);
   return (
-    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
+    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description, focusRoom: "1" } } as object)}
       testID={testID && `${testID}-${official ? "transunion" : "estimate"}`}>
       {plain ? <Text style={[TYPE.textSm, { color: C.white }]}>{source}</Text> : official ? <TransUnionWordmark small /> : <EstimateBadge compact />}
     </View>

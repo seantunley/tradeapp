@@ -1,6 +1,7 @@
 """Live listings for the vehicle being viewed: one site's public search results, summarised (services.live_listings)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from datetime import date
@@ -51,27 +52,40 @@ async def get_live_listings(
     sub = None
     if submission_id:
         # Only what the checks below and _catalogue_drive read, never the whole car (#555: 3 reads per Market tab).
-        sub = await db.submissions.find_one({"id": submission_id},
-                                            car_fields(*DEAL, "mm_code", "make_name", "model_name", "derivative_name"))
-        if not sub:
-            raise HTTPException(404, "Valuation not found")
-        if not await _can_access_submission(sub, current):
-            raise HTTPException(403, "Not authorized")
+        with live_listings.timed("authorization"):
+            sub = await db.submissions.find_one({"id": submission_id},
+                                                car_fields(*DEAL, "mm_code", "make_name", "model_name", "derivative_name"))
+            if not sub:
+                raise HTTPException(404, "Valuation not found")
+            if not await _can_access_submission(sub, current):
+                raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the
         # app, so nobody else (a cover agent from another dealership) can change what is re-checked for the car.
         if (market_listings.storing() and source not in market_listings.link_only() and deal_open(sub)
                 and await owns(current, sub, write=True)):
             try:  # best effort: the listings are answered either way
-                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c,
-                                                      derivative)
+                with live_listings.timed("remember_search"):
+                    await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c,
+                                                          derivative)
             except Exception:
                 logger.exception("Live listings: the search for re-checking was not saved")
-    return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
-                                      dealership_id=current.get("dealership_id"), submission_id=submission_id,
-                                      car_model=model_name, drive_code=await _catalogue_drive(sub))
+    drive = None
+    if sub and source not in live_listings.LINK_ONLY and live_listings.enabled():
+        scope = (current["id"], current.get("dealership_id"), submission_id)
+        drive = await _catalogue_drive(sub, scope=scope)
+    with live_listings.timed("search"):
+        return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
+                                          dealership_id=current.get("dealership_id"), submission_id=submission_id,
+                                          car_model=model_name, drive_code=drive)
 
 
-async def _catalogue_drive(sub: Optional[dict]) -> Optional[str]:
+# Overlapping market sources only. Nothing survives the last waiter, including unknown and failed reads.
+_drives: dict[tuple, asyncio.Task] = {}
+_waiting: dict[asyncio.Task, int] = {}
+_MAX_DRIVES = 64
+
+
+async def _catalogue_drive(sub: Optional[dict], *, scope: tuple = ()) -> Optional[str]:
     """The car's drive ("4x2" or "4x4") from the catalogue, so a 4x4 and a 4x2 are never matched as one car. Only for
     a submission the caller may see, by its own identity, never by what the request says (#519 review): its mm_code,
     else its make, model and derivative together. Every matching row is read (distinct, so nothing is cut off), and
@@ -81,17 +95,45 @@ async def _catalogue_drive(sub: Optional[dict]) -> Optional[str]:
     if not sub:
         return None
     if sub.get("mm_code"):
-        query = {"mm_code": sub["mm_code"]}
+        code = sub["mm_code"]
+        if type(code) not in (str, int):
+            return None
+        query = {"mm_code": code}
+        identity = ("code", code)
     elif sub.get("make_name") and sub.get("model_name") and sub.get("derivative_name"):
+        if not all(isinstance(sub[k], str) for k in ("make_name", "model_name", "derivative_name")):
+            return None
+        identity = ("names", sub["make_name"], sub["model_name"], sub["derivative_name"])
         query = {"make": {"$regex": f"^{re.escape(str(sub['make_name']))}$", "$options": "i"},
                  "model": sub["model_name"], "derivative": sub["derivative_name"]}
     else:
         return None
+    key = (asyncio.get_running_loop(), id(db), scope, identity)
+    task = _drives.get(key)
+    if task is None or task.done():
+        if len(_drives) >= _MAX_DRIVES:
+            return await _read_drive(query)  # no unbounded queue of tasks
+        task = _drives[key] = asyncio.create_task(_read_drive(query))
+    _waiting[task] = _waiting.get(task, 0) + 1
     try:
-        # ponytail: unindexed lookup per request, like the submission's mm_code lookup; cache it if it shows in latency.
-        rows = await db.vehicle_specs.find(query, {"_id": 0, "drive": 1}).to_list(None)  # every row: no cut-off
+        with live_listings.timed("catalogue_wait"):
+            return await asyncio.shield(task)
+    finally:
+        _waiting[task] -= 1
+        if not _waiting[task]:
+            del _waiting[task]
+            if _drives.get(key) is task:
+                del _drives[key]
+            if not task.done():
+                task.cancel()
+
+
+async def _read_drive(query: dict) -> Optional[str]:
+    try:
+        with live_listings.timed("catalogue_read"):
+            rows = await db.vehicle_specs.find(query, {"_id": 0, "drive": 1}).to_list(None)
     except Exception:
-        logger.exception("Live listings: the catalogue drive could not be read")
+        logger.warning("Live listings: the catalogue drive could not be read")
         return None
     drives = {live_listings.catalogue_drive(r.get("drive")) for r in rows}
     return next(iter(drives)) if len(drives) == 1 and None not in drives else None
