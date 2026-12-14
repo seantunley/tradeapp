@@ -4,79 +4,15 @@
  * section. The words are the repo's policy (docs/privacy-policy.md, via features/legal/privacyPolicy).
  */
 import React, { useRef } from "react";
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { BLOCKS, type Block, LAST_UPDATED, tokenizeInline } from "@/src/features/legal/privacyPolicy";
+import { LAST_UPDATED } from "@/src/features/legal/privacyPolicy";
 import { FontGate, useWide } from "../auth/parts";
-import { body, heading, TYPE } from "../fonts";
+import { TYPE } from "../fonts";
 import { C, LAYOUT, radius } from "../tokens";
 import { SupportShell } from "./SupportShell";
-
-type Section = { title: string; blocks: Block[] };
-
-/** The policy cut at its numbered headings ("1. Who we are" → "Who we are"); the opening dates are shown above. */
-export const SECTIONS: Section[] = BLOCKS.reduce<Section[]>((out, b) => {
-  if (b.kind === "h2") out.push({ title: b.text.replace(/^\d+\.\s*/, ""), blocks: [] });
-  else if (out.length) out[out.length - 1].blocks.push(b);
-  return out;
-}, []);
-
-/** What comes before the first numbered heading (the effective and updated dates). */
-const OPENING: Section = { title: "", blocks: BLOCKS.slice(0, Math.max(0, BLOCKS.findIndex((b) => b.kind === "h2"))) };
-
-const P = [TYPE.textMd, { color: C.paper, maxWidth: 680 }];
-
-function Inline({ src, style }: { src: string; style: any }) {
-  return (
-    <Text style={style}>
-      {src.split("\n").map((line, li) => (
-        <React.Fragment key={li}>
-          {li ? "\n" : null}
-          {tokenizeInline(line.replace(/\s+$/, "")).map((x, i) =>
-            x.kind === "bold" ? <Text key={i} style={body(700)}>{x.value}</Text>
-            : x.kind === "code" ? <Text key={i} style={{ fontFamily: heading(400).fontFamily, letterSpacing: 0.6 }}>{x.value}</Text>
-            : x.kind === "link" ? (
-              <Text key={i} accessibilityRole="link" style={{ color: C.white, textDecorationLine: "underline", textDecorationColor: C.fog }}
-                onPress={() => Linking.openURL(x.value).catch(() => {})}>{x.value}</Text>
-            ) : <Text key={i}>{x.value}</Text>)}
-        </React.Fragment>
-      ))}
-    </Text>
-  );
-}
-
-function SectionBody({ section, onLayout }: { section: Section; onLayout?: (y: number) => void }) {
-  return (
-    <View onLayout={(e) => onLayout?.(e.nativeEvent.layout.y)} style={{ gap: 8 }}>
-      {section.title ? <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white, marginTop: 24, marginBottom: 2 }]}>{section.title}</Text> : <View style={{ height: 6 }} />}
-      {section.blocks.map((b, i) =>
-        b.kind === "h3" ? <Text key={i} style={[TYPE.displaySm, { color: C.white, marginTop: 8 }]}>{b.text}</Text>
-        : b.kind === "p" ? <Inline key={i} src={b.text} style={P} />
-        : b.kind === "ul" ? (
-          <View key={i} style={{ gap: 4, paddingLeft: 4 }}>
-            {b.items.map((item, j) => (
-              <View key={j} style={{ flexDirection: "row", gap: 10 }}>
-                <Text style={P}>•</Text>
-                <View style={{ flex: 1 }}><Inline src={item} style={P} /></View>
-              </View>
-            ))}
-          </View>
-        ) : b.kind === "table" ? (
-          <View key={i} style={{ marginVertical: 4 }}>
-            {[b.headers, ...b.rows].map((row, r) => (
-              <View key={r} style={s.tr}>
-                {row.map((cell, c) => (
-                  <View key={c} style={{ flex: 1, padding: 10 }}>
-                    <Inline src={cell} style={[r ? TYPE.textSm : [body(600), { fontSize: 14, lineHeight: 21 }], { color: r ? C.paper : C.sand }]} />
-                  </View>
-                ))}
-              </View>
-            ))}
-          </View>
-        ) : null)}
-    </View>
-  );
-}
+import { PolicyArticle, SECTIONS } from "./PolicyArticle";
+export { SECTIONS } from "./PolicyArticle";
 
 function Privacy() {
   const wide = useWide();
@@ -86,10 +22,9 @@ function Privacy() {
     <>
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Privacy policy</Text>
       <Text style={[TYPE.textMd, { color: C.sand, marginTop: 6 }]}>{`Last updated ${LAST_UPDATED} · POPIA compliant`}</Text>
-      <SectionBody section={OPENING} />
     </>
   );
-  const sections = SECTIONS.map((sec, i) => <SectionBody key={sec.title} section={sec} onLayout={(y) => { at.current[i] = y; }} />);
+  const sections = <PolicyArticle onSection={(index, y) => { at.current[index] = y; }} />;
   return (
     <SupportShell>
       {wide ? (
@@ -124,5 +59,4 @@ const s = StyleSheet.create({
   nav: { width: 190, gap: 2, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 10 },
   navLink: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 },
   policy: { flex: 1, alignSelf: "stretch", maxWidth: 920, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block },
-  tr: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
 });
