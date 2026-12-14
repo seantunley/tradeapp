@@ -64,7 +64,7 @@ const LINES = [
 ];
 
 test("Submit names each line's uploaded photos by reference", async () => {
-  [photo("front"), photo("crack"), photo("chip")].forEach(uploadInBackground);
+  [photo("front"), photo("crack"), photo("chip")].forEach((p) => uploadInBackground(p));
   await flush();
   await submit(LINES);
   expect(mockPosts).toHaveLength(1);
@@ -76,7 +76,7 @@ test("Submit names each line's uploaded photos by reference", async () => {
 
 test("a photo whose upload is gone is sent itself, once", async () => {
   mockRefuse = true;
-  [photo("crack"), photo("chip")].forEach(uploadInBackground);
+  [photo("crack"), photo("chip")].forEach((p) => uploadInBackground(p));
   await flush();
   await submit(LINES);
   expect(mockPosts).toHaveLength(2);
@@ -88,7 +88,7 @@ test.each([
   ["a new car", {}, "/api/submissions"], ["a re-submit", { resubmitFromId: "old" }, "/api/submissions/old/resubmit"],
 ])("%s that reaches an older server is saved once, with every photo in order", async (_name, over, path) => {
   mockOlder = true;
-  [photo("front"), photo("crack"), photo("chip")].forEach(uploadInBackground);
+  [photo("front"), photo("crack"), photo("chip")].forEach((p) => uploadInBackground(p));
   await flush();
   await submit(LINES, over);
   expect(mockPosts.map((p) => p.path)).toEqual([path, path]);
