@@ -42,6 +42,9 @@ reference alone cannot prove ownership for revocation. JWT expiry and the server
 1. Use a test site first. Verify same-site HTTPS, a restrictive script policy, the exact app origin in
    `CORS_ALLOWED_ORIGINS`, and forwarding of the two custom request headers, cookies and each separate Set-Cookie
    response. Keep private API responses out of browser, worker and proxy caches.
+   On a shared host, check that the [edge proxy](../../infrastructure/cloudflare/worker.mjs) strips TradeAPP session
+   cookies and identity headers from the request sent to the static site. Check both session headers and all rotation
+   cookies survive on the API path. A request with a cookie remains ineligible for the shared asset cache.
 2. Enable `WEB_SESSION_COOKIE` on the API first. Confirm a native sign-in, renewal and sign-out continue to work.
 3. Point the test web build at that API and set `EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Rebuild. The app discards any
    existing bearer on a transport switch and attempts to revoke it. This requires signing in again. Confirm the old

@@ -1,6 +1,20 @@
 const FRONTEND = "https://tradeapp-dev.vercel.app";
 const BACKEND = "https://tradeapp-api-development.up.railway.app";
 
+// __Host- cookies require Path=/. On a shared public origin even an asset request can carry API
+// credentials. Keep them out of the frontend origin. Cache eligibility still uses the original request.
+function stripFrontendSessions(headers) {
+  for (const name of ["Authorization", "X-Session-Transport", "X-Session-Reference", "X-Session-Family", "X-Dealership-Id"]) {
+    headers.delete(name);
+  }
+  const cookies = headers.get("Cookie");
+  if (!cookies?.includes("__Host-tradeapp_session")) return;
+  const other = cookies.split(/[;,]/).map(item => item.trim())
+    .filter(item => item && !item.startsWith("__Host-tradeapp_session"));
+  if (other.length) headers.set("Cookie", other.join("; "));
+  else headers.delete("Cookie");
+}
+
 const PRIVATE_HEADERS = [
   "x-vercel-protection-bypass",
   "x-vercel-set-bypass-cookie",
@@ -368,6 +382,7 @@ export default {
           visitorIp
         );
       } else {
+        stripFrontendSessions(upstream.headers);
         upstream.headers.set(
           "x-vercel-protection-bypass",
           secret

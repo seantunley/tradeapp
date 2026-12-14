@@ -43,9 +43,9 @@ def test_cookie_requires_selection_and_changes_require_origin_even_before_sign_i
     async def scenario(api, tokens, db):
         web = _web(monkeypatch)
         denied = await api.post("/api/auth/login", json=LOGIN, headers=WEB)
-        login = await api.post("/api/auth/login", json=LOGIN, headers=web)
+        login = await api.post("/api/auth/login?startup=1", json=LOGIN, headers=web)
         selected = _select(web, login)
-        me = await api.get("/api/auth/me", headers=selected)
+        me = await api.get("/api/auth/me?startup=1", headers=selected)
         anonymous = [
             await api.get("/api/auth/me", headers={**web, "Cookie": _cookie(login)}),
             await api.get("/api/auth/me", headers={**web, "X-Session-Reference": login.json()["session_ref"]}),

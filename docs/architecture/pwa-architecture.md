@@ -63,6 +63,10 @@ and the server family remain valid. The browser can apply an out-of-order respon
 only against the original generation and selection. With no selector the app skips the startup profile request and a
 signed-out read cannot raise an expiry notice. A failed sign-out retains the old selector for revocation retry while
 its cookie exists. Test paired flags, offline logout and account changes using the [browser checklist](../deployment/web-session-cookie.md).
+On a shared host the browser can send the API cookie even for a static asset. The
+[edge proxy](../../infrastructure/cloudflare/worker.mjs) checks cache eligibility on the original request, then removes
+the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
+the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
 A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
