@@ -181,6 +181,11 @@ async function confirmLogout(token: string): Promise<void> {
  *  PR #717). Sign-in, second-factor, step-up, renew and logout; not reads, not download grants. */
 const changesCredentials = (path: string, method: string) =>
   method !== "GET" && path.startsWith("/api/auth/") && !path.startsWith("/api/auth/download-grant");
+// As on restore, dealer screens need the dealership and group, never the original profile pictures.
+const signInSteps = new Set([
+  "/api/auth/login", "/api/auth/mfa/verify", "/api/auth/mfa/enrol/confirm", "/api/auth/passkey/verify",
+]);
+
 function acrossTabs<T>(step: () => Promise<T>, name = "tradeapp-credential-storage"): Promise<T> {
   const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
   return locks?.request ? locks.request(name, step) : step();
@@ -432,7 +437,8 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
       target = apiTarget(path);
       start = target ? clock() : 0;  // from the moment it is sent, never the wait before it
     }
-    return fetch(`${BASE_URL}${path}`, limit ? { ...init, signal: init.signal ?? limit } : init);
+    const url = method === "POST" && signInSteps.has(path) ? path + "?startup=1" : path;
+    return fetch(`${BASE_URL}${url}`, limit ? { ...init, signal: init.signal ?? limit } : init);
   };
   try {
     res = changesCredentials(path, method) ? await oneAuthRequestAtATime(send) : await send();

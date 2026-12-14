@@ -78,6 +78,10 @@ flowchart TD
 - Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
 - Edge failure: verify origin route and protection, restore Worker version and rules; bypassing Cloudflare is a security decision requiring owner approval.
 
+### Observing sign-in after recovery (#962)
+
+Use a dedicated test identity to complete sign-in and inspect the returned province and available dealerships. When comparing the first request with later attempts, treat local counters as empty after a restart. Compare a successful sign-in with an independent audit event and verify that operator-only timings contain no account data.
+
 ## 4. Recovery acceptance and drill record
 | Test | Pass criterion |
 | --- | --- |
@@ -143,3 +147,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-14 | 3.4 | Added recovery checks for #325 and #641. The procedure requires a separate rehearsal. |
 | 2026-12-14 | 3.5 | Added interrupted media recovery and original verification in review for #923 and #925. |
 | 2026-12-14 | #982 | Market checks after a restart. Reviewed the changed contract only. |
+| 2026-12-14 | 3.6 | Observing sign-in after recovery (#962). Reviewed the changed contract only. |

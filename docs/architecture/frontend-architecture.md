@@ -149,6 +149,10 @@ Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN
 
 Test: redesignCoverCar.
 
+### Initial dealership state (#962)
+
+The shared request client adds the startup flag only on the four POSTs that can complete sign-in. The authentication provider can use the returned user immediately. New valuation reads the home province and group managers can switch before any reload. No second profile request runs during sign-in. The phone profile for administrators still receives original pictures.
+
 ## 6. Source route and feature inventory
 
 This is an actual Git-tree navigation inventory, not a guarantee each feature is enabled. 35 Expo route files and 20 feature directories at baseline. Link to screen wrappers and owning feature; avoid moving domain logic into routing files.
@@ -335,3 +339,4 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
+| 2026-12-14 | 3.27 | Initial dealership state (#962). Reviewed the changed contract only. |

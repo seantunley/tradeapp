@@ -55,6 +55,10 @@ sequenceDiagram
 
 Planned JWT rotation: overlap old verification key for valid token lifetime, then remove. Compromise: remove compromised key without overlap. Field-key rotation must preserve old decrypt keys until data and restore points are verified.
 
+## Account data returned to the client (#962)
+
+The locked account used to mint a session can contain credentials. The response builder selects public account fields, calculates role flags and includes a restricted dealership view. Password hashes, session internals, arbitrary account fields and dealership bank details stay out of both sign-in and restore. The startup parameter changes picture loading only. Factor requirements and server-side authorization apply to both views.
+
 ## Dealer list access and response minimisation (#914)
 
 In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
@@ -220,3 +224,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
+| 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |

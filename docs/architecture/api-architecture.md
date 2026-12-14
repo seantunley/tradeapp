@@ -208,6 +208,10 @@ Backend WEB_SESSION_COOKIE and client EXPO_PUBLIC_WEB_SESSION_COOKIE=true both n
 
 GET binary resources often cannot attach bearer headers (browser image/open-tab). POST /api/auth/download-grant yields a 300-second token bound to exact path. Client appends access_token; general sign-in tokens are refused in URL. Photo grant lifetime PHOTO_GRANT_HOURS default 12, with path and acting scope preserved. get_user_flexible accepts session or appropriate path grant and reloads account/session. Authorization of the object is still necessary on every media request. Access-log grant redaction is implemented in auth.py. Treat all grant-bearing URLs as sensitive; never expose to third-party referrers. Public share link schemes are separate contracts, not ordinary user grants.
 
+## Dealer sign-in response (#962)
+
+The optional `startup=1` query applies to POST /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enrol/confirm and /api/auth/passkey/verify. An unfinished challenge still returns only its next step. On success the user matches GET /api/auth/me?startup=1, with province and available dealerships. The final account check supplies the home dealership without another lookup. Omitting the flag keeps the original pictures and legacy null fields.
+
 ## 5. Authorization and tenant scoping
 
 ```mermaid
@@ -530,3 +534,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Updated the submission write sequence and owner PDF response contract in review for #923, #925 and #439. |
 | 2026-12-14 | #982 | Market request processing. Reviewed the changed contract only. |
+| 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
