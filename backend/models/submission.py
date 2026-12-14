@@ -6,6 +6,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from core.config import MAX_FEED_DAYS
+
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
 EXTRAS = ("Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
@@ -320,6 +322,9 @@ class VehicleSubmission(BaseModel):
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
     overall_condition: Optional[OverallCondition] = None
+    # How many days the car stays in the live feed, the dealer's choice on Submit (#1063). Not sent: the default, or
+    # on a re-submit what the original had.
+    feed_days: Optional[int] = Field(default=None, ge=1, le=MAX_FEED_DAYS)
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None

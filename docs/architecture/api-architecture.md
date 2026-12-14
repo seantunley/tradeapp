@@ -672,6 +672,10 @@ The admin snapshot exposes `topology.traffic.sources` when the topology is reque
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
+## Days in the live feed (#1063)
+
+`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `feed_days`, a whole number from 1 to 30. Anything else returns 422. When it is missing, a new car gets 14 and a re-submitted one keeps the original's. Responses keep `feed_until` as the date to show. On `GET /api/admin/dealer-rating`, cars now fall due when their own time in the feed ends, and `due_by` is the time of the read.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -715,3 +719,4 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
 | 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
+| 2026-12-14 | 3.33 | Optional feed_days on submit and re-submit (#1063). Only this change was reviewed. |

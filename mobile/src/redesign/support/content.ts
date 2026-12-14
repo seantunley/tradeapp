@@ -21,7 +21,7 @@ export const GUIDES: readonly Guide[] = [
     "Open Get cover.",
     "Scan or upload the licence disc, or enter the plate and VIN.",
     "Work through the steps: vehicle, service history and plans, condition and photos, then recon.",
-    "Check the details and submit. The vehicle is in the live feed for 14 days.",
+    "Choose how long the vehicle stays in the live feed (14 days unless you change it), check the details and submit.",
   ] },
   { topic: "Covers", title: "Compare covers and record the outcome", icon: "submissions", summary: "Choose any cover, or record what happened instead.", steps: [
     "Open the vehicle in My Valuations.",
@@ -60,7 +60,7 @@ export const FAQ: readonly Faq[] = [
   ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to Valuation History (History on a phone)."],
   ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
-  ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from when you send it for cover, or from when you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
+  ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days, or the number of days you choose when you load it (1 to 30). The days start when you send it for cover, and start again if you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
   ["Covers", "Do I have to sell to the highest cover?", "No. Choose Deal Done and pick any covering dealer. You can also record a sale to a dealer outside TradeAPP, or keep the vehicle for your stock."],
   ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership. On a computer, select Contact on the cover to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover. A dealer with no phone number on file shows no contact buttons."],
   ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],

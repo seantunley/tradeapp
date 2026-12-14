@@ -98,6 +98,10 @@ Normal overview reads reuse completed workflow charts within a server minute whe
 
 For a reproducible comparison, enable Console traffic in Infrastructure, refresh each view, then return to Infrastructure. Compare like windows and view durations. These are local read counts, mean elapsed times including failures, and estimated JSON sizes before compression. They cannot establish provider egress or billing. Measurement is off by default.
 
+## Days in the live feed (#1063)
+
+Give cover still filters in SQL, so a closed car uses no row of the list's limit. The stored end is one short text per car, and a list reads one more small number per row. Home looks back 30 days instead of 14 for today's cover changes. That reads more cars only on the first days of a month or when an earlier month is picked, because the page already reads the whole previous month.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -112,3 +116,4 @@ For a reproducible comparison, enable Console traffic in Infrastructure, refresh
 | 2026-12-14 | 3.3 | Overlapping Home work (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Initial and deferred web assets (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |

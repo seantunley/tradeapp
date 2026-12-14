@@ -101,6 +101,10 @@ previous price's history. The independent audit event retains the closure after 
 
 `photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
 
+## Days in the live feed (#1063)
+
+In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the car. `feed_ends_at` is worked out from the car on every write, beside `list_until`, so Give cover can filter in Postgres. It is never edited, and the audit trail ignores it.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -125,3 +129,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
 | 2026-12-14 | 3.18 | Registered the Operations acknowledgement index outside the collection store (#1043). |
+| 2026-12-14 | 3.19 | Added feed_days and feed_ends_at (#1063). Only this change was reviewed. |

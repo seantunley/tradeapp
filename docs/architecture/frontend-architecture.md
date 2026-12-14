@@ -423,6 +423,10 @@ Overview selects a workflow. Its investigation links carry the original measurem
 
 [WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope. [NocWall](../../mobile/src/features/operations/NocWall.tsx) reuses its display input across parent renders until a reading or control changes. The display still checks freshness on its own clock. The webhook inspector includes rejected traffic in volume and excludes unverified refusals from the health calculation.
 
+## Days in the live feed (#1063)
+
+[FeedDays](../../mobile/src/redesign/submit/Frame.tsx) draws the choice above “What happens next”: on Review and submit on a computer, and on the Recon step on a phone. It shows the date the car leaves the feed. Drafts, the unfinished form and Edit and re-submit keep the number. [carStatus.ts](../../mobile/src/redesign/carStatus.ts) holds the 1 to 30 check. Every other screen already shows the server's `feed_until`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -488,3 +492,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
 | 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
+| 2026-12-14 | 3.55 | Added the days in the live feed choice on Submit (#1063). Only this change was reviewed. |

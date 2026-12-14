@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
-from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS
+from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 
 
 def _bad_date(sub: dict, value) -> None:
@@ -40,15 +40,21 @@ def open_until(sub: dict) -> Optional[str]:
     return _through_feed(sub, normal).isoformat()
 
 
+def feed_days(sub: dict) -> int:
+    """How many days the car stays in the live feed: its dealer's choice when loading it (#1063), else the default."""
+    days = sub.get("feed_days")
+    return days if type(days) is int and 1 <= days <= MAX_FEED_DAYS else COVER_FEED_DAYS
+
+
 def _through_feed(sub, normal):
     relisted = cover_time(sub.get("cover_relisted_at"))
-    return max(normal, relisted + timedelta(days=COVER_FEED_DAYS)) if relisted else normal
+    return max(normal, relisted + timedelta(days=feed_days(sub))) if relisted else normal
 
 
 def feed_until(sub: dict) -> Optional[str]:
     """A confirmed condition change with standing covers restarts the feed without redating the car."""
     made = cover_time(sub.get("cover_relisted_at")) or _made(sub)
-    return (made + timedelta(days=COVER_FEED_DAYS)).isoformat() if made else None
+    return (made + timedelta(days=feed_days(sub))).isoformat() if made else None
 
 
 def deal_open(sub: dict) -> bool:
@@ -135,8 +141,9 @@ def archives_at(sub: dict) -> Optional[datetime]:
 # An unknown value means the car is judged by its dates, exactly as before #556, and the backfill works it out again.
 # Format: "<rule>|<UTC time with microseconds>#<digest>", so this rule's values compare in time order.
 LIST_UNTIL = "list_until"
-LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at")
-LIST_RULE = f"r2.{ARCHIVE_AFTER_DAYS}.{COVER_FEED_DAYS}|"  # r2 holds the archive through a fresh feed window
+LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at",
+                "feed_days")
+LIST_RULE = f"r3.{ARCHIVE_AFTER_DAYS}.{COVER_FEED_DAYS}|"  # r3: the feed window is the car's own (#1063)
 _RULE_END = LIST_RULE[:-1] + "}"  # the first text after every value of this rule ("}" follows "|")
 LIST_NEVER = "9999-12-31T23:59:59.999999+00:00"   # doesn't archive (incoming, or no readable date)
 LIST_GONE = "0000-01-01T00:00:00.000000+00:00"    # retracted (Edit & Re-submit): never listed
@@ -175,8 +182,32 @@ def listed_now() -> dict:
                     *_unknown()]}
 
 
+# When the car's time in the live feed ends (feed_until as iso_us), stored by the same writes as list_until so Give
+# cover's lists can filter on each car's own days in Postgres (#1063). None on a car with no readable date, and on one
+# written before this until the backfill reaches it: those are judged by their dates with the default days.
+FEED_ENDS = "feed_ends_at"
+
+
+def _feed_ends(doc: dict) -> Optional[str]:
+    try:
+        until = feed_until(doc)
+        return iso_us(datetime.fromisoformat(until)) if until else None
+    except OverflowError:  # a date at the end of the calendar
+        return None
+
+
+def in_feed_now() -> dict:
+    """The filter for cars whose time in the live feed isn't over. Rows read are checked with open_for_cover too."""
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=COVER_FEED_DAYS)).isoformat()
+    return {"$or": [{FEED_ENDS: {"$gt": iso_us(now)}},
+                    *({FEED_ENDS: None, **made} for made in (
+                        {"cover_relisted_at": {"$gt": cutoff}}, {"created_at": {"$gt": cutoff}},
+                        {"created_at": None, "submitted_at": {"$gt": cutoff}}))]}
+
+
 def _derive_list_until(doc: dict) -> dict:
-    return {LIST_UNTIL: list_until(doc)}
+    return {LIST_UNTIL: list_until(doc), FEED_ENDS: _feed_ends(doc)}
 
 
 async def backfill_list_until(batch: int = 200) -> int:
@@ -231,8 +262,11 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     query: dict = {
         "status": "priced",
         "created_at": {"$lt": cutoff_iso},
-        "$and": [{"$or": [{"cover_relisted_at": None}, {"cover_relisted_at": {
-            "$lt": (datetime.now(timezone.utc) - timedelta(days=COVER_FEED_DAYS)).isoformat()}}]}],
+        # A relisted car waits for its own days in the feed. The stored end is used only while it matches the car
+        # (an older release may have relisted it since); otherwise the car waits the longest a feed can be.
+        "$and": [{"$or": [{"cover_relisted_at": None}, {**_fresh(True), FEED_ENDS: {"$lt": iso_us(datetime.now(timezone.utc))}},
+                          {"cover_relisted_at": {
+                              "$lt": (datetime.now(timezone.utc) - timedelta(days=MAX_FEED_DAYS)).isoformat()}}]}],
         # Skip retracted (Edit & Re-submit) originals — their `-vN`
         # replacement is what carries the outcome now.
         "retracted": {"$ne": True},

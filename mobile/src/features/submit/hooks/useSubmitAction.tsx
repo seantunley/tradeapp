@@ -8,6 +8,7 @@ import { apiFetch } from "@/src/api";
 import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { feedDaysOf } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -54,6 +55,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     reconItems,
     bodyType,
     overallCondition,
+    feedDays,
     extrasFitted,
     extrasOther,
     markedPanels,
@@ -191,6 +193,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
           overall_condition: unseen ? null : overallCondition,
+          feed_days: feedDaysOf(feedDays) ?? undefined, // #1063
           // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,

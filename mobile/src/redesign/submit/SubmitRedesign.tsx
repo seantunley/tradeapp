@@ -13,12 +13,13 @@ import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
+import { feedDaysOf } from "../carStatus";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
 import { C, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
-import { Bars, Done, Next, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { Bars, Done, FEED_DAYS_ERROR, FeedDays, Next, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { draftStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepRecon } from "./StepRecon";
@@ -84,6 +85,7 @@ export function SubmitRedesign() {
       const e = stepError(n);
       if (e) { go(n); vm.setError(e); return; }
     }
+    if (!feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
     setChecking(true);
     try {
       const bad = await cat.check(); // the catalogue selection still holds (#239)
@@ -124,7 +126,7 @@ export function SubmitRedesign() {
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
-      {step === 4 && !desk ? <Next text={nextText} style={{ marginTop: 22 }} /> : null}
+      {step === 4 && !desk ? <><FeedDays vm={vm} /><Next text={nextText} days={feedDaysOf(vm.feedDays)} style={{ marginTop: 22 }} /></> : null}
       {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>
