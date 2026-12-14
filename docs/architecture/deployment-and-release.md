@@ -154,6 +154,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+## Vehicle condition release (#965, #1012)
+
+Deploy validation for all 52 part IDs and the updated report renderer before distributing the new app. The eight `inspection-*.webp` images ship in the client bundle only. Verify a wheel pair, a mechanical entry and a description-only edit. Keep the compatible server available if rolling the client back.
+
 ### Dealer startup verification (#990)
 
 Deploy the API target list before activating client diagnostics. With sampling off, client requests carry no new reporting traffic. Exercise the Home worklist with a slow queue and a prompt owned list. A real background return, session change or dealership switch must start a fresh Trading Desk access decision, while duplicate active events during one check should share it.
@@ -226,4 +230,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.14 | Mixed-version image rollout in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.15 | Added the edge limiter preflight and staged rollout checks (#361). Review limited to this section. |
-| 2026-12-14 | 3.16 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
+| 2026-12-14 | 3.16 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.17 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |

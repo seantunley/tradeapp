@@ -329,11 +329,13 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
 
-## Vehicle condition editor (#965)
+## Vehicle condition editor (#965, #1012)
+
+[ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view. The same [editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) detects changes to just the tread or description and adds manual rows to the live total once.
 
 The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
 
-After Photos, use Exterior or Interior. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The three views share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
+After Photos, use Exterior, Interior, Tyres & Rims or Mechanical. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The four tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Dealer sign-in panel (#398)
 
@@ -406,4 +408,5 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.31 | Deferred administration modules (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.32 | Recon photos in vehicle details in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.33 | Described client handling of busy responses (#361). Review limited to this section. |
-| 2026-12-14 | 3.34 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
+| 2026-12-14 | 3.34 | Updated vehicle condition editor for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |

@@ -241,7 +241,9 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
-## Inspection evidence access (#965)
+## Inspection evidence access (#965, #1012)
+
+Treat Other as report-visible vehicle information. The server limits each description to 120 printable characters and replaces angle brackets. The covering dealer projection applies `_label` with contact redaction and bounds tread depth to 0–50 mm. The Trust Report uses the same `redact_contacts` function before drawing plain text. This masks email addresses and runs of at least nine digits. It cannot detect every form of personal information. Only the authorised evidence endpoint exposes private images.
 
 The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
@@ -285,3 +287,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.10 | Documented offline authentication and key access limits (#277). Only this section was checked. |
 | 2026-12-14 | 3.11 | Signed media revalidation in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.12 | Documented failure handling for missing or invalid limit decisions (#361). Review limited to this section. |
+| 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |

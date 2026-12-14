@@ -554,7 +554,9 @@ When dealer limits are exceeded, `partial` replaces the period and revision resu
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
-## Vehicle condition inputs (#965)
+## Vehicle condition inputs (#965, #1012)
+
+Each of the 52 part IDs accepts `Other` alone or alongside its presets. Send the `other` description on the same item, one printable line up to 120 characters. Drafts may omit unfinished text. Final submissions and condition edits reject blank descriptions, mismatched fields and invalid measurements with 422. Only tyre IDs accept `tread_mm` from 0 to 50 in tenths. Mechanical `No issues found` is exclusive and cannot have a cost.
 
 Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
 
@@ -594,4 +596,5 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
-| 2026-12-14 | 3.14 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
+| 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
