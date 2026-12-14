@@ -107,10 +107,15 @@ def test_any_browser_marker_makes_it_a_web_request(monkeypatch):
     configured(monkeypatch)
 
     async def scenario(api, tokens, db):
+        import server
+        monkeypatch.setenv("WEB_SESSION_COOKIE", "on")
+        # The transport marker alone triggers the browser challenge. A real cookie sign-in also needs
+        # an allowed Origin to get past the cookie middleware and reach that same challenge.
         return [(await api.post("/api/auth/login", headers=h, json=LOGIN)).status_code
-                for h in ({"Origin": "https://x.test"}, {"Sec-Fetch-Site": "same-site"}, {"X-Session-Transport": "cookie"})]
+                for h in ({"Origin": "https://x.test"}, {"Sec-Fetch-Site": "same-site"}, {"X-Session-Transport": "web"},
+                          {"X-Session-Transport": "cookie", "Origin": server.CORS_ORIGINS[0]})]
 
-    assert run(monkeypatch, scenario) == [400, 400, 400]
+    assert run(monkeypatch, scenario) == [400, 400, 400, 400]
 
 
 def test_the_bypass_token_works_only_outside_production(monkeypatch):

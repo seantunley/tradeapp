@@ -771,17 +771,56 @@ _ACTIVITY_CAR = {"_id": 0, **dict.fromkeys((*_ACTIVITY_IDENTITY, *PLATE_INPUT_FI
 _ACTIVITY_OFFER = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1}
 
 
-async def _given_activity(offers: list) -> list:
-    ids = list({c["submission_id"] for c in offers if c.get("submission_id")})
-    if not ids:
+async def _history_offers(conn, agent: str, offset: int, count: int, fields: dict) -> list:
+    """Page the exact scalar owner in PostgreSQL. Only unusual sort values in that scope need Mongo ordering."""
+    from query_indexes import HISTORY_AGENT, HISTORY_LEGACY, HISTORY_ORDER
+
+    if not isinstance(agent, str) or not agent or "\x00" in agent or offset > 2**63 - 1:
         return []
-    cars = await db.submissions.find({"id": {"$in": ids}}, _ACTIVITY_CAR).to_list(len(ids))
+    coll = db.cover_offers
+    scope = f"{HISTORY_AGENT} = $1::text AND jsonb_typeof(doc -> 'agent_user_id') = 'string'"
+    args = [agent]
+    sort = [("created_at", -1), ("id", -1)]
+    col = docstore._read_col(fields, {"agent_user_id": agent}, sort, args, coll._flags_tbl)
+    legacy = await conn.fetchval(f"SELECT 1 FROM {coll._tbl} WHERE {scope} AND {HISTORY_LEGACY} LIMIT 1", agent)
+    base = f"SELECT {col} FROM {coll._tbl} WHERE {scope}"
+    if legacy:
+        # JSONB strips NULs. Compare the lossless value before slicing so a different agent never consumes a slot.
+        rows = await conn.fetch(f"{base} ORDER BY seq", *args)
+        exact = [d for d in (docstore._load(r["raw"]) for r in rows) if d.get("agent_user_id") == agent]
+        page = docstore._sorted(exact, sort)[offset:offset + count]
+    else:
+        rows = await conn.fetch(f"{base} ORDER BY {HISTORY_ORDER} LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}",
+                                *args, count, offset)
+        page = [docstore._load(r["raw"]) for r in rows]
+    return [docstore._project(d, fields) for d in page if d.get("agent_user_id") == agent]
+
+
+async def _history_cars(conn, offers: list, fields: dict) -> list:
+    """One bounded lookup using submissions.uniq_id. A non-scalar or duplicated id cannot identify a car."""
+    wanted = {sid for c in offers if isinstance((sid := c.get("submission_id")), str) and sid and "\x00" not in sid}
+    if not wanted:
+        return []
+    cars = db.submissions
+    args = [sorted(wanted)]
+    col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl)
+    # Match the exact partial expression of the required uniqueness index. Group only the selected candidates
+    # for older stores without that constraint. Array ids never qualify, even if one element matches.
+    rows = await conn.fetch(
+        f"SELECT {col} FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
+        f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
+        "WHERE copies = 1", *args)
+    return [docstore._project(d, fields) for d in (docstore._load(r["raw"]) for r in rows)
+            if isinstance(d.get("id"), str) and d["id"] in wanted]
+
+
+def _activity_cards(cars: list) -> dict:
     cards = {}
     for car in cars:
         # Plate extraction may need private disc inputs. Never copy them into the response.
         identity = {k: car[k] for k in _ACTIVITY_IDENTITY if k in car}
         cards[car["id"]] = {**cover_view.for_cover_agent(identity), **_plate_for_cover(car)}
-    return [{**cards[c["submission_id"]], "my_cover": c} for c in offers if c.get("submission_id") in cards]
+    return cards
 
 
 @router.get("/cover/mine")
@@ -803,10 +842,14 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     version = live_changes.list_version(current)
     mine = {"agent_user_id": current["id"]}
     if all:  # the history: one page, newest first, id breaking ties so a page boundary never repeats or skips one
-        fields = _ACTIVITY_OFFER if activity else {"_id": 0}
-        rows = await db.cover_offers.find(mine, fields).sort([("created_at", -1), ("id", -1)]).skip(
-            page * limit).limit(limit + 1).to_list(limit + 1)
-        page_out = await _given_activity(rows[:limit]) if activity else await _given_rows(rows[:limit], standing_only=False)
+        await docstore.prepare(db, ["cover_offers", "submissions"])
+        pool = await db.client._pool.get()
+        async with docstore._acquire(pool) as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+            rows = await _history_offers(conn, current["id"], page * limit, limit + 1, _ACTIVITY_OFFER if activity else {"_id": 0})
+            cars = await _history_cars(conn, rows[:limit], _ACTIVITY_CAR if activity else _LIST_FIELDS)
+        cards = _activity_cards(cars) if activity else await _list_cards(cars)
+        page_out = [{**cards[sid], "my_cover": c} for c in rows[:limit]
+                    if isinstance((sid := c.get("submission_id")), str) and sid in cards]
         return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False,
                 "change_version": version}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses

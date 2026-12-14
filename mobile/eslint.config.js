@@ -17,6 +17,14 @@ module.exports = defineConfig([
           name: 'lucide-react-native',
           message: 'Import each icon from its own path, e.g. import Car from "lucide-react-native/icons/car".',
           allowTypeImports: true,
+        }, {
+          name: 'react-native-svg',
+          importNames: ['SvgXml', 'SvgUri', 'SvgFromXml', 'SvgFromUri', 'SvgAst', 'SvgCss', 'SvgCssUri', 'SvgCssFromXml', 'SvgCssFromUri', 'LocalSvg', 'WithLocalSvg', 'inlineStyles', 'parse'],
+          message: 'Use SVG drawing primitives and validated geometry until the selector dependency is updated (#911).',
+        }],
+        patterns: [{
+          group: ['css-select', 'css-select/**', 'css-what', 'css-what/**', 'react-native-svg/**'],
+          message: 'Keep selector parsing and dynamic SVG loaders out of app imports (#911).',
         }],
       }],
       // With asChild, a Link's own onPress replaces the router's on the web, so the browser reloads the page (#949).
