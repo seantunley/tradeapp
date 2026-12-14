@@ -13,7 +13,7 @@ from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, panel_recon_lines
+from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, duplicate_valet, panel_recon_lines
 
 router = APIRouter()
 RECON = photo_store.RECON
@@ -137,12 +137,19 @@ def sync_panel_costs(before, lines, marks, *, editing_panels=False):
         if not row.get("body_panel"):
             result.append(row)
             indices.append(index)
+    if duplicate_valet(result, marks):
+        raise HTTPException(422, "Valet is already included in recon.")
     linked = {r["body_panel"]: i for i, r in enumerate(before) if r.get("body_panel")}
     for line in panel_recon_lines(marks):
         source = linked.get(line["body_panel"])
         result.append({**before[source], **line} if source is not None else line)
         indices.append(source)
     return result, indices
+
+
+def _priced_panels(marks):
+    """Keep all the inspection fields except private instructions for the detailer."""
+    return [{k: v for k, v in mark.items() if k != "note"} for mark in marks or []]
 
 
 def audit_recon(items):
@@ -190,7 +197,10 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         before, after = {key: sub.get(key) for key in update}, dict(update)
         sources = list(range(len(old[RECON])))
         moved_lines = {}
-        if RECON in payload.model_fields_set or "marked_panels" in update:
+        # Notes are audited, but do not rebuild recon or invalidate a dealer's price.
+        panels_changed = ("marked_panels" in update
+                          and _priced_panels(update["marked_panels"]) != _priced_panels(old["marked_panels"]))
+        if RECON in payload.model_fields_set or panels_changed:
             old_lines = sub.get(RECON) or []
             manual = payload.reconditioning_items if RECON in payload.model_fields_set else None
             new_lines, sources = sync_panel_costs(
@@ -204,7 +214,8 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 after.update({RECON: audit_recon(new_lines), "reconditioning_total_zar": float(total)})
                 moved_lines = {str(index): source for index, source in enumerate(sources) if index != source}
         # Evidence alone does not change the vehicle description or price. No media writes before consent.
-        covers = await condition_covers.check_covers(sub, payload.confirm_covers) if update else []
+        affects_covers = panels_changed or bool(update.keys() - {"marked_panels"})
+        covers = await condition_covers.check_covers(sub, payload.confirm_covers) if affects_covers else []
         if RECON in update:
             try:
                 await photo_store.rebind_recon(sub_id, sub.get(RECON) or [], update[RECON], sources)
@@ -220,7 +231,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             after["panel_photo_ids"] = ids
         if update:
             now = datetime.now(timezone.utc).isoformat()
-            if update.keys() - {"panel_photo_ids"}:
+            if affects_covers:
                 update["cover_revision"] = old["revision"] + 1
             update.update(condition_revision=old["revision"] + 1, condition_edited_at=now)
             if "marked_panels" in update or prepared:

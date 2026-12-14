@@ -335,15 +335,17 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
 
-## Vehicle condition editor (#965, #1012, #1027)
+## Vehicle condition editor (#965, #1012, #1027, #1033)
 
-Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and two rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
+[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid. The [edit sheet](../design/vehicle-condition/README.md) keeps the marked count beside Total recon in the phone footer. On desktop the count sits beside the title and all five tabs stay visible below it while the inspection scrolls. Standalone read-only diagrams include the existing manual Valet in the Detailing subtotal.
+
+Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and three rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
 
 [ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view. The same [editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) detects changes to just the tread or description and adds manual rows to the live total once.
 
 The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
 
-After Photos, use Exterior, Interior, Tyres & Rims or Mechanical. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The four tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
+After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Dealer sign-in panel (#398)
 
@@ -443,3 +445,5 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.42 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
 | 2026-12-14 | 3.43 | Updated condition confirmation and history wording (#873). Checked this section only. |
 | 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
+| 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |

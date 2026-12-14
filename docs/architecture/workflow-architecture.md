@@ -407,7 +407,9 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965, #1012)
+## Inspecting a vehicle (#965, #1012, #1033)
+
+In Detailing select one or more services. Other requires a description. Each service may have a price, instructions and evidence. Selecting Valet is disabled when the vehicle already has a manual Valet line. Its price is included once. Adding, changing or clearing private detailer instructions is audited and leaves covers intact. Changing the service selection, price or Other description with active covers requires the same confirmation as a changed panel, even when the instructions change too. Cancel keeps the draft. Confirm records the condition update and a cancellation event for each affected cover in the same transaction.
 
 In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
 
@@ -425,7 +427,7 @@ When the dealer saves a changed inspection, service history, extras, panel or re
 [condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
 if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
 the live feed for 14 days and queues dealer notices. The dealer must check the updated vehicle
-before covering it again. A photo on its own, a mileage edit or an unchanged save leaves covers intact.
+before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
 
@@ -476,3 +478,5 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.17 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.18 | Condition changes with active covers (#873). Checked this change only. |
 | 2026-12-14 | 3.19 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
+| 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
