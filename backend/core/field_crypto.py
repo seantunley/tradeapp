@@ -185,8 +185,8 @@ async def migrate(db) -> int:
         encrypted = field + "_enc"
         projection = {"id": 1, "dealership_id": 1, field: 1, encrypted: 1}
         async for doc in db[coll].find({field: {"$nin": [None, ""]}}, projection):
-            value = get(doc, field)
             try:
+                value = get(doc, field)
                 text = legacy_value(value)
                 if get(doc, encrypted) is not None:
                     raise Unreadable("Conflicting copies")
