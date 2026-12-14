@@ -50,6 +50,7 @@ def test_api_sources_on_the_wall(monkeypatch):
             assert client.get("/api/example", headers={"X-TradeApp-Platform": os}).is_success
         web = {"sec-fetch-site": "same-origin", "sec-fetch-mode": "cors"}
         assert client.get("/api/example/private-value?secret=private-query", headers=web).is_success
+        assert client.get("/api/private-missing?secret=private-query", headers=web).status_code == 404
         assert client.get("/api/operations/example", headers=web).is_success
         assert client.post(CARTRUST, json={}, headers={"X-TradeApp-Platform": "ios"}).is_client_error
         assert client.post(LAGO, headers=web).status_code == 503
@@ -60,7 +61,8 @@ def test_api_sources_on_the_wall(monkeypatch):
     graph = operations_insights.topology_reading(snap, TH, 5, detail=True, wall=True)
     traffic = graph["traffic"]
     sources = traffic["sources"]
-    assert traffic["inbound"]["requests"] == 6
+    assert traffic["inbound"]["requests"] == 7
+    assert "GET (unmatched)" in {r["key"] for r in ops_telemetry.endpoints.summary()}
     assert {k: r["requests"] for k, r in sources.items()} == {"web": 1, "mobile": 2, "webhooks": 2}
     assert all(len(s["history"]) == len(traffic["series"]["api"]) == 15 for s in sources.values())
     assert "home" not in sources["web"]

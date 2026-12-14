@@ -674,6 +674,8 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 
 ## Operations traffic details (#1060)
 
+Unmatched API requests remain in the overall endpoint meter under `(unmatched)` and are excluded from classified web traffic. The flows response groups outbound requests by product for display. The background collector groups them by host provider for alert evaluation. HTTP 401 responses from Kredo count against Kredo even on product paths.
+
 In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` lists up to five distinct routes ordered by their maximum duration in the requested window. Each entry carries `route` (method and registered template), `peak_ms`, HTTP `status` and UTC `at` for that same request. The [inbound meter](../../backend/core/ops_inbound.py) excludes raw paths, IDs, query strings, headers and bodies. A route peak can be available before there are enough samples for p95.
 
 The [topology builder](../../backend/routes/operations_insights.py) can mark an inbound node and its reading with `latency_only`. The existing `status` value and severity colours stay intact. A grouped reading can include `worst_peer_p95_ms` when the slowest platform or webhook exceeds the combined p95. The separate `traffic.provider_last_success` object maps known provider names to UTC strings on this instance. Clients can omit all these details when the server lacks the fields.

@@ -122,6 +122,8 @@ The Worker panel uses its own 15 completed minutes. A missing or delayed provide
 
 ## Interpreting slow traffic (#1060)
 
+Use the [collector](../../backend/routes/operations.py) for incident counts. The NOC separates products for diagnostics, while the alert evaluator counts all HTTP attempts to Kredo together, including token rejections and retries. Distinct complete five-minute blocks still govern opening and clearing a gateway incident. Successful traffic to a separate supplier host cannot clear it.
+
 The [source grade](../../backend/core/ops_workflows.py) still uses the configured API thresholds. The map displays **Slow** when p95 crosses a warning or critical threshold while the error rate stays below its warning level. The indicator keeps the original severity. A failing configured probe or an error-driven grade on a contributing platform or webhook prevents a latency-only label. Paging thresholds and confirmation rules are unchanged.
 
 For a small window, inspect the request count first. With 38 observations, the 37th ordered duration determines the nearest-rank p95 before histogram approximation. Compare the five route maxima with their HTTP status and SAST times. A maximum by itself cannot identify the request at p95 or distinguish time in a database from time waiting on an external service. Correlate the times with API logs and traces for that instance.

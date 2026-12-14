@@ -1,11 +1,12 @@
 """Operations #1043. Isolated clocks, no provider credentials or external reads."""
 import asyncio
-from unittest.mock import AsyncMock
+import time
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
 
-from core import ops_edge, ops_telemetry, ops_workflows
+from core import ops_alerts, ops_edge, ops_telemetry, ops_workflows
 from routes.operations_thresholds import merged
 
 END = 600_000
@@ -209,3 +210,63 @@ def test_outbound_kredo_products_count_once_and_last_success_outlives_window(mon
     assert ops_telemetry.provider_successes() == first
     monkeypatch.setattr(ops_telemetry, "outbound", ops_telemetry.Meter(client_errors_fail=True))
     assert ops_telemetry.provider_successes() == {}
+
+
+def test_kredo_outage_and_recovery_stay_together_in_collector(monkeypatch):
+    from routes import operations, operations_thresholds
+
+    meter = ops_telemetry.Meter(client_errors_fail=True)
+    meter.since = END // 60 - 10
+    monkeypatch.setattr(ops_telemetry, "outbound", meter)
+    monkeypatch.setattr(ops_telemetry, "storage", ops_telemetry.Meter(client_errors_fail=True))
+    monkeypatch.setattr(operations, "time", Mock(wraps=time))
+    monkeypatch.setattr(operations_thresholds, "effective", AsyncMock(return_value=(TH, "test")))
+    monkeypatch.setattr(operations, "database_probe", AsyncMock(return_value={"status": "healthy", "latency_ms": 1}))
+    monkeypatch.setattr(operations, "provider_health", AsyncMock(return_value=[]))
+    monkeypatch.setattr(operations, "job_health", lambda: [])
+    monkeypatch.setattr(operations, "_cert_hosts", lambda: [])
+    paths = ["/private/client/user/auth"] + ["/public/tu_values", "/public/cartrust_pdf"] * 2
+    evidence = ops_alerts.Evidence()
+    for i, status in enumerate([503, 503, 200, 200]):
+        end = END + i * 300
+        operations.time.time.return_value = end
+        for path in paths:
+            meter.add(ops_telemetry.provider("api.kredo.co.za", path, status), status, 100, end - 10)
+        # Direct supplier traffic shares a wall row but cannot dilute or clear a gateway outage.
+        for _ in range(100):
+            meter.add(ops_telemetry.provider("api.transunion.co.za"), 200, 10, end - 10)
+        snap = asyncio.run(operations.collect())
+        assert {r["key"]: r["requests"] for r in snap["flows"]} == {"Kredo": 5, "TransUnion": 100}
+        rows = ops_telemetry.traffic_rows(5, end - 1)
+        assert {r["key"]: r["requests"] for r in rows} == {"Kredo": 1, "TransUnion": 102, "CarTrust": 2}
+        assert ops_telemetry.traffic_series("TransUnion", end - 1, 5)[-1]["requests"] == 102
+        opened, cleared = evidence.update(snap["incidents"], snap["clear"])
+        assert ("provider:Kredo" in {r["service"] for r in opened}) == (i == 1)
+        assert ("provider:Kredo" in cleared) == (i == 3)
+
+
+def test_gateway_token_refusal_manual_valuation_and_retry_attribution(monkeypatch):
+    meter = ops_telemetry.Meter(client_errors_fail=True)
+    monkeypatch.setattr(ops_telemetry, "outbound", meter)
+    monkeypatch.setattr(ops_telemetry, "storage", ops_telemetry.Meter(client_errors_fail=True))
+    monkeypatch.setattr(httpx.AsyncClient, "send", httpx.AsyncClient.send)
+    ops_telemetry.install_outbound()
+
+    async def scenario():
+        statuses = iter([401, 200, 200, 200, 401, 200])
+        transport = httpx.MockTransport(lambda req: httpx.Response(next(statuses)))
+        async with httpx.AsyncClient(transport=transport, base_url="https://api.kredo.co.za") as api:
+            await api.post("/public/tu_values")
+            await api.post("/private/client/user/auth")
+            await api.post("/public/tu_values")
+            await api.post("/public/vehicle_value/valuation/value")
+            await api.post("/public/cartrust_pdf")
+            await api.post("/public/cartrust_pdf")
+
+    asyncio.run(scenario())
+    now = time.time()
+    rows = ops_telemetry.traffic_rows(5, now)
+    assert {r["key"]: (r["requests"], r["failures"]) for r in rows} == {
+        "Kredo": (4, 2), "TransUnion": (1, 0), "CarTrust": (1, 0)}
+    gateway, = ops_telemetry.gateway_rows(5, now)
+    assert (gateway["key"], gateway["requests"], gateway["failures"]) == ("Kredo", 6, 2)

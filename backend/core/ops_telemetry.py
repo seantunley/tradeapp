@@ -41,15 +41,19 @@ PROVIDERS = {
 }
 
 
-# Kredo is a gateway. Count the actual product once, with auth and other requests under Kredo.
-_KREDO_PRODUCTS = {"/public/tu_values": "TransUnion", "/public/cartrust_pdf": "CarTrust"}
+# Keep gateway and product identity until read time. A direct TransUnion or CarTrust
+# request must never affect Kredo's incident threshold, even when the wall combines them.
+_KREDO_PRODUCTS = {"/public/tu_values": "Kredo/TransUnion", "/public/cartrust_pdf": "Kredo/CarTrust"}
+_GATEWAYS = {key: "Kredo" for key in _KREDO_PRODUCTS.values()}
+_PRODUCTS = {key: key.split("/")[1] for key in _KREDO_PRODUCTS.values()}
 
 
-def provider(host: str | None, path: str = "") -> str:
+def provider(host: str | None, path: str = "", status: int | None = None) -> str:
     parts = (host or "").lower().rstrip(".").split(".")
     for i in range(len(parts) - 1):  # the host itself, then each parent domain
         name = PROVIDERS.get(".".join(parts[i:]))
-        if name == "Kredo":
+        # A gateway token rejection is an auth attempt. The client's retry is metered separately.
+        if name == "Kredo" and status != 401:
             return _KREDO_PRODUCTS.get(path.rstrip("/"), name)
         if name:
             return name
@@ -72,8 +76,10 @@ class Meter:
         now = time.time() if now is None else now
         if self.trends is not None and key in GROUPS:
             self.trends.add(GROUPS[key], status, ms, now)
-        if self.client_errors_fail and 200 <= status < 300 and key in _TRACKED_PROVIDERS:
-            self.last_success[key] = now
+        if self.client_errors_fail and 200 <= status < 300:
+            product = _PRODUCTS.get(key, key)
+            if product in _TRACKED_PROVIDERS:
+                self.last_success[product] = now
         minute = int(now // 60)
         bucket = self.minutes.get(minute)
         if bucket is None:
@@ -96,7 +102,7 @@ class Meter:
         b = _bucket(ms)
         row[3][b] = row[3].get(b, 0) + 1
 
-    def summary(self, minutes: int = 5, now: float | None = None) -> list[dict]:
+    def summary(self, minutes: int = 5, now: float | None = None, *, aliases: dict[str, str] | None = None) -> list[dict]:
         """One row per key over the `minutes` ending with the minute of `now`, busiest first."""
         end = int((now or time.time()) // 60)
         rows: dict[str, list] = {}
@@ -104,6 +110,8 @@ class Meter:
             if not end - minutes < minute <= end:
                 continue
             for key, (n, e4, e5, hist, last, e429, e403) in bucket.items():
+                if aliases:
+                    key = aliases.get(key, key)
                 acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0])
                 acc[0] += n
                 acc[1] += e4
@@ -162,14 +170,16 @@ class Meter:
             values.append(sum(bucket[k][0] for k in keys if k in bucket) if minute > self.since else None)
         return values
 
-    def series(self, key: str | None = None, now: float | None = None, *, minutes: int = WINDOW) -> list[dict]:
+    def series(self, key: str | None = None, now: float | None = None, *, minutes: int = WINDOW,
+               aliases: dict[str, str] | None = None) -> list[dict]:
         """Per-minute requests, server errors and p95 for one key (or all keys), oldest first. A minute with no
         traffic is zero; one before this process started is None (unknown)."""
         end = int((now or time.time()) // 60)
         points = []
         for minute in range(end - minutes + 1, end + 1):
             known = minute > self.since  # the minute it started in is partial
-            rows = [r for k, r in self.minutes.get(minute, {}).items() if key is None or k == key]
+            rows = [r for k, r in self.minutes.get(minute, {}).items()
+                    if key is None or (aliases.get(k, k) if aliases else k) == key]
             hist: dict = {}
             for r in rows:
                 _merge(hist, r[3])
@@ -347,14 +357,19 @@ def provider_successes() -> dict[str, str]:
             for meter in (outbound, storage) for key, at in meter.last_success.items()}
 
 
+def gateway_rows(minutes: int, now: float):
+    """Preserve the original host-based alert and collector windows, including recovery counts."""
+    return outbound.summary(minutes, now, aliases=_GATEWAYS)
+
+
 def traffic_rows(minutes: int, now: float):
-    rows = outbound.summary(minutes, now) + storage.summary(minutes, now)
+    rows = outbound.summary(minutes, now, aliases=_PRODUCTS) + storage.summary(minutes, now)
     return sorted(rows, key=lambda r: -r["requests"])
 
 
 def traffic_series(key: str, now: float, minutes: int):
     meter = storage if key == STORAGE_KEY else outbound
-    return meter.series(key, now, minutes=minutes)
+    return meter.series(key, now, minutes=minutes, aliases=_PRODUCTS)
 
 
 def install_outbound() -> None:
@@ -373,7 +388,7 @@ def install_outbound() -> None:
             status = response.status_code
             return response
         finally:
-            outbound.add(provider(request.url.host, request.url.path), status, (time.monotonic() - start) * 1000)
+            outbound.add(provider(request.url.host, request.url.path, status), status, (time.monotonic() - start) * 1000)
 
     send._ops_metered = True
     httpx.AsyncClient.send = send
