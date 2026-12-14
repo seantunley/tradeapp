@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 import docstore
 from core import audit_integrity, config, log_scans, security_edge, threat
+from docstore.query import string_key
 
 _log = logging.getLogger(__name__)
 
@@ -45,6 +46,8 @@ def _time(value):
 def _query(db, source):
     # All relations and SQL expressions are fixed. Read the existing tables only, even on a cold server.
     if source == "audit":
+        # Match the collation and reverse order of query_indexes' ASC NULLS FIRST time index.
+        at = string_key("at")
         return f"""SELECT doc->>'at' AS at, doc->>'event' AS code,
             CASE WHEN doc->>'collection' = 'users' THEN doc->>'entity_id'
                  WHEN doc->>'event' IN ('api.request','auth.logout') THEN doc->>'actor_id' END AS uid,
@@ -52,11 +55,11 @@ def _query(db, source):
                 THEN doc->'details'->>'email' END AS unknown_login,
             doc->>'ip' AS ip, doc->'details'->>'status' AS status
             FROM {db[docstore.AUDIT_COLLECTION]._tbl}
-            WHERE doc->>'at' >= $1 AND doc->>'at' < $2
+            WHERE {at} >= $1 AND {at} < $2
               AND (doc->>'event' = ANY($4::text[]) OR
                 (doc->>'event' = 'api.request' AND (doc->'details'->>'status' IN ('401','403')
                 OR (doc->'details'->>'document' = 'true' AND doc->'details'->>'status' LIKE '2%'))))
-            ORDER BY doc->>'at' DESC, doc->>'id' DESC LIMIT $3"""
+            ORDER BY {at} DESC NULLS LAST, doc->>'id' DESC LIMIT $3"""
     if source == "threats":
         # Threat times are BSON datetime values (relaxed Extended JSON), unlike the audit's ISO strings.
         # Windows start on whole UTC seconds. Compare that prefix even if the milliseconds were omitted.

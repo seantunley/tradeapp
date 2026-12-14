@@ -1,5 +1,6 @@
 """The wall is a separate read model. Enforce its privacy boundary on the real database response."""
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -9,6 +10,47 @@ from test_threat import as_dealer, strong, with_governance
 
 pytestmark = test_api_core.pytestmark
 PATH = "/api/operations/security/wall"
+
+
+def test_audit_windows_use_the_existing_time_index(monkeypatch):
+    """A row limit alone cannot prevent scanning the entire audit history (#1053)."""
+    from core import security_wall
+    from query_indexes import ensure_query_indexes
+
+    def nodes(plan):
+        yield plan
+        for child in plan.get("Plans", []):
+            yield from nodes(child)
+
+    async def scenario(api, tokens, db):
+        end = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        pool = await db.audit_events._conn_pool()
+        # One event every ten minutes, including one exactly at the excluded upper bound.
+        async with pool.acquire() as conn:
+            await conn.execute(f"""
+                INSERT INTO {db.audit_events._tbl} (_id, raw, doc)
+                SELECT 's:sample-' || i, item::text, item FROM (
+                    SELECT i, jsonb_build_object('id', 'sample-' || i, 'event', 'auth.login_failed',
+                        'at', to_char($1::timestamp - i * interval '10 minutes',
+                                      'YYYY-MM-DD"T"HH24:MI:SS"+00:00"')) item
+                    FROM generate_series(0, 11999) i
+                ) fixture""", end.replace(tzinfo=None))
+        await ensure_query_indexes(db, only={"audit_events"})
+        async with pool.acquire() as conn:
+            sql = security_wall._query(db, "audit")
+            for duration, limit, expected in [(900, 401, 1), (86400, 2001, 144)]:
+                start = end - timedelta(seconds=duration)
+                plan = json.loads(await conn.fetchval(
+                    "EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) " + sql,
+                    start.isoformat(), end.isoformat(), limit, list(security_wall._KINDS)))[0]["Plan"]
+                assert plan["Actual Rows"] == expected
+                scans = [node for node in nodes(plan) if node.get("Index Name") == "audit_events__s_at"]
+                assert scans, [node["Node Type"] for node in nodes(plan)]
+                # Both bounds must constrain the index, even when the planner chooses a bitmap scan.
+                cond = scans[0].get("Index Cond", "")
+                assert ">=" in cond and "<" in cond
+
+    with_governance(monkeypatch, scenario)
 
 
 def test_scopes_privacy_masks_and_replay(monkeypatch):

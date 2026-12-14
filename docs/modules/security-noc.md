@@ -73,6 +73,17 @@ The host requires a fresh, unpaused and successful reading, complete finding cov
 
 ## Performance and scale
 
+The audit range and sort use the same bytewise `string_key("at")` expression as [the existing time index](../../backend/query_indexes.py). Descending time with nulls last allows a backwards scan. Equal times retain descending ID order. The regression test loads 12,000 synthetic events, builds the registered index and checks that both interval bounds appear in the index condition for each window.
+
+On disposable PostgreSQL 18.7 with two million synthetic audit rows, three warm runs per query gave these median SQL times. The results matched before and after the change. These are local measurements, not end-to-end service targets.
+
+| Window | Full scan | Existing time index | Shared blocks touched before → after |
+| --- | ---: | ---: | ---: |
+| 15 minutes | 81.51 ms | 0.11 ms | 27,916 → 8 |
+| 24 hours | 92.59 ms | 6.23 ms | 27,916 → 289 |
+
+The threat timestamp uses a whole-second prefix inside an Extended JSON date. Its retention rule does not create a matching B-tree. On 90,000 synthetic threat rows both queries scanned 1,446 blocks and took about 14–15 ms. Under #1057 compare plans and buffers at realistic retention volumes before deciding whether the write and storage cost of another index is justified.
+
 Live polling waits 60 seconds after the prior request completes. Hidden or paused views suspend reads and manual mode refreshes on demand. The replay fetches once, then filters and seeks locally. Per-source PostgreSQL statement timeout is 1,250 ms with an overall 4.5-second local budget. Row buffers are capped. High-volume scans can still time out. Inspect query costs under #1057 before adding indexes.
 
 [Zone analytics](../../backend/core/security_edge.py) makes up to three concurrent requests to a fixed endpoint over HTTPS, with a four-second overall deadline. The per-process cache separates live and replay, expires after 60 seconds and uses a configuration fingerprint. No credentials are sent to the client. Each dataset is capped at 1,000 returned rows. A busy 24-hour series can be limited. Extra replicas each have their own cache. No timer contacts the provider while the wall is closed.
@@ -105,3 +116,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 1.0 | Initial implementation and activation checks for #1053. In review. |
+| 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
