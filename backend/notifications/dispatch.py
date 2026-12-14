@@ -106,7 +106,9 @@ async def handle(to, payload: dict) -> bool:
     message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
                       html=content.get("html"))
 
-    sending = await deliveries.move(row, "sending", attempt=True)
+    # The outbox's attempt number for this try (#1038); outside the worker (a direct call) the next one.
+    sending = await deliveries.move(row, "sending",
+                                    attempt=notify_outbox.attempt() or int(row.get("attempts") or 0) + 1)
     if sending is None:
         raise Retry("changed_meanwhile")
     try:
@@ -152,4 +154,19 @@ async def wake_waiting() -> int:
     return res.modified_count
 
 
+async def gave_up(outbox_row: dict, error: str) -> None:
+    """The outbox gave up on a message (#1038), for example after tries that stopped before `sending`: its delivery is
+    closed too, so the log never shows a message waiting that will not be sent. Waiting means `dead`; a delivery
+    caught mid-send is held `uncertain`, since it may have gone. A closed delivery is left as it is."""
+    row = await deliveries.get((outbox_row.get("payload") or {}).get("delivery_id") or "")
+    if row is None or row["status"] in deliveries.FINAL:
+        return
+    if row["status"] == "sending":
+        await deliveries.move(row, "uncertain", reason="worker_lost")
+    else:
+        await deliveries.move(row, "dead", reason="outbox_gave_up")
+    logger.error("notifications: %s closed after the outbox gave up (%s)", row["id"], error)
+
+
 notify_outbox.SENDERS[CHANNEL] = handle  # registered on import, on every worker (server.py imports the package)
+notify_outbox.ON_DEAD[CHANNEL] = gave_up
