@@ -44,6 +44,10 @@ This is classification by purpose, not a claim every field encrypted. Use [secur
 
 Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
 
+### Governance screen loading (#989)
+
+On web the governance route requests its screen module when opened. Route parameters are still read by the screen, so a link to the audit trail retains its destination. The loader keeps component code only. A failed import offers retry without displaying previous records. Admin checks and the server's access rules continue to protect each read and export.
+
 ### Audit scan evidence (14 December 2026, #926)
 
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
@@ -183,4 +187,5 @@ accounts that have moved from the recorded dealership.
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
-| 2026-12-14 | 3.4 | Condition change records and recipients (#873). Checked this change only. |
+| 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |

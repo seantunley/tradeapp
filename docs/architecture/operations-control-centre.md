@@ -191,6 +191,10 @@ A security operator can add `?market_timings=1` to GET /api/operations/endpoints
 
 OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
 
+### Operations module delivery (#989)
+
+On web the operations route can load the view separately from the initial dealer application. It continues to check the role and runs the existing operator data hook only with admin access enabled. The first view renders with current props. A failed code load offers a retry. The module cache contains no polling result or access decision.
+
 ## 7. Configuration and provisioning
 
 | Setting | Purpose / evidence |
@@ -246,3 +250,4 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 | 2026-12-14 | #982 | Market timing access. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |

@@ -171,6 +171,10 @@ Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1�
 
 Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
 
+## Private image revalidation (#609, in review)
+
+The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing private browser policy on an exact ad image path with matching ETag. The same policy covers eligible vehicle photo links, including recon images. Each GET still reaches the API for authorization. CDN storage remains disabled and the service worker continues to exclude API responses. A response containing a cookie, unexpected variance or a mismatched validator falls back to no-store.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -182,3 +186,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-14 | 3.1.1 | Covered selected cookies, activity renewal and offline logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
 | 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |

@@ -219,3 +219,30 @@ test('billing webhook POST passes through unchanged and uncached', async t => {
   assert.equal(res.headers.get('cdn-cache-control'), 'no-store');
   assert.equal(calls.match.length + calls.put.length, 0);
 });
+
+const adDigest = 'a'.repeat(40);
+const adPath = '/api/ads/images/' + adDigest;
+const adHeaders = { ...photoHeaders, ETag: '"' + adDigest + '"', 'Content-Type': 'image/webp' };
+for (const [name, path, status, originHeaders, expected] of [
+  ['fetch', adPath, 200, adHeaders, 'private, no-cache'],
+  ['revalidate', adPath, 304, adHeaders, 'private, no-cache'],
+  ['revoked', adPath, 401, adHeaders, 'no-store'],
+  ['ended', adPath, 404, adHeaders, 'no-store'],
+  ['mismatched hash', adPath, 304, photoHeaders, 'no-store'],
+  ['list', '/api/ads/active', 200, adHeaders, 'no-store'],
+  ['short hash', '/api/ads/images/' + digest, 200, photoHeaders, 'no-store'],
+  ['cookie', adPath, 200, { ...adHeaders, 'Set-Cookie': 'session=fake' }, 'no-store'],
+  ['JSON response', adPath, 200, { ...adHeaders, 'Content-Type': 'application/json' }, 'no-store'],
+]) {
+  test('ad image ' + name + ' checks origin every time', async t => {
+    const { calls, request } = setup(t, { originHeaders, originStatus: status, cached: true });
+    const res = await request(path + '?access_token=fake', { headers: { ...ip, 'If-None-Match': adHeaders.ETag } });
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get('cache-control'), expected);
+    assert.equal(res.headers.get('cdn-cache-control'), 'no-store');
+    assert.equal(res.headers.get('cloudflare-cdn-cache-control'), 'no-store');
+    assert.equal(calls.fetch.length, 1);
+    assert.equal(calls.fetch[0].headers.get('If-None-Match'), adHeaders.ETag);
+    assert.equal(calls.match.length + calls.put.length, 0);
+  });
+}

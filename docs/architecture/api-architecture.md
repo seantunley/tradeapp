@@ -349,6 +349,10 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflare v12 currently replaces all API Cache-Control with no-store, so do not promise identical browser caching through the edge. ETag can still be transmitted; test effective 304 behaviour on public route. Media encryption and recovery: [media architecture](media-architecture.md), [Cloudflare reference](cloudflare-live-configuration-2026-12-09.md).
 
+### File recovery boundary (#277, 14 December 2026)
+
+The application and the isolated recovery command share the authenticated file reader. Existing download handlers retain their access checks and storage selection. The recovery command exposes no HTTP route and cannot issue a download token. The operator still needs to verify authorised access, refusal across dealerships and the response content type in the isolated application. See [disaster recovery](disaster-recovery.md).
+
 ### Owner PDF downloads (#925 and #439, in review)
 
 [Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
@@ -546,6 +550,10 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+## Opt-in recon photos (#609, in review)
+
+`GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
+
 ## TransUnion values reply (#1013)
 
 `POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
@@ -568,6 +576,7 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 | --- | --- | --- |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
+| 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
@@ -583,5 +592,6 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
-| 2026-12-14 | 3.11 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.12 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
+| 2026-12-14 | 3.12 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.13 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |

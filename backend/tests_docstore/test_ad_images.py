@@ -39,6 +39,10 @@ def test_lists_name_the_image_and_its_route_serves_it_cacheably(monkeypatch):
         img = await api.get(url)  # no sign-in header: the grant in the link, as an <img> fetches it
         etag = img.headers["etag"]
         again = await api.get(url, headers={"If-None-Match": etag})
+        assert (await api.get(url, headers={"If-None-Match": f'"other", W/{etag}'})).status_code == 304
+        assert (await api.get(url, headers={"If-None-Match": etag + "suffix"})).status_code == 200
+        await db.users.update_one({"id": "ub"}, {"$inc": {"session_gen": 1}})
+        assert (await api.get(url, headers={"If-None-Match": etag})).status_code == 401
         return booked.json(), row, light, old_app, admin_light, editor, img, again, AD_CACHE_CONTROL, relisted
 
     booked, row, light, old_app, admin_light, editor, img, again, cache, relisted = run(monkeypatch, scenario)
