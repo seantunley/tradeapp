@@ -31,13 +31,13 @@ function ConfirmCoverChange({ editor, onClose }: { editor: Editor; onClose: () =
   return <Sheet open title="Vehicle condition changed" icon="info" accent={C.amber} width={490}
     onClose={cancel} testID="confirm-cover-change" actions={<>
       <Btn kind="graphite" label="Cancel" disabled={editor.saving} onPress={cancel} testID="keep-covers" />
-      <Btn kind="primary" label={editor.saving ? "Saving…" : "Save and expire covers"}
-        disabled={editor.saving} onPress={() => void confirm()} testID="expire-covers" />
+      <Btn kind="primary" label={editor.saving ? "Saving…" : "Change and cancel covers"}
+        disabled={editor.saving} onPress={() => void confirm()} testID="cancel-covers" />
     </>}>
     <View style={{ gap: 12 }}>
       {pending.changed && <Text accessibilityRole="alert" style={s.error}>The covers changed while you were reviewing them. Please confirm again.</Text>}
-      <Text style={s.item}>These changes affect the valuation. Saving will expire {covers} on this vehicle.</Text>
-      <Text style={s.note}>Each closure will appear in the deal log. We’ll ask the covering dealers to review the changes. The vehicle will return to the live feed for 14 days.</Text>
+      <Text style={s.item}>Changing this will cancel {covers} on this vehicle. The covering dealers will be told to check the vehicle again.</Text>
+      <Text style={s.note}>This affects the valuation. Each cancellation will appear in the deal log. The vehicle will return to the live feed for 14 days.</Text>
     </View>
   </Sheet>;
 }

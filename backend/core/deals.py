@@ -135,8 +135,8 @@ def archives_at(sub: dict) -> Optional[datetime]:
 # An unknown value means the car is judged by its dates, exactly as before #556, and the backfill works it out again.
 # Format: "<rule>|<UTC time with microseconds>#<digest>", so this rule's values compare in time order.
 LIST_UNTIL = "list_until"
-LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at")
-LIST_RULE = f"r1.{ARCHIVE_AFTER_DAYS}|"  # r1: archives_at as it is now; a change to the rule bumps it
+LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at")
+LIST_RULE = f"r2.{ARCHIVE_AFTER_DAYS}.{COVER_FEED_DAYS}|"  # r2 holds the archive through a fresh feed window
 _RULE_END = LIST_RULE[:-1] + "}"  # the first text after every value of this rule ("}" follows "|")
 LIST_NEVER = "9999-12-31T23:59:59.999999+00:00"   # doesn't archive (incoming, or no readable date)
 LIST_GONE = "0000-01-01T00:00:00.000000+00:00"    # retracted (Edit & Re-submit): never listed
@@ -172,7 +172,6 @@ def listed_now() -> dict:
     one (judged by dates). Every clause narrows in SQL."""
     return {"$or": [{**_fresh(True), LIST_UNTIL: {"$gte": LIST_RULE + iso_us(datetime.now(timezone.utc)),
                                                   "$lt": _RULE_END}},
-                    {"cover_relisted_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=COVER_FEED_DAYS)).isoformat()}},
                     *_unknown()]}
 
 

@@ -104,7 +104,7 @@ function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
 function CoverStatus({ d }: { d: CarDetail }) {
   const mine = d.mine;
   if (!d.canPlace) return <Tag label="No longer in the live feed" tone="dim" />;
-  if (mine?.status === "cancelled") return <Tag label="Condition changed · cover expired" />;
+  if (mine?.status === "cancelled") return <Tag label="Cancelled · vehicle condition changed" />;
   if (mine?.status === "declined") return <Tag label={`Declined ${rand(mine.price_zar)} · give another price`} />;
   if (mine) return <Tag label={`You covered ${rand(mine.price_zar)}`} tone="green" />;
   return <Tag label="Waiting for your cover" />;
@@ -247,7 +247,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
         <View style={s.body}>
           <Title d={d} now={now} />
           <TrustReportButton block preview waiting={d.historyArriving} testID="open-trust-report" onPress={() => setReportView("trust")} />
-          {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine?.status === "cancelled" ? "Your cover expired when the vehicle condition changed." : mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
+          {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine?.status === "cancelled" ? "Your cover was cancelled when the vehicle condition changed." : mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />
           <TuValues sub={sub} />

@@ -223,7 +223,7 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 | open_for_cover | deal_open plus inside COVER_FEED_DAYS window |
 | deal_open | pending/priced, not archived/retracted, no resubmit_in_progress, deal.done unset/null |
 
-ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
+ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r2.<archive days>.<feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
 ### Last cover activity on the owner's list
 
@@ -423,7 +423,7 @@ Cover messages, saved-search alerts and reports name a car with [car_name.py](..
 
 When the dealer saves a changed inspection, service history, extras, panel or recon line, the
 [condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
-if active covers exist. Cancel keeps the draft. Confirmation closes each standing price, restarts
+if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
 the live feed for 14 days and queues dealer notices. The dealer must check the updated vehicle
 before covering it again. A photo on its own, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
@@ -470,3 +470,4 @@ flowchart TD
 | 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.16 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.17 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.18 | Updated relisting and the list deadline rule (#873). Checked these paths only. |

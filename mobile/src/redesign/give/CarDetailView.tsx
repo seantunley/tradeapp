@@ -92,13 +92,13 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
     : !d.canPlace && sub ? ( // out of the live feed or concluded (#454): no cover is given or changed
       <View testID="detail-off-feed" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {cancelled ? "Your cover expired when the vehicle condition changed." : d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
+          {cancelled ? "Your cover was cancelled when the vehicle condition changed." : d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
         </Text>
       </View>
     ) : declined || cancelled ? (
       <View testID="detail-declined" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {cancelled ? "Your cover expired. Check the updated condition before giving a new price." : `The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
+          {cancelled ? "Your cover was cancelled. Check the updated condition before giving a new price." : `The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
         </Text>
       </View>
     ) : null;

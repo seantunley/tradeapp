@@ -379,7 +379,7 @@ Do not add a separate outline to a component; this rule wins.
 ## Cover confirmation in both condition editors (#873)
 
 The vehicle and recon sheets share [one save handler](../../mobile/src/redesign/vehicle/useConditionEdit.ts).
-A confirmation response opens a second sheet with the active count. Dismissing it preserves the
+A confirmation response opens a second sheet with the active count and **Change and cancel covers**. The history and Give cover views label these covers cancelled. Dismissing it preserves the
 draft. A changed count or price prompts again. On success, the buyer picker drops the closed
 prices immediately and reloads the cover list. Give cover retains the old amount in history and
 starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
@@ -435,3 +435,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.38 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.39 | Cover confirmation in both condition editors (#873). Checked this change only. |
 | 2026-12-14 | 3.40 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
+| 2026-12-14 | 3.41 | Updated condition confirmation and history wording (#873). Checked this section only. |

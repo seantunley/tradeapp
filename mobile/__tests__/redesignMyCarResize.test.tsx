@@ -58,9 +58,9 @@ const covers = [
   { id: "a", price_zar: 310000, status: "active", agent_name: "Sipho", updated_at: "2026-12-01T10:00:00Z" },
   { id: "b", price_zar: 305000, status: "active", agent_name: "Annelie", updated_at: "2026-12-01T11:00:00Z" },
 ];
-function view(over: { deal?: object; feed_until?: string; canEdit?: boolean; covers?: object[] } = {}) {
+function view(over: { deal?: object; dealer_offer_zar?: number; feed_until?: string; canEdit?: boolean; covers?: object[] } = {}) {
   let sub: any = { id: "s1", status: "priced", price: 300000, make_name: "VW", model_name: "Polo", deal: over.deal ?? { done: null },
-    tu_values_trade: 300000, tu_values_retail: 340000, feed_until: over.feed_until ?? FUTURE };
+    dealer_offer_zar: over.dealer_offer_zar, tu_values_trade: 300000, tu_values_retail: 340000, feed_until: over.feed_until ?? FUTURE };
   return {
     sub, coversLoadedAt: "2026-12-12T10:00:00Z", coverOffers: over.covers ?? covers, setSub: (f: (p: any) => any) => { sub = f(sub); }, loadCoverOffers: jest.fn(),
     canEditDealerOffer: over.canEdit ?? true, orderedReportTypes: new Set(), REPORT_CATALOG: {}, carouselPhotos: [],
@@ -310,6 +310,13 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 });
 
 describe("Trust Report builder", () => {
+  it("keeps the legacy offer read-only when the nested amount is null", async () => {
+    await render(<VehicleRedesign view={view({ dealer_offer_zar: 160000, deal: { dealer_offer_zar: null } })} />);
+    await fireEvent.press(screen.getByTestId("download-pdf"));
+    expect(within(screen.getByTestId("trust-report-offer")).getByText("R 160 000")).toBeTruthy();
+    expect(screen.queryByTestId("trust-report-add-offer")).toBeNull();
+  });
+
   it.each([
     { offer: false, covers: false, file: "valuation.pdf" },
     { offer: true, covers: false, file: "valuation-with-offer.pdf" },
