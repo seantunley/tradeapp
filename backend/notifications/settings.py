@@ -70,16 +70,17 @@ def _build(provider: str, values: dict, secret: str) -> Settings:
 
 def environment(provider: str) -> Optional[Settings]:
     """The Railway variables, only as a complete set (never mixed with cockpit values)."""
-    e = os.environ.get
     try:
         if provider == "smtp":
-            vals = {"host": e("SMTP_HOST"), "port": e("SMTP_PORT"), "security": e("SMTP_SECURITY"),
-                    "username": e("SMTP_USERNAME"), "from_address": e("EMAIL_FROM_ADDRESS"),
-                    "from_name": e("EMAIL_FROM_NAME"), "reply_to": e("SMTP_REPLY_TO"), "bounce_address": e("SMTP_BOUNCE_ADDRESS")}
-            secret = e("SMTP_PASSWORD")
+            vals = {"host": os.environ.get("SMTP_HOST"), "port": os.environ.get("SMTP_PORT"),
+                    "security": os.environ.get("SMTP_SECURITY"), "username": os.environ.get("SMTP_USERNAME"),
+                    "from_address": os.environ.get("EMAIL_FROM_ADDRESS"), "from_name": os.environ.get("EMAIL_FROM_NAME"),
+                    "reply_to": os.environ.get("SMTP_REPLY_TO"), "bounce_address": os.environ.get("SMTP_BOUNCE_ADDRESS")}
+            secret = os.environ.get("SMTP_PASSWORD")
             required = ("host", "port", "security", "username", "from_address")
         else:
-            vals, secret, required = {"token_id": e("BULKSMS_TOKEN_ID")}, e("BULKSMS_TOKEN_SECRET"), ("token_id",)
+            vals = {"token_id": os.environ.get("BULKSMS_TOKEN_ID")}
+            secret, required = os.environ.get("BULKSMS_TOKEN_SECRET"), ("token_id",)
         if not secret or not all(vals.get(k) for k in required):
             return None
         return _build(provider, vals, secret)

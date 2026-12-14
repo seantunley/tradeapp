@@ -234,7 +234,7 @@ def _quit(c) -> None:
     except Exception:  # noqa: BLE001 - the result is already decided  # silent-ok: closing a finished session
         try:
             c.close()
-        except Exception:  # noqa: BLE001  # silent-ok: as above
+        except Exception:  # noqa: BLE001  # silent-ok: closing a finished session that would not quit
             pass
 
 
