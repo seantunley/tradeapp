@@ -6,6 +6,8 @@
 
 The `notifications` module will give features one way to request an email or SMS. Keep the existing transactional outbox. Separate a request to send from provider acceptance and confirmed delivery. A dealer who receives two cover offers needs both alerts. A worker that loses the reply for one message must not charge for another copy.
 
+**Providers (owner, 14 December 2026).** Email goes out through TradeAPP's own **outgoing mail server over SMTP**, with the server details the owner enters in the cockpit. Resend is not used. SMS goes through **BulkSMS**. Section 6 describes the settings, and section 13 lists what plain SMTP cannot report compared with an email API.
+
 Start with email and SMS. Keep push and saved-search WhatsApp working through their current senders until they move over. The in-app inbox ([#449](https://github.com/seantunley/tradeapp/issues/449)), additional providers and grouped digests come later. Marketing, bulk campaigns and inbound conversations are outside this design. Receiving opt-outs is essential to SMS.
 
 ### Today · source-verified at `6962591`
@@ -91,7 +93,7 @@ backend/notifications/
   admin.py             FastAPI router: /api/admin/notifications/* (settings, credentials, test send, templates, log)
   channels/
     base.py            Channel and Provider protocols, Message, SendResult and typed failures
-    email/resend.py    Resend adapter (moves email_direct.py's code here)
+    email/smtp.py      outgoing mail server adapter (stdlib smtplib run in a worker thread, TLS required)
     sms/bulksms.py     BulkSMS adapter (moves scan_links._sms here)
     push/native.py     wraps push_direct and web_push (stage 4)
     whatsapp/meta.py   wraps saved_searches._whatsapp (stage 4)
@@ -213,12 +215,29 @@ The 14 December cockpit decision recorded in [CLAUDE.md](../../CLAUDE.md) permit
 |---|---|
 | `NOTIFICATIONS_ENABLED` | Proposed deployment flag, false initially. Gates new producers. A deploy or restart changes it. It cannot erase consent, resume paused work or select a second sender for a queued event. |
 | `FIELD_ENCRYPTION_KEY` | Existing secret. A comma-separated key ring with the first key used to encrypt. Require explicit keys for cockpit installation in every hosted environment. Keep historical keys available for recovery. |
-| `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME` | Existing email configuration. Only the key is secret. Use the environmental account only when that source is selected. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME` | Proposed server source for the outgoing mail server. Only the password is secret. `SMTP_SECURITY` is `starttls` (port 587) or `tls` (port 465). Used only when that source is selected, and only as a complete set. `EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` already exist. |
+| `RESEND_API_KEY` | Existing. Not used by the new module. The legacy `send_email` path keeps reading it until stage 4 retires that path; it can be removed from Railway at any time. |
 | `BULKSMS_TOKEN_ID`, `BULKSMS_TOKEN_SECRET` | Existing secret pair. Resolve one complete account. Never combine sources. |
 | `NOTIFICATION_WEBHOOK_BASE` | Proposed public HTTPS base, validated against approved origins. A validated `APP_BASE_URL` may supply the base. No credentials in URLs or access logs. |
 | Cockpit settings | Proposed hot changes. Explicit account source, sender identity, priority, enabled channels, dispatch pause, quiet hours, budget windows and allowlisted test recipients. Bump the revision atomically. All new routes start disabled. |
 
 For a provider that has never been configured in the cockpit, permit the existing environment source. After installation, a missing component, unreadable ciphertext or failed validation blocks the provider and alerts the operator. Do not quietly switch back to an old token. An explicit, confirmed, audited source change can select the complete server bundle. Removing an installed key disables the provider by default. An existing uncertain send stays tied to its original account.
+
+### Outgoing mail server
+
+The cockpit's email provider is one SMTP account:
+
+| Field | Rule |
+|---|---|
+| Host | A public DNS name. Every resolved address is checked before connecting: loopback, private, link-local and metadata ranges are refused, so the setting cannot be used to reach internal services. |
+| Port and security | `587` with STARTTLS or `465` with implicit TLS. Port 25 and unencrypted connections are refused. The server certificate is verified against the host name. Authentication happens only after TLS. |
+| Username and password | The password is sealed with `field_crypto`, write-only, like the SMS token. The username is shown in full. |
+| From name and address, reply-to | The from address must be on a domain the owner controls. The cockpit shows a reminder to publish SPF, DKIM and DMARC for it, because a server that fails them lands in spam. |
+| Bounce address | Optional envelope sender (`Return-Path`). Bounce notices from receiving servers go to this mailbox. Stage 1 does not read it (section 13). |
+
+**Check and test.** "Check connection" opens a session, completes TLS and login, then quits without sending. "Send test email" sends one fixed message to the admin's own verified address through this account only. Both need recent strong authentication and are audited. A candidate password becomes active only after a successful check.
+
+**Hosting precondition.** Railway allows outbound SMTP only on its Pro plan and above, and needs a redeploy after upgrading ([Railway outbound networking](https://docs.railway.com/networking/outbound-networking)). On a lower plan the check fails with a connection timeout. The cockpit reports that as "server unreachable", never as a wrong password.
 
 Seal each value with `field_crypto` and authenticated context including environment, settings id, provider, stable account id, credential purpose and generation. Check the installed state separately from `reveal`. Separate candidate and active generations. A failed rotation leaves the known working generation intact. Use a non-sending check only where supported. Otherwise leave the candidate inactive until a controlled test succeeds. Verify webhook credentials independently. Rotate with a bounded overlap for in-flight callbacks. Rehearse key recovery before retiring any historical key.
 
@@ -228,7 +247,9 @@ Seal each value with `field_crypto` and authenticated context including environm
 - **Consent.** A verification code is a narrowly limited response to a user's explicit request. Bind it to user, session, contact version and purpose. Use six random digits, a ten-minute maximum lifetime, keyed validation, a one-minute resend delay, five guesses and atomic consumption. Supersede old challenges. Enforce number, user and global caps before sending. Block suppressed numbers. A code request never enables other SMS. Invalidate a pending grant on STOP. Apply suppression again just before submission and cancel unsent retries. Already accepted messages cannot be recalled.
 - **Opt-out before release.** The in-app off switch and a tested inbound STOP path must work before any real SMS feature is enabled. Require a reply-capable route or keep SMS off. Do not promise STOP with a non-replying sender. Pause optional SMS if inbound processing cannot be trusted. Apply a verified STOP to the canonical number across users, dealers and provider accounts. Ignore duplicate opt-outs. Require controlled, verified re-enrolment to remove suppression. No automatic reactivation on provider or number change.
 - **Templates.** Limit variables by event, role and channel. Escape HTML and headers, reject control characters and arbitrary links, use approved link builders, prohibit scripts, expressions, external loads and raw HTML in previews. Check text, HTML and SMS for restricted wording, SAST times and required opt-out text. Keep the preview isolated and use fictional data. Leave sensitive vehicle amounts and security information behind authenticated screens where appropriate. For a user-selected message include preference access.
-- **Delivery reports.** Limit request bytes, batch size, processing time and rate. Verify before mutating state. Resend uses the [raw body and Svix headers](https://resend.com/docs/webhooks/verify-webhooks-requests), a five-minute past and future tolerance, the account's active signing keys and persistent event-id deduplication. Keep a signed early receipt only long enough to match its provider account and message id. A replay returns success without a second effect.
+- **Email has no delivery reports.** SMTP ends when the server answers `250` to the message: that is `accepted`, and the delivery log stops there. There is no webhook, so no email receipt route is built. Bounces arrive later as notices to the bounce mailbox. Each message carries a `Message-ID` derived from its delivery id (`<delivery-id@from-domain>`), so an operator can match a bounce notice to its log row by hand.
+- **Mail server connection.** Never send credentials before TLS. Never log the SMTP conversation, the recipient or the body. Store only the reply code and a fixed reason (`auth_failed`, `tls_failed`, `recipient_refused`, `server_busy`, `timeout`). Never pass the server's reply text to a dealer.
+- **Webhook limits.** Limit request bytes, batch size, processing time and rate for the SMS callbacks. Verify before mutating state. A replay returns success without a second effect.
 - **SMS callbacks.** The [BulkSMS guide](https://www.bulksms.com/developer/webhooks/) describes array payloads, empty registration probes, duplicates and unordered events. A provider header, matching id or secret in a URL alone is insufficient evidence. Use an authenticated ingress or independently confirm status through the provider account. Unverified input cannot change delivery or consent, trigger a paid lookup or cause a send. For unsigned callbacks, reconcile through a bounded read of known pending ids. It is scheduled only while unconfirmed BulkSMS ids exist and stops when none remain, so an idle system lets Neon suspend. Require a verified inbound mechanism for STOP. Process each item idempotently. Never acknowledge a durable update before it commits. Quarantine unknown or conflicting account and message identities with minimal metadata.
 
 ## 8. Performance and scale
@@ -241,6 +262,7 @@ Seal each value with `field_crypto` and authenticated context including environm
 | Budgets | Start at 10 SMS segments per person and per destination per SAST day, 200 total per rolling hour, and 30 emails per recipient per rolling hour. Apply a configured provider rate and a separate total email ceiling before enabling the channel. Reserve atomically across workers and test sends. An unknown outcome holds its reservation. |
 | Text cost | Measure the final encoded template including substitutions and STOP. Count GSM extension characters and concatenated or Unicode parts. Reject oversized output before spend. Store the tariff in cents per segment at submission. Report estimated cost separately from provider-confirmed spend. Account for email plan limits too. |
 | Quiet hours | Defer optional SMS between 20:00 and 07:00 Africa/Johannesburg. Requested-now messages bypass quiet hours under their own limits: the verification code and the `scan_link`, both asked for by the person at that moment and useless later. Expire time-limited content that cannot arrive in time. |
+| Mail sessions | One SMTP session is opened per sweep and reused for every email in that batch (`RSET` between messages), so TLS and login are paid once per batch, not per message. Connect timeout 10 s; the whole send stays inside the 30 s worker deadline. Python's standard `smtplib` runs in a worker thread, so no new dependency is added and the event loop never blocks. Email costs nothing per message on the owner's own server, but the server may cap messages per hour; the email budget is set below that cap. |
 | Per-message writes | The request path adds two small writes (outbox row and delivery row). Over its whole life one delivered message costs about 8 to 10 writes: outbox row, delivery row, claim, attempt, up to three budget counters, the result commit, and the receipt plus its status update. The pilot measures writes per delivered message against this figure. |
 
 The existing sweep is sequential. At an assumed one second per send, 20 eligible messages would occupy a sweep for about 20 seconds before scheduler delay. A 30-second provider timeout could occupy a whole batch for ten minutes. These examples cover provider waits alone. Measure actual queue delay, p50/p95 provider time, queries, bytes, accepted requests, duplicates and segments per event in a fake-provider load test. No measured capacity claim is made here.
@@ -285,13 +307,22 @@ This diagram describes delivery status. Queue status remains a separate contract
 | Provider accepted, delivery pending | Persist the provider id, wait for receipts or reconcile. Missing receipts do not authorise another send. A complaint, hard bounce or STOP cannot trigger a resend. |
 | Dead after safe attempts | A privileged operator can request a bounded recovery only for proven unsent, still-valid transient failures. Atomically compare state and revision, recheck policy and retain all prior attempts. Concurrent actions collapse to one. No retry button for reset links, codes, expired scans, uncertain or accepted sends. |
 
-[Resend](https://resend.com/docs/dashboard/emails/idempotency-keys) documents a 24-hour idempotency window. Pin the account, key, sender, destination, immutable template and request fingerprint to the first submission time. If the request cannot be reproduced exactly within that window, hold it. [BulkSMS JSON v1](https://www.bulksms.com/developer/json/v1/) must pass an account-level contract test for `deduplication-id`, scope and retention before enabling automatic replay. Treat `userSuppliedId` as correlation only. Provider keys never deduplicate across providers.
+**SMTP has no idempotency key.** A server that has received the whole message may still lose the connection before its `250` reply, and resending then delivers a second copy. So the point of no return is the end of the `DATA` command:
+
+| Where the session stopped | Outcome |
+|---|---|
+| Connect, TLS, login, `MAIL FROM` or `RCPT TO` failed, or a `4xx` reply before `DATA` | Definitely not submitted. Retry with backoff, or fail over to a second mail account if one is configured. |
+| `5xx` on `RCPT TO` | Recipient refused. `failed`, no retry. |
+| Message body sent, no final reply (timeout, dropped connection, worker lost) | `uncertain`, held. No automatic resend and no failover. An admin decides after checking the mail server's own log for the `Message-ID`. |
+| `250` after `DATA` | `accepted`. |
+
+[BulkSMS JSON v1](https://www.bulksms.com/developer/json/v1/) must pass an account-level contract test for `deduplication-id`, scope and retention before enabling automatic replay. Treat `userSuppliedId` as correlation only. Provider keys never deduplicate across providers.
 
 Open a provider circuit after five transient failures in two minutes. After five minutes permit one bounded probe on an eligible new item. Close on success or reopen on failure. Never send a paid message just to probe. A configuration error suspends that provider until corrected. A breaker never frees an uncertain delivery for failover.
 
 ## 10. Monitoring and operations
 
-Show oldest **due** work separately from scheduled quiet hours, paused channels and missing setup. Distinguish accepted, confirmed, uncertain, failed, skipped, expired and dead. Compute delivery rate using confirmed deliveries divided by the same cohort of accepted messages. Display pending receipts and the reporting interval. Use SAST for shown times and UTC for durable deadlines.
+Show oldest **due** work separately from scheduled quiet hours, paused channels and missing setup. Distinguish accepted, confirmed, uncertain, failed, skipped, expired and dead. Compute an SMS delivery rate using confirmed deliveries divided by the same cohort of accepted messages. Email shows an **acceptance rate** only, because the mail server reports nothing after acceptance. Display pending receipts and the reporting interval. Use SAST for shown times and UTC for durable deadlines.
 
 Proposed alerts cover oldest due work over 15 minutes, an open circuit over 30 minutes, missing credentials, blocked opt-outs and accumulating uncertain sends. Log a durable incident with a bounded reason and raise it via an independent monitored path. Keep unresolved incidents visible when email is down. A failed escalation must never enqueue its own copy. The cockpit offers investigation by opaque reference, safe recovery where eligible and no message-body export.
 
@@ -300,7 +331,7 @@ Proposed alerts cover oldest due work over 15 minutes, an open circuit over 30 m
 | Stage | Release gate |
 |---|---|
 | 1 · Compatibility | Add collections, readers, an explicitly registered versioned handler and a dispatch pause that uses `Defer`. Keep producers off. Update log scans to track acceptance, later receipts, adverse outcomes and unknown states without leaving notices queued forever. Update purge links, dashboards and clients before changing emitted values. Deploy compatible readers to every worker, including overlapping releases. |
-| 2 · Email pilot | Install settings, template review, verified receipts, operations and a test-only destination allowlist. Exercise outage, restore and rollback with fake adapters. Assign one producer per event behind a rollout switch. Begin with a low-risk email. Keep routing for billing and sensitive mail unchanged until their respective acceptance tests pass. |
+| 2 · Email pilot | Install the mail server settings, pass "Check connection" and a test email, template review, operations and a test-only destination allowlist. Exercise outage, restore and rollback with fake adapters. Assign one producer per event behind a rollout switch. Begin with a low-risk email. Keep routing for billing and sensitive mail unchanged until their respective acceptance tests pass. |
 | 3 · SMS pilot | Require working opt-out, verification, consent, suppression, expiry, quota accounting, callback reconciliation and manual scan-link fallback. Prove sender reply capability and cost on the intended route. Enable selected events only. |
 | 4 · Remaining producers | Migrate the inventory one family at a time. Verify current recipients, privacy, deduplication, expiry, delivery status and retention before retiring each old sender. Add push and saved-search WhatsApp adapters, later the inbox and secondary providers. |
 
@@ -319,11 +350,23 @@ Use synthetic contacts and fake providers in `backend/tests_docstore/`. These ar
 | Contact and tenant change | A new number, dealership switch, removed membership, lost manager role, consumed reset, changed public-report version or expired scan cancels the original attempt. Test payer and support addresses without user ids. |
 | Consent | Verify without opting in. Race a stale grant and a queued send against STOP. Check replay, rate limits, challenge expiry, shared numbers, saved preferences and independent opt-out when SMS is paused. |
 | External failure | Stop at each step before and after provider acceptance, including cancellation and a lost commit. Confirm one accountable reservation, no blind retry, no cross-provider repeats and correct handling of the deduplication deadline. Exercise stale leases, competing workers and admin clicks. |
+| Mail server | A fake `smtplib.SMTP` covering refused connection, TLS failure, login failure, `4xx` and `5xx` on `RCPT TO`, a dropped connection after `DATA`, and `250`. Confirm which cases retry, fail over, fail or hold. Refuse private addresses, port 25 and plaintext login. Confirm no password, recipient or body in logs or stored errors. |
 | Receipts and reporting | Exercise invalid signatures, clock skew, empty arrays, mixed batches, duplicate, early, unordered and wrong-account events. Confirm that complaints survive late success and no callback creates a send. Verify audit notice summaries and tied pagination timestamps. |
 | Privacy and operations | Reject invalid roles, stale revisions and weak authentication. Exercise secret rotation, corrupt ciphertext, redaction, template escaping and purge, including every linked access-request copy. Verify independent alerting while mail is unavailable. |
 | Performance and rollback | Include multipart SMS, concurrency at caps, burst and idle runs, queue age, manual scan fallback, pause, upgrade, mixed queues and an isolated restore. Verify no paid work on a page refresh or status poll. |
 
 ## 13. Known limitations and decisions
+
+### Using the owner's mail server instead of an email API
+
+| Lost compared with an email API | Consequence and mitigation |
+|---|---|
+| Delivered, opened and clicked events | Email status ends at `accepted`. The cockpit says "Accepted by mail server", never "Delivered". |
+| Bounce and complaint webhooks | Bounces go to the bounce mailbox as notices; nothing marks the log row automatically and no address is suppressed automatically. A later stage can read that mailbox over IMAP, match the `Message-ID` and record `bounced`. Spam complaints are not reported at all. |
+| Idempotency key | A dropped connection after the body was sent is held as `uncertain`, never resent automatically (section 9). |
+| Provider dashboard and sending reputation | Deliverability depends on the owner's server and domain records (SPF, DKIM, DMARC). |
+
+Gained: no third-party email account or per-message fee, and mail leaves from the owner's own domain and server. Railway must be on the Pro plan for SMTP to connect (section 6).
 
 The delivery policy deliberately favours investigation over a possible second charge when acceptance is unknown. Before enabling real traffic, establish the provider account's duplicate window, authenticated SMS receipts and STOP path, approved pricing and retention, test destinations, alert destination and a mixed-version rollback rehearsal. The preview rates and prices are illustrative. No active provider configuration, credentials or working delivery channel are asserted by this PR.
 
@@ -334,3 +377,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-14 | Initial design and mockups | #866, PR #1000 at `3c22730` |
 | 2026-12-14 | Reviewed against the outbox and current callers. Separated acceptance from delivery, protected preference migration, bounded retry and rollout, revised dealer and admin flows. | PR #1000 review, proposed |
 | 2026-12-14 | Independent review fixes: `scan_link` is a requested-now SMS (no opt-in, no quiet hours, claimed first); indexes come from `QUERY_INDEXES` B-trees because `docstore.create_index` builds only unique ones; per-message write budget; BulkSMS reconciliation runs only while ids are pending. | PR #1000 review 6325540332, proposed |
+| 2026-12-14 | Email moves from Resend to the owner's outgoing mail server over SMTP (owner, 14 Dec 2026): SMTP adapter, cockpit mail-server settings, check and test, what SMTP cannot report, Railway Pro precondition. SMS stays on BulkSMS. | #866, proposed |

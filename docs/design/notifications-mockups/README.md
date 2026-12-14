@@ -12,13 +12,13 @@ These [design proposals](../../architecture/notifications-architecture.md) run l
 
 ## Admin cockpit
 
-[Admin notifications](admin-notifications.html) uses local page anchors for navigation. Provider settings, test sends and templates are illustrations. No real key can be entered. The replacement panel closes with Cancel or Escape.
+[Admin notifications](admin-notifications.html) uses local page anchors for navigation. Provider settings, test sends and templates are illustrations. Email goes through the owner's outgoing mail server (SMTP); SMS through BulkSMS. No real password or key can be entered. The mail server panel closes with Cancel or Escape.
 
 | View | Desktop | Phone |
 |---|---|---|
 | Acceptance, delivery rate and estimated spend | [Overview](admin-overview-1440.webp) | |
 | Provider health, key source and limits | [Channels](admin-channels-1440.webp) | [Channels](admin-channels-390.webp) |
-| Replace a key and confirm identity | [Key panel](admin-install-key-1440.webp) | [Key panel](admin-install-key-390.webp) |
+| Mail server settings and connection check | [Key panel](admin-install-key-1440.webp) | [Key panel](admin-install-key-390.webp) |
 | Wording, sample preview and text length | [Templates](admin-templates-1440.webp) | |
 | Delivery outcomes and recovery | [Log](admin-delivery-log-1440.webp) | [Log](admin-delivery-log-390.webp) |
 
