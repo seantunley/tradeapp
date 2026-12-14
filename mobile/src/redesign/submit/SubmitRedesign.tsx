@@ -5,8 +5,8 @@
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useRouter } from "expo-router";
+import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useIsFocused, useRouter } from "expo-router";
 
 import { dialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
@@ -74,7 +74,8 @@ export function SubmitRedesign() {
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
 
-  const go = (n: Step) => { vm.setError(null); setStep(n); };
+  const { setError } = vm;
+  const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
   // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
   const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
@@ -108,6 +109,21 @@ export function SubmitRedesign() {
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
   const busy = vm.submitting || checking || (app && vm.savingDraft);
+  const focused = useIsFocused();
+  const previous = React.useCallback(() => {
+    if (busy) return;
+    if (step > 1) go((step - 1) as Step);
+    else if (router.canGoBack()) router.back();
+    else router.replace("/get-cover");
+  }, [busy, step, go, router]);
+  React.useEffect(() => {
+    if (!app || !focused || Platform.OS !== "android" || vm.submittedModalOpen) return;
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      previous();
+      return true;
+    });
+    return () => handler.remove();
+  }, [app, focused, vm.submittedModalOpen, previous]);
   const back = step > 1
     ? <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />
     : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft-foot" />;
@@ -171,12 +187,6 @@ export function SubmitRedesign() {
     );
   }
   if (app) {
-    const previous = () => {
-      if (busy) return;
-      if (step > 1) go((step - 1) as Step);
-      else if (router.canGoBack()) router.back();
-      else router.replace("/get-cover");
-    };
     return (
       <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
         <PhoneHeader title="Get cover" back={previous} right={

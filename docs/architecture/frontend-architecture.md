@@ -256,6 +256,10 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 ## Dealer cover flows in the installed apps (#1062)
 
+Dealer tabs follow visit history. In the installed apps the wizard header and Android Back both return to the preceding step, then the previous screen. They wait for a pending save or submission. Saving a draft, resetting the form or submitting successfully clears the Submit tab’s draft parameter so selecting the same draft loads it again.
+
+Waiting follows the selected ID across refreshes. If it leaves the list, the card at its position takes over, or the last remaining card. The open car keeps its original list of IDs for navigation only. The current feed and vehicle still determine whether a price can be confirmed. Leaving Give cover dismisses the car and filters, including during loading or an error. The loading and error header offers Back. Covers received shows outcome descriptions and readable labels for inactive covers.
+
 This section describes the proposed iOS and Android implementation. The switch uses the app platform. Browser width and installation as a PWA do not opt a browser into this layout. Home keeps its dashboard. `nav.ts` and `TabBar.tsx` select Home, Get cover, Give cover, Valuations and More. History is under More alongside VIN reports and recon suppliers. The profile opens from the dealer card, separately from sign-out. Support & FAQs uses the existing support route. The rewards flag still applies and the native menu omits Trading desk. Menu placement grants no additional access.
 
 | Surface | Read or action | State and failure handling |
@@ -503,3 +507,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
 | 2026-12-14 | 3.55 | Installed dealer navigation, capture, cover review and outcome screens (#1062). Review limited to this change. |
+| 2026-12-14 | 3.56 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |

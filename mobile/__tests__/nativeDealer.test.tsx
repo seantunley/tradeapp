@@ -9,12 +9,14 @@ import { SavedDrafts } from "@/src/redesign/getcover/SavedDrafts";
 import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile.native";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile.native";
+import { CoverItem } from "@/src/redesign/vehicle/ReceivedApp";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), canGoBack: () => true, back: jest.fn() };
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 const mockReload = jest.fn();
 let mockPath = "/get-cover";
 let mockDealer = "A";
+let mockFocused = true;
 let mockRewards = false;
 let mockCars: any;
 const demo = (id: string) => ({
@@ -34,7 +36,7 @@ jest.mock("expo-router", () => ({
   useFocusEffect: () => {},
   usePathname: () => mockPath,
   useRouter: () => mockRouter,
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocused,
   Link: ({ children }: any) => children,
   Redirect: ({ href }: any) => {
     const { Text } = require("react-native");
@@ -89,6 +91,7 @@ jest.mock("@/src/redesign/Sheet", () => ({
 }));
 
 beforeEach(() => {
+  mockFocused = true;
   mockPath = "/get-cover";
   mockRewards = false;
   mockDealer = "A";
@@ -210,6 +213,59 @@ it("keeps the first visible car when a new listing arrives, and falls back when 
   await v.rerender(<Feed />);
   expect(screen.getByTestId("card-new")).toBeTruthy();
   expect(screen.queryByTestId("vehicle-actions")).toBeNull();
+});
+it("keeps the next waiting position and the open car's pager after a middle car leaves", async () => {
+  const waiting = ["a", "b", "c", "one", "two"].map(demo);
+  mockCars.lists.waiting = waiting;
+  const view = await render(<Feed />);
+  for (let i = 0; i < 3; i++) await press("cover-next");
+  await press("details-one");
+  await screen.findByTestId("cover-car");
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.filter(c => c.id !== "one") } };
+  await view.rerender(<Feed />);
+  const car = within(screen.getByTestId("cover-car"));
+  expect(car.getByTestId("vehicle-actions")).toBeTruthy();
+  expect(car.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(false);
+  expect(car.getByTestId("cover-next").props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(car.getByLabelText("Back"));
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.slice(0, 3) } };
+  await view.rerender(<Feed />);
+  expect(screen.getByTestId("card-c")).toBeTruthy();
+});
+it("dismisses a car on blur and does not reopen it on return", async () => {
+  const view = await render(<Feed />);
+  await press("details-one");
+  await screen.findByTestId("cover-car");
+  for (const focused of [false, true]) {
+    mockFocused = focused;
+    await view.rerender(<Feed />);
+    expect(screen.queryByTestId("cover-car")).toBeNull();
+  }
+});
+it("offers Back while the car loads and after a failed read", async () => {
+  let fail!: () => void;
+  mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
+    ? new Promise((_, reject) => { fail = () => reject(new Error("Unavailable")); })
+    : {});
+  await render(<Feed />);
+  await press("details-one");
+  expect(screen.getByTestId("cover-car-loading")).toBeTruthy();
+  expect(screen.getByLabelText("Back")).toBeTruthy();
+  fail();
+  await screen.findByTestId("cover-car-error");
+  await fireEvent.press(screen.getByLabelText("Back"));
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  expect(screen.queryByTestId("cover-car-error")).toBeNull();
+});
+it.each([
+  ["declined", "Declined"],
+  ["expired", "Expired"],
+  ["cancelled", "Cancelled · vehicle condition changed"],
+  ["closed", "Closed"],
+])("labels a %s cover", async (status, label) => {
+  await render(<CoverItem c={{ id: "A", status, price_zar: 100000 }} best={false} deal={undefined} valuation={null} now={0} />);
+  expect(screen.getByText(label)).toBeTruthy();
 });
 it("previews and cancels filters, applies them together and combines saved vehicles across queues", async () => {
   await render(<Feed />);

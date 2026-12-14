@@ -32,7 +32,8 @@ export function CoverItem({
   const status = coverStatus(c, deal);
   const name = coverDealerName(c);
   const when = ago(c.updated_at || c.created_at, now);
-  const state = status.result ? status.text : !isOpen(c) ? c.status : null;
+  const state = status.result || c.status === "declined" ? status.text
+    : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
   return (
     <View style={p.edge} testID={`cover-${c.id}`}>
       <Pressable

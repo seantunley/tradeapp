@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { BackHandler, Platform } from "react-native";
 import React from "react";
 import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 
@@ -7,7 +8,8 @@ import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 // editor has its own tests with real controls and photos in extrasPanels.
 let mockVehicle: any;
 const mockCheck = jest.fn<() => Promise<string | null>>();
-jest.mock("expo-router", () => ({ useRouter: () => ({ canGoBack: () => true, back: jest.fn() }) }));
+const mockBack = jest.fn();
+jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({ canGoBack: () => true, back: mockBack }) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { role: "dealer" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
   useActingDealership: () => null,
@@ -50,6 +52,31 @@ it("saves the step where capture stopped and restarts with a blank vehicle", asy
   expect(mockVehicle.saveAsDraft).toHaveBeenCalledWith(3);
   expect(screen.getByText("Step 1 of 4")).toBeTruthy();
   expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
+});
+it("uses Android Back for each previous step before leaving the wizard", async () => {
+  const os = Platform.OS;
+  const listener = jest.spyOn(BackHandler, "addEventListener");
+  try {
+    Platform.OS = "android";
+    mockVehicle.loadedDraftId = "X";
+    mockVehicle.loadedWizardStep = 4;
+    const view = await render(<SubmitRedesign />);
+    const back = () => act(async () => {
+      const handler = listener.mock.calls.at(-1)![1];
+      expect(handler({ type: "hardwareBackPress", timeStamp: Date.now() })).toBe(true);
+    });
+    for (const step of [3, 2, 1]) {
+      await back();
+      expect(screen.getByText(`Step ${step} of 4`)).toBeTruthy();
+    }
+    expect(mockBack).not.toHaveBeenCalled();
+    await back();
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  } finally {
+    listener.mockRestore();
+    Platform.OS = os;
+  }
 });
 it("resumes a desktop review draft at the final phone step and checks prior fields before submission", async () => {
   mockVehicle.loadedDraftId = "draft";

@@ -27,6 +27,8 @@ flowchart TD
 
 ### Entry from the installed apps (#1062)
 
+Dealer tabs retain visit history. When Get cover opens Scan, closing the reader or using Android Back returns to Get cover. The camera and one-use gallery request still follow the focus rules below.
+
 Get cover offers three independent starts. Scan licence disc opens the existing reader. Enter manually opens the submission wizard directly. Upload photo sends a one-use request from `getcover/GetCoverApp.tsx` to `scan/ScanRedesign.tsx`. The route carries only a selector. The request in `scan/galleryRequest.ts` is local to the running app, expires after 30 seconds and is bound to the authentication generation. A restored route or a copied URL alone cannot trigger the photo picker. Scan links, return paths and existing submission scans cannot consume it.
 
 While this upload visit is active the camera stays off. Once focused, the screen consumes the request once and uses the same photo selection, resizing, disc decode and VIN review as a manual upload. Cancellation leaves Upload photo and Use camera available. Losing focus, switching account or dealership, or rescanning invalidates pending reads. Browser scan entry and cross-device handoff keep their existing behaviour. No photo bytes, registration number or VIN are added to the navigation parameters.
@@ -116,3 +118,4 @@ Validate camera permission denial, WASM asset missing, native/web browser varian
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
 | 2026-12-14 | 1.1 | Added native gallery entry, lifetime and device checks (#1062). Review limited to this change. |
+| 2026-12-14 | 1.2 | Recorded the return to Get cover from Scan after the navigation fix in #1064. |

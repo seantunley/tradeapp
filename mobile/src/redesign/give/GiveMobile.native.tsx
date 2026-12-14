@@ -1,5 +1,6 @@
 /** Installed dealer apps. The existing GiveMobile.tsx continues to serve narrow browsers. */
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
 import { FlatList, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
@@ -141,28 +142,38 @@ function Waiting({
 
 function Browse({ g, scope }: { g: Give; scope: string }) {
   const [filters, setFilters] = useState(false);
-  const [selected, pick] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ id: string; target: Target } | null>(null);
+  const focused = useIsFocused();
+  const [selected, pick] = useState<{ id: string; index: number } | null>(null);
+  const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[] } | null>(null);
+  useEffect(() => {
+    if (!focused) {
+      setDetail(null);
+      setFilters(false);
+    }
+  }, [focused]);
   const scroll = useRef<ScrollView>(null);
   const pending = useRef<(() => boolean) | null>(null);
   const now = useNow();
   const waiting = !g.savedOnly && g.tab === "waiting";
   const ids = useMemo(() => g.res.map((c) => c.id), [g.res]);
-  const index = Math.max(0, ids.indexOf(selected ?? ""));
+  const found = selected ? ids.indexOf(selected.id) : -1;
+  // Follow a moved listing by ID. If it leaves Waiting, keep its position or the new last card.
+  const index = found >= 0 ? found : Math.max(0, Math.min(selected?.index ?? 0, ids.length - 1));
   const current = g.res[index];
   // A refresh can insert a new first car while a dealer is still reading this one.
-  if (waiting && current && current.id !== selected) pick(current.id);
+  if (waiting && current && (current.id !== selected?.id || index !== selected?.index)) pick({ id: current.id, index });
   const go = useCallback(
     (i: number) => {
       if (!ids[i]) return;
-      pick(ids[i]);
+      pick({ id: ids[i], index: i });
       scroll.current?.scrollTo({ y: 0, animated: false });
     },
     [ids],
   );
   const open: OpenCar = (c, target) => {
-    pick(c.id);
-    setDetail({ id: c.id, target });
+    pick({ id: c.id, index: ids.indexOf(c.id) });
+    // Freeze only the pager order. Cover eligibility still comes from the live feed.
+    setDetail({ id: c.id, target, queue: ids });
   };
   const close = () => setDetail(null);
   const listed = detail ? g.listedCar(detail.id) : undefined;
@@ -285,8 +296,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           )}
         />
       )}
-      {filters ? <AppFilters g={g} close={() => setFilters(false)} /> : null}
-      {detail ? (
+      {focused && filters ? <AppFilters g={g} close={() => setFilters(false)} /> : null}
+      {focused && detail ? (
         <Modal
           visible
           animationType="slide"
@@ -298,7 +309,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             key={detail.id}
             opening={scope + "|" + detail.id}
             id={detail.id}
-            queue={ids}
+            queue={detail.queue}
             openReportsOnLoad={detail.target === "reports"}
             feed={{
               pending,
@@ -308,8 +319,9 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               saved: g.savedCars,
               reload: g.reload,
               go: (id) => {
-                pick(id);
-                setDetail({ id, target: "details" });
+                const position = ids.indexOf(id);
+                if (position >= 0) pick({ id, index: position });
+                setDetail({ id, target: "details", queue: detail.queue });
               },
               takes: !!listed && takesCovers(listed),
             }}

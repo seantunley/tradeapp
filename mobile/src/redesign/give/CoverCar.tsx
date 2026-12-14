@@ -22,6 +22,7 @@ import { useVehicleSupport } from "../dealerDialogContext";
 import { useDeskBack } from "../trading-desk/useDeskBack";
 import { body, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
+import { PhoneHeader } from "../Phone";
 import { Sheet } from "../Sheet";
 import type { FeedOpening } from "./AppDetail";
 import { C, LAYOUT, nativeApp, useDesk } from "../tokens";
@@ -213,6 +214,12 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
     ) : <View style={s.line} testID="cover-car-loading"><TradeAppLoading /><Text style={sand}>Loading the car…</Text></View>;
+    if (!desk && nativeApp()) return (
+      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
+        <PhoneHeader title="Give cover" back={back} />
+        <View style={{ paddingHorizontal: LAYOUT.gutter }}>{body}</View>
+      </SafeAreaView>
+    );
     return desk ? <Page>{nav}{body}</Page> : (
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
     );
