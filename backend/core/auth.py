@@ -259,7 +259,8 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
-                              writing: bool = False) -> tuple[dict, dict]:
+                              writing: bool = False, request_method: Optional[str] = None,
+                              request_path: Optional[str] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -280,8 +281,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing)
+    from core.tenancy import check_regional_request
     governance.set_actor(user)
-    if decoded.get("typ") != "download":
+    check_regional_request(user, request_method, request_path)
+    if decoded.get("typ") != "download" and user.get("role") != "regional_manager":
         live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
     return user, decoded
 
@@ -335,6 +338,11 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+    if user.get("role") == "regional_manager":
+        from core.tenancy import attach_regional
+        if decoded.get("typ") == "download":
+            raise HTTPException(403, "Regional managers cannot use download grants.")
+        await attach_regional(user, acting, writing)
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
@@ -395,7 +403,8 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"),
+                                        request_method=request.method, request_path=request.url.path)
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
     if expected_family and expected_family != session[1].get("fid"):
@@ -464,13 +473,14 @@ async def get_user_flexible(
 # have it keep both permissions, and admins can now grant each on its own.
 def is_manager(user: dict) -> bool:
     """Managerial rights inside the user's OWN dealership: deal tracking, stock, suppliers, dealer offers."""
-    return bool(user.get("is_manager", user.get("is_pricing_agent")))
+    return user.get("role") != "regional_manager" and bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
 def role_requires_mfa(user: dict) -> bool:
     """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
     the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
-    return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
+    from core.tenancy import has_reporting
+    return has_reporting(user) or user.get("role") in ("admin", "regional_manager") or is_manager(user) or bool(user.get("dealer_group_id"))
 
 
 def second_factor_required(user: dict) -> bool:
@@ -480,7 +490,7 @@ def second_factor_required(user: dict) -> bool:
 
 def is_cover_agent(user: dict) -> bool:
     """Give Cover: read OTHER dealerships' submissions (TradeAPP's price hidden) and place covers on them."""
-    return bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
+    return user.get("role") != "regional_manager" and bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
 
 
 async def require_admin(current: dict = Depends(get_current_user)) -> dict:

@@ -209,6 +209,10 @@ logout retry and native bearer compatibility. Roll back the web build first. Act
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Regional access and directory reads
+
+Run [the regional assignment tests](../../backend/tests_docstore/test_regional_managers.py) before enabling accounts. Retain the billing hold check, the startup photo option and the cover lookup index. Keep provisioning disabled until the standalone client is available. Revoke active grants before rolling back role support.
+
 ## Mixed-version image rollout (#609, in review)
 
 Deploy the [API](../../backend/routes/submissions.py) before enabling newly built clients so every serving instance can revalidate a recon photo. Test both a legacy inline read and an opted-in read with synthetic media. Restore the previous app and Worker independently if needed. An older API ignores the new parameter. Refresh a page that still holds new links after an API rollback. No grant rotation or image migration is required. The [Worker tests](../../infrastructure/cloudflare/worker.test.mjs) use a simulated origin and do not establish deployment status.
@@ -260,3 +264,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.18 | Recorded client compatibility and list backfill for #873. Checked this rollout only. |
 | 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.21 | Regional access and directory reads (#742). |

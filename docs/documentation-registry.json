@@ -770,6 +770,8 @@
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
         "backend/routes/dealer_groups.py",
+        "backend/routes/regional_managers.py",
+        "backend/core/regional.py",
         "backend/routes/mfa.py",
         "backend/routes/passkeys.py",
         "mobile/src/context/**",

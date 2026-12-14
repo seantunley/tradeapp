@@ -277,13 +277,13 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
         codes = [(await api.post("/api/auth/logout", headers=selected)).status_code]
         codes.append((await api.post("/api/auth/logout", headers=auth("not-a-session"))).status_code)
         codes.append((await api.post("/api/auth/logout")).status_code)
-        real = auth_routes._resolve_user_from_token
+        real = auth_routes._session_from_token
 
-        async def down(_token):
+        async def down(_token, **_kwargs):
             raise ConnectionError("database unreachable")
-        monkeypatch.setattr(auth_routes, "_resolve_user_from_token", down)
+        monkeypatch.setattr(auth_routes, "_session_from_token", down)
         codes.append((await api.post("/api/auth/logout", headers=auth(tokens["b"]))).status_code)
-        monkeypatch.setattr(auth_routes, "_resolve_user_from_token", real)
+        monkeypatch.setattr(auth_routes, "_session_from_token", real)
         return codes, await db.audit_events.find({"event": "auth.logout"}, {"_id": 0}).sort("at", 1).to_list(None)
 
     with caplog.at_level(logging.WARNING):

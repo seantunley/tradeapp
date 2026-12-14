@@ -27,8 +27,9 @@ HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROW
 
 QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
-    "users": ["created_at"],
-    "dealerships": ["name", "created_at"],
+    "users": ["created_at", "id", "dealership_id"],
+    "dealerships": ["name", "created_at", "id", "province"],
+    "dealer_groups": ["id"],
     "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
