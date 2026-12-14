@@ -49,7 +49,6 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
 }
 
 function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
-  const [choosing, setChoosing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
   const loaded = x.v.coversLoadedAt;
@@ -70,16 +69,12 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
       </>}
     </View>
     {x.committed && x.canEdit ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
-    {canRecord ? <>
-      <Btn label="Record outcome" onPress={() => setChoosing(true)} disabled={x.outcome.saving} testID="record-outcome" style={s.record} />
-      <Sheet open={choosing} onClose={() => setChoosing(false)} title="Record outcome" width={480} testID="choose-outcome">
-        <Text style={ds.text}>{x.title}</Text>
-        <View style={ds.row}>
-          <Btn label={SUBMISSION_STATUS.done.label} onPress={() => { setChoosing(false); x.sheet.record(); }} testID="record-sale" style={s.choice} />
-          <Btn label={SUBMISSION_STATUS.nodeal.label} onPress={() => { setChoosing(false); x.sheet.noDeal(); }} testID="no-deal" style={s.choice} />
-        </View>
-      </Sheet>
-    </> : null}
+    {canRecord ? <View style={s.outcomes}>
+      <Btn kind="primary" label={SUBMISSION_STATUS.done.label} onPress={x.sheet.record}
+        disabled={x.outcome.saving} testID="record-sale" style={s.choice} />
+      <Btn kind="graphite" label={SUBMISSION_STATUS.nodeal.label} onPress={x.sheet.noDeal}
+        disabled={x.outcome.saving} testID="no-deal" style={s.choice} />
+    </View> : null}
   </View>;
 }
 
@@ -188,8 +183,8 @@ const s = StyleSheet.create({
   actions: { width: 84, flexDirection: "row", justifyContent: "space-between", paddingVertical: 0 },
   action: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", marginTop: "auto", gap: 12, paddingTop: 12 },
-  record: { borderRadius: 8, minHeight: 42, paddingHorizontal: 20 },
-  choice: { flex: 1, borderRadius: radius.nav },
+  outcomes: { flexDirection: "row", gap: 10 },
+  choice: { minWidth: 136, minHeight: 42, paddingHorizontal: 14, borderRadius: radius.nav },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },
