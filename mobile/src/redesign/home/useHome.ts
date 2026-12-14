@@ -111,22 +111,30 @@ export function useHome(worklist = true) {
     const at = Date.now();
     const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
       (error: unknown) => ({ value: null, error })) : null;
-    const [mineR, queueR, standingR] = await Promise.all([
-      readMyVehicles(signal, auto),
+    // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
+    // Settle an early failure even if another core request fails first. All reads share cancellation.
+    const owned = readMyVehicles(signal, auto).then(mineR => {
+      if (signal.aborted) throw new Error("Cancelled");
+      const mine = list(mineR).filter((s) => !s.retracted);
+      const ready = worklist ? readyCars(mine) : [];
+      const amounts = receivedCovers(ready.slice(0, COVER_READS), signal).then(
+        value => ({ value }), (error: unknown) => ({ error, value: {} as Record<string, Cover[]> }));
+      return { mineR, mine, ready, amounts };
+    });
+    const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
+      owned,
       agent ? apiFetch("/api/cover/submissions?worklist=1", { signal }) : null,
       agent ? apiFetch("/api/cover/mine", { signal }) : null,
     ]);
-    const mine = list(mineR).filter((s) => !s.retracted);
-    const ready = worklist ? readyCars(mine) : [];
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
     if (signal.aborted) throw new Error("Cancelled");
     if (ready.length || agent) publishInitial({ ...core, given: null, givenCut: false, covers: {},
       unread: ready.length, detailsPending: true });
-    const [covers, historyResult] = await Promise.all([receivedCovers(ready.slice(0, COVER_READS), signal).catch(error => {
-      if ([401, 403].includes(error?.status)) throw error;
-      return {};
-    }), history]);
+    const [amountsResult, historyResult] = await Promise.all([amounts, history]);
+    if ("error" in amountsResult && [401, 403].includes((amountsResult.error as { status?: number })?.status ?? 0))
+      throw amountsResult.error;
+    const covers = amountsResult.value;
     if (historyResult && "error" in historyResult && [401, 403].includes((historyResult.error as { status?: number })?.status ?? 0))
       throw historyResult.error;
     const given = historyResult?.value;

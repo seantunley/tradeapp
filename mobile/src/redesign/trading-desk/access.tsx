@@ -1,7 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 import { apiFetch } from "@/src/api";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useFeatures } from "@/src/utils/features";
 import { useScopeKey } from "../useScopeKey";
@@ -17,7 +18,8 @@ export function useTradingDeskAccess() {
 export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const features = useFeatures();
-  const scope = useScopeKey();
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  const scope = JSON.stringify([useScopeKey(), generation]);
   const enabled = user?.role === "dealer" && features.tradingDesk === true;
   const [request, setRequest] = useState(0);
   const [state, setState] = useState<{ scope: string; access: Access; error: boolean } | null>(null);
@@ -28,21 +30,29 @@ export function TradingDeskAccess({ children }: { children: React.ReactNode }) {
     if (!enabled) return;
     let flight: AbortController | undefined;
     const check = () => {
-      flight?.abort();
+      // Share only a pending request for the current foreground visit.
+      if (flight || generation !== authGeneration()) return;
       const controller = new AbortController();
       flight = controller;
-      void apiFetch("/api/trading-desk/access", { signal: controller.signal }).then((result) => {
-        if (!controller.signal.aborted) setState({ scope, access: { receiving: result?.receiving === true, giving: result?.giving === true }, error: false });
+      void apiFetch("/api/trading-desk/access", { signal: controller.signal, generation }).then((result) => {
+        if (!controller.signal.aborted && generation === authGeneration()) setState({ scope, access: { receiving: result?.receiving === true, giving: result?.giving === true }, error: false });
       }, (error: { status?: number } | undefined) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || generation !== authGeneration()) return;
         const lost = error?.status === 401 || error?.status === 403 || error?.status === 404;
         setState(previous => ({ scope, access: !lost && previous?.scope === scope ? previous.access : denied, error: true }));
-      });
+      }).finally(() => { if (flight === controller) flight = undefined; });
     };
     check();
-    const foreground = AppState.addEventListener("change", state => { if (state === "active") check(); });
+    const foreground = AppState.addEventListener("change", state => {
+      if (state === "active") check();
+      else {
+        // Returning after a real background transition always needs a fresh decision.
+        flight?.abort();
+        flight = undefined;
+      }
+    });
     return () => { flight?.abort(); foreground.remove(); };
-  }, [enabled, request, scope]);
+  }, [enabled, request, scope, generation]);
 
   const current = enabled && state?.scope === scope ? state : null;
   return <DeskAccess.Provider value={{ ...(current?.access ?? denied), error: current?.error ?? false,

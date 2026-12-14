@@ -112,6 +112,110 @@ def test_valuation_pdf_is_stored_reused_and_versioned(monkeypatch, on):
     assert [pdf_of(r) for r in stored] == [b"%PDF-1", b"%PDF-2", b"%PDF-3"]   # each exactly as served
 
 
+def test_every_owner_edition_reuses_the_pdf_without_reloading_originals(monkeypatch, on):
+    from core import photo_store, user_photos
+    from routes import submission_pdfs
+    from test_open_car_fast import FRONT, DISC, PIC
+    from test_recon_photos import BARE, LINES
+    reads, builds = [], []
+    fetch = photo_store.BLOBS.get_many
+
+    async def tracked(keys):
+        if keys:
+            reads.append(set(keys))
+        return await fetch(keys)
+
+    async def build(sub, reports, **kwargs):
+        builds.append((sub, kwargs))
+        return f"%PDF-{len(builds)}".encode()
+
+    monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", build)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "dealer_offer_zar": 85000, photo_store.RECON: BARE}})
+        await photo_store.save("sub-b", photos={"front": FRONT}, license_disk_photo=DISC)
+        await photo_store.put("sub-b", await photo_store.prepare_recon(LINES))
+        await user_photos.save("ub", profile_pic=PIC)
+        monkeypatch.setattr(photo_store.BLOBS, "get_many", tracked)
+        b = auth(tokens["b"])
+        for n, suffix in enumerate(("", "-with-offer", "-dealer-file"), 1):
+            url = VAL.replace(".pdf", suffix + ".pdf")
+            first = await api.get(url, headers=b)
+            again = await api.get(url, headers=b)
+            assert first.content == again.content == f"%PDF-{n}".encode()
+            assert len(reads) == n  # one deduplicated batch per build, none on either recheck or a hit
+            assert (await api.get(url, headers=auth(tokens["a"]))).status_code == 403
+            car, options = builds[-1]
+            assert car["photos"] == {"front": FRONT} and car["license_disk_photo"] == DISC
+            assert car[photo_store.RECON] == LINES and options["submitter"]["profile_pic"] == PIC
+        # Original identities include slot positions, prefixes, ordered recon photos and the profile picture.
+        await photo_store.save("sub-b", photos={"rear": FRONT})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-4"
+        await photo_store.save("sub-b", photos={"rear": FRONT.split(",", 1)[1]})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-5"
+        changed = [{**LINES[0], "photos": list(reversed(LINES[0]["photos"]))}, *LINES[1:]]
+        await photo_store.put("sub-b", await photo_store.prepare_recon(changed))
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-6"
+        await user_photos.save("ub", profile_pic=FRONT)
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-7"
+        # Overlap with an old server: the inline value must win even though a manifest also exists.
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": DISC}}})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-8"
+        assert builds[-1][0]["photos"] == {"front": DISC}
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("storage", ["0", "1"])
+def test_media_changed_during_render_or_read_is_not_served(monkeypatch, storage):
+    from core import photo_store, stored_documents
+    from test_open_car_fast import FRONT, DISC
+    monkeypatch.setenv(FLAG, storage)
+
+    async def scenario(api, tokens, db):
+        async def edit():
+            await photo_store.save("sub-b", photos={"front": DISC})
+
+        b = auth(tokens["b"])
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        val_builder(monkeypatch, during=edit)
+        assert (await api.get(VAL, headers=b)).status_code == 409
+        assert await rows(db) == []
+        if storage == "1":
+            calls = val_builder(monkeypatch)
+            assert (await api.get(VAL, headers=b)).content == b"%PDF-1"
+            read = stored_documents.load_pdf
+
+            async def change_on_hit(stored):
+                await photo_store.save("sub-b", photos={"front": FRONT})
+                return await read(stored)
+
+            monkeypatch.setattr(stored_documents, "load_pdf", change_on_hit)
+            assert (await api.get(VAL, headers=b)).status_code == 409
+            assert len(calls) == 1 and len(await rows(db)) == 1
+
+    run(monkeypatch, scenario)
+
+
+def test_a_missing_or_different_original_cannot_poison_a_stored_report(monkeypatch, on):
+    from core import photo_store
+    from test_open_car_fast import FRONT
+    calls = val_builder(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        for bad in (None, b"changed"):
+            async def broken(keys):
+                return {k: (bad, "image/jpeg") for k in keys} if bad else {}
+
+            monkeypatch.setattr(photo_store.BLOBS, "get_many", broken)
+            assert (await api.get(VAL, headers=auth(tokens["b"]))).status_code == 500
+            assert await rows(db) == [] and not calls
+
+    run(monkeypatch, scenario)
+
+
 def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_versions(monkeypatch, on):
     from pymongo.errors import DuplicateKeyError
 

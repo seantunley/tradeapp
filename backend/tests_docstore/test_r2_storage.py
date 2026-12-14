@@ -255,6 +255,54 @@ def test_the_endpoint_is_parsed_and_only_r2_itself_is_accepted(fake, monkeypatch
     assert r2.endpoint_problem() is None
 
 
+@pytest.mark.parametrize("stop", ["success", "failure", "cancel"])
+def test_batch_puts_bound_active_threads_and_drain_before_unlock(monkeypatch, stop):
+    """A failed or cancelled batch cannot return control to the sweep while a write is still running."""
+    if not URL:
+        monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+    from core import r2, storage
+    remote = r2.R2Blobs("photos")
+    store = storage.Tiered(remote, storage.PostgresBlobs())
+    gate, full, started, finished = threading.Event(), threading.Event(), [], []
+    blobs = {str(i): (bytes([i]), "image/jpeg") for i in range(12)}
+
+    def write(key, data, typ):
+        started.append(key)
+        if len(started) == r2.WRITE_BATCH:
+            full.set()
+        try:
+            if stop == "failure" and key == "0":
+                assert full.wait(3)
+                raise OSError("simulated storage failure")
+            assert gate.wait(5)
+            assert blobs[key] == (data, typ)
+        finally:
+            finished.append(key)
+
+    monkeypatch.setattr(remote, "_put", write)
+
+    async def scenario():
+        task = asyncio.create_task(store.put_many(blobs))
+        try:
+            assert await asyncio.to_thread(full.wait, 3)
+            if stop == "cancel":
+                task.cancel()
+            await asyncio.sleep(0.05)
+            assert len(started) == r2.WRITE_BATCH < r2.CONCURRENCY and not task.done()
+        finally:
+            gate.set()
+        if stop == "success":
+            await task
+            assert set(started) == set(blobs)
+        else:
+            with pytest.raises(OSError if stop == "failure" else asyncio.CancelledError):
+                await task
+            assert len(started) == r2.WRITE_BATCH
+        assert sorted(started) == sorted(finished)
+
+    asyncio.run(scenario())
+
+
 def test_a_cancelled_caller_waits_for_its_calls_and_no_more_than_concurrency_run(fake):
     """#593 review: a caller cancelled while its R2 calls run (a sweep holding a lock in a transaction, say) waits for
     them to end before the cancellation goes on, so what it holds is never let go while a call can still change the

@@ -8,6 +8,11 @@ test("only allowlisted route labels leave the client", () => {
 });
 
 test("new resource targets never disclose IDs, parameters or grants", () => {
+  expect(apiTarget("/api/trading-desk/access?ignored=private")).toBe("desk_access");
+  expect(apiTarget("/api/trading-desk/receiving?ignored=private")).toBe("desk_receiving");
+  expect(apiTarget("/api/trading-desk/giving?ignored=private")).toBe("desk_giving");
+  expect(apiTarget("/api/live-listings?ignored=private")).toBe("market_search");
+  expect(apiTarget("/api/trading-desk/other")).toBeNull();
   expect(apiTarget("/api/auth/me")).toBe("auth_bootstrap");
   expect(apiTarget("/api/changes/wait?after=private")).toBeNull();
   expect(apiTarget("/api/changes")).toBeNull();

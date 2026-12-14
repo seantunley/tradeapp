@@ -20,7 +20,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Modal, Platform, StyleSheet, Text, View } from "react-native";
 
-import { apiFetch, COOKIE_SESSION, renewSession, requestsInFlight, setSessionFamily, storedToken } from "@/src/api";
+import { apiFetch, renewSession, requestsInFlight, setSessionFamily, storedToken } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { TYPE } from "@/src/redesign/fonts";
@@ -179,7 +179,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     known.current = false;
     family.current = null;
     reads.current = { tries: 0, next: 0 };
-    if (!uid || COOKIE_SESSION) return; // cookie sessions are not renewed yet (the server refuses): no keeper
+    if (!uid) return;
     markActivity();
     lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
     clock.current = { expiresAt: lastActivityAt() + idleS * 1000, idleMs: idleS * 1000, warnMs: warnS * 1000 };
@@ -199,7 +199,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   }, [uid, learn, idleS, warnS]);
 
   useEffect(() => {
-    if (!signedIn || COOKIE_SESSION) return;
+    if (!signedIn) return;
     const now = () => look();
     const timer = setInterval(now, LOOK_EVERY_MS);
     const subs: (() => void)[] = [];
