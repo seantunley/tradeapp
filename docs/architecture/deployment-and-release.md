@@ -65,6 +65,22 @@ Release gate: reviewed commit, CI green or documented accepted exception, migrat
 
 ## 5. Exact CI execution and gating
 
+### Held mobile upgrades (#911 and #578)
+
+[The SDK 57 reference](https://docs.expo.dev/versions/v57.0.0/sdk/svg/) recommends the installed SVG library 15.15.4.
+Even [the newer parent manifest](https://github.com/software-mansion/react-native-svg/blob/main/package.json)
+reviewed on 14 December 2026 still requests `css-select` 5.x. The 5.2.2 lock entry allows `css-what` 6.x.
+[Selector 7](https://github.com/fb55/css-select/blob/master/package.json) requests
+[the corrected 8.1 series](https://github.com/fb55/css-what/blob/master/package.json). Both newer packages declare
+ES modules. Forcing those major versions would bypass the parent compatibility contract.
+
+Keep the existing lock until a compatible parent resolves the corrected parser. The test tooling separately needs a
+release that accepts the modern `glob` API. The callback-based 7.x consumers cannot assume compatibility with the
+14.x exports. Check the frozen install, SDK compatibility, mobile tests including coverage startup, web export and QR
+scanning on a phone before accepting an upgrade. Confirm resolution through the dependency update job. Review both
+holds by 11 January 2027 or earlier on an SDK upgrade. The [security reference](security-architecture.md) identifies
+the specific advisories and current mitigations.
+
 ```mermaid
 flowchart TD
   P[PR or main push] --> D[changes job]
@@ -178,6 +194,7 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
 | 2026-12-14 | 3.8.1 | Added rollout order and compatibility checks for cookie renewal (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.8.2 | Added parent-version and release checks for the held mobile updates (#911, #578). Review limited to mobile dependency controls. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
