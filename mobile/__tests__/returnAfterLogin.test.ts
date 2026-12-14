@@ -52,6 +52,15 @@ describe("return to a scan link after signing in", () => {
     expect(afterLogin(at + RETURN_TTL_MS + 1)).toBe(HOME);
   });
 
+  it("the splash keeps Home's own view, and nothing else from the address (#978)", () => {
+    const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/" };
+    expect(rootRedirect({ ...splash, params: { view: "covers" } })).toBe(`${HOME}?view=covers`);
+    expect(rootRedirect({ ...splash, params: { view: "worklist" } })).toBe(`${HOME}?view=worklist`);
+    for (const params of [{}, { view: "admin" }, { view: "covers&x=1" }, { view: ["covers", "covers"] }, { next: "/admin" }])
+      expect(rootRedirect({ ...splash, params })).toBe(HOME);
+    expect(rootRedirect({ ...signedIn, params: { view: "covers" } })).toBe(HOME);
+  });
+
   it("public pages are never redirected", () => {
     expect(rootRedirect({ ...base, inPublic: true, inApp: false, pathname: "/privacy", params: {} })).toBeNull();
   });

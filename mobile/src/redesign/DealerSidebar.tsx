@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Link, useGlobalSearchParams, usePathname, type Href } from "expo-router";
+import { Link, useGlobalSearchParams, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
 import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import History from "lucide-react-native/icons/history";
-import FileText from "lucide-react-native/icons/file-text";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
+import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
@@ -26,7 +26,7 @@ import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
 export const DEALER_SIDEBAR_WIDTH = 200;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
@@ -44,7 +44,8 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 export function DealerSidebar() {
   const path = usePathname() || "/";
   const { view } = useGlobalSearchParams<{ view?: string }>();
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const showDialog = useDealerDialog();
   const features = useFeatures();
   const deskAccess = useTradingDeskAccess();
@@ -68,7 +69,14 @@ export function DealerSidebar() {
       {showUser ? <Text numberOfLines={2} style={s.welcomeDealer}>{name}</Text> : null}
     </View>
   );
-  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
+  // VIN reports opens from Settings (owner, 14 Dec 2026, #974).
+  const links = shownWith(MENU, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving })
+    .filter(item => item.key !== "vinReports");
+  const inSettings = active === "vinReports";
+  const signOut = async () => {
+    await logout();
+    router.replace("/(auth)/login");
+  };
 
   return (
     <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
@@ -117,11 +125,18 @@ export function DealerSidebar() {
               <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
               <Text style={s.label}>Help & support</Text>
             </Pressable>
-            <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
-              onPress={() => showDialog("settings")} style={({ hovered }) => [s.link, hovered && s.hover]}>
-              <Settings size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <Text style={s.label}>Settings</Text>
-            </Pressable>
+            <View style={s.settingsRow}>
+              <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
+                aria-current={inSettings ? "location" : undefined}
+                onPress={() => showDialog("settings")} style={({ hovered }) => [s.link, s.settings, inSettings ? s.selected : hovered && s.hover]}>
+                <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
+                <Text style={[s.label, inSettings && s.labelActive]}>Settings</Text>
+              </Pressable>
+              <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
+                onPress={signOut} style={({ hovered }) => [s.signOut, hovered && s.signOutHover]}>
+                <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
+              </Pressable>
+            </View>
           </>
         ) : (
           <SidebarLink href="/support" label="Help & support" icon={CircleHelp} active={path === "/support"} testID="web-nav-help" />
@@ -166,6 +181,10 @@ const s = StyleSheet.create({
   hover: { backgroundColor: C.slate },
   label: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21 },
   labelActive: { ...body(700), color: C.white },
+  settingsRow: { flexDirection: "row", alignItems: "center", gap: 3 },
+  settings: { flex: 1, minWidth: 0 },
+  signOut: { alignItems: "center", justifyContent: "center", width: 42, height: 42, flexShrink: 0, borderRadius: radius.nav },
+  signOutHover: { backgroundColor: "rgba(255,107,107,0.12)" },
   spacer: { flexGrow: 1, minHeight: 6 },
   switcher: { paddingHorizontal: 6, marginBottom: 9, gap: 4 },
   caption: { ...body(500), fontSize: 11, lineHeight: 15, color: C.sand },

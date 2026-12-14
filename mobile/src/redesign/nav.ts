@@ -8,7 +8,7 @@ const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label,
 const home = item("home", "Home", "/");
 const giveCover = item("giveCover", "Give cover", "/cover");
 const submissions = item("submissions", "My Valuations", "/submissions");
-const history = item("history", "History", "/history");
+const history = item("history", "Valuation History", "/history");
 
 export const MENU: NavItem[] = [
   home,
@@ -21,7 +21,8 @@ export const MENU: NavItem[] = [
   item("rewards", "Rewards", "/rewards"),
 ];
 
-export const TABS: NavItem[] = [home, submissions, giveCover, history, item("more", "More", "/more")];
+// The short name on the phone: the full one does not fit a tab.
+export const TABS: NavItem[] = [home, submissions, giveCover, item("history", "History", "/history"), item("more", "More", "/more")];
 
 /** The phone's "More" list, in the prototype's order and icons (app.js vMore, #485); Sign out is added by the screen. */
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [

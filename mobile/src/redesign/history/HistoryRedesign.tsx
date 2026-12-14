@@ -127,7 +127,7 @@ function HistoryControls({ h, g, children }: {
   const mine = h.tab === "mine";
   return (
     <PageControls gap={14}>
-      <PageHead title={mine ? "History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
+      <PageHead title={mine ? "Valuation History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
         right={mine ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
       {mine ? <DealOutcomesLink /> : null}
       <Top h={h} g={g} />
@@ -320,7 +320,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
     <Page testID="history-page">
-      <PageHead title="History" sub={<DealOutcomesLink />} right={
+      <PageHead title="Valuation History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />

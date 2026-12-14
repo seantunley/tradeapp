@@ -55,7 +55,12 @@ export function rootRedirect(s: RootState, now = Date.now()): string | null {
     if (!s.wasSignedIn) rememberReturn(s.pathname, s.params, now);
     return LOGIN;
   }
-  if (!s.inApp) return afterLogin(now); // just signed in (or the bare "/" splash)
+  if (!s.inApp) { // just signed in, or the bare "/" splash
+    const to = afterLogin(now);
+    // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978).
+    const view = s.pathname === "/" && (s.params.view === "covers" || s.params.view === "worklist") ? s.params.view : null;
+    return to === HOME && view ? `${HOME}?view=${view}` : to;
+  }
   clearReturn(); // the signed-in app is showing
   return null;
 }

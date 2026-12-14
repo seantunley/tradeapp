@@ -5,7 +5,7 @@
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
 let mockLoading = false;
@@ -13,10 +13,12 @@ let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
 let mockView: string | undefined;
+const mockLogout = jest.fn(async () => {});
+const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+    useRouter: () => ({ push: jest.fn(), replace: mockReplace, back: jest.fn() }),
     usePathname: () => mockPath,
     useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
@@ -29,7 +31,7 @@ jest.mock("@/src/context/AuthContext", () => ({
   useAuth: () => ({
     user: mockLoading ? null : { id: "u1", role: mockRole, name: "Test User", is_cover_agent: mockCanGive },
     loading: mockLoading,
-    logout: jest.fn(),
+    logout: mockLogout,
   }),
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
@@ -77,6 +79,8 @@ describe("app layout", () => {
     expect(screen.queryByText("My Covers")).toBeNull();
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
     expect(screen.getByText("Signed in as")).toBeTruthy();
+    expect(screen.getByText("Valuation History")).toBeTruthy();
+    expect(screen.queryByText("VIN reports")).toBeNull(); // in Settings
     expect(screen.getByText("Test User")).toBeTruthy();
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
@@ -100,6 +104,15 @@ describe("app layout", () => {
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
     expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+  });
+
+  test("the red icon beside Settings signs the dealer out (#974)", async () => {
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<Layout />);
+    expect(screen.getByTestId("web-nav-settings")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Sign out"));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/(auth)/login");
   });
 
   test("mounts the tab navigator only after the signed-in shell is known", async () => {
