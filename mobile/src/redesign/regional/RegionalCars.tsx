@@ -9,9 +9,10 @@ import { BackHandler, Image, Pressable, StyleSheet, Text, useWindowDimensions, V
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { EstimateTag } from "../InfoTip";
 import { dayMonth, dayMonthYear, km, rand } from "../format";
-import { ConditionService, Recon } from "../give/DetailSections";
+import { conditionRows } from "../give/DetailSections";
 import { fuelOf, transOf } from "../give/filters";
 import { carTitle, Gallery } from "../give/OpenCar";
+import { reconTotal } from "../give/view";
 import { Hatch } from "../Hatch";
 import { PageHead } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -19,6 +20,7 @@ import { Sheet } from "../Sheet";
 import { type Col, DTable } from "../Table";
 import { C, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, type TagTone } from "../ui";
+import { conditionLabel } from "../vehicle/model";
 import { VehicleListName } from "../VehicleListName";
 import { count, Panel, RegionalPage, s } from "./parts";
 import { type Car, type Cover, type Days, type Outcome, type Recorded, type Site, useCar, useCars } from "./useRegional";
@@ -45,18 +47,23 @@ const COLUMNS: Col<Car>[] = [
   { key: "trade", label: "Trade value", width: 84, align: "right", render: (c) => rand(carValues(c).trade) },
   { key: "covers", label: "Highest cover", width: 92, align: "right",
     render: (c) => <View style={{ alignItems: "flex-end" }}><Text style={s.label}>{highest(c)}</Text>{c.covers ? <Text style={s.note}>{count(c.covers, "cover")}</Text> : null}</View> },
-  { key: "outcome", label: "Outcome", width: 118, align: "right", render: (c) => outcomeTag(c.outcome) },
+  { key: "outcome", label: "Outcome", width: 118, render: (c) => outcomeTag(c.outcome) },
 ];
+
+function Rows({ rows }: { rows: (string | undefined)[][] }) {
+  return <>{rows.map(([label, text], i) => (
+    <View key={i} style={[s.line, i > 0 && s.rule]}><Text style={[s.note, own.name]}>{label}</Text><Text selectable style={[s.label, own.value]}>{text}</Text></View>))}</>;
+}
 
 function Covers({ covers }: { covers: Cover[] }) {
   return (
-    <Panel title="Covers" sub={covers.length ? String(covers.length) : undefined}>
+    <Panel title="Covers">
       {covers.length ? covers.map((c, i) => {
         const state = COVER[c.status] ?? { label: "Closed", tone: "dim" as const };
         return (
           <View key={i} style={[s.line, i > 0 && s.rule]}>
             <View style={s.fill}><Text style={s.label}>{c.dealership}</Text><Text style={s.note}>{dayMonthYear(c.placed_at)}</Text></View>
-            <Tag label={c.bought ? "Bought the car" : state.label} tone={c.bought ? "green" : state.tone} />
+            <Tag label={c.bought ? "Bought the car" : state.label} tone={c.bought ? "green" : state.tone} style={own.tag} />
             <Text style={[s.number, { minWidth: 92, textAlign: "right" }]}>{rand(c.price_zar)}</Text>
           </View>);
       }) : <Text style={[s.note, { paddingVertical: 10 }]}>No covers on this car.</Text>}
@@ -75,8 +82,12 @@ function CarView({ id, title }: { id: string; title: string }) {
   const v = carValues(car);
   const facts = [["Mileage", km(car.mileage)], ["Colour", car.colour], ["Gearbox and fuel", [transOf(car), fuelOf(car)].filter(Boolean).join(", ")], ["Body type", car.body_type],
     ["VIN", car.vin], ["Loaded", [dayMonthYear(car.created_at), car.submitted_by_name].filter(Boolean).join(" by ")]].filter(([, text]) => text);
+  const scores = [["Cosmetic", car.cosmetic_condition], ["Interior", car.interior_condition], ["Mechanical", car.mechanical_condition], ["General", car.history_condition]]
+    .filter(([, score]) => score != null).map(([label, score]) => [label, `${score}/10`]);
+  const recon: any[] = car.reconditioning_items ?? [];
   return (
     <View style={{ gap: 10 }} testID="regional-car">
+      {desk ? <Text accessibilityRole="header" style={s.title}>{title}</Text> : null}
       {Object.keys(car.photos).length ? <Gallery sub={car} title={title} aspectRatio={desk ? 1.9 : 1.5} preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }} />
         : <View style={own.none}><Text style={s.note}>No photos of this car</Text></View>}
       <View style={s.wrap}>
@@ -87,10 +98,13 @@ function CarView({ id, title }: { id: string; title: string }) {
       <Panel title="Outcome"><View style={[s.line, { flexWrap: "wrap" }]}>{outcomeTag(car.outcome)}<Text style={[s.label, { flexShrink: 1 }]}>{outcomeText(car.outcome)}</Text></View></Panel>
       <Covers covers={covers} />
       <Panel title="Vehicle details">
-        {facts.map(([label, text], i) => <View key={label} style={[s.line, i > 0 && s.rule]}><Text style={[s.note, s.fill]}>{label}</Text><Text selectable style={[s.label, own.value]}>{text}</Text></View>)}
+        <Rows rows={facts} />
       </Panel>
-      <ConditionService sub={car} compact />
-      <Recon sub={car} compact />
+      <Panel title="Condition & service" sub={conditionLabel(car) ?? undefined}><Rows rows={[...conditionRows(car, true), ...scores]} /></Panel>
+      <Panel title="Reconditioning" sub={recon.length ? rand(reconTotal(car)) : undefined}>
+        {recon.length ? <Rows rows={recon.map((r) => [[r?.category, r?.area || (r?.label !== r?.category && r?.label)].filter(Boolean).join(" · "), rand(Number(r?.amount_zar) || 0)])} />
+          : <Text style={[s.note, { paddingVertical: 10 }]}>No items listed.</Text>}
+      </Panel>
     </View>
   );
 }
@@ -127,12 +141,12 @@ export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; o
       <View style={[s.row, { justifyContent: "space-between", alignItems: "flex-end" }]}>{head}{chips}</View>
       <View style={[s.columns, s.fill]}>
         <Panel title="Cars" sub={loaded ? `${cars.length} of ${KINDS.find((k) => k.key === kind)!.of(site)}` : undefined} style={[s.fill, { paddingBottom: 0 }]}>
-          <DTable flat label={`Cars at ${site.name}`} columns={COLUMNS} rows={cars} rowKey={(c) => c.id} onOpen={(c) => pick(c.id)} selected={chosen?.id}
+          <DTable flat label={`Cars at ${site.name}`} columns={width < 1400 ? COLUMNS.filter((c) => c.key !== "loaded") : COLUMNS} rows={cars} rowKey={(c) => c.id} onOpen={(c) => pick(c.id)} selected={chosen?.id}
             onEnd={moreError ? undefined : () => { void loadMore(); }} empty={empty} testID="regional-cars-table" />
           {rest}
         </Panel>
         {chosen ? (
-          <View style={{ width: Math.max(380, Math.min(680, width * 0.36)) }}>
+          <View style={{ width: Math.max(380, Math.min(680, width * 0.31)) }}>
             <ScrollRegion key={chosen.id} style={s.fill}><CarView id={chosen.id} title={carTitle(chosen as never)} /></ScrollRegion>
           </View>
         ) : null}
@@ -161,7 +175,9 @@ export function RegionalCars({ site, days, onBack }: { site: Site; days: Days; o
 }
 
 const own = StyleSheet.create({
-  photo: { width: 84, height: 56, flexShrink: 0, borderRadius: radius.thumb, backgroundColor: C.slate, overflow: "hidden" },
+  photo: { width: 72, height: 50, flexShrink: 0, borderRadius: radius.thumb, backgroundColor: C.slate, overflow: "hidden" },
   none: { height: 120, alignItems: "center", justifyContent: "center", borderRadius: radius.block, backgroundColor: C.slate },
+  name: { flexGrow: 1, flexShrink: 0 },
   value: { flexShrink: 1, textAlign: "right" },
+  tag: { alignSelf: "center" },
 });

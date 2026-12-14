@@ -98,12 +98,8 @@ export function MileageIndicator({ sub }: { sub: any }) {
   );
 }
 
-export function ConditionService({ sub, compact }: { sub: any; compact?: boolean }) {
-  const t = useTokens();
-  const cond = conditionLabel(sub) ?? "—";
-  const idx = SCALE.indexOf(cond);
-  const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
-    ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
+/** The condition's label and answer rows; with `compact`, only the answered ones and the two always worth naming. */
+export function conditionRows(sub: any, compact?: boolean): string[][] {
   const plans = [sub?.factory_warranty_status, sub?.maintenance_plan_status ?? sub?.service_plan_status].map((p) => PLAN[p] ?? "—");
   const details = [
     ["Service history", serviceLabel(sub) ?? "—"],
@@ -112,14 +108,24 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     ["Extras fitted", extrasText(sub) || "—"],
     ["Vehicle condition", panelsText(sub) || "—"],
   ];
+  return compact ? details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
+    .map(([label, value]) => [label, value === "—" ? "Not supplied" : value]) : details;
+}
+
+export function ConditionService({ sub, compact }: { sub: any; compact?: boolean }) {
+  const t = useTokens();
+  const cond = conditionLabel(sub) ?? "—";
+  const idx = SCALE.indexOf(cond);
+  const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
+    ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
+  const details = conditionRows(sub, compact);
   if (compact) {
-    const summary = details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
     return (
       <Section title="Condition & service" compact right={cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
-        {summary.map(([label, value]) => (
+        {details.map(([label, value]) => (
           <View key={label} style={s.summaryRow}>
             <Text style={s.summaryText}>{label}</Text>
-            <Text style={[s.summaryText, s.summaryValue]}>{value === "—" ? "Not supplied" : value}</Text>
+            <Text style={[s.summaryText, s.summaryValue]}>{value}</Text>
           </View>
         ))}
         {rates.some(([, value]) => value != null) ? (
