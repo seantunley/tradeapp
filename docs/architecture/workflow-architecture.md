@@ -449,6 +449,10 @@ flowchart TD
   E --> F[Verify access and line binding on image request]
 ```
 
+## Notification layer (#866, stage 1)
+
+No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
+
 ## Submitting with recon photos (#1029)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
@@ -484,4 +488,5 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.19 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
 | 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
-| 2026-12-13 | 3.22 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
+| 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |

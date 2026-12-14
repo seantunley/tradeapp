@@ -131,6 +131,16 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [AI job and claim lifecycle](ai-processing-architecture.md); [Rewards outbox and ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Notification layer on the outbox (#866, stage 1)
+
+`backend/notifications/dispatch.py` registers the `notify.v1` outbox channel when the package is imported (server.py imports it with the admin routes, so every worker has it). Each queued row has a matching `notification_deliveries` row, written in the same transaction by `notifications.notify()`.
+
+- **Waiting, not failing.** A message waits on `Defer` (15 minutes, no attempt counted) in four cases: dispatch is paused, an optional event's channel is off, the provider is suspended, or the provider is not configured. Saving settings or a passing check sets those rows' `next_at` to now and kicks the outbox.
+- **Configuration errors suspend.** A wrong password, a TLS failure or a refused sender sets the provider's health to `needs_attention`. It logs one ERROR and one audit event, and makes everything else wait. Nothing is retried against the server until a check passes.
+- **Held, not retried.** The handler commits `sending` before the adapter runs. Some outcomes may mean the provider has the message: an `uncertain` result, the outbox's 30 s deadline cancelling the send, an unexpected error, or a row found still `sending` by the next claim. Each is recorded `uncertain`, and the outbox row ends `failed` with `held: ...`. Only a failure proved to come before the point of no return goes back to `queued` with backoff.
+- **Retention.** `notification_delivery_purge` runs daily (job loop, shared schedule) and deletes delivery rows past `purge_at` (180 days) with one indexed range delete.
+- **Due work.** `notify_outbox.next_at` now has a `QUERY_INDEXES` B-tree, so the sweep's sorted due read no longer depends on the GIN index.
+
 ## Regional invitation storage at startup
 
 [Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
@@ -145,4 +155,5 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
 | 2026-12-14 | 3.3 | Added the scheduled comparison contract for #641. Only this job was checked. |
-| 2026-12-13 | 3.4 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.4 | Added the notification layer's outbox handler and purge job (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |

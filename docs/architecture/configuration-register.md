@@ -247,6 +247,17 @@ or supplier credential is required.
 
 The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
 
+## Notification settings (#866, stage 1)
+
+| Variable | Secret classification | Deployment status | Repository example value (not live) | Description |
+| --- | --- | --- | --- | --- |
+| `NOTIFICATIONS_ENABLED` | No | Private | false | Gates every producer of the notification layer. The cockpit test message is allowed while it is off. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` | No | Private | Blank | The owner's outgoing mail server, used only as a complete set, when no cockpit settings were ever installed or an admin switched to them. Port 587 with `starttls` or 465 with `tls`. |
+| `SMTP_PASSWORD` | Yes / protect | Private | Secret / withheld | Its password. Normally installed in the cockpit instead (sealed in the database). |
+| `SMTP_REPLY_TO`, `SMTP_BOUNCE_ADDRESS` | No | Private | Blank | Optional. The bounce address must be on the from address's domain. |
+
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+
 ## Recon photo uploads (#1029)
 
 The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is how long a dealer has to submit after adding one. `PHOTO_UPLOAD_SLOTS` limits how many the server processes at once, and each recon photo now takes a turn there when it is added. With `PHOTOS_OFF_RECORD` unset, or before the second cutover stage is recorded, the record keeps the uploaded photo itself on its line. No setting was added.
@@ -269,3 +280,4 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 | 2026-12-14 | 2.8 | Added “Recon photo uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 2.9 | Checked the Home deal window and existing limits (#1017). |
 | 2026-12-14 | 2.10 | Condition change feed and notification settings (#873). Checked this change only. |
+| 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
