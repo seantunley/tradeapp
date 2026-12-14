@@ -378,6 +378,55 @@
    "GOLF / -",
    "TSI",
    "2014 Volkswagen GOLF / - TSI"
+  ],
+  [
+   2021,
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M40i",
+   "2021 BMW M COUPE / Z3 (E36/7) / Z4 (E85) (G29) M40i"
+  ],
+  [
+   2021,
+   "Mercedes-Benz",
+   "SL 500 / SLS / AMG GT",
+   "AMG 63 S",
+   "2021 Mercedes-Benz SL 500 / SLS / AMG GT AMG 63 S"
+  ],
+  [
+   2018,
+   "Infiniti",
+   "M/Q70",
+   "M30d 3.0D GT",
+   "2018 Infiniti M30d 3.0D GT"
+  ],
+  [
+   2006,
+   "Toyota",
+   "CONQ / TAZZ CARRI 1998 - 2006",
+   "TAZZ 130 CARRI F/C P/V",
+   "2006 Toyota TAZZ 130 CARRI F/C P/V"
+  ],
+  [
+   2014,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "7 1.4 TSI",
+   "2014 Volkswagen GOLF 7 1.4 TSI"
+  ],
+  [
+   2008,
+   "Fiat",
+   "PALIO I / II and SIENA I / II",
+   "II 1.2 EL",
+   "2008 Fiat PALIO I / II and SIENA I / II II 1.2 EL"
+  ],
+  [
+   2016,
+   "BMW",
+   "5 SERIES E60 / GT",
+   "GT 530d",
+   "2016 BMW 5 SERIES GT 530d"
   ]
  ],
  "about_models": "#1020, #1022 review: the model on its own (model_name, modelName): [model, derivative, make, expected model]",
@@ -537,6 +586,60 @@
    "M30d/Q70 3.0D GT",
    "Infiniti",
    "M"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "7 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "VOLKSWAGEN 7 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "II 1.2 EL",
+   "Fiat",
+   "PALIO I / II and SIENA I / II"
+  ],
+  [
+   "LDV / STEED 3 / 5",
+   "5 2.2 P/U",
+   "GWM",
+   "LDV / STEED 3 / 5"
+  ],
+  [
+   "5 SERIES E60 / GT",
+   "GT 530d",
+   "BMW",
+   "5 SERIES"
+  ],
+  [
+   "DISCOVERY 3 / 4",
+   "DISCOVERY 3 V8 SE A/T",
+   "Land Rover",
+   "DISCOVERY 3"
+  ],
+  [
+   "500/695",
+   "ABARTH 695 1.4T BIPOSTO",
+   "Abarth",
+   "695"
+  ],
+  [
+   "500/695",
+   "ABARTH 595 1.4T",
+   "Abarth",
+   "500/695"
+  ],
+  [
+   "BRERA/4C",
+   "4C COUPE",
+   "Alfa Romeo",
+   "4C"
   ]
  ]
 }

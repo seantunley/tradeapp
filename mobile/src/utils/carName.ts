@@ -46,11 +46,16 @@ export function modelLabel(model?: string | null, derivative?: string | null, ma
 }
 
 /** The text says this model name, or at least its first word ("A3 35 TFSI" for "A3 SPORTBACK"): enough not to say it again
- *  in the full name, not enough to say which model it is (saidAt). Letters and the number after them are read as one,
- *  however written ("MX-5" and "MX5"). */
-function says(text: string, name: string): boolean {
+ *  in the full name, not enough to say which model it is (saidAt). For one of several listed, a first word counts only with
+ *  a number in it, or when the text has the other words too ("TAZZ 130 CARRI" for "TAZZ CARRI"): the M of "M40i" is no
+ *  M COUPE, and the AMG of "AMG 63" no AMG GT (#1022 review). Letters and the number after them are read as one, however
+ *  written ("MX-5" and "MX5"). */
+function says(text: string, name: string, listed = false): boolean {
   const t = text.toUpperCase().replace(/([A-Z])[\s-]+([0-9])/g, "$1$2");
-  return [name, name.split(/\s+/)[0]].map((w) => w.toUpperCase().replace(/[\s-]/g, "")).some((n) => {
+  const first = name.split(/\s+/)[0];
+  const has = text.toUpperCase().split(/\s+/);
+  const every = name.toUpperCase().split(/\s+/).every((w) => has.includes(w));
+  return (!listed || every || /[0-9]/.test(first) ? [name, first] : [name]).map((w) => w.toUpperCase().replace(/[\s-]/g, "")).some((n) => {
     if (BODY.includes(n) || !/[A-Z]/.test(n)) return false;
     const after = n.length === 1 ? "[0-9]" : /[0-9]$/.test(n) ? "(?![A-Z0-9])" : "(?![A-Z])";
     return new RegExp(`(?:^|[^A-Z0-9])${escape(n)}${after}`).test(t);
@@ -75,25 +80,32 @@ function saidAt(text: string, name: string): number {
 
 /** For a model that lists several (#1020), the same as core/car_name.py _pick: the model this car is, and whether the
  *  derivative says it itself. A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the
- *  one whose whole name the derivative says first ("Z4 M40i": "Z4", never "M COUPE"). Otherwise the whole list, never
- *  guessed. */
+ *  one the derivative starts with ("500/695" and "695 1.4T": "695") or whose whole name it says first ("Z4 M40i": "Z4",
+ *  never "M COUPE"). Otherwise the whole list, never guessed. */
 function pick(m: string, d: string): { name: string; said: boolean } {
-  const parts = m.replace(CODE, " ").split(/\/|\bAND\b/i).map((p) => p.trim()).filter((p) => p && !ROMAN.test(p));
-  if (!parts.length) return { name: m, said: false };
-  const names = parts.map((p) => p.replace(GEN_END, ""));
-  if (parts.length === 1 || (names[0] !== parts[0] && parts.slice(1).every((p) => GEN_ONLY.test(p)))) {
-    return { name: names[0], said: says(d, names[0]) };
+  const parts: string[] = [];
+  for (const p of m.replace(CODE, " ").split(/\/|\bAND\b/i).map((x) => x.trim())) {
+    // A generation of the model before it ("5" in "GOLF 4 / 5") is no model, even when the derivative starts with it.
+    if (p && !ROMAN.test(p) && !(parts.length && GEN_ONLY.test(p) && GEN_END.test(parts[parts.length - 1]))) parts.push(p);
   }
+  if (!parts.length) return { name: m, said: false };
+  const starts = parts.filter((p) => startsWithWord(d, p)).sort((a, b) => b.length - a.length);
+  if (starts.length) return { name: starts[0], said: true };
+  const names = parts.map((p) => p.replace(GEN_END, ""));
+  if (parts.length === 1) return { name: names[0], said: says(d, names[0]) };
   const said = [...parts, ...names].map((name) => ({ name, at: saidAt(d, name) })).filter((x) => x.at >= 0)
     .sort((a, b) => a.at - b.at || b.name.length - a.name.length); // the first said, the longest of those
-  return said.length ? { name: said[0].name, said: true } : { name: m, said: names.some((n) => says(d, n)) };
+  return said.length ? { name: said[0].name, said: true } : { name: m, said: names.some((n) => says(d, n, true)) };
 }
 
 /** The model on its own (a "Model" row, a heading), as carName says it: "GOLF" for "GOLF 4 / 5 / 6" (#1020). modelLabel
  *  stays as it is for the searches that use it. */
 export function modelName(model?: string | null, derivative?: string | null, make?: string | null): string {
-  const m = modelLabel(model, derivative, make);
-  return m.includes("/") && derivative ? pick(m, derivative).name : m;
+  const m = modelLabel(model);
+  const mk = (make ?? "").trim();
+  let d = (derivative ?? "").trim();
+  if (mk && startsWithWord(d, mk)) d = d.slice(mk.length).trim();
+  return m.includes("/") && d ? pick(m, d).name : m;
 }
 
 /** Year, make, model and derivative, with the model left out when the derivative already starts with it (and the
@@ -110,7 +122,6 @@ export function carNameParts(year?: unknown, make?: string | null, model?: strin
     m = m.toUpperCase() === mk.toUpperCase() ? "" : startsWithWord(m, mk) ? m.slice(mk.length).trim() : m;
     if (startsWithWord(d, mk) && d.toUpperCase() !== mk.toUpperCase()) d = d.slice(mk.length).trim();
   }
-  if (m.includes("/") && d) m = modelLabel(m, d);
   if (m.includes("/") && d) { // said once: a class or series stays ("E CLASS E 200"), as it does for any other car
     const { name, said } = pick(m, d);
     m = said && !/\b(?:CLASS|SERIES)$/i.test(name) ? "" : name;
@@ -124,7 +135,7 @@ export function carNameParts(year?: unknown, make?: string | null, model?: strin
       // the derivative names the model inside it: "Q3" and "RS Q3 2.5 TFSI" -> "RS Q3 2.5 TFSI" (#705). Only a plain
       // model: one with a code in brackets ("Q3 (F3)") or two alternatives is kept whole, so nothing is lost (#706 review).
       m = "";
-    } else {
+    } else if (!m.includes("/")) { // the end of a list is only its last model: nothing is left off the derivative for it
       const words = m.split(/\s+/);
       for (let k = words.length - 1; k >= 1; k--) {
         const end = words.slice(-k).join(" ");
