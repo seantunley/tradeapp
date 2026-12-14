@@ -57,6 +57,7 @@ const SECTIONS: [string, NavKey][] = [
   ["/more", "more"],
   ["/profile", "more"],
   ["/suppliers", "more"],
+  ["/regional", "more"],
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");

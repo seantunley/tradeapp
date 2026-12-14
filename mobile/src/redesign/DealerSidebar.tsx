@@ -36,9 +36,9 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
-      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[s.link, active && s.selected]}>
+      onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, active && sidebar.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-      <Text style={[s.label, active && s.labelActive]}>{label}</Text>
+      <Text style={[sidebar.label, active && sidebar.labelActive]}>{label}</Text>
     </Link>
   );
 }
@@ -66,10 +66,10 @@ export function DealerSidebar() {
   const coversActive = path === "/" && canGive && view === "covers";
   const active = coversActive ? "" : activeKey(path);
   const account = (
-    <View testID="dealer-sidebar-welcome" style={s.identity}>
-      <Text style={s.greeting}>Signed in as</Text>
-      <Text numberOfLines={2} style={s.welcomeName}>{userName || name}</Text>
-      {showUser ? <Text numberOfLines={2} style={s.welcomeDealer}>{name}</Text> : null}
+    <View testID="dealer-sidebar-welcome" style={sidebar.identity}>
+      <Text style={sidebar.greeting}>Signed in as</Text>
+      <Text numberOfLines={2} style={sidebar.welcomeName}>{userName || name}</Text>
+      {showUser ? <Text numberOfLines={2} style={sidebar.welcomeDealer}>{name}</Text> : null}
     </View>
   );
   // VIN reports opens from Settings (owner, 14 Dec 2026, #974).
@@ -82,25 +82,25 @@ export function DealerSidebar() {
   };
 
   return (
-    <View style={s.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
-      <ScrollView style={s.menu} contentContainerStyle={s.items}>
-        <Link href="/" style={s.brand} accessibilityLabel="TradeApp Home">
+    <View style={sidebar.rail} testID="dealer-sidebar" role="navigation" accessibilityLabel="Dealer navigation">
+      <ScrollView style={sidebar.menu} contentContainerStyle={sidebar.items}>
+        <Link href="/" style={sidebar.brand} accessibilityLabel="TradeApp Home">
           <Wordmark height={40} tone="onDark" tagline />
         </Link>
         {showDialog ? (
           <Pressable role="button" aria-haspopup="dialog" accessibilityLabel={`Profile: ${accountName}`} testID="web-nav-profile" {...accountTooltip}
-            onPress={() => showDialog("profile")} style={({ hovered }) => [s.profile, hovered && s.hover]}>
+            onPress={() => showDialog("profile")} style={({ hovered }) => [sidebar.profile, hovered && sidebar.hover]}>
             {account}
           </Pressable>
         ) : (
           <Link href="/profile" accessibilityLabel={`Profile: ${accountName}`} aria-current={path === "/profile" ? "page" : undefined}
-            testID="web-nav-profile" {...accountTooltip} style={[s.profile, path === "/profile" && s.selected]}>
+            testID="web-nav-profile" {...accountTooltip} style={[sidebar.profile, path === "/profile" && sidebar.selected]}>
             {account}
           </Link>
         )}
         {group ? (
-          <View style={s.switcher} testID="dealership-switcher">
-            <Text style={s.caption}>Working in</Text>
+          <View style={sidebar.switcher} testID="dealership-switcher">
+            <Text style={sidebar.caption}>Working in</Text>
             <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => choose(event.target.value)}
               style={{ colorScheme: "dark", width: "100%", height: 34, color: C.white, background: C.void, border: `1px solid ${C.mist}`,
                 borderRadius: radius.nav, paddingInline: 8, fontFamily: body(500).fontFamily, fontSize: 13 }}>
@@ -119,24 +119,24 @@ export function DealerSidebar() {
             )}
           </React.Fragment>
         ))}
-        <View style={s.spacer} />
+        <View style={sidebar.spacer} />
         <DadJoke />
         {showDialog ? (
           <>
             <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help & support" testID="web-nav-help"
-              onPress={() => showDialog("help")} style={({ hovered }) => [s.link, hovered && s.hover]}>
+              onPress={() => showDialog("help")} style={({ hovered }) => [sidebar.link, hovered && sidebar.hover]}>
               <CircleHelp size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
-              <Text style={s.label}>Help & support</Text>
+              <Text style={sidebar.label}>Help & support</Text>
             </Pressable>
-            <View style={s.settingsRow}>
+            <View style={sidebar.settingsRow}>
               <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Settings" testID="web-nav-settings"
                 aria-current={inSettings ? "location" : undefined}
-                onPress={() => showDialog("settings")} style={({ hovered }) => [s.link, s.settings, inSettings ? s.selected : hovered && s.hover]}>
+                onPress={() => showDialog("settings")} style={({ hovered }) => [sidebar.link, sidebar.settings, inSettings ? sidebar.selected : hovered && sidebar.hover]}>
                 <Settings size={19} color={inSettings ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-                <Text style={[s.label, inSettings && s.labelActive]}>Settings</Text>
+                <Text style={[sidebar.label, inSettings && sidebar.labelActive]}>Settings</Text>
               </Pressable>
               <Pressable role="button" accessibilityLabel="Sign out" testID="web-nav-sign-out" {...{ dataSet: { tooltip: "Sign out" } } as object}
-                onPress={signOut} style={({ hovered }) => [s.signOut, hovered && s.signOutHover]}>
+                onPress={signOut} style={({ hovered }) => [sidebar.signOut, hovered && sidebar.signOutHover]}>
                 <LogOut size={19} color={C.red} strokeWidth={1.8} aria-hidden />
               </Pressable>
             </View>
@@ -161,15 +161,16 @@ export function DadJoke() {
   useEffect(() => onAppVisible(() => setDay(sastDay())), []);
   const [setup, punchline] = jokeOfTheDay(day * 86_400_000);
   return (
-    <View style={s.joke} testID="dad-joke">
-      <Text style={s.caption}>Dad joke of the day</Text>
-      <Text style={s.jokeSetup}>{setup}</Text>
-      <Text style={s.jokePunchline}>{punchline}</Text>
+    <View style={sidebar.joke} testID="dad-joke">
+      <Text style={sidebar.caption}>Dad joke of the day</Text>
+      <Text style={sidebar.jokeSetup}>{setup}</Text>
+      <Text style={sidebar.jokePunchline}>{punchline}</Text>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+/** Also the regional manager's menu (regional/RegionalWorkspace). */
+export const sidebar = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
   items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
