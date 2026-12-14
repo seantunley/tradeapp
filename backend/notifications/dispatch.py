@@ -1,0 +1,155 @@
+"""Sends one queued notification (#866): the outbox's "notify.v1" channel (core/notify_outbox.py claims the row,
+holds the lease and applies the 30 s deadline; this decides and records the outcome).
+
+Order (design section 9, "The 30 s worker deadline"):
+1. A delivery already `sending` means an earlier worker stopped mid-send: it is held `uncertain`, never sent again.
+2. Paused, channel off, provider suspended or not configured: the message waits (Defer, no attempt counted).
+3. The destination is read again from the user's record; a changed or missing one skips the message (a new address
+   never inherits a queued message).
+4. The delivery is committed as `sending` (with its attempt number) before the adapter runs.
+5. The adapter's typed result decides: accepted, back to queued (transient, before the point of no return),
+   deferred with the provider suspended (configuration), failed (refused), or uncertain (held). A deadline, a
+   cancellation or any unexpected error is held `uncertain`: only a failure the adapter proves happened before the
+   point of no return releases a message for another attempt.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+
+from core import notify_outbox
+from core.db import db
+from core.notify_outbox import Defer, Failed, Retry
+from notifications import catalogue, deliveries, settings
+from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
+from notifications.channels.email import smtp
+from notifications.channels.sms import bulksms
+
+logger = logging.getLogger(__name__)
+CHANNEL = "notify.v1"
+WAIT_S = 900  # how long a waiting message sleeps before it is looked at again (a fixed setting wakes it sooner)
+ADAPTERS = {"smtp": smtp, "bulksms": bulksms}
+
+
+def _expired(row: dict) -> bool:
+    return bool(row.get("expires_at")) and row["expires_at"] <= datetime.now(timezone.utc).isoformat()
+
+
+async def _wait(row: dict, reason: str) -> None:
+    if row["status"] != "deferred" or row.get("reason") != reason:  # one history entry per reason, not per sweep
+        await deliveries.move(row, "deferred", reason=reason)
+    raise Defer(reason, WAIT_S)
+
+
+async def _destination(row: dict, to: dict):
+    user = await db.users.find_one({"id": (to or {}).get("user")},
+                                   {"_id": 0, "email": 1, "dealer_info": 1, "active": 1, "deleted_at": 1})
+    if not user or user.get("deleted_at") or user.get("active") is False:
+        return None
+    dest = user.get("email") if row["channel"] == "email" else (user.get("dealer_info") or {}).get("phone")
+    if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
+        return None  # changed since it was queued: the new address does not inherit the message
+    return dest
+
+
+async def alert(provider: str, code: str) -> None:
+    """Once per suspension: an error in the system log (picked up by the log scans) and an audit event. Never through
+    the notification layer itself, which is what just failed."""
+    import governance
+    logger.error("notifications: %s suspended (%s); messages wait until the settings are corrected and checked",
+                 provider, code)
+    await governance.record("notifications.provider_suspended", f"{provider} paused: {code}",
+                            entity_type="notification_settings", entity_id=settings.ID,
+                            details={"provider": provider, "code": code})
+
+
+async def handle(to, payload: dict) -> bool:
+    row = await deliveries.get(payload.get("delivery_id") or "")
+    if row is None:
+        raise Failed("delivery_missing")
+    if row["status"] == "accepted":
+        return True  # accepted before the outbox row was marked: done, not sent twice
+    if row["status"] in deliveries.FINAL:
+        raise Failed(f"held: {row['status']}" if row["status"] == "uncertain" else row["status"])
+    if row["status"] == "sending":
+        await deliveries.move(row, "uncertain", reason="worker_lost")
+        raise Failed("held: worker_lost")
+    if _expired(row):
+        await deliveries.move(row, "expired", reason="expired")
+        raise Failed("expired")
+
+    doc = await settings.load()
+    provider = settings.CHANNEL_PROVIDER[row["channel"]]
+    spec = catalogue.EVENTS.get(row["event"])
+    if spec is None:
+        await deliveries.move(row, "skipped", reason="unknown_event")
+        raise Failed("unknown_event")
+    if doc.get("dispatch_paused"):
+        await _wait(row, "paused")
+    if not spec.get("required") and not ((doc.get("channels") or {}).get(row["channel"]) or {}).get("enabled"):
+        await _wait(row, "channel_off")
+    if settings.suspended(provider, doc):
+        await _wait(row, "needs_attention")
+    cfg, state = settings.active(provider, doc)
+    if cfg is None:
+        await _wait(row, state)
+    if row.get("pinned") and row["pinned"] != settings.identity(provider, doc):
+        await deliveries.move(row, "skipped", reason="settings_changed")  # a test proves only the settings it was for
+        raise Failed("skipped: settings_changed")
+
+    dest = await _destination(row, to)
+    if dest is None:
+        await deliveries.move(row, "skipped", reason="destination_changed")
+        raise Failed("skipped: destination_changed")
+    content = catalogue.render(row["event"], row["channel"], payload.get("data") or {})
+    message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
+                      html=content.get("html"))
+
+    sending = await deliveries.move(row, "sending", attempt=True)
+    if sending is None:
+        raise Retry("changed_meanwhile")
+    try:
+        outcome = await ADAPTERS[provider].send(cfg, message)
+    except NotSubmitted as e:
+        if int(sending.get("attempts") or 0) >= notify_outbox.MAX_ATTEMPTS:  # the last try: the log says so too
+            await deliveries.move(sending, "dead", reason=e.code)
+            logger.error("notifications: %s gave up after %d attempts (%s)", row["id"], sending["attempts"], e.code)
+            raise Failed(f"dead: {e.code}") from None
+        await deliveries.move(sending, "queued", reason=e.code)
+        raise Retry(e.code) from None
+    except ConfigError as e:
+        await deliveries.move(sending, "deferred", reason=e.code)
+        if await settings.record_health(provider, "needs_attention", e.code):
+            await alert(provider, e.code)
+        raise Defer(e.code, WAIT_S) from None
+    except Refused as e:
+        await deliveries.move(sending, "failed", reason=e.code)
+        raise Failed(e.code) from None
+    except Uncertain as e:
+        await deliveries.move(sending, "uncertain", reason=e.code)
+        raise Failed(f"held: {e.code}") from None
+    except asyncio.CancelledError:  # the worker deadline: the send thread may still finish, so never retried
+        await asyncio.shield(deliveries.move(sending, "uncertain", reason="deadline"))
+        raise
+    except Exception:  # noqa: BLE001 - unknown means it may have been sent  # silent-ok: recorded as held and logged
+        logger.exception("notifications: unexpected error sending %s; held for an admin", row["id"])
+        await deliveries.move(sending, "uncertain", reason="unexpected")
+        raise Failed("held: unexpected") from None
+    await deliveries.move(sending, "accepted", provider_message_id=outcome.provider_message_id, units=outcome.units)
+    if ((doc.get("health") or {}).get(provider) or {}).get("state") != "ok":
+        await settings.record_health(provider, "ok")
+    return True
+
+
+async def wake_waiting() -> int:
+    """After settings are fixed or switched on: waiting messages are looked at now, not at their next WAIT_S."""
+    now = datetime.now(timezone.utc).isoformat()
+    res = await db[notify_outbox.COLL].update_many({"channel": CHANNEL, "status": "pending", "next_at": {"$gt": now}},
+                                                   {"$set": {"next_at": now}})
+    if res.modified_count:
+        notify_outbox.kick()
+    return res.modified_count
+
+
+notify_outbox.SENDERS[CHANNEL] = handle  # registered on import, on every worker (server.py imports the package)

@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-293 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+302 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -128,6 +128,20 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/makes-catalogue` | admin | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
 | PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Replaces the disabled makes / models sets. |
+
+## admin/notifications
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/notifications/deliveries` | admin |  |
+| GET | `/api/admin/notifications/deliveries/{delivery_id}` | admin |  |
+| PUT | `/api/admin/notifications/providers/bulksms/credentials` | admin |  |
+| PUT | `/api/admin/notifications/providers/smtp/credentials` | admin |  |
+| POST | `/api/admin/notifications/providers/{provider}/check` | admin |  |
+| DELETE | `/api/admin/notifications/providers/{provider}/credentials` | admin |  |
+| POST | `/api/admin/notifications/providers/{provider}/test` | admin | One fixed message to the admin's own address or number, through this provider. A repeated request_id is the same message (a double click sends once). |
+| GET | `/api/admin/notifications/settings` | admin |  |
+| PATCH | `/api/admin/notifications/settings` | admin |  |
 
 ## admin/partner-clients
 
