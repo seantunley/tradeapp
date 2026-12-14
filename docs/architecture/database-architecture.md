@@ -287,6 +287,26 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
+### Agent history indexes (#856)
+
+Updated on 14 December 2026 for the active [cover history route](../../backend/routes/cover.py). The correlated query from #791 belonged to a superseded branch.
+
+On 14 December, the [baseline](https://github.com/seantunley/tradeapp/actions/runs/49217713334/job/151412004879) and [proposed read](https://github.com/seantunley/tradeapp/actions/runs/49218328760/job/151414317786) used temporary PostgreSQL schemas with 6,000 synthetic offers, 2,000 for this agent, and 6,001 cars. Each run read the fifth page of 200, warmed up once and took the median of three calls. PostgreSQL execution times came from a separate replay of the exact statements with `EXPLAIN ANALYZE`.
+
+| Measurement | Baseline | Proposed read |
+| --- | ---: | ---: |
+| Route median | 47.11 ms | 22.76 ms |
+| SQL execution | 27.05 ms | 14.69 ms |
+| Offer tuples visited | 12,000 | 6,000 |
+| Car tuples visited | 6,001 | 200 |
+| SQL rows transferred | 2,200 | 401 |
+
+On this distribution PostgreSQL chose a bitmap check with zero matching legacy rows, one sequential scan of offers and an index scan of cars. It did not select the history ordering index for an agent with a third of all offers. These measurements cover the fixture only. Check actual index use and write overhead before drawing conclusions about production.
+
+[Query index creation](../../backend/query_indexes.py) adds two indexes to `cover_offers`. The main B-tree orders agent, descending creation time, descending offer ID and ascending insertion sequence, with byte-wise string comparison. The partial B-tree on agent covers NULs and nonstandard sort types. It checks whether an agent needs lossless legacy ordering without inspecting another agent's history in the application. One extra index entry per ordinary offer and a second for legacy offers trade write and storage costs for smaller reads. They use the existing concurrent, retryable build process.
+
+For cars, equality against a single text array reuses the existing partial unique expression on `submissions` for string IDs. A window count over those candidates excludes ambiguous IDs on older schemas. Missing indexes affect speed. They do not change access decisions. The [synthetic benchmark](../../backend/tests_docstore/test_cover_history_cost.py) replays the captured statements with PostgreSQL execution plans and counts the SQL rows returned.
+
 ## 8. Transaction and lock contract
 
 | Mechanism | Implementation |
