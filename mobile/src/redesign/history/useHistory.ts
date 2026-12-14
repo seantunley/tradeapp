@@ -33,7 +33,7 @@ async function saveCsv(csv: string, name: string) {
   const path = `${FileSystem.cacheDirectory}${Date.now()}-${Math.random().toString(36).slice(2)}-${name}`;
   try {
     await FileSystem.writeAsStringAsync(path, csv);
-    await Sharing.shareAsync(path, { mimeType: "text/csv", dialogTitle: "Valuation History" });
+    await Sharing.shareAsync(path, { mimeType: "text/csv", dialogTitle: "History" });
   } finally {
     await FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
   }

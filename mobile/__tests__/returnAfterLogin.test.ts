@@ -5,7 +5,7 @@ import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, ro
 import { fullUrl } from "@/src/redesign/getcover/scanLinkUrl";
 
 const LINK = "0123456789abcdef0123456789abcdef";
-const base: RootState = { signedIn: false, wasSignedIn: false, inAuth: false, inApp: true, inPublic: false, pathname: "/scan", params: { link: LINK } };
+const base: RootState = { signedIn: false, wasSignedIn: false, inAuth: false, inApp: true, inPublic: false, canCover: true, pathname: "/scan", params: { link: LINK } };
 const onLogin = { ...base, inAuth: true, inApp: false, pathname: "/login", params: {} };
 const signedIn = { ...onLogin, signedIn: true }; // a password, code or passkey sign-in just finished
 
@@ -56,6 +56,9 @@ describe("return to a scan link after signing in", () => {
     const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/" };
     expect(rootRedirect({ ...splash, params: { view: "covers" } })).toBe(`${HOME}?view=covers`);
     expect(rootRedirect({ ...splash, params: { view: "worklist" } })).toBe(`${HOME}?view=worklist`);
+    // My Covers leaves the address of a dealer who gives no covers; the Worklist is for everyone.
+    expect(rootRedirect({ ...splash, canCover: false, params: { view: "covers" } })).toBe(HOME);
+    expect(rootRedirect({ ...splash, canCover: false, params: { view: "worklist" } })).toBe(`${HOME}?view=worklist`);
     for (const params of [{}, { view: "admin" }, { view: "covers&x=1" }, { view: ["covers", "covers"] }, { next: "/admin" }])
       expect(rootRedirect({ ...splash, params })).toBe(HOME);
     expect(rootRedirect({ ...signedIn, params: { view: "covers" } })).toBe(HOME);

@@ -16,7 +16,8 @@ import Settings from "lucide-react-native/icons/settings";
 import Columns2 from "lucide-react-native/icons/columns-2";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
-import { chooseDealership, useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
+import { useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
+import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { onAppVisible } from "@/src/utils/appVisible";
 import { useFeatures } from "@/src/utils/features";
 import { beginNavigation } from "@/src/utils/navigationPerformance";
@@ -52,6 +53,7 @@ export function DealerSidebar() {
   const deskAccess = useTradingDeskAccess();
   useRestoreActing(user);
   const acting = useActingDealership();
+  const choose = useChooseDealership();
   const group = user?.dealer_group;
   const userName = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].map(part => part?.trim()).filter(Boolean).join(" ")
     || user?.name?.trim();
@@ -99,7 +101,7 @@ export function DealerSidebar() {
         {group ? (
           <View style={s.switcher} testID="dealership-switcher">
             <Text style={s.caption}>Working in</Text>
-            <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => chooseDealership(event.target.value)}
+            <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => choose(event.target.value)}
               style={{ colorScheme: "dark", width: "100%", height: 34, color: C.white, background: C.void, border: `1px solid ${C.mist}`,
                 borderRadius: radius.nav, paddingInline: 8, fontFamily: body(500).fontFamily, fontSize: 13 }}>
               <option value="all">All dealerships</option>

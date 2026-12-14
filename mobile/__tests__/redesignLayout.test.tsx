@@ -5,7 +5,7 @@
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
 let mockLoading = false;
@@ -13,12 +13,14 @@ let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
 let mockView: string | undefined;
+const mockSetParams = jest.fn();
+const mockChoose = jest.fn();
 const mockLogout = jest.fn(async () => {});
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: mockReplace, back: jest.fn() }),
+    useRouter: () => ({ push: jest.fn(), replace: mockReplace, back: jest.fn(), setParams: mockSetParams }),
     usePathname: () => mockPath,
     useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
@@ -35,7 +37,7 @@ jest.mock("@/src/context/AuthContext", () => ({
   }),
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
-  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {},
+  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {}, chooseDealership: (id: string) => mockChoose(id),
 }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
 // The flag off, as in every hosted build: it no longer decides anything for these screens.
@@ -104,6 +106,23 @@ describe("app layout", () => {
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
     expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+  });
+
+  test("choosing another dealership drops My Covers from the address first, and keeps the Worklist (#978)", async () => {
+    const { useChooseDealership } = require("@/src/features/groups/useChooseDealership");
+    mockView = "covers";
+    const order: string[] = [];
+    mockSetParams.mockImplementation(() => { order.push("address"); });
+    mockChoose.mockImplementation(() => { order.push("dealership"); });
+    const page = await renderHook(() => useChooseDealership() as (id: string) => void);
+    page.result.current("DB");
+    expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
+    expect(mockChoose).toHaveBeenCalledWith("DB");
+    expect(order).toEqual(["address", "dealership"]);
+    mockView = "worklist";
+    await page.rerender({});
+    page.result.current("DB");
+    expect(order).toEqual(["address", "dealership", "dealership"]);
   });
 
   test("the red icon beside Settings signs the dealer out (#974)", async () => {

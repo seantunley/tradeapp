@@ -141,6 +141,7 @@ function Desktop({ board, f, setF }: BoardView) {
 
 function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
   const { cards, cut, hasData } = board;
+  const desk = useDesk();
   const n = useMemo(() => counts(cards), [cards]);
   const more = cut ? "+" : "";
   return (
@@ -156,7 +157,7 @@ function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
           label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
       </View>
-      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in Valuation History.</Text> : null}
+      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in {desk ? "Valuation History" : "History"}.</Text> : null}
     </View>
   );
 }

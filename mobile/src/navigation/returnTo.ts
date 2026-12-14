@@ -42,6 +42,8 @@ export type RootState = {
   inAuth: boolean;
   inApp: boolean;
   inPublic: boolean;
+  /** The signed-in dealer gives covers: only then does My Covers exist for them. */
+  canCover: boolean;
   pathname: string;
   params: Params;
 };
@@ -58,8 +60,9 @@ export function rootRedirect(s: RootState, now = Date.now()): string | null {
   if (!s.inApp) { // just signed in, or the bare "/" splash
     const to = afterLogin(now);
     // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978).
-    const view = s.pathname === "/" && (s.params.view === "covers" || s.params.view === "worklist") ? s.params.view : null;
-    return to === HOME && view ? `${HOME}?view=${view}` : to;
+    const { view } = s.params;
+    const keep = s.pathname === "/" && (view === "worklist" || (view === "covers" && s.canCover));
+    return to === HOME && keep ? `${HOME}?view=${view}` : to;
   }
   clearReturn(); // the signed-in app is showing
   return null;
