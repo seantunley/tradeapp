@@ -173,6 +173,10 @@ logout retry and native bearer compatibility. Roll back the web build first. Act
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Mixed-version image rollout (#609, in review)
+
+Deploy the [API](../../backend/routes/submissions.py) before enabling newly built clients so every serving instance can revalidate a recon photo. Test both a legacy inline read and an opted-in read with synthetic media. Restore the previous app and Worker independently if needed. An older API ignores the new parameter. Refresh a page that still holds new links after an API rollback. No grant rotation or image migration is required. The [Worker tests](../../infrastructure/cloudflare/worker.test.mjs) use a simulated origin and do not establish deployment status.
+
 ## Styles shipped in the page shell (#1003)
 
 `mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
@@ -206,4 +210,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
 | 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |
-| 2026-12-14 | 3.14 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
+| 2026-12-14 | 3.14 | Mixed-version image rollout in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.15 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
