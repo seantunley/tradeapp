@@ -80,10 +80,14 @@ async def get(delivery_id: str) -> Optional[dict]:
     return await db[COLL].find_one({"id": delivery_id}, {"_id": 0})
 
 
-async def move(row: dict, to: str, *, reason: Optional[str] = None, attempt: bool = False, **extra) -> Optional[dict]:
-    """Compare-and-set from the row as read. Returns the new row, or None if it changed meanwhile."""
+async def move(row: dict, to: str, *, reason: Optional[str] = None, attempt: Optional[int] = None,
+               **extra) -> Optional[dict]:
+    """Compare-and-set from the row as read. Returns the new row, or None if it changed meanwhile.
+
+    `attempt` is the outbox's attempt number for this try (notify_outbox.attempt()), recorded as it is: the outbox
+    keeps the only count, so the log and the outbox always agree (#1038). Left out, the count is unchanged."""
     now = _now().isoformat()
-    attempts = int(row.get("attempts") or 0) + (1 if attempt else 0)
+    attempts = int(attempt) if attempt else int(row.get("attempts") or 0)
     entry = {"at": now, "status": to, **({"reason": reason} if reason else {})}
     update = {"status": to, "reason": reason, "updated_at": now, "attempts": attempts,
               "history": (list(row.get("history") or []) + [entry])[-HISTORY:], **extra}

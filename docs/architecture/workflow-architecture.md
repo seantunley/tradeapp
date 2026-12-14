@@ -453,6 +453,8 @@ flowchart TD
 
 No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
 
+A message has one attempt count, the outbox's, which its delivery copies (#1038). When the outbox gives up on a message, the delivery closes with it, so no workflow ever waits on a message that will not be sent.
+
 ## Submitting with recon photos (#1029)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
@@ -494,4 +496,5 @@ The dealer's steps are unchanged. With the check on, each car photo is compared 
 | 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
-| 2026-12-14 | 3.24 | Added “Photo view check (#1036)”. Only this section was checked. |
+| 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
+| 2026-12-14 | 3.25 | Added “Photo view check (#1036)”. Only this section was checked. |
