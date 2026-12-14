@@ -588,6 +588,10 @@ Applications omit emails that already have accounts and page newest first. The d
 
 [Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
 
+### One dealership from the directory (#1049)
+
+`GET /api/admin/dealer-directory` accepts an optional `dealership_id` (at most 100 characters). It returns that dealership in the usual shape, or an empty list when it does not exist or is outside the caller's scope. Names repeat, so a search can't be relied on to find a dealership that was just added.
+
 ## Regional invitations and account settings
 
 GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
@@ -697,3 +701,4 @@ The server remains authoritative for `POST /api/operations/incidents/acknowledge
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
 | 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.30 | One dealership from the directory (#1049). Only this section was checked. |
