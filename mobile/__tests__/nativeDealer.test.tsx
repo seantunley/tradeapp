@@ -233,15 +233,21 @@ it("keeps the next waiting position and the open car's pager after a middle car 
   await view.rerender(<Feed />);
   expect(screen.getByTestId("card-c")).toBeTruthy();
 });
-it("dismisses a car on blur and does not reopen it on return", async () => {
+it.each([
+  ["details-one", "cover-car"],
+  ["open-filters", "give-filters"],
+])("dismisses %s on blur and keeps the same card on return", async (button, overlay) => {
+  mockCars.lists.waiting = [demo("two"), demo("one")];
   const view = await render(<Feed />);
-  await press("details-one");
-  await screen.findByTestId("cover-car");
+  await press("cover-next");
+  await press(button);
+  await screen.findByTestId(overlay);
   for (const focused of [false, true]) {
     mockFocused = focused;
     await view.rerender(<Feed />);
-    expect(screen.queryByTestId("cover-car")).toBeNull();
+    expect(screen.queryByTestId(overlay)).toBeNull();
   }
+  expect(screen.getByTestId("card-one")).toBeTruthy();
 });
 it("offers Back while the car loads and after a failed read", async () => {
   let fail!: () => void;

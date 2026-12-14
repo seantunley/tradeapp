@@ -1,5 +1,5 @@
 /** Installed dealer apps. The existing GiveMobile.tsx continues to serve narrow browsers. */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 import { FlatList, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -145,12 +145,9 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const focused = useIsFocused();
   const [selected, pick] = useState<{ id: string; index: number } | null>(null);
   const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[] } | null>(null);
-  useEffect(() => {
-    if (!focused) {
-      setDetail(null);
-      setFilters(false);
-    }
-  }, [focused]);
+  // Discard open overlays on blur without resetting the dealer's place in Waiting.
+  if (!focused && detail) setDetail(null);
+  if (!focused && filters) setFilters(false);
   const scroll = useRef<ScrollView>(null);
   const pending = useRef<(() => boolean) | null>(null);
   const now = useNow();
