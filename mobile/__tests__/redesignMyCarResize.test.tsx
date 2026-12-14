@@ -188,6 +188,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByText("−R 2 000")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("covers-sort-amount"));
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Change offer");
   await fireEvent.press(screen.getByTestId("edit-my-offer"));
   await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
   await fireEvent.press(screen.getByText("Cancel"));
@@ -286,10 +287,19 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("leaves My Offer empty when only the purchase price is recorded", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
-    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
-    else expect(screen.getByTestId("my-offer").props.value).toBe("");
+    if (desk) {
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
+      expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Place offer"); // #1028
+    } else expect(screen.getByTestId("my-offer").props.value).toBe("");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
+
+  if (desk) it.each([[0, "R 0", "Change offer"], [180000, "R 180 000", "Change offer"], [null, "—", "Place offer"]])(
+    "an offer of %s reads %s and its button says %s", async (amount, shown, label) => { // a saved R0 is an offer (#1030 review)
+      await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: amount } })} />);
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent(shown);
+      expect(screen.getByRole("button", { name: label })).toBe(screen.getByTestId("edit-my-offer"));
+    });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);

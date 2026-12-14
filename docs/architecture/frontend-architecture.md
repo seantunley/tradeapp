@@ -131,7 +131,7 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
-| My offer to customer | Changes `dealer_offer_zar` only |
+| My offer to customer (**Place offer** without a saved offer, **Change offer** with one) | Changes `dealer_offer_zar` only |
 | View identifiers | Opens the remaining vehicle details and the valuation timeline |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
@@ -424,4 +424,5 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
 | 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
 | 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
-| 2026-12-14 | 3.38 | Added “Recon photos while loading a car” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.38 | The offer button's text (#1028). Only that row was checked. |
+| 2026-12-14 | 3.39 | Added “Recon photos while loading a car” (#1029). Only this section was checked. |
