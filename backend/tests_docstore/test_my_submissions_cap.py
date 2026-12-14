@@ -54,6 +54,28 @@ def test_worklists_keep_scope_counts_filters_pagination_and_image_free_exports(m
     run(monkeypatch, scenario)
 
 
+def test_worklist_scans_past_unclassified_rows_and_preserves_history_ties(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import submissions
+        from test_api_core import RECENT
+        monkeypatch.setattr(submissions, "MY_CAP", 2)
+        # Simulate records whose derived archive time is unavailable.
+        monkeypatch.setattr(submissions, "listed_now", lambda: {"dealer_id": "ua"})
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "pending", "created_at": RECENT}
+        await db.submissions.insert_many([
+            {**car, "id": "z"}, {**car, "id": "a-hidden", "retracted": True}, {**car, "id": "m"},
+            {**car, "id": "b-hidden", "retracted": True}, {**car, "id": "n"},
+        ])
+        headers = auth(tokens["a"])
+        board = (await api.get("/api/submissions/my?worklist=1", headers=headers)).json()
+        assert [s["id"] for s in board["submissions"]] == ["m", "n"]
+        assert board["facets"]["all"] == 2 and board["truncated"] and not board["has_more"]
+        history = (await api.get("/api/history?worklist=1", headers=headers)).json()
+        assert [s["id"] for s in history["submissions"]] == ["z", "m", "n"]
+
+    run(monkeypatch, scenario)
+
+
 def test_my_submissions_says_when_cut(monkeypatch):
     import routes.submissions as submissions
     monkeypatch.setattr(submissions, "MY_CAP", 1)

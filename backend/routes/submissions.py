@@ -440,11 +440,18 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
     # decides (a car whose list_until can't be used is judged by its dates), then reads the list fields for those cars;
     # the recon items only for the total's fallback.
-    candidates = db.submissions.find({"$and": [query, listed_now()]}, _FACET_FIELDS if worklist else _BUCKET_FIELDS)
-    if worklist:
-        candidates = candidates.sort([("created_at", -1), ("id", 1)])
-    dates = await candidates.to_list(None)
-    listed = [d for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    match = {"$and": [query, listed_now()]}
+    scan = MY_CAP + 1
+    while True:
+        candidates = db.submissions.find(match, _FACET_FIELDS if worklist else _BUCKET_FIELDS)
+        if worklist:
+            candidates = candidates.sort([("created_at", -1), ("id", 1)]).limit(scan)
+        dates = await candidates.to_list(None)
+        listed = [d for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+        if not worklist or len(listed) > MY_CAP or len(dates) < scan:
+            break
+        # Unclassified legacy dates can leave gaps. Widen only until there are enough eligible cars.
+        scan *= 2
     page_size = limit if limit is not None else MY_CAP
     page = {}
     if worklist:
@@ -710,6 +717,8 @@ async def submission_history(
             query = {"dealer_id": current["id"]}
     if status and status != "all":
         query["status"] = status
+    if worklist and (q or since):
+        raise HTTPException(422, "Choose all time without a search to page history.")
     oldest = None
     if since:
         # Every car's date is read first (small); a car whose date can't be read, or is missing, is always kept, so the
@@ -724,10 +733,9 @@ async def submission_history(
 
     page = {}
     fields = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS
-    order = [("created_at", -1), ("id", 1)]
+    # Preserve History's insertion order on equal timestamps and use docstore's indexed date sort.
+    order = [("created_at", -1)]
     if worklist:
-        if q or since:
-            raise HTTPException(422, "Choose all time without a search to page history.")
         dates = await db.submissions.find(query, _FACET_FIELDS).sort(order).limit(HISTORY_CAP + 1).to_list(HISTORY_CAP + 1)
         ids, page = worklist_page(dates, HISTORY_CAP, outcome, offset)
         query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None
