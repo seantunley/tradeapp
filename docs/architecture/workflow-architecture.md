@@ -200,6 +200,21 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
 
+My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
+
+```mermaid
+flowchart TD
+  A["Read scoped rows and current facts"] --> B{"Receiving page?"}
+  B -->|Yes| C["Clean images in bounded workers"]
+  B -->|No| D["Compare eligible image keys"]
+  C --> D
+  D -->|Match| E["Return the key with a null image"]
+  D -->|Other| F["Keep the current image or its absence"]
+  E --> G["Restore confirmed images in the current session"]
+  F --> H["Display current rows"]
+  G --> H
+```
+
 Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
 [cover.py](../../backend/routes/cover.py), [submission_edits.py](../../backend/routes/submission_edits.py). One cover per agent user/car (unique index). Pricing agent cannot cover any own/group dealership. Feed eligibility checked before and under same cover_state_lock as deal outcome and decline; write_guard rechecks dealer reach. Cover amount strict integer R1,000–R100,000,000, note max1000, history cap50. Existing cover active can change/renew; accepted/closed refused 409; same price version may still change terms. Owner acceptance specifies expected_price_zar and expected_version (updated_at or created_at), compare current cover on same vehicle, active and not withdrawn; reject stale price/version409, not just price. Legacy null status treated active. Do not use cover agent identity to infer dealer financial rights.
@@ -334,6 +349,7 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

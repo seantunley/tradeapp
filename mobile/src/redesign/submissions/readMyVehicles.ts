@@ -1,5 +1,6 @@
-import { apiFetch, committedWriteVersion } from "@/src/api";
+import { committedWriteVersion } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { readDealerList } from "./listThumbnails";
 import type { Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
@@ -19,7 +20,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
     const controller = new AbortController();
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
     // Current covers needs the latest price-event label (#902). Older servers ignore this optional query.
-    const result = apiFetch("/api/submissions/my?cover_activity=1", { signal: controller.signal, generation })
+    const result = readDealerList("/api/submissions/my?cover_activity=1", "front_photo", controller.signal)
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
         truncated: !!response?.truncated, changeVersion: response?.change_version }))
       .finally(() => {
