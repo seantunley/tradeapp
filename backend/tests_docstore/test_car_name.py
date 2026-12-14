@@ -1,5 +1,5 @@
 """#529: a car's name without the catalogue's production years, and without the model twice."""
-from core.car_name import car_name, model_label
+from core.car_name import car_name, model_label, model_name
 
 
 def test_model_label_drops_production_years():
@@ -40,3 +40,18 @@ def test_a_leading_make_on_the_derivative_is_read_past():
     """#663 review: the halves of a model naming two are matched against the derivative without its make."""
     assert model_label("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth") == "695"
     assert model_label("500/695", "ABARTH 595 1.4T", "Abarth") == "500/695"  # names neither: kept whole
+
+
+def test_the_model_on_its_own_is_one_model_not_the_list():
+    """#1020: a "Model" row or a heading says the car's own model. The label the searches use is unchanged."""
+    for model, derivative, make, expected in (
+            ("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI", "Volkswagen", "GOLF"),
+            ("3 SERIES E90 / 91 / 92 / 93", "320i (E90)", "BMW", "3 SERIES"),
+            ("E CLASS 2002 - ON / CLS", "E 200", "Mercedes-Benz", "E CLASS"),
+            ("POLO PLAYA / POLO", "POLO 1.2", "Volkswagen", "POLO"),
+            ("VITO / VIANO / ML / GL", "GLS 450d", "Mercedes-Benz", "VITO / VIANO / ML / GL"),
+            ("X1 (F48)", "X1 sDRIVE18i", "BMW", "X1 (F48)"),
+            ("GOLF 4 / 5 / 6/ 7/ 8", None, "Volkswagen", "GOLF 4 / 5 / 6/ 7/ 8"),
+    ):
+        assert model_name(model, derivative, make) == expected
+    assert model_label("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI") == "GOLF 4 / 5 / 6/ 7/ 8"

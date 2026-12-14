@@ -332,6 +332,10 @@ except in text fields, where the browser also shows it after a click.
 
 Do not add a separate outline to a component; this rule wins.
 
+## Car names (#1020)
+
+[carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. `modelLabel` is unchanged and is what the listing searches use.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -372,3 +376,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
 | 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.31 | Added “Car names” (#1020). Only this section was checked. |

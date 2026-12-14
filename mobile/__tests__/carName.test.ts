@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import { siteNames } from "@/src/features/vehicle/liveListingsNames";
-import { carName, carNameParts, modelLabel } from "@/src/utils/carName";
+import { carName, carNameParts, modelLabel, modelName } from "@/src/utils/carName";
 
 describe("car names (#529)", () => {
   it("drops the catalogue's production years from the model", () => {
@@ -55,5 +55,22 @@ describe("a leading make on the derivative (#663 review)", () => {
     expect(modelLabel("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth")).toBe("695");
     expect(modelLabel("500/695", "ABARTH 595 1.4T", "Abarth")).toBe("500/695"); // names neither: kept whole
     expect(carName(2020, "Abarth", "500/695", "ABARTH 595 1.4T")).toBe("2020 Abarth 500/695 595 1.4T");
+  });
+});
+
+describe("the model on its own (#1020)", () => {
+  it.each([
+    ["GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI", "Volkswagen", "GOLF"],
+    ["3 SERIES E90 / 91 / 92 / 93", "320i (E90)", "BMW", "3 SERIES"],
+    ["E CLASS 2002 - ON / CLS", "E 200", "Mercedes-Benz", "E CLASS"],
+    ["POLO PLAYA / POLO", "POLO 1.2", "Volkswagen", "POLO"],
+    ["VITO / VIANO / ML / GL", "GLS 450d", "Mercedes-Benz", "VITO / VIANO / ML / GL"],
+    ["X1 (F48)", "X1 sDRIVE18i", "BMW", "X1 (F48)"],
+    ["GOLF 4 / 5 / 6/ 7/ 8", null, "Volkswagen", "GOLF 4 / 5 / 6/ 7/ 8"],
+  ])("%s / %s is one model, not the list", (model, derivative, make, expected) => {
+    expect(modelName(model, derivative, make)).toBe(expected);
+  });
+  it("leaves the label the searches use unchanged", () => {
+    expect(modelLabel("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI")).toBe("GOLF 4 / 5 / 6/ 7/ 8");
   });
 });

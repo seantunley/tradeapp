@@ -14,6 +14,10 @@ _YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|
 _INNER_RANGE = re.compile(r"\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b", re.I)
 # A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
 _CODE = re.compile(r"\([^()]*\)")
+# A generation as the catalogue lists them: "4", "E90", "5E", "II", "GT" ("5 SERIES E60 / GT").
+_GEN = r"(?:[A-Z]?\d{1,4}[A-Z]?|I{1,3}|IV|VI{0,3}|GT)"
+_GEN_END, _GEN_ONLY = re.compile(rf"(?:\s+{_GEN})+$", re.I), re.compile(rf"{_GEN}(?:\s+{_GEN})*$", re.I)
+_BODY = {"CAB", "COUPE", "DOUBLE", "MINIBUS", "SEDAN", "SINGLE", "SUV"}  # in a list of models, but no model's name
 
 
 def model_label(model: Optional[str], derivative: Optional[str] = None, make: Optional[str] = None) -> str:
@@ -44,13 +48,46 @@ def _starts_with_word(text: str, word: str) -> bool:
     return bool(word) and (text.upper() == word.upper() or text.upper().startswith(word.upper() + " "))
 
 
+def _says(text: str, name: str) -> bool:
+    """The text says this model name: whole ("GOLF VII", "GRAND I10"), or with its number on it ("C180" for C, "DB11" for
+    DB). Letters and the number after them are read as one, however written ("MX-5" and "MX5", "XC 70" and "XC70")."""
+    text = re.sub(r"([A-Z])[\s-]+([0-9])", r"\1\2", text.upper())
+    for n in {re.sub(r"[\s-]", "", w.upper()) for w in (name, name.split()[0])} - _BODY:
+        after = "[0-9]" if len(n) == 1 else "(?![A-Z0-9])" if n[-1].isdigit() else "(?![A-Z])"
+        if re.search("[A-Z]", n) and re.search(f"(?:^|[^A-Z0-9]){re.escape(n)}{after}", text):
+            return True
+    return False
+
+
+def _pick(m: str, d: str) -> tuple[str, bool]:
+    """For a model that lists several (#1020): the model this car is, and whether the derivative says it itself.
+    A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the one the derivative names
+    ("E CLASS / CLS" and "E 200": "E CLASS"). Otherwise the whole list: which one it is isn't known, so never guessed."""
+    parts = [p.strip() for p in re.split(r"/|\bAND\b", _CODE.sub(" ", m), flags=re.I) if p.strip()]
+    if not parts:
+        return m, False
+    names = [_GEN_END.sub("", p) for p in parts]
+    one = len(parts) == 1 or (names[0] != parts[0] and all(_GEN_ONLY.match(p) for p in parts[1:]))
+    for n in names[:1] if one else names:
+        if _says(d, n):
+            return n, True
+    return (names[0] if one else m), False
+
+
+def model_name(model: Optional[str], derivative: Optional[str] = None, make: Optional[str] = None) -> str:
+    """The model on its own (a "Model" row, a heading), as car_name says it: "GOLF" for "GOLF 4 / 5 / 6" (#1020).
+    model_label stays as it is for the searches that use it."""
+    m = model_label(model, derivative, make)
+    return _pick(m, str(derivative))[0] if "/" in m and derivative else m
+
+
 def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] = None,
              derivative: Optional[str] = None) -> str:
     """Year, make, model and derivative, each said once (#529, #662: general rules, measured on every catalogue car with
     scripts/catalogue_names_check.py):
     - the make is never repeated: left off the model and the derivative when they start with it ("ABARTH 595 1.4T");
-    - a model naming two ("500/695", "POLO PLAYA / POLO") is the one the derivative names; when it names neither, it
-      stays whole (ambiguous: kept, never guessed, #663 review);
+    - a model naming two ("500/695", "POLO PLAYA / POLO") is the one the derivative names, and a list of generations is
+      left out (_pick, #1020); when it names neither, it stays whole (ambiguous: kept, never guessed, #663 review);
     - the model is left out when the derivative starts with it; when the derivative starts with only its end
       ("BEIJING X55" and "X55 1.5T"), that end isn't said twice;
     - a model with a code in brackets ("X1 (F48)") whose derivative starts with the rest ("X1 SDRIVE18I") keeps its
@@ -64,6 +101,9 @@ def car_name(year: Any = None, make: Optional[str] = None, model: Optional[str] 
             d = d[len(mk):].strip()
     if "/" in m and d:
         m = model_label(m, d)
+        if "/" in m:  # said once: a class or series stays ("E CLASS E 200"), as it does for any other car
+            m, said = _pick(m, d)
+            m = "" if said and not re.search(r"\b(?:CLASS|SERIES)$", m, re.I) else m
     base = re.sub(r"\s{2,}", " ", _CODE.sub(" ", m)).strip()  # the model without a code in brackets: "X1 (F48)" -> "X1"
     if m and d:
         if _starts_with_word(d, m):
