@@ -21,6 +21,7 @@ import ipaddress
 import re
 import smtplib
 import socket
+import time
 import ssl
 from dataclasses import dataclass
 from email.headerregistry import Address
@@ -30,7 +31,9 @@ from typing import Optional
 
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Outcome, Refused, Uncertain
 
-STEP_TIMEOUT_S = 8
+STEP_TIMEOUT_S = 8  # any single step before the message
+PRE_DATA_BUDGET_S = 15  # all steps up to the 354 reply together: a slow server fails here as "not submitted"
+POST_DATA_TIMEOUT_S = 6  # body and final reply: 15 + 6 + 6 stays inside the outbox's 30 s deadline
 SECURITY = {"starttls": 587, "tls": 465}
 _HOST = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$", re.I)
 _EMAIL = re.compile(r"^[^@\s<>\"\r\n]{1,64}@[a-z0-9.-]{1,253}$", re.I)
@@ -116,12 +119,34 @@ class _PinnedSMTPS(_Pinned, smtplib.SMTP_SSL):
     pass
 
 
-def _client(s: SmtpSettings, address: str, context: ssl.SSLContext):
+class _Budget:
+    """One time budget for every step before the message. Each step gets at most STEP_TIMEOUT_S and never more than
+    what is left, so the session reaches the 354 reply (or gives up, certainly unsent) well before the outbox's 30 s
+    deadline, which would otherwise hold a message that was never sent as uncertain."""
+
+    def __init__(self, seconds: float = PRE_DATA_BUDGET_S):
+        self.until = time.monotonic() + seconds
+
+    def left(self) -> float:
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise NotSubmitted("server_slow")
+        return min(STEP_TIMEOUT_S, left)
+
+    def step(self, c) -> None:
+        """Before each step: the socket waits no longer than what is left."""
+        sock = getattr(c, "sock", None)
+        timeout = self.left()
+        if sock is not None:
+            sock.settimeout(timeout)
+
+
+def _client(s: SmtpSettings, address: str, context: ssl.SSLContext, timeout: float = STEP_TIMEOUT_S):
     """A connected, unauthenticated client. Replaced in tests."""
     if s.security == "tls":
-        c = _PinnedSMTPS(timeout=STEP_TIMEOUT_S, context=context)
+        c = _PinnedSMTPS(timeout=timeout, context=context)
     else:
-        c = _PinnedSMTP(timeout=STEP_TIMEOUT_S)
+        c = _PinnedSMTP(timeout=timeout)
     c.pinned = address
     c.connect(s.host, s.port)
     return c
@@ -149,17 +174,20 @@ def _quote(data: bytes) -> bytes:
     return data + b".\r\n"
 
 
-def _open(s: SmtpSettings):
+def _open(s: SmtpSettings, budget: "_Budget"):
     """Resolve, connect, TLS and sign in. Every failure here is before the message, so never Uncertain."""
     address = resolve(s.host, s.port)
     context = ssl.create_default_context()
     try:
-        c = _client(s, address, context)
+        c = _client(s, address, context, timeout=budget.left())
+        budget.step(c)
         c.ehlo()
         if s.security == "starttls":
             if not c.has_extn("starttls"):
                 raise ConfigError("tls_not_offered")
+            budget.step(c)
             c.starttls(context=context)
+            budget.step(c)
             c.ehlo()
     except ssl.SSLError:
         raise ConfigError("tls_failed") from None
@@ -168,6 +196,7 @@ def _open(s: SmtpSettings):
     except (smtplib.SMTPException, OSError):  # refused, timed out, dropped: the server has nothing
         raise NotSubmitted("server_unreachable") from None
     try:
+        budget.step(c)
         c.login(s.username, s.password)
     except smtplib.SMTPAuthenticationError:
         _quit(c)
@@ -195,7 +224,7 @@ def _quit(c) -> None:
 
 def check_sync(s: SmtpSettings) -> None:
     """Connect, TLS and sign in, then quit without sending. Raises a typed failure, or returns."""
-    _quit(_open(s))
+    _quit(_open(s, _Budget()))
 
 
 def send_sync(s: SmtpSettings, msg: Message) -> Outcome:
@@ -205,22 +234,28 @@ def send_sync(s: SmtpSettings, msg: Message) -> Outcome:
         body = build(s, msg)  # before the session: a bad header fails here, with nothing sent
     except (ValueError, TypeError):
         raise Refused("message_invalid") from None
-    c = _open(s)
+    budget = _Budget()
+    c = _open(s, budget)
     stage = "mail"
     try:
+        budget.step(c)
         code, _ = c.mail(s.bounce_address or s.from_address)
         if code != 250:
             raise NotSubmitted("server_busy") if 400 <= code < 500 else ConfigError("sender_refused")
         stage = "rcpt"
+        budget.step(c)
         code, _ = c.rcpt(msg.to)
         if code not in (250, 251):
             raise NotSubmitted("server_busy") if 400 <= code < 500 else Refused("recipient_refused")
         stage = "data"
+        budget.step(c)
         c.putcmd("data")
         code, _ = c.getreply()
         if code != 354:
             raise NotSubmitted("server_busy") if 400 <= code < 500 else Refused("message_refused")
         stage = "body"  # the point of no return: from here the server may have the message
+        if getattr(c, "sock", None) is not None:
+            c.sock.settimeout(POST_DATA_TIMEOUT_S)
         c.send(_quote(body))
         code, _ = c.getreply()
     except (NotSubmitted, ConfigError, Refused):

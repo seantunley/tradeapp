@@ -70,7 +70,7 @@ class FakeSMTP:
 def _send(monkeypatch, fail=None):
     fake = FakeSMTP(fail)
     monkeypatch.setattr(smtp, "resolve", lambda host, port: "203.0.113.5")
-    monkeypatch.setattr(smtp, "_client", lambda s, address, context: fake)
+    monkeypatch.setattr(smtp, "_client", lambda s, address, context, **k: fake)
     try:
         return smtp.send_sync(CFG, MSG), fake
     except Exception as e:  # noqa: BLE001 - the test compares the typed failure
@@ -104,6 +104,17 @@ def test_smtp_stages_decide_the_outcome(monkeypatch, fail, kind, code):
     else:
         assert type(out) is kind and out.code == code
         assert "pw-not-real" not in str(out) and "ann@example.com" not in str(out)  # fixed codes only
+
+
+def test_a_slow_server_gives_up_before_data_as_not_submitted(monkeypatch):
+    """Every step before 354 shares one budget, so a slow but working server is "not submitted" (safe to retry),
+    never reaches the outbox's 30 s deadline, and so is never held as uncertain."""
+    clock = iter(range(0, 1000, 4))  # each look at the clock is 4 s later
+    monkeypatch.setattr(smtp.time, "monotonic", lambda: next(clock))
+    out, fake = _send(monkeypatch)
+    assert type(out) is NotSubmitted and out.code == "server_slow"
+    assert "DATA" not in fake.steps and "body" not in fake.steps
+    assert smtp.PRE_DATA_BUDGET_S + 2 * smtp.POST_DATA_TIMEOUT_S < 30  # the whole session fits the deadline
 
 
 def test_smtp_settings_rules():
