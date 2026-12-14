@@ -46,7 +46,7 @@ sequenceDiagram
   A-->>U: Authoritative submission result
 ```
 
-POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
 
 ### Submission timings (#923, in review)
 
@@ -303,6 +303,10 @@ sequenceDiagram
 
 PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. P&L cost_basis=purchase+recon(default0), profit=sale-cost_basis, margin%=profit/sale×100 rounded1 decimal when sale>0; insufficient data null. No financial ledger equivalence.
 
+### Recovering a deleted record (14 December 2026, #364)
+
+The administrator restore operation validates every protected record in a bundle before the first insert. A legacy identity or bank value is sealed on the way back. A verified report retains its relationship to the vehicle. If validation fails the operator sees a conflict, the original entry stays recoverable and no partial vehicle or related record appears in the live workflow. Resolve the reader configuration or conflicting data before retrying. See [data governance](data-governance.md) for the recovery boundary.
+
 ## 6. Stock silo and recovery boundaries
 
 [stock.py](../../backend/routes/stock.py): dedicated stock_items, not a live view of submissions. Transfer manager on owner dealership or admin, source priced_at present or committed dealer offer positive, no existing stock_item_id, normalized uppercase stock number unique per dealership. Snapshot year/make/model/derivative/mm code/mileage/VIN/colour/condition/my offer; source photos remain in submission. Required additional stock number and target sell price. Stock edits do not rewrite valuation. source link stock_item_id, stock_number, transferred_to_stock_at/by. Sale sets sold, sold_at, sale_price_zar, recon_cost_zar, buyer_name/notes, days_to_sell computed from entered sale date not today, updated_at. Active list excludes sold; age buckets 0–30/31–60/61–90/90+/unknown, capital/expected profit rollups only where applicable. Export scoped and spreadsheet-formula prefix escaped. Untransfer refuses sold, moves stock record to trash then unsets source link, emits stock.returned. Inspected untransfer and mark-sold route bodies do not show one surrounding transaction across all these actions: do not claim all stock workflows atomic. Verify concurrent sale/untransfer, stale links and retry reconciliation; unique transfer indexes protect some races, not entire lifecycle. A restored trash stock item may need source-link reconciliation; not assumed automatic.
@@ -451,4 +455,5 @@ flowchart TD
 | 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.14 | Added “Car names in messages” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
+| 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |

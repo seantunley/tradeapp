@@ -1196,6 +1196,24 @@ class Collection:
             r = await c.fetchrow(sql, *w.args)
         return {f: r[f] for f in ("added", "removed", "changed", "watch_changed")}
 
+    async def distinct_rows(self, fields, filter=None) -> list[tuple[dict, int]]:
+        """The distinct combinations of the top-level `fields` among the documents matching `filter`, each with the
+        number of documents that hold it, in order of first appearance. Grouped inside Postgres, so a list built from
+        a few fields of a large collection reads only its answer (#1019). A missing field is left out of the
+        combination. Same filter rule and `doc` caveat as content_checksum."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
+        cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
+        sql = (f"SELECT {cols}, count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else "")
+               + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            rows = await c.fetch(sql, *w.args)
+        values = {v: _load(v) for v in {v for r in rows for v in r[:-1]} if v is not None}  # few, repeated in many rows
+        return [({f: values[v] for f, v in zip(fields, r) if v is not None}, r[-1]) for r in rows]
+
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()
         async with _acquire(pool) as c:

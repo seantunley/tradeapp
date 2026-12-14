@@ -80,12 +80,19 @@ async def operator(who: dict = Depends(admin_session)) -> dict:
     return who
 
 
+def _readable(blob) -> bool:
+    try:
+        return bool(ai_settings.decrypt(blob))
+    except AiConfigError:
+        return False  # displayed as unreadable, never used as authorization to clear the stored value
+
+
 def _state(conn: dict) -> str:
     if conn.get("state") == "expired":
         return "expired"
     if conn.get("state") != "connected":
         return "disconnected"
-    if not ai_settings.decrypt(conn.get("token_enc")):
+    if not _readable(conn.get("token_enc")):
         return "unreadable"
     # Past its stated expiry: not usable as it stands. It renews on the next request (or reports why it can't).
     return "connected" if float(conn.get("expires_ts") or 0) > time.time() else "renewal_due"
@@ -95,8 +102,9 @@ def _anthropic(doc: dict) -> dict:
     """Whether Claude can run, and where its key comes from: loaded here ("cockpit"), the server ("server") or
     nowhere. Only the last four characters of a loaded key are ever shown."""
     loaded = doc.get("anthropic") or {}
-    readable = bool(ai_settings.decrypt(loaded.get("api_key_enc")))
-    source = "cockpit" if readable else "server" if os.environ.get("ANTHROPIC_API_KEY") else None
+    readable = _readable(loaded.get("api_key_enc"))
+    fallback = not loaded.get("api_key_enc") and os.environ.get("ANTHROPIC_API_KEY")
+    source = "cockpit" if readable else "server" if fallback else None
     return {"configured": bool(source), "source": source,
             "unreadable": bool(loaded.get("api_key_enc")) and not readable,
             **({"last4": loaded.get("last4"), "set_at": loaded.get("set_at"), "set_by": loaded.get("set_by_email")}
@@ -137,7 +145,10 @@ def _status(doc: dict, me: Optional[dict] = None) -> dict:
 
 
 async def _current(me=None) -> dict:
-    return _status(await ai_settings.load(), me)
+    try:
+        return _status(await ai_settings.load(), me)
+    except AiConfigError:
+        raise HTTPException(503, "Stored credentials could not be verified.") from None
 
 
 class CompleteBody(BaseModel):
@@ -188,7 +199,7 @@ async def chatgpt_complete(body: CompleteBody, who=Depends(operator_any_age)):
 async def chatgpt_cancel(who=Depends(operator)):
     try:
         cancelled = await chatgpt_auth.cancel_login(who)
-    except NotYours as e:
+    except (NotYours, AiConfigError) as e:
         raise _refused(e)
     return {"cancelled": cancelled, "status": await _current(who)}
 
@@ -197,7 +208,7 @@ async def chatgpt_cancel(who=Depends(operator)):
 async def chatgpt_disconnect(who=Depends(operator)):
     try:
         out = await chatgpt_auth.disconnect(who)
-    except NotYours as e:
+    except (NotYours, AiConfigError) as e:
         raise _refused(e)
     return {**out, "status": await _current(who)}
 
@@ -206,7 +217,7 @@ async def chatgpt_disconnect(who=Depends(operator)):
 async def chatgpt_retry_revoke(who=Depends(operator)):
     try:
         left = await chatgpt_auth.drain_backlog(who)
-    except NotYours as e:
+    except (NotYours, AiConfigError) as e:
         raise _refused(e)
     await governance.record("ai.chatgpt_revoke_retried", "Retried revoking replaced ChatGPT sign-ins",
                             entity_type=ai_settings.COLLECTION, entity_id=ai_settings.DOC_ID, details={"left": left})
