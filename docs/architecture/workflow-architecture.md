@@ -101,6 +101,10 @@ Paths relative to /api; each route must apply its own authorization.
 | Mark sold | POST /stock/{id}/mark-sold | sale fields |
 | Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
 
+### Dealer worklist and access decisions (#990)
+
+Opening the worklist still requires the owner's vehicles and, for an eligible agent, the giving queue and active covers. The amount batch depends only on the first list. A failed amount read keeps the existing incomplete state. Access denials continue to clear the affected scope. Trading Desk operations independently enforce the current permissions on the server.
+
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
 
@@ -344,3 +348,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | #990 | Dealer worklist and access decisions. Reviewed the changed contract only. |

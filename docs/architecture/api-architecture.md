@@ -371,6 +371,10 @@ GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary to
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
 
+### Dealer request measurements (#990)
+
+The existing opt-in client measurement endpoint accepts four additional fixed targets for Desk access, receiving, giving and Market. The client maps only exact paths after removing any query string. The original body limit, samples, session guard, rate limits and expiry still apply. Unknown routes and arbitrary fields remain excluded.
+
 ## 11. Settings and deployment dependencies
 
 Values below are source defaults unless explicitly provider-observed. Railway names-only inventory does not confirm actual values; read [configuration register](configuration-register.md) for complete variable list.
@@ -495,3 +499,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | #990 | Dealer request measurements. Reviewed the changed contract only. |
