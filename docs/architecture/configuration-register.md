@@ -125,10 +125,11 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `THREAT_DETECTION_MODE` | Review classification | Private | observe | Threat detection (core/threat.py). observe (default): findings are recorded, nobody is throttled, held or locked. enforce: findings also throttle, hold or lock. Switch to enforce only once the findings have been checked against real traffic; switching back to observe is the kill switch. Counters are per process: run ONE backend replica. |
 | `SYSTEM_LOG_RETENTION_DAYS` | Review classification | Private | 90 | Data governance |
 | `TRASH_RETENTION_DAYS` | Review classification | Private | 0 | See source and feature-specific reference. |
-| `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Audit trail seals (core/audit_integrity.py). AUDIT_SEAL_KEY signs each seal (HMAC), so rewriting the trail needs this secret as well as the database: 32+ random characters, kept only in the hosting platform's secrets, set before the first deploy. Without it seals are plain digests. To change the key, move the old value to AUDIT_SEAL_KEY_PREVIOUS so existing seals still verify. AUDIT_GUARD_REQUIRED=true makes start-up fail when the append-only database trigger can't be installed, instead of starting with a logged error. |
+| `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Generate at least 32 random bytes in the hosting secret store. Encode as hex or base64. Keep the previous key during rotation so the entire trail can be verified. |
 | `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `AUDIT_GUARD_REQUIRED` | Review classification | Private | false | See source and feature-specific reference. |
-| `AUDIT_APP_ROLE` | Review classification | Private | Blank | Under a separate owner role for the audit tables (#325): the app's database role, granted EXECUTE on the retention and redaction functions when the server is started once as the owner. Empty: no grant (the app owns them itself). |
+| `DB_SCHEMA_MODE` | No | Private | manage | Set runtime only after the [owner migration and restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access). Unknown modes stop startup. |
+| `AUDIT_APP_ROLE` | No | Private | Blank | Separate direct login for the schema job and restricted service. The owner grants execution of maintenance and checkpoint functions. |
 | `AUDIT_WORK_HOURS` | Review classification | Private | 6-20 | Log scans (core/log_scans.py): the local hours admins normally work (start-end, 24-hour), the time zone they are in, and extra addresses that get the e-mail about serious findings besides every active admin (comma-separated). |
 | `AUDIT_TIMEZONE` | Review classification | Private | Africa/Johannesburg | See source and feature-specific reference. |
 | `AUDIT_ALERT_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -214,4 +215,5 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
+| 2026-12-14 | 2.4 | Added the runtime mode for #325. No provider settings are introduced for #641. Source review only. |
 | 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
