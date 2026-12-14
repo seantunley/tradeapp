@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import LogOut from "lucide-react-native/icons/log-out";
 import Moon from "lucide-react-native/icons/moon";
 import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
@@ -40,6 +40,8 @@ function makeStyles(c: Palette) {
     },
     logo: { width: 100, height: 36 },
     nav: { flex: 1, paddingHorizontal: 12, paddingTop: 20, gap: 20 },
+    navScroll: { flex: 1, minHeight: 0 },
+    navContent: { paddingHorizontal: 12, paddingTop: 20, paddingBottom: 12, gap: 20 },
     groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
     item: {
       flexDirection: "row",
@@ -199,6 +201,27 @@ export function AdminSidebar({
   const s = useMemo(() => makeStyles(c), [c]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   const groups = navGroupsWith(useFeatures()); // no Rewards while the module is off (#440)
+  const menu = groups.map((group) => (
+    <View key={group.label} style={{ gap: 2 }}>
+      {!collapsed ? (
+        <Text style={s.groupLabel}>{group.label}</Text>
+      ) : (
+        <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
+      )}
+      {group.items.map((item) => (
+        <NavRow
+          key={item.key}
+          item={item}
+          active={item.key === active}
+          collapsed={collapsed}
+          count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
+          onPress={() => onNavigate(item.key)}
+          s={s}
+          c={c}
+        />
+      ))}
+    </View>
+  ));
   return (
     <View
       testID="admin-sidebar"
@@ -225,29 +248,15 @@ export function AdminSidebar({
         </Pressable>
       </View>
 
-      <View style={s.nav}>
-        {groups.map((group) => (
-          <View key={group.label} style={{ gap: 2 }}>
-            {!collapsed ? (
-              <Text style={s.groupLabel}>{group.label}</Text>
-            ) : (
-              <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
-            )}
-            {group.items.map((item) => (
-              <NavRow
-                key={item.key}
-                item={item}
-                active={item.key === active}
-                collapsed={collapsed}
-                count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
-                onPress={() => onNavigate(item.key)}
-                s={s}
-                c={c}
-              />
-            ))}
-          </View>
-        ))}
-      </View>
+      {/* Expanded, the menu scrolls when the window is too short for it (1280x720 hid the last items under the footer).
+          Collapsed it stays a plain column: its hover labels sit outside the rail, and a scroll area would clip them. */}
+      {collapsed ? (
+        <View style={s.nav}>{menu}</View>
+      ) : (
+        <ScrollView testID="admin-sidebar-scroll" style={s.navScroll} contentContainerStyle={s.navContent}>
+          {menu}
+        </ScrollView>
+      )}
 
       <View style={s.foot}>
         <NavRow
