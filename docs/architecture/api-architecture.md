@@ -388,6 +388,16 @@ On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional
 
 The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
 
+### Paged worklists (#586)
+
+| Read | Worklist contract |
+| --- | --- |
+| `GET /api/submissions/my?worklist=1` | Up to 40 of the newest 1,000 listed cars. Existing access, archive and retraction rules apply before the cap. Home and Current covers can still request the complete window. |
+| `GET /api/history?worklist=1` | Up to 40 cars from the newest 4,000 in scope. This mode covers All time. Combining it with `q` or `since` returns 422. Retracted cars remain outside the dealer facets. |
+| `GET /api/admin/submissions` | Admin permission required. The cockpit uses `bucket` with `limit=40` for the queue. The Home preview adds `recent=1` with `bucket=incoming&limit=4` to rank incoming cars by submission time, falling back to creation time. Bucket counts keep their 4,000-car window. |
+
+The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facets` with all, progress, done, nodeal and check counts before the requested `outcome` filter. The filtered count is `total`. Only `next_offset` continues a page. `truncated` indicates a capped source window. The full projections repeat the dealership predicate alongside the chosen IDs. On History and the admin list, `omit_images=1` skips the thumbnail projection for exports. [Integration cases](../../backend/tests_docstore/test_my_submissions_cap.py) check isolation, counts and export behaviour.
+
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
@@ -508,6 +518,7 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
+| 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |

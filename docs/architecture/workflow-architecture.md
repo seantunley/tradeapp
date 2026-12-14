@@ -225,6 +225,23 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 ### Opening dealer lists (#914)
 
+[Worklist selection](../../backend/core/dealer_worklist.py) counts the newest eligible window by outcome. A true deal status means Deal Done and false means No Deal Done. All other values mean In Progress. A declined valuation still in progress also appears under Check valuation. This extra count overlaps In Progress. The count of all vehicles excludes retracted cars. Only the selected page goes through image projection and cover enrichment.
+
+My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
+
+The [admin cockpit](../../backend/routes/admin_submissions.py) requests its four latest incoming cars on Home and the selected queue bucket on the submissions screen. Its CSV export rechecks access for the matching bucket. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+
+```mermaid
+flowchart TD
+  A["Select scoped dates and outcomes"] --> B["Count chips across the capped window"]
+  B --> C["Choose a status and up to 40 IDs"]
+  C --> D["Reapply scope and load display fields"]
+  D --> E{"More matches?"}
+  E -->|Yes| F["Continue on scroll or request"]
+  F --> A
+  E -->|No| G["Show the complete filtered window"]
+```
+
 Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
 
 My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
@@ -377,6 +394,7 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
+| 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

@@ -1,11 +1,13 @@
 import { committedWriteVersion } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { readDealerList } from "./listThumbnails";
-import type { Row } from "./board";
+import type { Filter, Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
-type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null };
-type Flight = { generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
+export const VEHICLES = "/api/submissions/my?cover_activity=1";
+type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null;
+  facets?: Record<Filter, number>; next?: number | null };
+type Flight = { path: string; generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
 let current: Flight | null = null;
 
 function cancelled() {
@@ -13,21 +15,24 @@ function cancelled() {
 }
 
 /** Share only an in-flight read. The next visit or an explicit refresh can always read fresh rows. */
-export function readMyVehicles(signal: AbortSignal, automatic: boolean) {
+export function readMyVehicles(signal: AbortSignal, automatic: boolean, path = VEHICLES) {
   if (signal.aborted) return Promise.reject(cancelled());
   const generation = authGeneration();
-  if (!current || current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
+  // A board may join Home's complete read. A partial or filtered page cannot answer a complete-list request.
+  if (!current || (current.path !== path && current.path !== VEHICLES) ||
+    current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
     const controller = new AbortController();
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
     // Current covers needs the latest price-event label (#902). Older servers ignore this optional query.
-    const result = readDealerList("/api/submissions/my?cover_activity=1", "front_photo", controller.signal)
+    const result = readDealerList(path, "front_photo", controller.signal)
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
-        truncated: !!response?.truncated, changeVersion: response?.change_version }))
+        truncated: !!response?.truncated, changeVersion: response?.change_version,
+        ...(response?.facets ? { facets: response.facets, next: response.next_offset ?? null } : {}) }))
       .finally(() => {
         unsubscribe();
         if (current === flight) current = null;
       });
-    const flight: Flight = { generation, writeVersion: committedWriteVersion, controller, readers: 0, result };
+    const flight: Flight = { path, generation, writeVersion: committedWriteVersion, controller, readers: 0, result };
     current = flight;
   }
   const flight = current;
