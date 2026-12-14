@@ -445,6 +445,10 @@ flowchart TD
   E --> F[Verify access and line binding on image request]
 ```
 
+## Submitting with recon photos (#1029)
+
+Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -470,8 +474,9 @@ flowchart TD
 | 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
 | 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
-| 2026-12-14 | 3.16 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.17 | Condition changes with active covers (#873). Checked this change only. |
-| 2026-12-14 | 3.18 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
-| 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
-| 2026-12-14 | 3.20 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
+| 2026-12-14 | 3.16 | Added “Submitting with recon photos” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.17 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.19 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
+| 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |

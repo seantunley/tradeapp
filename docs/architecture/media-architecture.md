@@ -64,6 +64,38 @@ submission when service is intermittent. A completed reference remains usable
 only by the session that requested it. The three concurrent upload slots and
 the server's ownership and size checks are unchanged.
 
+### Reconditioning photos sent by upload (#1029)
+
+Photos on a reconditioning line upload in the background when the dealer adds
+them, or when a draft or a re-submission opens. The
+[submit action](../../mobile/src/features/submit/hooks/useSubmitAction.tsx)
+then sends their references on the lines, beside the car's own photos. The
+[submission route](../../backend/routes/submissions.py) checks every reference
+together. Each must belong to the user and dealership, be unexpired and be
+unused. All are claimed once inside the write. The manifest takes the copies
+made when the photo arrived, so submitting does no image work again. When the
+lines keep their photos (the storage stages before the cutover), the record gets
+the uploaded photo itself, never a reference.
+
+On a line, the app writes the reference as `upload://<id>`. The
+[form validation](../../backend/models/submission.py) turns it into the usual
+`upload:<id>`. A server that predates this would drop a plain reference without a
+word. It refuses the `upload://` form with a 422 before saving anything. The app
+then sends the photos themselves, once, with the same idempotency key. This
+protects a submission that reaches an older server during a deploy or a rollback,
+whichever server took the upload. A failure that may have saved the car is never
+repeated.
+
+Submit waits for unfinished uploads while one arrives at least every 15 seconds.
+A failed upload doesn't lengthen the wait. After 15 seconds without an arrival,
+Submit sends the remaining photos themselves. The app remembers every upload an
+open form holds, however many there are, and the ten newest others.
+
+On the local preview with six car photos and ten recon photos, the wait after the tap
+fell from 11.5 to 0.2 seconds at 2 Mbps with uploads finished. The request fell
+from 2.69 MB to under 0.01 MB. At 0.5 Mbps with uploads still running, the wait
+fell from 81 to 45 seconds.
+
 ### Local restoration checks (#277, 14 December 2026)
 
 The live sweep and the [offline checker](disaster-recovery.md) share manifest discovery and content addressing in `core/media_refs.py`. Originals, display copies and pending thumbnails use their existing kind and the first 40 hexadecimal characters of SHA-256. The offline path also validates the expected folder for each entry. It follows the server-owned media fields in drafts and adverts and the records inside trash bundles. Choosing encrypted object verification prevents an intact database copy from masking a missing object.
@@ -133,4 +165,5 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-14 | 3.5 | Documented local manifest, content and encrypted object verification (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Documented upload fallback after a lost response (#361). Review limited to this section. |
 | 2026-12-14 | 3.7 | Updated vehicle condition photos for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.8 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.8 | Added “Reconditioning photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

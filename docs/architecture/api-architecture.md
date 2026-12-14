@@ -351,7 +351,7 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 | Route | Inputs/output and scope |
 | --- | --- |
-| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership |
+| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership. On a reconditioning line the ref is written `upload://<id>` |
 | GET /api/drafts | Own drafts, light projection excluding photos/disc/recon; admin handled separately |
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
@@ -631,10 +631,11 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
-| 2026-12-14 | 3.16 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.17 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
-| 2026-12-14 | 3.18 | Checked the conditional first-offer write (#1024). |
-| 2026-12-14 | 3.19 | Checked legacy offer fallback and explicit clearing (#1024). |
-| 2026-12-14 | 3.20 | Clarified R0 in the add-only offer check (#1024). Reviewed first offers only. |
-| 2026-12-14 | 3.21 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
-| 2026-12-14 | 3.22 | Documented note-only PATCH behaviour (#1033). Reviewed vehicle condition inputs only. |
+| 2026-12-14 | 3.16 | Photo upload references on reconditioning lines (#1029). Only that row was checked. |
+| 2026-12-14 | 3.17 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.19 | Checked the conditional first-offer write (#1024). |
+| 2026-12-14 | 3.20 | Checked legacy offer fallback and explicit clearing (#1024). |
+| 2026-12-14 | 3.21 | Clarified R0 in the add-only offer check (#1024). Reviewed first offers only. |
+| 2026-12-14 | 3.22 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.23 | Documented note-only PATCH behaviour (#1033). Reviewed vehicle condition inputs only. |

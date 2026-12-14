@@ -13,6 +13,7 @@ jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
 }));
 jest.mock("@/src/utils/photoUploads", () => ({
   uploadInBackground: jest.fn(),
+  useHeldUploads: () => {},
   sendWithUploads: (photos: Record<string, string>, _generation: number, send: (refs: Record<string, string>) => unknown) =>
     send(Object.fromEntries(Object.keys(photos).map(k => [k, "upload:example"]))),
 }));
