@@ -482,6 +482,12 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+## TransUnion values reply (#1013)
+
+`POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
+prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
+unchanged. See [the lookup route](../../backend/routes/market_values.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -495,3 +501,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
