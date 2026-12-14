@@ -102,7 +102,7 @@ export default function DesignGallery() {
         <View style={s.tags}><Plate text="ND 123-456" /><Plate small text="CA 482-913" /></View>
         <Callout lead="Leaves the live feed in 18h">Give your cover before it goes.</Callout>
         <Callout tone="ok" lead="Cover placed">The submitting dealer sees your number; other dealers never do.</Callout>
-        <Callout tone="dim" lead="What happens next">The car is in the live feed for 14 days, and covers stay open until you record the outcome.</Callout>
+        <Callout tone="dim" lead="What happens next">The car is in the live feed for the days you choose, and covers stay open until you record the outcome.</Callout>
       </Panel>
       <Panel title="Fields">
         <Labelled label="Email"><Field defaultValue="dealer@example.com" /></Labelled>

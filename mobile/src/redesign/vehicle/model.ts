@@ -138,7 +138,7 @@ export const bestCoverId = (covers: Cover[], deal?: any) =>
 /** Covers still open: highest first. These can be accepted. */
 export const openCovers = (covers: Cover[]) => liveCovers(covers).filter(isOpen);
 
-/** Covers received banner (#454): the car is in the live feed for 14 days from loading; covers given stay open after
+/** Covers received banner (#454): the car is in the live feed for its own days from loading; covers given stay open after
  *  that, until the outcome is recorded. `feedUntil`: the submission's feed_until. */
 export function feedBanner(feedUntil: string | null | undefined, now = Date.now()) {
   const t = feedUntil ? Date.parse(feedUntil) : NaN;

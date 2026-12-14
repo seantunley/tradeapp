@@ -131,6 +131,7 @@ _LIST_FIELDS = {
     "market_values": 1, "tu_values_attempt": 1, "tu_values_fetched_at": 1, "mm_code": 1,
     # read for core.deals.open_for_cover only; list_card keeps none of them
     "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "submitted_at": 1, "cover_relisted_at": 1,
+    "feed_days": 1,
     "tu_values_mm_code": 1, **dict.fromkeys(PLATE_INPUT_FIELDS, 1),
 }
 
@@ -146,17 +147,15 @@ def _plate_for_cover(sub: dict) -> dict:
 def _open_for_cover_query(not_dealerships: list) -> dict:
     """core.deals.open_for_cover as a query (review #233), so discovery lists only cars that take a cover and a closed
     car never uses up a row of the cap: pending or priced, not retracted, no re-submit under way, no outcome recorded,
-    and inside its COVER_FEED_DAYS in the live feed (#454). Rows read are checked with open_for_cover as well."""
-    from core.config import COVER_FEED_DAYS
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=COVER_FEED_DAYS)).isoformat()
+    and inside its own days in the live feed (#454, #1063). Rows read are checked with open_for_cover as well."""
+    from core.deals import in_feed_now
     return {
         "status": {"$in": ["pending", "priced"]},
         "dealership_id": {"$nin": not_dealerships},
         "retracted": {"$ne": True},
         "resubmit_in_progress": {"$in": [None, ""]},
         "deal.done": {"$nin": [True, False]},
-        # The date core.deals._made reads (created_at, else submitted_at); none: not in the feed (fail closed).
-        "$or": [{"cover_relisted_at": {"$gt": cutoff}}, {"created_at": {"$gt": cutoff}}, {"created_at": None, "submitted_at": {"$gt": cutoff}}],
+        **in_feed_now(),  # no readable date: not in the feed (fail closed)
     }
 
 

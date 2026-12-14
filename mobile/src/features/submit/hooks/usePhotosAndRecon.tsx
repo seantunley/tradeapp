@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
@@ -98,6 +99,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setFeedDays,
     setExtrasFitted,
     setExtrasOther,
     markedPanels,
@@ -252,7 +254,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setPaintEvidence(false); setPaintQuality(null);
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
-    setBodyType(null); setOverallCondition(null);
+    setBodyType(null); setOverallCondition(null); setFeedDays(String(FEED_DAYS));
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);

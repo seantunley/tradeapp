@@ -7,6 +7,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
 
@@ -90,6 +91,8 @@ export function useSubmitFields() {
   // Dealer portal redesign (#211): body type (Give cover filters by it) and the dealer's one-word overall condition.
   const [bodyType, setBodyType] = useState<string | null>(null);
   const [overallCondition, setOverallCondition] = useState<string | null>(null);
+  // How many days the car stays in the live feed, as typed (#1063).
+  const [feedDays, setFeedDays] = useState(String(FEED_DAYS));
   // Extras fitted and Body panels (#631).
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
@@ -193,6 +196,7 @@ export function useSubmitFields() {
     setReconItems([]);
     setBodyType(null);
     setOverallCondition(null);
+    setFeedDays(String(FEED_DAYS));
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
@@ -231,11 +235,12 @@ export function useSubmitFields() {
     service_plan_status: servicePlanStatus,
     body_type: bodyType,
     overall_condition: overallCondition,
+    feed_days: feedDays,
     extras_fitted: extrasFitted,
     extras_other: extrasOther,
     marked_panels: markedPanels,
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -310,6 +315,8 @@ export function useSubmitFields() {
     setBodyType,
     overallCondition,
     setOverallCondition,
+    feedDays,
+    setFeedDays,
     extrasFitted,
     setExtrasFitted,
     extrasOther,
