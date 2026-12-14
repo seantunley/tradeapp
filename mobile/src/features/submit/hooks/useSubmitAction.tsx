@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
 import { sendWithUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -362,7 +362,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           const idx = parseInt(wheelField.split(":")[1] || "0", 10);
           return {
             title: "Recon Category",
-            options: [...RECON_CATEGORIES],
+            options: manualCategories(reconItems[idx]?.category),
             value: reconItems[idx]?.category ?? null,
             onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
           };

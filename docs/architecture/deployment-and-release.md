@@ -164,7 +164,9 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
-## Vehicle condition release (#965, #1012)
+## Vehicle condition release (#965, #1012, #1033)
+
+Release the backend that recognises the Detailing service keys before clients submit them. Check a vehicle with a legacy Valet line, a new inspection with Other, and an edit with active covers. Preserve the expanded server validator while any saved inspections use these keys.
 
 Deploy validation for all 52 part IDs and the updated report renderer before distributing the new app. The eight `inspection-*.webp` images ship in the client bundle only. Verify a wheel pair, a mechanical entry and a description-only edit. Keep the compatible server available if rolling the client back.
 
@@ -242,3 +244,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.15 | Added the edge limiter preflight and staged rollout checks (#361). Review limited to this section. |
 | 2026-12-14 | 3.16 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.17 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
+| 2026-12-14 | 3.18 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

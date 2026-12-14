@@ -5,14 +5,14 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { authGeneration } from "@/src/context/authGeneration";
 import { pickImage } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { uploadInBackground } from "@/src/utils/photoUploads";
-import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
+import { EXTRAS, EXTRAS_OTHER_MAX, manualCategories, manualValet, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { Box, Pill, PillRow, Select } from "../submit/controls";
 import { OVERALL } from "../submit/model";
-import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
+import { PanelEditor, PartPhotos, useConditionNavigation } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Field } from "../ui";
 import { useConditionEdit, type ConditionOwner, type ConditionPatch } from "./useConditionEdit";
@@ -101,22 +101,21 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
     delete next[slot];
     return next;
   });
+  const valet = manualValet(editor.initial?.reconditioning_items ?? []);
   const incomplete = panelError(marks);
   const total = panelCostTotal(marks) + (editor.initial?.reconditioning_items ?? [])
     .reduce((sum, row) => sum + (row.body_panel ? 0 : row.amount_zar ?? 0), 0);
   const dirty = hasPhotos || !!draft && (marks.length !== initial.length || marks.some((mark, i) => {
     const old = initial[i];
     return mark.panel !== old.panel || mark.microns !== old.microns || mark.recon_zar !== old.recon_zar
-      || mark.other !== old.other || mark.tread_mm !== old.tread_mm
+      || mark.note !== old.note || mark.other !== old.other || mark.tread_mm !== old.tread_mm
       || panelConditions(mark).join() !== panelConditions(old).join();
   }));
   const save = async () => {
     if (!incomplete && await editor.save({ marked_panels: marks, ...(hasPhotos ? { panel_photos: additions } : {}) })) onClose();
   };
   return <Sheet open onClose={() => !editor.saving && onClose()} title="Vehicle condition" width={1040}
-    headerControl={desk && editor.initial ? <View style={{ flex: 1.8, alignItems: "flex-start" }}>
-      <ViewSwitcher marks={marks} view={navigation.view} change={navigation.change} /></View> : null}
-    titleDetail={editor.initial ? marks.length + " marked" : undefined} testID="edit-body-panels"
+    titleDetail={desk && editor.initial ? marks.length + (valet == null ? 0 : 1) + " marked" : undefined} testID="edit-body-panels"
     actions={editor.initial ? <View style={[s.panelFooter, !desk && { flexDirection: "column" }]}>
       <View style={s.audit}>
         <NavIcon name="clock" color={C.paper} size={15} />
@@ -134,7 +133,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
       {editor.error ? <Text accessibilityRole="alert" style={s.error}>{editor.error}</Text> : null}
       <View pointerEvents={editor.saving ? "none" : "auto"}>
         {photoError ? <Text accessibilityRole="alert" style={s.error}>{photoError}</Text> : null}
-        <PanelEditor inSheet navigation={navigation} marks={marks} setMarks={setDraft} desk={desk}
+        <PanelEditor inSheet valet={valet} navigation={navigation} marks={marks} setMarks={setDraft} desk={desk}
           photoPanels={photographedParts([...saved, ...Object.keys(additions)])}
           attachment={(panel, name) => {
             const existing = photo?.(panel, name, saved);
@@ -231,6 +230,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
         setNextKey(key => key + 1);
       }} />
     </View>
+    <Text style={s.note}>Add valet and other detailing services in Vehicle condition.</Text>
     {linked.length ? <View style={s.line}>
       <Text style={s.note}>Included automatically. Edit these costs in Vehicle condition.</Text>
       {linked.map(line => <View key={line.body_panel} style={s.reconHeader}>
@@ -247,7 +247,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
         </View>
         <View style={desk ? s.columns : s.form}>
           <Box label="Category" style={desk ? s.option : undefined}>
-            <Select title={`Category for item ${i + 1}`} options={withCurrent([...RECON_CATEGORIES], line.category)}
+            <Select title={`Category for item ${i + 1}`} options={withCurrent(manualCategories(line.category), line.category)}
               value={line.category || null} placeholder="Choose a category" onChange={category => updateLine(line.key, { category })} />
           </Box>
           <Box label="Area or description" style={desk ? s.option : undefined}>

@@ -3,6 +3,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 import docstore
+import pytest
 
 from test_api_core import RECENT, auth, run, pytestmark
 
@@ -136,7 +137,52 @@ def test_panel_pricing_and_manual_recon_share_one_revision_and_total(monkeypatch
 
     run(monkeypatch, scenario)
 
-def test_changed_condition_confirms_exact_covers_and_logs_each_closure(monkeypatch):
+def test_detailing_costs_preserve_legacy_valet_and_require_other_description(monkeypatch):
+    async def scenario(api, tokens, db):
+        from models.submission import VehicleSubmission
+        from test_lifecycle import CAR
+
+        valet = {"category": "Valet", "amount_zar": 850}
+        marks = [{"panel": "detail_polish", "state": "Required", "recon_zar": 650, "note": "Use soft pad"},
+                 {"panel": "detail_underbody", "state": "Required", "recon_zar": 250}]
+        form = {**CAR, "unseen": False, "service_history": "Partial Service History", "marked_panels": marks,
+                "reconditioning_items": [valet]}
+        from core.cover_view import for_cover_agent
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError, match="needs a description"):
+            VehicleSubmission(**{**form, "marked_panels": [{"panel": "detail_other", "state": "Other"}]})
+        created = VehicleSubmission(**form)
+        shared = for_cover_agent({"marked_panels": created.marked_panels})
+        assert shared["marked_panels"][0]["panel"] == "detail_polish"
+        assert "note" not in shared["marked_panels"][0]
+        assert sum(row["amount_zar"] for row in created.reconditioning_items) == 1750
+        assert VehicleSubmission(**created.model_dump()).reconditioning_items == created.reconditioning_items
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reconditioning_items": [valet]}})
+
+        async def edit(revision, items):
+            return await api.patch(PATH, headers=auth(tokens["b"]), json={"revision": revision, "marked_panels": items})
+
+        other = {"panel": "detail_other", "state": "Other", "other": "  "}
+        for bad in [other, {"panel": "detail_other", "recon_zar": 1},
+                    {"panel": "detail_valet", "state": "Required", "recon_zar": 850}]:
+            assert (await edit(0, marks + [bad])).status_code == 422
+        saved = (await edit(0, marks)).json()
+        assert saved["reconditioning_total_zar"] == 1750 and saved["recon_sources"] == [0, None, None]
+        assert saved["marked_panels"][0]["note"] == "Use soft pad"
+        assert (await edit(1, marks)).json()["revision"] == 1
+        revised = (await edit(1, [{**other, "other": "Clean soft top", "recon_zar": 200}])).json()
+        assert revised["reconditioning_total_zar"] == 1050
+        assert (await edit(2, [])).json()["reconditioning_total_zar"] == 850
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("final_change", [
+    {"reconditioning_items": [{"category": "Valet", "amount_zar": 850}]},
+    {"marked_panels": [{"panel": "detail_valet", "state": "Required", "recon_zar": 850}]},
+])
+def test_changed_condition_confirms_exact_covers_and_logs_each_closure(monkeypatch, final_change):
     from core import business_events, notify_outbox
     from core.deals import auto_expire_pending_deal_outcomes, open_for_cover
 
@@ -167,7 +213,7 @@ def test_changed_condition_confirms_exact_covers_and_logs_each_closure(monkeypat
 
         assert (await patch(overall_condition="Good")).json()["revision"] == 0
         for change in [{"overall_condition": "Fair"}, {"marked_panels": [PANEL]},
-                       {"reconditioning_items": [{"category": "Valet", "amount_zar": 850}]}]:
+                       final_change]:
             prompt = await patch(**change)
             assert prompt.status_code == 409, prompt.text
             detail = prompt.json()["detail"]

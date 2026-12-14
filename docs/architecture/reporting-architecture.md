@@ -150,7 +150,9 @@ belong on the vehicle page. A recorded buy-in remains separate from the offer.
 
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
-## Vehicle condition in the Trust Report (#965, #1012)
+## Vehicle condition in the Trust Report (#965, #1012, #1033)
+
+The [Trust Report](../../backend/pdf_valuation/panels.py) groups recorded services in DETAILING after the mechanical findings. It shows the service, any price and the redacted Other description. Service instructions and photo links stay off this section. Older manual Valet lines remain in ordinary recon.
 
 After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. The renderer applies the cover view’s contact filter to Other descriptions before wrapping. Email addresses and long digit runs become `[hidden]` in the PDF. The original description stays on the inspection. Descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
 
@@ -182,3 +184,4 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 | 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.8 | Checked the add-only purchase offer flow in the report builder (#1024). |
+| 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

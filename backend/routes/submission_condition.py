@@ -13,7 +13,7 @@ from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, panel_recon_lines
+from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, duplicate_valet, panel_recon_lines
 
 router = APIRouter()
 RECON = photo_store.RECON
@@ -137,6 +137,8 @@ def sync_panel_costs(before, lines, marks, *, editing_panels=False):
         if not row.get("body_panel"):
             result.append(row)
             indices.append(index)
+    if duplicate_valet(result, marks):
+        raise HTTPException(422, "Valet is already included in recon.")
     linked = {r["body_panel"]: i for i, r in enumerate(before) if r.get("body_panel")}
     for line in panel_recon_lines(marks):
         source = linked.get(line["body_panel"])

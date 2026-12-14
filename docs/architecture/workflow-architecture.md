@@ -407,7 +407,9 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965, #1012)
+## Inspecting a vehicle (#965, #1012, #1033)
+
+In Detailing select one or more services. Other requires a description. Each service may have a price, instructions and evidence. Selecting Valet is disabled when the vehicle already has a manual Valet line. Its price is included once. Saving a changed selection, price, description or note with active covers requires the same confirmation as a changed panel. Cancel keeps the draft. Confirm records the condition update and a cancellation event for each affected cover in the same transaction.
 
 In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
 
@@ -470,3 +472,4 @@ flowchart TD
 | 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.16 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.17 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.18 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

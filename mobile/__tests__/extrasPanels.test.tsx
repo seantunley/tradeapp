@@ -19,7 +19,7 @@ jest.mock("@/src/utils/photoUploads", () => ({
 // eslint-disable-next-line import/first
 import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
 import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
@@ -27,7 +27,7 @@ import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
 // eslint-disable-next-line import/first
-import { EditConditionSheet } from "@/src/redesign/vehicle/ConditionEditor";
+import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/ConditionEditor";
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
@@ -59,8 +59,8 @@ describe("Extras fitted", () => {
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
-    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL)]).toEqual(PANELS.map(([id]) => id));
-    for (const [id] of PANELS) expect(statesFor(id)).toContain("Other");
+    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL), ...Object.keys(DETAILING)]).toEqual(PANELS.map(([id]) => id));
+    for (const [id] of PANELS) expect(statesFor(id)).toContain(isDetail(id) && id !== "detail_other" ? "Required" : "Other");
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
       // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
@@ -184,6 +184,32 @@ describe("Body panels", () => {
     expect(last.markedPanels[0].tread_mm).toBe(2.5);
   });
 
+  it("totals selected detailing services, validates Other and attaches evidence to the service", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    await press("condition-Detailing");
+    for (const [part, price] of [["polish", "650"], ["valet", "850"], ["underbody", "250"]]) {
+      await press("panel-detail_" + part);
+      await fireEvent.changeText(screen.getByTestId("cost-detail_" + part), price);
+    }
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 1 750");
+    await press("panel-detail_other");
+    await fireEvent.changeText(screen.getByTestId("detail-other"), "   ");
+    expect(panelError(last.markedPanels)).toContain("Describe");
+    await fireEvent.changeText(screen.getByTestId("detail-other"), "Remove stickers");
+    await fireEvent.press(screen.getByLabelText("Notes and photos for Polish"));
+    await fireEvent.changeText(screen.getByLabelText("Polish notes"), "Soft pad");
+    await press("add-panel-photo");
+    expect(last.panelPhotos.detail_polish).toBeTruthy();
+    expect(panelError(last.markedPanels)).toBeNull();
+    await press("condition-Exterior");
+    expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 4 marked");
+    await press("condition-Detailing");
+    await press("panel-detail_valet");
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 900");
+    expect(last.markedPanels[0].note).toBe("Soft pad");
+  });
+
   it("accepts up to three photos on a part and reuses a removed slot", async () => {
     await render(<Harness>{vm => <PanelMap vm={vm} desk />}</Harness>);
     const press = (id: string) => fireEvent.press(screen.getByTestId(id));
@@ -278,6 +304,38 @@ describe("car pages", () => {
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("shows saved services read-only without counting the derived cost as another valet", async () => {
+    await render(<ReconTab items={[{ category: "Valet", body_panel: "detail_polish", area: "Detailing · Polish", amount_zar: 650 }]}
+      condition="Good" service="Partial" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 1 marked");
+    expect(screen.getByTestId("panel-detail_polish").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 650");
+    expect(screen.queryByTestId("cost-detail_polish")).toBeNull();
+  });
+
+  it("preserves existing Valet and unsaved detailing when cancelling cover expiry", async () => {
+    const request = jest.mocked(apiFetch);
+    const close = jest.fn();
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 2, marked_panels: [],
+      reconditioning_items: [{ category: "Valet", amount_zar: 850 }] })
+      .mockRejectedValueOnce({ status: 409, data: { detail: { code: "confirm_cover_cancellation", count: 1, token: "a" } } });
+    await render(<EditPanelsSheet owner={{ id: "car-1", setSub: jest.fn() }} onClose={close} />);
+    await fireEvent.press(await screen.findByTestId("condition-Detailing"));
+    expect(screen.getByTestId("panel-detail_valet").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId("panel-detail_polish"));
+    await fireEvent.changeText(screen.getByTestId("cost-detail_polish"), "650");
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 1 500");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await fireEvent.press(await screen.findByTestId("keep-covers"));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByTestId("cost-detail_polish").props.value).toBe("650");
+    const sent = JSON.parse(String(request.mock.calls[1][1]?.body));
+    expect(sent.marked_panels.map((mark: MarkedPanel) => mark.panel)).toEqual(["detail_polish"]);
+    expect(sent.reconditioning_items).toBeUndefined();
   });
 
   it("keeps the R850 recon draft on cancel and confirms the current set of covers before closing", async () => {

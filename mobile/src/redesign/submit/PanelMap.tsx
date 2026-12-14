@@ -4,8 +4,9 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { Image as Artwork } from "expo-image";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
+import { Detailing } from "./Detailing";
 import { ConditionParts } from "./ConditionParts";
-import { type MarkedPanel, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
+import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
@@ -17,7 +18,7 @@ import { rand } from "../format";
 
 type PanelShape = { d: string; hit: [number, number, number, number]; label: [number, number] };
 type DiagramView = "panels" | "interior" | "dashboard";
-export type ConditionView = DiagramView | "wheels" | "mechanical";
+export type ConditionView = DiagramView | "wheels" | "mechanical" | "detailing";
 const layout = require("../../../assets/images/body-panels.json") as {
   size: number; colors: Record<string, string>;
 } & Record<DiagramView, Record<string, PanelShape>>;
@@ -29,6 +30,7 @@ const art = {
   dashboard: require("../../../assets/images/condition-dashboard.webp"),
 };
 export function viewFor(id?: string | null): ConditionView {
+  if (isDetail(id)) return "detailing";
   if (id && WHEELS.includes(id)) return "wheels";
   if (id && Object.prototype.hasOwnProperty.call(MECHANICAL, id)) return "mechanical";
   return id && layout.dashboard[id] ? "dashboard" : id && layout.interior[id] ? "interior" : "panels";
@@ -39,17 +41,19 @@ const sections = [
   { key: "interior", label: "Interior", icon: "M5 7L4 3q0-1 1-1h3l1 4-4 1ZM5 9l4-1 2 7h8q2 0 2 2v2H9q-2 0-2-2L5 9Zm5 10v3m8-3v3M8 22h12" },
   { key: "wheels", label: "Tyres & Rims", icon: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM12 5v7l6.6-2.2M12 12l4.1 5.7M12 12l-4.1 5.7M12 12 5.4 9.8" },
   { key: "mechanical", label: "Mechanical", icon: "M14 3a6 6 0 0 0-3.6 7.4l-7.2 7.2a2.3 2.3 0 0 0 3.2 3.2l7.2-7.2A6 6 0 0 0 21 6l-4 4-3-3 4-4a6 6 0 0 0-4 0Z" },
+  { key: "detailing", label: "Detailing", icon: "M10 3l2.5 7L20 13l-7.5 2.5L10 23l-2.5-7.5L1 13l6.5-3zM19 1v7m-3.5-3.5h7" },
 ] as const;
 
-export function ViewSwitcher({ view, change, marks }: {
+export function ViewSwitcher({ view, change, marks, valet }: {
+  valet?: number;
   view: ConditionView; change: (next: ConditionView) => void; marks: MarkedPanel[];
 }) {
   const [width, setWidth] = useState(0);
-  const compact = width < 552;
-  const tight = width / (compact ? 2 : 4) < 164;
+  const compact = width < 690;
+  const tight = width / (compact ? 2 : 5) < 164;
   const iconSize = tight ? 17 : 20;
   const current = view === "dashboard" ? "interior" : view;
-  const counts = { panels: 0, interior: 0, wheels: 0, mechanical: 0 };
+  const counts = { panels: 0, interior: 0, wheels: 0, mechanical: 0, detailing: valet == null ? 0 : 1 };
   for (const mark of marks) {
     const section = viewFor(mark.panel);
     counts[section === "dashboard" ? "interior" : section]++;
@@ -121,6 +125,7 @@ export function PanelDiagram({ marks, selected = null, hovered = null, focused =
   marks: MarkedPanel[]; selected?: string | null; hovered?: string | null; focused?: string | null;
   centered?: boolean; children?: React.ReactNode; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
+  if (view === "detailing") return <Detailing marks={marks} />;
   if (view === "wheels" || view === "mechanical") {
     return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected} fill={fill || centered} />;
   }
@@ -202,6 +207,7 @@ export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+  if (view === "detailing") return <Detailing marks={marks} />;
   if (view === "wheels" || view === "mechanical") {
     return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected}
       onSelect={onSelect} photoPanels={photoPanels} fill={fill || centered} />;
@@ -238,7 +244,7 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
   const free = slots.find(key => !photos[key] && !saved.includes(key));
   const count = slots.filter(key => photos[key] || saved.includes(key)).length;
   return <View style={s.attachment}>
-    <Text style={s.photoLabel}>{panel.endsWith("_tyre") ? "Tyre" : panel.endsWith("_rim") ? "Rim" : viewFor(panel) === "mechanical" ? name : "Panel"} photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
+    <Text style={s.photoLabel}>{panel.endsWith("_tyre") ? "Tyre" : panel.endsWith("_rim") ? "Rim" : isDetail(panel) || viewFor(panel) === "mechanical" ? name : "Panel"} photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
     <View style={s.photoActions}>
       {existing}
       {slots.filter(key => photos[key]).map(key => <View key={key} style={s.tile}>
@@ -267,7 +273,8 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
   const photos = vm.panelPhotos ?? {};
   const pins = photographedParts(Object.keys(photos));
   const navigation = useConditionNavigation(vm.markedPanels);
-  return <PanelEditor navigation={navigation} marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
+  const valet = manualValet((vm.reconItems ?? []).map(r => ({ category: r.category, amount_zar: Number(r.amount.replace(/,/g, "")) })));
+  return <PanelEditor valet={valet} navigation={navigation} marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
     photoPanels={vm.markedPanels.filter(({ panel }) => pins.includes(panel)).map(({ panel }) => panel)}
     attachment={(panel, name) => <PartPhotos panel={panel} name={name} photos={photos}
       pick={vm.pickPanelPhoto} remove={vm.removePanelPhoto} />} />;
@@ -349,7 +356,8 @@ function TreadField({ value, change }: { value?: number; change: (value: number 
   </View>;
 }
 
-export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation }: {
+export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation, valet }: {
+  valet?: number;
   marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean; inSheet?: boolean;
   attachment?: (panel: string, name: string) => React.ReactNode; photoPanels?: string[];
   navigation: ReturnType<typeof useConditionNavigation>;
@@ -395,17 +403,19 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     set(items, value === NONE ? undefined : cur?.recon_zar);
   };
   const step = (delta: number) => {
+    if (view === "detailing") return;
     const ids = wheel ? WHEELS : mechanical ? Object.keys(MECHANICAL) : Object.keys(layout[view]);
     const i = sel ? ids.indexOf(sel) : delta > 0 ? -1 : 0;
     select(ids[(i + delta + ids.length) % ids.length]);
   };
   const prompt = (desk ? "Click" : "Tap") + " a panel to record damage or a recon cost";
   return <View style={s.outer} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-    {!inSheet ? <View style={s.section}>
+    {!inSheet ? <View style={[s.section, { flexWrap: "wrap" }]}>
       <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
-      <Text style={s.hint}>{marks.length} marked</Text>
+      <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
     </View> : null}
-    {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} /> : null}
+    <ViewSwitcher marks={marks} view={view} change={change} valet={valet} />
+    {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
         {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
@@ -489,7 +499,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
         {invalid ? <Text accessibilityRole="alert" style={[s.hint, { color: C.red }]}>{invalid}</Text> : null}
         <PanelReadings marks={marks} selected={sel} onSelect={select} />
       </View>
-    </View>
+    </View>}
   </View>;
 }
 
