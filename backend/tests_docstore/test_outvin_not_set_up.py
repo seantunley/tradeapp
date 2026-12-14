@@ -46,7 +46,9 @@ def test_startup_is_quiet_when_outvin_is_set_up(monkeypatch, caplog):
 def _statuses():
     from routes.operations_insights import measured_statuses
     snap = {"services": [], "api": {"requests": 0}, "database": {"status": "unknown"}}
-    th = {"provider_error_rate": {"warn": 0.05, "crit": 0.2}, "provider_p95_ms": {"warn": 2000, "crit": 5000}}
+    # The api_ pair too: sign-ins other tests made in this process are graded here as well.
+    th = {f"{kind}_{key}": value for kind in ("provider", "api") for key, value in
+          (("error_rate", {"warn": 0.05, "crit": 0.2}), ("p95_ms", {"warn": 2000, "crit": 5000}))}
     return measured_statuses(snap, [], th)
 
 
