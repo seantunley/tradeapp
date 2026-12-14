@@ -85,7 +85,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
-  const performSubmit = async (tuQuoteId: string | null = null) => {
+  const performSubmit = async (tuQuoteId: string | null = null, vinWarningSkipped = false) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
@@ -205,6 +205,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           seeking_cover: seekingCover || params.intent === "cover",
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
+          ...(vinWarningSkipped ? { vin_warning_skipped: true } : {}), // the dealer carried on past it (#1044)
         };
       // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
@@ -405,12 +406,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
   /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
-  const handleSubmit = (tuQuoteId?: unknown) => {
+  const handleSubmit = (tuQuoteId?: unknown, vinWarningSkipped = false) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
     // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
-    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null);
+    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, vinWarningSkipped === true);
   };
 
   return {

@@ -48,6 +48,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "cover.declined": ("Covers", "An agent declined to cover a car"),
     "submission.created": ("Submissions", "A dealer submitted a car"),
     "submission.resubmitted": ("Submissions", "A dealer withdrew a car, edited it and submitted it again"),
+    "submission.vin_mismatch": ("Submissions", "A car was submitted although its VIN points to another make, model or year"),
     "submission.declined": ("Submissions", "TradeAPP declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
