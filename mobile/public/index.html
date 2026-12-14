@@ -93,11 +93,19 @@
       input[type="search"], textarea { cursor: text; }
       /* Tab labels and headings are never clipped (descenders, badges). */
       [role="tablist"] [role="tab"] *, [role="heading"], [role="heading"] * { overflow: visible !important; }
-      /* Keyboard focus: a white ring with a black edge, visible on the dark and the light theme alike. Mouse and
-         touch presses show no ring, so a clicked button doesn't look stuck. */
-      *:focus-visible { outline: 2px solid #FAFAFA !important; outline-offset: 2px !important;
-                        box-shadow: 0 0 0 4px #0A0A0A !important; }
-      input:focus-visible, textarea:focus-visible { outline-offset: 0 !important; }
+      /* Keyboard focus: a white ring with a black edge, for the dark and the light theme; none for mouse or touch.
+         Drawn inside the item, so nothing covers it (#1003), by ::after above its own photo or gradient. Fields have no ::after. */
+      :where(:focus-visible) { position: relative; border-radius: 8px; }
+      *:focus-visible { outline: 2px solid #FAFAFA !important; outline-offset: -2px !important; }
+      *:focus-visible::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit;
+        pointer-events: none; box-shadow: inset 0 0 0 2px #FAFAFA, inset 0 0 0 4px #0A0A0A; }
+      :is(input, textarea, select):focus-visible { box-shadow: inset 0 0 0 4px #0A0A0A !important; }
+      /* FOCUS_ROOM (redesign/ui.tsx): text links and rows with no side padding. */
+      [data-focus-room]:focus-visible { outline-color: transparent !important; }
+      [data-focus-room]:focus-visible::after { inset: 0 -6px; }
+      /* A title takes focus only so a screen reader starts there. */
+      [role="heading"][tabindex="-1"]:focus-visible { outline: none !important; }
+      [role="heading"][tabindex="-1"]:focus-visible::after { content: none; }
       *:focus:not(:focus-visible) { outline: none !important; }
       /* Slim scrollbars on desktop, in the interface's greys. */
       * { scrollbar-width: thin; scrollbar-color: #52525B transparent; }

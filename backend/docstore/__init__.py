@@ -39,12 +39,14 @@ import ssl
 import zlib
 from typing import Optional
 from collections import deque
+from functools import wraps
 
 import asyncpg
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, UpdateResult
+from core import ops_telemetry
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
@@ -90,6 +92,31 @@ class PoolTimeout(Exception):
 _ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
 
 
+def _timed_query(method):
+    name = method.__name__
+
+    @wraps(method)
+    async def measured(*args, **kwargs):
+        # Resolve at call time so the local query benchmarks can still instrument the driver.
+        return await ops_telemetry.database.wait("query", getattr(asyncpg.Connection, name)(*args, **kwargs))
+    return measured
+
+
+class _MeasuredConnection(asyncpg.Connection):
+    """Time public driver calls inline, without creating a query log or scheduling callbacks with SQL and values."""
+    __slots__ = ()
+    execute = _timed_query(asyncpg.Connection.execute)
+    executemany = _timed_query(asyncpg.Connection.executemany)
+    fetch = _timed_query(asyncpg.Connection.fetch)
+    fetchmany = _timed_query(asyncpg.Connection.fetchmany)
+    fetchrow = _timed_query(asyncpg.Connection.fetchrow)
+    fetchval = _timed_query(asyncpg.Connection.fetchval)
+
+
+async def _connect(*args, **kwargs):
+    return await ops_telemetry.database.wait("connect", asyncpg.connect(*args, **kwargs))
+
+
 async def close_loop_pools() -> None:
     """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
     several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
@@ -123,6 +150,7 @@ class _Pool:
             if pool is None or pool.is_closing():
                 from core.economy import pool_options
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 connect=_connect, connection_class=_MeasuredConnection,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -216,13 +244,20 @@ async def _acquire(pool):
             yield c
 
 
+async def _checkout(pool, *, table=False, in_tx=False):
+    timeout = TABLE_WAIT if in_tx else ACQUIRE_TIMEOUT
+    try:
+        return await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
+    except asyncio.TimeoutError:
+        if in_tx:
+            raise  # a first-use table needs its own connection here, with a specific diagnostic below
+        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+
+
 @contextlib.asynccontextmanager
 async def _pooled(pool):
     """A pooled connection within ACQUIRE_TIMEOUT, else PoolTimeout (a 503), never an endless wait."""
-    try:
-        conn = await pool.acquire(timeout=ACQUIRE_TIMEOUT)
-    except asyncio.TimeoutError:
-        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    conn = await _checkout(pool)
     try:
         yield conn
     finally:
@@ -473,6 +508,8 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
     in SQL, not by the trigger, and the table is marked (reads use the flags, later start-ups skip it) only when all
     of them agree. Speed only: until then reads work the check out from `raw`. Anything that stops a table being
     marked is logged and tried again at the next start."""
+    if db._runtime_only:
+        return 0  # the owner job maintains the column comments and triggers
     log = logging.getLogger(__name__)
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
@@ -790,13 +827,19 @@ class Collection:
 
     async def _conn_pool(self):
         pool = await self._pool.get()
+        if not self._ready and self.database._runtime_only:
+            from .runtime import COLLECTIONS
+            await self.database._ensure_schema(pool)
+            if self.name not in COLLECTIONS:
+                raise RuntimeError("Unknown runtime collection. Update the owner migration first.")
+            self._has_raw_only = self._ready = True
         if not self._ready:
             await self.database._ensure_schema(pool)
             # Inside a transaction this needs a second connection; if the pool is held (by transactions queued behind
             # this one), say so after a bounded wait instead of waiting forever. The fix is docstore.prepare().
             in_tx = _TX_CONN.get() is not None
             try:
-                acquired = await pool.acquire(timeout=TABLE_WAIT if in_tx else None)
+                acquired = await _checkout(pool, table=True, in_tx=in_tx)
             except asyncio.TimeoutError:
                 raise RuntimeError(f"docstore: '{self.name}' was first used inside a transaction and no connection was "
                                    f"free within {TABLE_WAIT} s to create its table; call docstore.prepare(db, "
@@ -1386,6 +1429,23 @@ class Collection:
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
+            if self.database._runtime_only:
+                # A matching name alone could hide the wrong expression, filter or an interrupted build.
+                row = await conn.fetchrow(
+                    "SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, "
+                    "ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, false) FROM generate_series(1, i.indnkeyatts) k) AS keys "
+                    "FROM pg_index i WHERE i.indrelid = to_regclass($1) AND i.indexrelid = to_regclass($2) "
+                    "AND i.indisunique AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate",
+                    self._tbl, f"{_ident(self.database._schema)}.{idx}")
+
+                def canonical(s):
+                    # pg_get_expr adds explicit casts and grouping around these fixed, AND-only expressions.
+                    return re.sub(r"('(?:[^']|'')*')|::text(?:\[\])?|[()\s]", lambda m: m[1] or "", s or "")
+
+                if (not row or canonical(", ".join(row["keys"])) != canonical(exprs)
+                        or canonical(row["pred"]) != canonical(" AND ".join(preds))):
+                    raise OperationFailure(f"Missing or incorrect unique index {idx}. Run the owner migration.")
+                return name
             try:
                 # Two processes creating the same index at once (replicas starting together) can make Postgres
                 # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
@@ -1398,6 +1458,8 @@ class Collection:
         return name
 
     async def drop_index(self, name: str):
+        if self.database._runtime_only:
+            raise RuntimeError("Runtime may not drop indexes")
         pool = await self._conn_pool()
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         async with _acquire(pool) as conn:
@@ -1409,6 +1471,8 @@ class Collection:
     async def drop(self, **_ignored):
         """Remove the whole collection. With the audit hook installed the drop is recorded, with how many documents
         went, in the same transaction (#296); the governance stores themselves can't be dropped."""
+        if self.database._runtime_only:
+            raise RuntimeError("Runtime may not drop collections")
         audited = AUDIT_HOOK is not None
         if audited and self.name in PROTECTED_FROM_DROP:
             raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
@@ -1435,6 +1499,10 @@ class Collection:
 class Database:
     def __init__(self, client: "AsyncIOMotorClient", name: str):
         self.client, self.name = client, name
+        mode = os.environ.get("DB_SCHEMA_MODE", "manage").strip().lower()
+        if mode not in ("manage", "runtime"):
+            raise RuntimeError("DB_SCHEMA_MODE must be manage or runtime")
+        self._runtime_only = mode == "runtime"
         self._schema = re.sub(r"[^a-z0-9_]", "_", name.lower())[:63] or "public"
         self._collections: dict[str, Collection] = {}
         self._ttl: dict[str, list] = {}
@@ -1443,6 +1511,12 @@ class Database:
     async def _ensure_schema(self, pool):
         if not self._schema_ready:
             async with _acquire(pool) as conn:
+                if self._runtime_only:
+                    from .runtime import inspect_schema
+                    async with conn.transaction(isolation="repeatable_read", readonly=True):
+                        await inspect_schema(self, conn)
+                    self._schema_ready = True
+                    return
                 async with conn.transaction():
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "schema:" + self._schema)
                     await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {_ident(self._schema)}")
