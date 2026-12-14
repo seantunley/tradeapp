@@ -341,9 +341,9 @@ Before adding the source breakdown, a three-minute local comparison used 106 pop
 
 Web app includes PWAs. Mobile separates iOS and Android using the updated native client label, with a limited fallback for bearer requests using known native HTTP stacks. Webhooks covers registered CarTrust and Lago POST attempts. Lago requires billing. The API inspector accounts for all remaining traffic separately. See the [response contract](api-architecture.md#inbound-traffic-contract-1050).
 
-A solid path indicates requests in the last five minute buckets, including the current minute. Dashed paths have no measured traffic in that window. After a restart, counts appear immediately and rates wait for a full window. Blue indicates observed traffic with insufficient evidence for a health grade. The workflow sample rules suppress p95 below 20 requests. Callback health includes 4xx refusals alongside 5xx failures. The worst failing platform or provider remains visible even when a busy peer succeeds. These visual grades do not create pages.
+A solid path indicates requests in the last five minute buckets, including the current minute. Dashed paths have no measured traffic in that window. After a restart, counts appear immediately and rates wait for a full window. Blue indicates observed traffic with insufficient evidence for a health grade. The workflow sample rules suppress p95 below 20 requests. Callback health includes 5xx failures and 4xx responses after signature verification. The inspector retains unverified 4xx responses in request counts and history. It excludes them from the failure rate, latency and sample size. If all attempts are unverified refusals the health grade stays unknown. Check those counts when investigating a possible signing-key mismatch. The worst failing platform or provider remains visible even when a busy peer succeeds. These visual grades do not create pages.
 
-In a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,405 JSON bytes and 272 bytes compressed independently with gzip. Recording an additional source averaged about 2.7 microseconds across 100,000 calls. Reading the source groups averaged about 0.19 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
+In a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
 ## Revision history
 
@@ -359,4 +359,5 @@ In a local synthetic run with eight source keys, 25 samples per key per minute a
 | 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.9 | Separated public rejections from delivery health and refreshed the local source benchmark (#1050). |
 | 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |

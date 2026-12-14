@@ -29,6 +29,7 @@ export type SourceReading = {
   status: string;
   last_at: string | null;
   duplicates?: number;
+  unverified_4xx?: number;
 };
 
 export type InboundSource = SourceReading & {

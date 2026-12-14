@@ -124,10 +124,11 @@ All in the host's variables (`backend/.env.example` lists them):
 
 ## 10. Lago webhook monitoring (#1050)
 
-While billing is enabled, the [receiver](../../backend/billing/webhooks.py) marks acknowledged repeats on request state after the transaction finishes. The [NOC meter](../../backend/core/ops_inbound.py) counts each registered POST attempt once, including HTTP refusals and server errors. An acknowledged duplicate contributes one request and one repeat. The existing signature check, unique delivery record and invoice transaction determine whether an event applies. The NOC cannot enable the route, replay an event or change an invoice.
+While billing is enabled, the [receiver](../../backend/billing/webhooks.py) marks acknowledged repeats on request state after the transaction finishes. The [NOC meter](../../backend/core/ops_inbound.py) counts each registered POST attempt once, including HTTP refusals and server errors. An acknowledged duplicate contributes one request and one repeat. The existing signature check, unique delivery record and invoice transaction determine whether an event applies. The NOC cannot enable the route, replay an event or change an invoice. Lago marks a verified signature before parsing JSON. Malformed signed content affects delivery health. Requests rejected before signature verification stay visible in the 4xx total only for diagnostics.
 
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
+| 2026-12-14 | #1050 | Lago rejection classification. |

@@ -193,6 +193,18 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
   });
 
+  test("the wall reuses unchanged readings and updates the display for fresh data", async () => {
+    const state = ops();
+    const { rerender } = await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    await waitFor(() => expect(mockWall.input.db.data).toBeTruthy());
+    const previous = mockWall.input;
+    await rerender(<OperationsScreen ops={{...state}} onBack={jest.fn()} />);
+    expect(mockWall.input).toBe(previous);
+    await rerender(<OperationsScreen ops={{...state, receivedAt:state.receivedAt + 10000}} onBack={jest.fn()} />);
+    expect(mockWall.input.at).toBe(state.receivedAt + 10000);
+  });
+
   test("the wall display opens full screen and closes again", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-wall"));

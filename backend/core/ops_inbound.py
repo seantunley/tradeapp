@@ -45,8 +45,12 @@ class Inbound:
     def record(self, request, template, origins, status, elapsed, now):
         source = classify(request.method, template, request.headers, origins)
         self.last[source] = now
-        if source in _GROUPS["webhooks"] and request.scope.get("state", {}).get("webhook_duplicate"):
-            source += "_duplicate"
+        if source in _GROUPS["webhooks"]:
+            state = request.scope.get("state", {})
+            if 400 <= status < 500 and not state.get("webhook_verified"):
+                source += "_unverified"
+            elif state.get("webhook_duplicate"):
+                source += "_duplicate"
         self.meter.add(source, status, elapsed, now)
 
     def readings(self, minutes, now, thresholds, *, history=0, client=None):
@@ -54,7 +58,8 @@ class Inbound:
         def summary(keys, callbacks):
             duplicates = tuple(k + "_duplicate" for k in keys) if callbacks else ()
             row = self.meter.combined(minutes, now, keys + duplicates)
-            # Refused callbacks failed delivery. Keep 4xx separate from server failures in the inspector.
+            # Grade only verified rejections and server errors. Public probes must neither
+            # supply latency samples nor dilute a genuine failure with extra traffic.
             failures = row["server_errors"] + (row["client_errors"] if callbacks else 0)
             grade = ops_workflows.assess({**row, "server_errors": failures}, thresholds)
             last = max((self.last.get(k, 0) for k in keys), default=0)
@@ -62,6 +67,11 @@ class Inbound:
                        last_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last)) if last else None)
             if callbacks:
                 row["duplicates"] = self.meter.combined(minutes, now, duplicates)["requests"]
+                rejected = self.meter.combined(minutes, now, tuple(k + "_unverified" for k in keys))["requests"]
+                row["unverified_4xx"] = rejected
+                row["client_errors"] += rejected
+                row["requests"] += rejected
+                row["per_minute"] = round(row["requests"] / minutes, 1)
             return row
 
         result = {}
@@ -79,7 +89,9 @@ class Inbound:
             if not history:
                 continue
             # Align with series.api without repeating timestamps or computing unused minute percentiles.
-            all_keys = keys + tuple(k + "_duplicate" for k in keys) if callbacks else keys
+            all_keys = keys
+            if callbacks:
+                all_keys += tuple(k + suffix for k in keys for suffix in ("_duplicate", "_unverified"))
             row["history"] = self.meter.counts(all_keys, history, now)
             if client is not None and not callbacks:
                 screens = tuple(k for k in ops_workflows.HOME if k.split("/")[0] in keys)

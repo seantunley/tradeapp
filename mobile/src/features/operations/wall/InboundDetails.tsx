@@ -9,8 +9,10 @@ const labels: Record<string, string> = { ios: "iOS", android: "Android", cartrus
 
 export function InboundDetails({ source: s, billing }: { source: InboundSource; billing?: string }) {
   const callbacks = s.duplicates != null;
-  const failures = s.server_errors + (callbacks ? s.client_errors : 0);
-  const rate = s.requests ? Number(((failures / s.requests) * 100).toFixed(2)) + "%" : "—";
+  const excluded = s.unverified_4xx ?? 0;
+  const graded = s.requests - excluded;
+  const failures = s.server_errors + (callbacks ? s.client_errors - excluded : 0);
+  const rate = graded ? Number(((failures / graded) * 100).toFixed(2)) + "%" : "—";
   const tone = colour(s.status);
   return (
     <>
@@ -18,7 +20,7 @@ export function InboundDetails({ source: s, billing }: { source: InboundSource; 
         rows={[
           ["Requests / min", s.complete ? count(s.per_minute) : "—"],
           ["API p95", ms(s.p95_ms)],
-          [callbacks ? "4xx + 5xx" : "5xx rate", rate, failures ? "amber" : "white"],
+          [callbacks ? "Failure rate" : "5xx rate", rate, failures ? "amber" : "white"],
           ["4xx responses", count(s.client_errors)],
           ["5xx responses", count(s.server_errors)],
           callbacks ? ["Duplicates", count(s.duplicates)] : ["Requests", count(s.requests)],
@@ -26,7 +28,13 @@ export function InboundDetails({ source: s, billing }: { source: InboundSource; 
       />
       <p>Last activity on this server · {s.last_at ? formatDateTime(parseTime(s.last_at)) + " SAST" : "None recorded"}</p>
       {!s.complete && <Note>* Partial window. The rate per minute appears after five minutes.</Note>}
-      {s.requests > 0 && s.p95_ms == null && <p>Too few requests to show a reliable p95.</p>}
+      {excluded > 0 && (
+        <p>
+          Traffic includes {count(excluded)} unverified 4xx {excluded === 1 ? "response" : "responses"}.
+          {" "}Health, failure rate and p95 exclude these requests.
+        </p>
+      )}
+      {graded > 0 && s.p95_ms == null && <p>Too few requests to show a reliable p95.</p>}
       {s.breakdown && (
         <Part title={callbacks ? "Webhook deliveries" : "Native apps"}>
           <table>

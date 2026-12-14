@@ -34,33 +34,40 @@ export function NocWall({ ops, held, setHeld, onExit }: Props) {
   const sending = useRef(false);
   const stats = db.data;
   const waiting = holdingFor != null && holdingFor === ops.receivedAt;
-  const input = {
-    frame,
-    at: ops.receivedAt,
-    manual,
-    held: pause,
-    requestDB: !detailed,
-    busy: ops.busy || waiting,
-    dbTrend: ops.wallDatabaseTrend ?? [],
-    db: {
-      receivedAt: db.receivedAt,
-      failing: db.failing,
-      data: stats
-        ? {
-            connections: stats.connections,
-            cache_hit_ratio: stats.cache_hit_ratio,
-            waiting_locks: stats.waiting_locks,
-            deadlocks: stats.deadlocks,
-            size: stats.size,
-            complete: stats.complete,
-            age_seconds: stats.age_seconds,
-          }
-        : null,
-    },
-    edge: { receivedAt: edge.receivedAt, failing: edge.failing, data: edge.data },
-    th: levels.th,
-    thresholdsFallback: levels.failing || !levels.meta,
-  };
+  const input = useMemo(
+    () => ({
+      frame,
+      at: ops.receivedAt,
+      manual,
+      held: pause,
+      requestDB: !detailed,
+      busy: ops.busy || waiting,
+      dbTrend: ops.wallDatabaseTrend ?? [],
+      db: {
+        receivedAt: db.receivedAt,
+        failing: db.failing,
+        data: stats
+          ? {
+              connections: stats.connections,
+              cache_hit_ratio: stats.cache_hit_ratio,
+              waiting_locks: stats.waiting_locks,
+              deadlocks: stats.deadlocks,
+              size: stats.size,
+              complete: stats.complete,
+              age_seconds: stats.age_seconds,
+            }
+          : null,
+      },
+      edge: { receivedAt: edge.receivedAt, failing: edge.failing, data: edge.data },
+      th: levels.th,
+      thresholdsFallback: levels.failing || !levels.meta,
+    }),
+    [
+      frame, ops.receivedAt, manual, pause, detailed, ops.busy, waiting, ops.wallDatabaseTrend,
+      db.receivedAt, db.failing, stats, edge.receivedAt, edge.failing, edge.data,
+      levels.th, levels.failing, levels.meta,
+    ],
+  );
   return (
     <View testID="noc-wall" style={{ flex: 1, backgroundColor: "#0b0e11" }}>
       <WallSurface

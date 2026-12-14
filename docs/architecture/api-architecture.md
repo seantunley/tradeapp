@@ -668,7 +668,7 @@ Both options below are opt-in on existing admin GET routes. Keep the normal sess
 
 ## Inbound traffic contract (#1050)
 
-The admin snapshot exposes `topology.traffic.sources` when the topology is requested. The [flows route](../../backend/routes/operations_insights.py) exposes the same `sources` field. Each of `web`, `mobile` and `webhooks` carries requests, requests per minute, HTTP 4xx and 5xx counts, p95 in milliseconds, completeness, status and the last observed UTC time on the current process. Request counts in `history` align by index with `series.api`. A null bucket marks an unknown minute. The wall uses five minutes for totals and fifteen buckets for history. Mobile and webhook breakdowns split the same totals by platform or registered callback. Duplicates are a subset of attempts.
+The admin snapshot exposes `topology.traffic.sources` when the topology is requested. The [flows route](../../backend/routes/operations_insights.py) exposes the same `sources` field. Each of `web`, `mobile` and `webhooks` carries requests, requests per minute, HTTP 4xx and 5xx counts, p95 in milliseconds, completeness, status and the last observed UTC time on the current process. Request counts in `history` align by index with `series.api`. A null bucket marks an unknown minute. The wall uses five minutes for totals and fifteen buckets for history. Mobile and webhook breakdowns split the same totals by platform or registered callback. Duplicates are a subset of attempts. Webhook rows also return `unverified_4xx`, a subset of `client_errors`. Subtract that count from both attempts and total HTTP errors to calculate the delivery failure rate. If no attempts remain, show a dash. The API applies the same exclusion to p95 and status.
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
@@ -714,3 +714,4 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
+| 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |

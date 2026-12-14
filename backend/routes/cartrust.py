@@ -745,6 +745,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
+    request.state.webhook_verified = not _learn_mode()
     payload = _callback_payload(parsed["obj"] if "obj" in parsed else _strict_json(body))
     # One delivery however it was formatted: its identity is the signed content (canonical, without the unsigned
     # hmac object), not the bytes as sent (#459 review).
