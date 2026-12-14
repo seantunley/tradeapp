@@ -1,17 +1,15 @@
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { estimateLine, valueLabel, valueSource, type carValues } from "@/src/features/vehicle/tuAnswer";
 import { EstimateBadge, EstimateTag } from "./InfoTip";
 import { body, TYPE } from "./fonts";
 import { rand } from "./format";
 import { C, radius } from "./tokens";
-
-const TRANSUNION_WORDMARK = require("@/assets/transunion-logo.png");
+import { TransUnionLogo } from "./TransUnionLogo";
 
 export function TransUnionWordmark({ small = false }: { small?: boolean }) {
-  const mark = <Image source={TRANSUNION_WORDMARK} style={small ? s.wordmarkSmall : s.wordmark} resizeMode="contain" accessibilityLabel="TransUnion" />;
-  return small ? <View style={s.wordmarkPill}>{mark}</View> : mark;
+  return small ? <View style={s.wordmarkPill}><TransUnionLogo height={20} color="#FFFFFF" /></View> : <TransUnionLogo height={32} color={C.white} />;
 }
 
 export function ValueSourceBadge({ values, testID, plain }: { plain?: boolean; values: ReturnType<typeof carValues>; testID?: string }) {
@@ -22,7 +20,7 @@ export function ValueSourceBadge({ values, testID, plain }: { plain?: boolean; v
     ? "The vehicle’s trade and retail reference figures come from TransUnion."
     : estimateLine(values.answered);
   return (
-    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description } } as object)}
+    <View accessible accessibilityLabel={`${source}. ${description}`} tabIndex={0} {...({ dataSet: { tooltip: description, focusRoom: "1" } } as object)}
       testID={testID && `${testID}-${official ? "transunion" : "estimate"}`}>
       {plain ? <Text style={[TYPE.textSm, { color: C.white }]}>{source}</Text> : official ? <TransUnionWordmark small /> : <EstimateBadge compact />}
     </View>
@@ -63,10 +61,8 @@ const s = StyleSheet.create({
   withActions: { flexBasis: 376 },
   actions: { marginLeft: "auto" },
   source: { width: 170, minHeight: 46, justifyContent: "center" },
-  wordmark: { width: 120, height: 32 },
   wordmarkPill: { width: 94, height: 32, alignItems: "center", justifyContent: "center", backgroundColor: "#10343D",
     borderWidth: 1, borderColor: "rgba(0,172,200,0.50)", borderRadius: radius.pill },
-  wordmarkSmall: { width: 76, height: 21, transform: [{ translateY: -1 }] },
   values: { flexDirection: "row", alignItems: "flex-start", flexGrow: 1, flexBasis: 198, minWidth: 198, maxWidth: 290, gap: 8,
     borderLeftWidth: 1, borderColor: C.mist, paddingLeft: 8 },
   value: { flex: 1, minWidth: 0 },

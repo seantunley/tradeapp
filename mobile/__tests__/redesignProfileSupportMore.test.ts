@@ -27,9 +27,9 @@ describe("Support FAQ", () => {
 });
 
 describe("More", () => {
-  it("lists the prototype's rows in its order (plus Recon suppliers, #627), Rewards only while it is on", () => {
+  it("keeps support in More without marketing or policy pages and respects the Rewards flag", () => {
     expect(shownWith(MORE_LIST, { rewards: false }).map((i) => i.label)).toEqual(
-      ["Get cover", "VIN reports", "Profile", "Recon suppliers", "Support & FAQs", "Privacy policy", "Why TradeAPP"]);
+      ["Get cover", "VIN reports", "Profile", "Recon suppliers", "Support & FAQs"]);
     expect(shownWith(MORE_LIST, { rewards: true }).map((i) => i.to)).toContain("/rewards");
   });
 });

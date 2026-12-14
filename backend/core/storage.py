@@ -118,10 +118,19 @@ class PostgresBlobs:
 
     async def put(self, key: str, data: bytes, content_type: str) -> None:
         """Store `data` under `key` (content-addressed: a key already stored holds the same bytes, so it is kept)."""
-        if not await self._c.find_one({"id": key}, {"_id": 0, "id": 1}):
-            await self._c.update_one({"id": key}, {"$set": {"type": content_type, "size": len(data),
-                                                            "data": base64.b64encode(data).decode("ascii")}},
-                                     upsert=True)
+        await self.put_many({key: (data, content_type)})
+
+    async def put_many(self, blobs: dict) -> None:
+        """One lookup for existing keys. Keep writes serial on the transaction's single connection."""
+        if not blobs:
+            return
+        rows = await self._c.find({"id": {"$in": list(blobs)}}, {"_id": 0, "id": 1}).to_list(len(blobs))
+        present = {r["id"] for r in rows}
+        for key, (data, content_type) in blobs.items():
+            if key not in present:
+                await self._c.update_one({"id": key}, {"$set": {"type": content_type, "size": len(data),
+                                                                "data": base64.b64encode(data).decode("ascii")}},
+                                         upsert=True)
 
     async def get_many(self, keys) -> dict:
         """{key: (bytes, content type)} for the keys stored."""
@@ -156,6 +165,9 @@ class Tiered:
 
     async def put(self, key: str, data: bytes, content_type: str) -> None:
         await self.first.put(key, data, content_type)
+
+    async def put_many(self, blobs: dict) -> None:
+        await self.first.put_many(blobs)
 
     async def get_many(self, keys) -> dict:
         keys = set(keys)

@@ -692,6 +692,7 @@ def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_chang
     refused, inserted, gaps, before, after = run(monkeypatch, scenario)
     assert refused == [True, True, True] and inserted
     assert not any("database role" in g for g in gaps)   # that gap is closed under this role
+    assert any("#642" in g for g in gaps)  # this login lacks access to the checkpoint and maintenance record
     assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
 
 

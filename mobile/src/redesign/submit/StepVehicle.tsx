@@ -45,6 +45,7 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
     </Box>
   ));
   const [yop, make, model, derivative, fuel, trans] = spec;
+  const switchEntry = () => { cat.invalidate(); vm.setManualEntry(!vm.manualEntry); };
   return (
     <View>
       {vm.scannedIdentity ? (
@@ -86,11 +87,11 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
           </Box>
           <Box label="Register / control no.">{readOnly(disc?.registerNumber || disc?.vehicleRegisterNo || disc?.registration)}</Box>
           <Box label="Licence disc expiry">{readOnly(monthYear(disc?.expiryDate))}</Box>
-          <Box label="M&M code">{readOnly(vm.manualEntry ? "Typed in" : vm.derivativeMmCode ?? cat.mmCode)}</Box>
+          <Box label="M&M code">{readOnly(vm.manualEntry ? "Typed in" : cat.mmCode)}</Box>
         </Grid>
       </View>
       <Sec title="Specification" style={{ marginTop: 26 }}
-        right={<Btn kind="link" testID="manual-toggle" onPress={() => { cat.invalidate(); vm.setManualEntry(!vm.manualEntry); }}
+        right={<Btn kind="link" testID="manual-toggle" onPress={switchEntry}
           label={vm.manualEntry ? "Pick from the list" : "Not in the list? Type it in"} style={{ paddingVertical: 0 }} />} />
       <Grid cols={cols}>
         <Box label="Year registered">
@@ -101,6 +102,12 @@ export function StepVehicle({ vm, cat, cols, forId, linked }: {
         {fuel}{trans}
         <Box label="Province">{readOnly(provinceFor(user, linked ?? acting, forId))}</Box>
       </Grid>
+      {cat.missing ? (
+        <Callout testID="catalogue-missing" style={{ marginTop: 14 }} lead={`Our list has no ${cat.missing.toLowerCase()} for this car`}>
+          <Text style={[TYPE.textSm, { color: C.sand }]}>Type the car in instead. What you have chosen stays filled in.</Text>
+          <Btn kind="link" testID="catalogue-missing-type" onPress={switchEntry} label="Type it in" style={{ alignSelf: "flex-start" }} />
+        </Callout>
+      ) : null}
       <View style={{ maxWidth: 740, marginTop: 14 }}>
         <Grid cols={cols === 1 ? 1 : 2}>
           <Box label="Current mileage (km)">

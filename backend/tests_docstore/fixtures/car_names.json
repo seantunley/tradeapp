@@ -62,7 +62,7 @@
    "Mercedes-Benz",
    "E CLASS 2002 - ON / CLS",
    "E 200 AVANTGARDE",
-   "2019 Mercedes-Benz E CLASS / CLS E 200 AVANTGARDE"
+   "2019 Mercedes-Benz E CLASS E 200 AVANTGARDE"
   ],
   [
    2019,
@@ -196,6 +196,450 @@
    "C3",
    "C3É 1.2",
    "2021 Citroën C3É 1.2"
+  ],
+  [
+   2014,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "GOLF VII 1.4 TSI COMFORTLINE DSG",
+   "2014 Volkswagen GOLF VII 1.4 TSI COMFORTLINE DSG"
+  ],
+  [
+   2020,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "1.4 TSI COMFORTLINE",
+   "2020 Volkswagen GOLF 1.4 TSI COMFORTLINE"
+  ],
+  [
+   2020,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   null,
+   "2020 Volkswagen GOLF 4 / 5 / 6/ 7/ 8"
+  ],
+  [
+   2010,
+   "BMW",
+   "3 SERIES E90 / 91 / 92 / 93",
+   "320i DYNAMIC (E90)",
+   "2010 BMW 3 SERIES 320i DYNAMIC (E90)"
+  ],
+  [
+   2016,
+   "BMW",
+   "1 SERIES (E81/ 87)/(F20/F21)(F40)",
+   "118i 5DR (F20)",
+   "2016 BMW 1 SERIES 118i 5DR (F20)"
+  ],
+  [
+   2013,
+   "BMW",
+   "7 SERIES E65 / F01",
+   "740i (F01)",
+   "2013 BMW 7 SERIES 740i (F01)"
+  ],
+  [
+   2016,
+   "BMW",
+   "5 SERIES E60 / GT",
+   "GRAN TURISMO 530d INNOVATIONS",
+   "2016 BMW 5 SERIES GRAN TURISMO 530d INNOVATIONS"
+  ],
+  [
+   2012,
+   "BMW",
+   "X5 E53 / E70",
+   "X5 3.0sd DYNAMIC A/T (E70)",
+   "2012 BMW X5 3.0sd DYNAMIC A/T (E70)"
+  ],
+  [
+   2016,
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 sDRIVE 20i A/T",
+   "2016 BMW Z4 sDRIVE 20i A/T"
+  ],
+  [
+   2023,
+   "BMW",
+   "i3/i8/iX",
+   "iX3 50 xDRIVE",
+   "2023 BMW iX3 50 xDRIVE"
+  ],
+  [
+   2018,
+   "Mercedes-Benz",
+   "C CLASS (W205/W206)",
+   "C180 ESTATE",
+   "2018 Mercedes-Benz C CLASS C180 ESTATE"
+  ],
+  [
+   2019,
+   "Mercedes-Benz",
+   "E CLASS 2002 - ON / CLS",
+   "AMG CLS 53 4MATIC",
+   "2019 Mercedes-Benz AMG CLS 53 4MATIC"
+  ],
+  [
+   2019,
+   "Mercedes-Benz",
+   "VITO / VIANO / ML / GL",
+   "GLS 450d 4MATIC",
+   "2019 Mercedes-Benz VITO / VIANO / ML / GL GLS 450d 4MATIC"
+  ],
+  [
+   2016,
+   "Hyundai",
+   "i10 /  i20 / i30",
+   "GRAND I10 1.0 EXECUTIVE",
+   "2016 Hyundai GRAND I10 1.0 EXECUTIVE"
+  ],
+  [
+   2017,
+   "Aston Martin",
+   "DB 7 / 9/ 11",
+   "DB11 4.0 V8",
+   "2017 Aston Martin DB11 4.0 V8"
+  ],
+  [
+   2016,
+   "Lexus",
+   "RX 300 / 350",
+   "RX 450h SE",
+   "2016 Lexus RX 450h SE"
+  ],
+  [
+   2018,
+   "Mazda",
+   "MX-6 / MX5",
+   "MX-5 2.0 SOFT TOP",
+   "2018 Mazda MX-5 2.0 SOFT TOP"
+  ],
+  [
+   2012,
+   "Volvo",
+   "V70 / XC60 / XC70",
+   "XC 70 D5 A/T",
+   "2012 Volvo XC 70 D5 A/T"
+  ],
+  [
+   2010,
+   "Nissan",
+   "350 Z / 370 Z",
+   "370Z ROADSTER",
+   "2010 Nissan 370Z ROADSTER"
+  ],
+  [
+   2008,
+   "Fiat",
+   "PALIO I / II and SIENA I / II",
+   "SIENA II 1.2 EL",
+   "2008 Fiat SIENA II 1.2 EL"
+  ],
+  [
+   2021,
+   "Toyota",
+   "LAND CRUISER / LEXUS",
+   "LANDCRUISER 300 V6 3.3D ZX",
+   "2021 Toyota LANDCRUISER 300 V6 3.3D ZX"
+  ],
+  [
+   2016,
+   "GWM",
+   "LDV / STEED 3 / 5",
+   "2.2 4X4 P/U S/C",
+   "2016 GWM LDV / STEED 3 / 5 2.2 4X4 P/U S/C"
+  ],
+  [
+   2021,
+   "Audi",
+   "A3 SPORTBACK/SEDAN  2021",
+   "1.4 SEDAN",
+   "2021 Audi A3 SPORTBACK/SEDAN 2021 1.4 SEDAN"
+  ],
+  [
+   2021,
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M40i",
+   "2021 BMW Z4 M40i"
+  ],
+  [
+   2006,
+   "Fiat",
+   "PALIO I / II and SIENA I / II",
+   "SIENA II 1.2 EL",
+   "2006 Fiat SIENA II 1.2 EL"
+  ],
+  [
+   2014,
+   "Volkswagen",
+   "GOLF / -",
+   "TSI",
+   "2014 Volkswagen GOLF / - TSI"
+  ],
+  [
+   2021,
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M40i",
+   "2021 BMW M COUPE / Z3 (E36/7) / Z4 (E85) (G29) M40i"
+  ],
+  [
+   2021,
+   "Mercedes-Benz",
+   "SL 500 / SLS / AMG GT",
+   "AMG 63 S",
+   "2021 Mercedes-Benz SL 500 / SLS / AMG GT AMG 63 S"
+  ],
+  [
+   2018,
+   "Infiniti",
+   "M/Q70",
+   "M30d 3.0D GT",
+   "2018 Infiniti M30d 3.0D GT"
+  ],
+  [
+   2006,
+   "Toyota",
+   "CONQ / TAZZ CARRI 1998 - 2006",
+   "TAZZ 130 CARRI F/C P/V",
+   "2006 Toyota TAZZ 130 CARRI F/C P/V"
+  ],
+  [
+   2014,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "7 1.4 TSI",
+   "2014 Volkswagen GOLF 7 1.4 TSI"
+  ],
+  [
+   2008,
+   "Fiat",
+   "PALIO I / II and SIENA I / II",
+   "II 1.2 EL",
+   "2008 Fiat PALIO I / II and SIENA I / II II 1.2 EL"
+  ],
+  [
+   2016,
+   "BMW",
+   "5 SERIES E60 / GT",
+   "GT 530d",
+   "2016 BMW 5 SERIES GT 530d"
+  ]
+ ],
+ "about_models": "#1020, #1022 review: the model on its own (model_name, modelName): [model, derivative, make, expected model]",
+ "models": [
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "GOLF VII 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   null,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8"
+  ],
+  [
+   "3 SERIES E90 / 91 / 92 / 93",
+   "320i (E90)",
+   "BMW",
+   "3 SERIES"
+  ],
+  [
+   "X1 (F48)",
+   "X1 sDRIVE18i",
+   "BMW",
+   "X1 (F48)"
+  ],
+  [
+   "POLO PLAYA / POLO",
+   "POLO 1.2",
+   "Volkswagen",
+   "POLO"
+  ],
+  [
+   "MEGANE III/IV 2009 - ON",
+   "MEGANE IV 1.6 EXPRESSION",
+   "Renault",
+   "MEGANE"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M40i",
+   "BMW",
+   "Z4"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M COUPE",
+   "BMW",
+   "Z4"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M COUPE",
+   "BMW",
+   "M COUPE"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M40i",
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "SIENA II 1.2 EL",
+   "Fiat",
+   "SIENA"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "PALIO II 1.2 EL 3Dr",
+   "Fiat",
+   "PALIO"
+  ],
+  [
+   "GOLF / -",
+   "TSI",
+   "Volkswagen",
+   "GOLF / -"
+  ],
+  [
+   "- / -",
+   "TSI",
+   "Volkswagen",
+   "- / -"
+  ],
+  [
+   "A3 SPORTBACK/SEDAN",
+   "A3 35 TFSI TIP",
+   "Audi",
+   "A3 SPORTBACK/SEDAN"
+  ],
+  [
+   "A3 SPORTBACK/SEDAN",
+   "A3 SPORTBACK 35 TFSI TIP",
+   "Audi",
+   "A3 SPORTBACK"
+  ],
+  [
+   "i3/i8/iX",
+   "iX xDRIVE45 M SPORT",
+   "BMW",
+   "iX"
+  ],
+  [
+   "i3/i8/iX",
+   "iX3 50 xDRIVE M SPORT",
+   "BMW",
+   "i3/i8/iX"
+  ],
+  [
+   "SL 500 / SLS / AMG GT",
+   "AMG GT63 S",
+   "Mercedes-Benz",
+   "AMG GT"
+  ],
+  [
+   "SL 500 / SLS / AMG GT",
+   "AMG SL63",
+   "Mercedes-Benz",
+   "SL"
+  ],
+  [
+   "E CLASS 2002 - ON / CLS",
+   "E 200",
+   "Mercedes-Benz",
+   "E CLASS"
+  ],
+  [
+   "E CLASS 2002 - ON / CLS",
+   "AMG CLS 53 4MATIC",
+   "Mercedes-Benz",
+   "CLS"
+  ],
+  [
+   "VITO / VIANO / ML / GL",
+   "GLS 450d",
+   "Mercedes-Benz",
+   "VITO / VIANO / ML / GL"
+  ],
+  [
+   "LAND CRUISER / LEXUS",
+   "LANDCRUISER 200 V8 TD VX A/T",
+   "Toyota",
+   "LAND CRUISER"
+  ],
+  [
+   "MX-6 / MX5",
+   "MX-5 2.0 SOFT TOP",
+   "Mazda",
+   "MX5"
+  ],
+  [
+   "M/Q70",
+   "M30d/Q70 3.0D GT",
+   "Infiniti",
+   "M"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "7 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "VOLKSWAGEN 7 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "II 1.2 EL",
+   "Fiat",
+   "PALIO I / II and SIENA I / II"
+  ],
+  [
+   "LDV / STEED 3 / 5",
+   "5 2.2 P/U",
+   "GWM",
+   "LDV / STEED 3 / 5"
+  ],
+  [
+   "5 SERIES E60 / GT",
+   "GT 530d",
+   "BMW",
+   "5 SERIES"
+  ],
+  [
+   "DISCOVERY 3 / 4",
+   "DISCOVERY 3 V8 SE A/T",
+   "Land Rover",
+   "DISCOVERY 3"
+  ],
+  [
+   "500/695",
+   "ABARTH 695 1.4T BIPOSTO",
+   "Abarth",
+   "695"
+  ],
+  [
+   "500/695",
+   "ABARTH 595 1.4T",
+   "Abarth",
+   "500/695"
+  ],
+  [
+   "BRERA/4C",
+   "4C COUPE",
+   "Alfa Romeo",
+   "4C"
   ]
  ]
 }

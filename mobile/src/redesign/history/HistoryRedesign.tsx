@@ -127,8 +127,8 @@ function HistoryControls({ h, g, children }: {
   const mine = h.tab === "mine";
   return (
     <PageControls gap={14}>
-      <PageHead title={mine ? "History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
-        right={mine ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
+      <PageHead title={mine ? "Valuation History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
+        right={mine ? <Btn small icon="download" label={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
       {mine ? <DealOutcomesLink /> : null}
       <Top h={h} g={g} />
       {children}
@@ -153,7 +153,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const { width } = useWindowDimensions();
   const compact = width < 1360;
   const layout = useVehicleLayout("history");
-  const [sort, setSort] = useState<TableSort>();
+  const { sort, setSort } = h;
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
     { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 252 : 320, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
@@ -180,7 +180,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
               filters={<MineFilters h={h} />} />
           </HistoryControls>
           {layout.layout === "grid" ? (
-            <VehicleBlocks label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
+            <VehicleBlocks onEnd={h.onEnd} label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
               <VehicleBlock photo={photo(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
@@ -192,9 +192,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
               </VehicleBlock>
             )} />
           ) : (
-            <DTable vehicleRows label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
+            <DTable onEnd={h.onEnd} vehicleRows label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
               sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} onOpen={open} empty={empty} />
           )}
+          {h.more && !h.denied ? <Btn small label={h.moreLabel} onPress={h.more} testID="history-more" /> : null}
         </>
       ) : g ? <GivenTab h={h} g={g} layout={layout} /> : null}
     </Page>
@@ -319,9 +320,9 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
 function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
-    <Page testID="history-page">
+    <Page onEnd={h.tab === "mine" ? h.onEnd : undefined} testID="history-page">
       <PageHead title="History" sub={<DealOutcomesLink />} right={
-        h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
+        h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
@@ -338,6 +339,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
               </VehicleListCard>
             ))}
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
+            {h.more && !h.denied ? <Btn small label={h.moreLabel} onPress={h.more} testID="history-more" /> : null}
           </View>
         </>
       ) : g ? <GivenTab h={h} g={g} /> : null}

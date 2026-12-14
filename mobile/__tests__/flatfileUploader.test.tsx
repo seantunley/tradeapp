@@ -19,10 +19,11 @@ const anything: any = new Proxy({}, { get: () => ({}) });
 const colours: any = new Proxy({}, { get: () => "#000" });
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const WARNING = "This file has no 2026 or 2027 vehicles; the current catalogue has 2,086. It may be an old file.";
+const NOTE = "55 vehicles in this file have no fuel type or no transmission.";
 
 function preview(warnings: string[]) {
   return { filename: "TU-FlatFile.csv", summary: "25,772 vehicles: 1,407 new, 3,551 removed, 2,644 updated",
-           warnings, token: "tok-1" };
+           warnings, notes: [NOTE], token: "tok-1" };
 }
 
 async function upload(warnings: string[]) {
@@ -70,6 +71,7 @@ describe("catalogue file uploader", () => {
 
   it("needs no tick without warnings", async () => {
     await upload([]);
+    expect(screen.getByTestId("flatfile-preview-note")).toHaveTextContent(NOTE);
     expect(screen.queryByTestId("flatfile-understand")).toBeNull();
     mockApi.mockResolvedValueOnce({ summary: "done", file_saved: false });
     await fireEvent.press(screen.getByTestId("flatfile-replace"));

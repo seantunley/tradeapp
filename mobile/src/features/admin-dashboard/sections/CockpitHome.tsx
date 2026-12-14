@@ -137,6 +137,10 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
                     </View>
                   </View>
                 ))
+              ) : screen.listError ? (
+                <TouchableOpacity onPress={screen.loadList} style={styles.homeEmptyBox}>
+                  <Text style={styles.homeEmptyText}>Couldn’t load submissions. Retry</Text>
+                </TouchableOpacity>
               ) : homeIncomingRows.length === 0 ? (
                 <View style={styles.homeEmptyBox}>
                   <Ionicons name="checkmark-done-outline" size={28} color={colors.textSecondary} />
