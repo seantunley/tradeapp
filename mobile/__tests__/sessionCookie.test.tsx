@@ -67,6 +67,16 @@ describe("credentials on each request", () => {
     expect(store.has(pending)).toBe(false);
   });
 
+  test("an offline first launch removes legacy logout proofs from persistent storage", async () => {
+    const { api, send, store } = load();
+    store.set(pending, JSON.stringify(["legacy-proof", first]));
+    send.mockRejectedValue(new Error("Offline"));
+    expect(await api.storedToken()).toBe("");
+    await flush();
+    expect(JSON.parse(store.get(pending)!)).toEqual([first]);
+    expect(send.mock.calls.map(([, request]) => request.headers.Authorization)).toContain("Bearer legacy-proof");
+  });
+
   test("issue, renew without changing generation, send the family, and leave grants alone", async () => {
     const { api, send, store, authGeneration } = load();
     send.mockResolvedValueOnce(answer(200, session(first)));

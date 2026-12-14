@@ -3,7 +3,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, storedToken, TOKEN_KEY } from "@/src/api";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
@@ -124,7 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
     await releasePendingPush();
-    const token = await storage.secureGet<string>(TOKEN_KEY, "");
+    const token = COOKIE_SESSION ? await storedToken() : await storage.secureGet<string>(TOKEN_KEY, "");
     if (!token) return {};  // The browser stores only the selected cookie's reference.
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));

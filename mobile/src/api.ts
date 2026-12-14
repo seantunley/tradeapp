@@ -82,9 +82,16 @@ async function boundToken(): Promise<string> {
   }
   if (stored && (locallyBlockedToken && sameSignIn(locallyBlockedToken, stored))) return "";
   if (tabToken === undefined) {
+    const pending = await pendingLogouts();
+    if (COOKIE_SESSION && pending.some(t => !isReference(t))) {
+      // Scrub pre-migration bearer proofs even when the browser starts offline with no active sign-in.
+      // changePending keeps them only in memory for the next revocation attempt.
+      await changePending(list => list);
+      void retryPendingLogout();
+    }
     // A crash or failed delete after logout must not restore a credential whose
     // revocation was durably queued. Send no authenticated request with it.
-    if (stored && (await pendingLogouts()).some((t) => sameSignIn(t, stored))) {
+    if (stored && pending.some((t) => sameSignIn(t, stored))) {
       locallyBlockedToken = stored;
       tabToken = "";
       void retryPendingLogout();
