@@ -206,6 +206,10 @@ The [provider timestamps](../../backend/core/ops_telemetry.py) and [web route pe
 
 Check the instance identifier and window completeness before comparing readings. Confirm that an ordinary web request appears on the same instance, then check the next authorised supplier transaction for a new last-success time. Avoid placing a paid report order to populate a quiet row. Verify outstanding CarTrust delivery separately through the callback records. An HTTP success for the order alone cannot establish that the report arrived.
 
+## Recovery of billing monitoring (#1066)
+
+Recover the business ledger through the existing recovery process. Compare an invoice total, a part payment and a held group with the source records before relying on the display. Worker status is local to the responding API instance. The wall has no durable state to restore. An unavailable reading must never prompt automatic charge replay. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -234,3 +238,4 @@ Check the instance identifier and window completeness before comparing readings.
 | 2026-12-14 | 3.15 | Last readings and independent recovery checks on the NOC wall (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |
 | 2026-12-14 | 3.17 | Recovery checks for local route and supplier history (#1060). Review limited to this change. |
+| 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |

@@ -533,10 +533,17 @@ def test_billing_off_changes_nothing(monkeypatch):
     for k in ("BILLING_ENABLED", "LAGO_API_URL", "LAGO_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     import server
-    assert not [p for p in server.app.openapi()["paths"] if "/billing" in p]
+    # Only the read-only Operations status survives. No business or webhook routes.
+    paths = server.app.openapi()["paths"]
+    wall = "/api/operations/billing/wall"
+    assert {p for p in paths if "/billing" in p} == {wall}
+    assert set(paths[wall]) == {"get"}
 
     async def scenario(api, tokens, db):
         await db.billing_holds.insert_one({"id": "dlr-DA", "active": True, "reason": "unpaid", "since": RECENT})
+        status = await api.get(wall + "?details=true", headers=auth(tokens["admin"]))
+        assert status.status_code == 200
+        assert set(status.json()) == {"enabled", "today"} and status.json()["enabled"] is False
         h = auth(tokens["a"])
         return ((await api.post("/api/vin-reports/order", headers=h, json=PORSCHE)).status_code,
                 (await api.get("/api/billing/invoices", headers=h)).status_code,
