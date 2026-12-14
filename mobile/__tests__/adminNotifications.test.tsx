@@ -27,7 +27,7 @@ const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", p
 
 let mockPutError: unknown = null;
 let mockRows: object[] | null = null;
-const mockHeld: Record<string, Promise<void>> = {};
+const mockHeld: Record<string, Promise<void> | undefined> = {};
 const mockCalls: { path: string; method: string; body?: any }[] = [];
 jest.mock("@/src/api", () => ({
   apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {

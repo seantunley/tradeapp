@@ -15,11 +15,12 @@
  * Speed and cost: one settings read when the screen opens (a single small row) and a reload only after a change. The
  * delivery log is read only while its tab is open. Nothing is polled.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import BellRing from "lucide-react-native/icons/bell-ring";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { AdminPage, Button, Card, EmptyState, PageHeader, Tabs, useAdminUi } from "@/src/features/admin-shell/ui";
 import { BASE, CHANNEL_NAME, PROVIDER_NAME, errorText, requestId, send, type Channel, type Provider, type SettingsView } from "./api";
@@ -52,7 +53,12 @@ export default function AdminNotificationsScreen() {
       if (n === loads.current) setLoadError(errorText(e));
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  // The first read: state is set only when the answer arrives (useLoadOnOpen).
+  const firstRead = useCallback(() => apiFetch(`${BASE}/settings`) as Promise<SettingsView>, []);
+  useLoadOnOpen(firstRead, {
+    apply: (s) => { if (loads.current === 0) { setSettings(s); setLoadError(null); } },
+    fail: (e) => { if (loads.current === 0) setLoadError(errorText(e)); },
+  });
 
   /** A confirmed change: a refusal stays in the dialog; a stale copy (409) reloads what is saved now. */
   const confirm = useCallback((title: string, message: string, confirmLabel: string, run: () => Promise<SettingsView>, done: string) =>

@@ -7,7 +7,7 @@
  * Every change needs a recent passkey or authenticator sign-in. When the server asks for one, the panel shows the
  * prompt where "Confirm your identity" stands, then saves again.
  */
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { apiFetch } from "@/src/api";
@@ -56,48 +56,34 @@ function Choice({ label, selected, onPress, testID }: { label: string; selected:
   );
 }
 
-export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }: Props) {
+/**
+ * The panel exists only while it is open. Each opening mounts a fresh form from what is installed now (never a secret:
+ * the server doesn't send one), and closing (Cancel or a save) unmounts it, so a typed secret is held only while open.
+ */
+export function ProviderSheet(props: Props) {
+  const { provider, settings } = props;
+  if (!provider || !settings.providers[provider]) return null;
+  return <ProviderForm key={provider} {...props} provider={provider} />;
+}
+
+function ProviderForm({ provider, settings, onClose, onSaved, onRemove }: Props & { provider: Provider }) {
   const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
   const { width } = useWindowDimensions();
-  const p = provider ? settings.providers[provider] : null;
-  const installed = p?.source === "cockpit";
+  const p = settings.providers[provider];
+  const installed = p.source === "cockpit";
 
-  const [host, setHost] = useState("");
-  const [security, setSecurity] = useState<"starttls" | "tls">("starttls");
-  const [username, setUsername] = useState("");
+  const [host, setHost] = useState(installed ? p.host || "" : "");
+  const [security, setSecurity] = useState<"starttls" | "tls">(installed && p.security === "tls" ? "tls" : "starttls");
+  const [username, setUsername] = useState(installed ? p.username || "" : "");
   const [password, setPassword] = useState("");
-  const [from, setFrom] = useState("");
-  const [bounce, setBounce] = useState("");
+  const [from, setFrom] = useState(installed ? formatFrom(p.from_name, p.from_address) : "");
+  const [bounce, setBounce] = useState(installed ? p.bounce_address || "" : "");
   const [tokenId, setTokenId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stepUp, setStepUp] = useState<Factors | null>(null);
-
-  // Each opening starts from what is installed now (never a secret: the server doesn't send one).
-  // Closing (Cancel or a save) clears any typed secret, so it is held only while the panel is open.
-  useEffect(() => {
-    if (!provider || !p) {
-      setPassword("");
-      setTokenId("");
-      return;
-    }
-    const mine = p.source === "cockpit";
-    setHost(mine ? p.host || "" : "");
-    setSecurity(mine && p.security === "tls" ? "tls" : "starttls");
-    setUsername(mine ? p.username || "" : "");
-    setFrom(mine ? formatFrom(p.from_name, p.from_address) : "");
-    setBounce(mine ? p.bounce_address || "" : "");
-    setTokenId("");
-    setPassword("");
-    setError(null);
-    setBusy(false);
-    setStepUp(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider]);
-
-  if (!provider || !p) return null;
   const email = provider === "smtp";
   const channel = email ? "Email" : "SMS";
   const subtitle = installed
@@ -151,7 +137,7 @@ export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }
       <Pressable onPress={onClose} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
         flexDirection: "row", justifyContent: "flex-end" }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
-          accessibilityLabel={p ? (email ? "Outgoing mail server" : "BulkSMS") : undefined}
+          accessibilityLabel={email ? "Outgoing mail server" : "BulkSMS"}
           style={{ width: narrow ? "100%" : 480, height: "100%", backgroundColor: c.card, borderLeftWidth: 1, borderLeftColor: c.border }}>
           <ScrollView contentContainerStyle={{ paddingHorizontal: narrow ? 18 : 24, paddingVertical: 22 }} keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>

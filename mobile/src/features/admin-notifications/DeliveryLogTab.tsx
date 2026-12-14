@@ -5,10 +5,11 @@
  * Speed and cost: the list is read when the tab opens and when a filter changes, never polled. The full record is read
  * only for the row an admin opens.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import Mail from "lucide-react-native/icons/mail";
 import { apiFetch } from "@/src/api";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { sastDay, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
 import {
@@ -89,7 +90,7 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
             {`${provider === "Mail server" ? "The mail server" : provider} may have accepted this message. It is never sent again on its own, to avoid a second copy${row.channel === "sms" ? " and charge" : ""}.`}
           </Note>
           <Text style={{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }}>
-            Check the provider's record using the reference above before sending anything again.
+            {"Check the provider's record using the reference above before sending anything again."}
           </Text>
         </>
       ) : row.status === "dead" ? (
@@ -130,15 +131,13 @@ export function DeliveryLogTab() {
     return `${BASE}/deliveries${s ? `?${s}` : ""}`;
   }, []);
 
-  useEffect(() => {
-    const n = ++reads.current;
-    setRows(null);
-    setError(null);
-    apiFetch(query(filter)).then(
-      (p: DeliveryPage) => { if (n === reads.current) { setRows(p.deliveries); setCursor(p.next_cursor); } },
-      (e: unknown) => { if (n === reads.current) setError(errorText(e)); },
-    );
-  }, [filter, query]);
+  // The first page for the current filters; a new filter reads again. State is set only when the answer arrives
+  // (useLoadOnOpen), and a "Load more" still running for the old filters is dropped.
+  const firstPage = useCallback(() => apiFetch(query(filter)) as Promise<DeliveryPage>, [filter, query]);
+  const reading = useLoadOnOpen(firstPage, {
+    apply: (p) => { reads.current += 1; setRows(p.deliveries); setCursor(p.next_cursor); setError(null); },
+    fail: (e) => { reads.current += 1; setRows(null); setCursor(null); setError(errorText(e)); },
+  });
 
   const loadMore = async () => {
     if (!cursor) return;
@@ -199,7 +198,8 @@ export function DeliveryLogTab() {
   ];
 
   let list: React.ReactNode;
-  if (error && !rows) list = <Card><EmptyState icon={Mail} title="Couldn't load the delivery log" detail={error} /></Card>;
+  if (reading) list = <Card><EmptyState icon={Mail} title="Loading the delivery log…" /></Card>;
+  else if (error && !rows) list = <Card><EmptyState icon={Mail} title="Couldn't load the delivery log" detail={error} /></Card>;
   else if (!rows) list = <Card><EmptyState icon={Mail} title="Loading the delivery log…" /></Card>;
   else if (!rows.length) {
     list = (
