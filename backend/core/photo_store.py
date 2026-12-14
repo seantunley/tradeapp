@@ -484,9 +484,7 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f wait_ms=%.1f store_ms=%.1f hold_ms=%.1f",
                  len(raw), sum(len(p[k][0]) for k in keys), (processed - processing) * 1000,
                  (locked - waiting) * 1000, (stored - locked) * 1000, (time.monotonic() - locked) * 1000)
-    # `recon`: this server takes the reference on a recon line too (#1029). One without it would drop such a photo, so
-    # the app sends recon photos whole unless their upload said so.
-    return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"], "recon": True}
+    return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
 
 
 async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:

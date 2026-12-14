@@ -351,7 +351,7 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 | Route | Inputs/output and scope |
 | --- | --- |
-| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership. `recon: true` in the answer says the ref is also accepted on a reconditioning line |
+| POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership. On a reconditioning line the ref is written `upload://<id>` |
 | GET /api/drafts | Own drafts, light projection excluding photos/disc/recon; admin handled separately |
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |

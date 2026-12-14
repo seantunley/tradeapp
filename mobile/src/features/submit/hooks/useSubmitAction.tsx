@@ -5,7 +5,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { reconSlot, sendWithUploads } from "@/src/utils/photoUploads";
+import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
@@ -81,6 +81,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     resetForm,
     validate,
   } = prev;
+  useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
+    ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
   const submitKey = useRef<string | null>(null);
   const performSubmit = async (tuQuoteId: string | null = null) => {

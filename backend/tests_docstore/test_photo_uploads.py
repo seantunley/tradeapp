@@ -25,6 +25,11 @@ async def _ready(db):
                                                      "company_info": {"company_name": "A Motors"}}})
 
 
+def _on_line(ref):
+    """How the app names an upload on a recon line (models/submission._RECON_UPLOAD)."""
+    return ref.replace("upload:", "upload://")
+
+
 def test_upload_then_submit_by_reference(monkeypatch, caplog):
     caplog.set_level("INFO", logger="server")
     async def scenario(api, tokens, db):
@@ -168,28 +173,28 @@ def test_a_recon_photo_is_sent_by_its_upload(monkeypatch, off_record, stage):
         line = lambda *photos: {"category": "Bodywork", "area": "Rear bumper", "amount_zar": 1500, "photos": list(photos)}  # noqa: E731
         car = lambda *lines, **more: {**CAR, "reconditioning_items": list(lines), **more}  # noqa: E731
         post = lambda body: api.post("/api/submissions", headers=a, json=body)  # noqa: E731
-        refused = [(await post(car(line(theirs["ref"])))).status_code, (await post(car(line("upload:" + "0" * 32)))).status_code]
+        refused = [(await post(car(line(_on_line(theirs["ref"]))))).status_code, (await post(car(line("upload://" + "0" * 32)))).status_code,
+                   (await post(car(line("upload://elsewhere/x.jpg")))).status_code]
         left_after_refusal = await db.photo_uploads.count_documents({"user_id": "ua"})
         copies = []
         with monkeypatch.context() as patch:
             made = photo_store.display_copy
             patch.setattr(photo_store, "display_copy", lambda *args: copies.append(1) or made(*args))
             # The same upload on a car photo and a recon line is one upload, used once by one car.
-            r = await post(car(line(dent["ref"], scratch["ref"]), line(), photos={"front": dent["ref"]}))
+            r = await post(car(line(_on_line(dent["ref"]), _on_line(scratch["ref"])), line(), photos={"front": dent["ref"]}))
         sub_id = r.json()["id"]
-        refused.append((await post(car(line(scratch["ref"])))).status_code)  # used already
+        refused.append((await post(car(line(_on_line(scratch["ref"]))))).status_code)  # used already
         record = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
         manifest = await db.submission_media.find_one({"id": sub_id}, {"_id": 0})
         shown = (await api.get(f"/api/submissions/{sub_id}?light=1", headers=a)).json()["submission"]
         whole = await photo_store.with_originals(record)
-        return (dent, refused, left_after_refusal, copies, r, record, manifest, shown, whole,
+        return (refused, left_after_refusal, copies, r, record, manifest, shown, whole,
                 await db.photo_uploads.count_documents({"user_id": "ua"}))
 
     from core import photo_store as ps
     monkeypatch.setattr(ps, "_CONFIRMED", [None])
-    dent, refused, left_after_refusal, copies, r, record, manifest, shown, whole, left = run(monkeypatch, scenario)
-    assert dent["recon"] is True  # what tells the app this server takes it
-    assert refused == [400, 400, 400] and left_after_refusal == 2 and r.status_code == 200 and left == 0
+    refused, left_after_refusal, copies, r, record, manifest, shown, whole, left = run(monkeypatch, scenario)
+    assert refused == [400, 400, 422, 400] and left_after_refusal == 2 and r.status_code == 200 and left == 0
     assert "upload:" not in str(record) + str(manifest) + r.text + str(shown)
     assert copies == []
     moved = off_record == "1" and stage == 2
@@ -217,8 +222,46 @@ def test_a_recon_photo_upload_that_expires_before_the_write_saves_nothing(monkey
 
         monkeypatch.setattr(photo_store, "put", late)
         r = await api.post("/api/submissions", headers=a, json={**CAR, "reconditioning_items": [
-            {"category": "Bodywork", "amount_zar": 1500, "photos": [ref]}]})
+            {"category": "Bodywork", "amount_zar": 1500, "photos": [_on_line(ref)]}]})
         return r, await db.submissions.count_documents({}) - before
 
     r, saved = run(monkeypatch, scenario)
     assert r.status_code == 400 and "finish uploading" in r.json()["detail"] and saved == 0
+
+
+@pytest.mark.parametrize("flow", ["create", "resubmit"])
+def test_an_older_server_refuses_a_recon_upload_before_saving_and_takes_the_photos(monkeypatch, flow):
+    """#1032 review: the upload went to this build, the form then reaches a server from before recon uploads (a deploy or
+    a rollback). It must refuse, never save the car without the photo; the app sends the photos with the same key."""
+    import base64
+    import re
+    from models import submission
+
+    async def scenario(api, tokens, db):
+        a = {**auth(tokens["a"]), "Idempotency-Key": "one-tap-1234"}
+        await _ready(db)
+        first, second = _jpeg((800, 600)), _jpeg((600, 800))
+        refs = [(await api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"}, content=p)).json()["ref"]
+                for p in (first, second)]
+        path = "/api/submissions"
+        if flow == "resubmit":
+            old = (await api.post(path, headers=auth(tokens["a"]), json=CAR)).json()["id"]
+            path = f"{path}/{old}/resubmit"
+        cars = lambda: db.submissions.count_documents({})  # noqa: E731
+        form = lambda photos: {**CAR, "reconditioning_items": [  # noqa: E731
+            {"category": "Bodywork", "amount_zar": 1500, "photos": photos}]}
+        before = await cars()
+        with monkeypatch.context() as older:  # the validation of a server without this one line
+            older.setattr(submission, "_RECON_UPLOAD", re.compile(r"(?!)"))
+            refused = await api.post(path, headers=a, json=form([_on_line(r) for r in refs]))
+            after_refusal = await cars()
+            originals = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in (first, second)]
+            taken = await api.post(path, headers=a, json=form(originals))
+        new = (taken.json().get("submission") or {}).get("id") or taken.json().get("id")
+        kept = (await api.get(f"/api/submissions/{new}/media?original=1", headers=a)).json()["media"]
+        return refused, after_refusal - before, taken, await cars() - before, kept["reconditioning_items"][0]["photos"] == originals
+
+    refused, saved_by_refusal, taken, saved, photos_kept = run(monkeypatch, scenario)
+    assert refused.status_code == 422 and "must be an uploaded image, not a link" in refused.text  # what the app looks for
+    assert saved_by_refusal == 0 and taken.status_code == 200, taken.text
+    assert saved == 1 and photos_kept

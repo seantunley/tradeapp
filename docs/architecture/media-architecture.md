@@ -77,14 +77,21 @@ made when the photo arrived, so submitting does no image work again. When the
 lines keep their photos (the storage stages before the cutover), the record gets
 the uploaded photo itself, never a reference.
 
-A server that predates this would drop a reference on a line. The upload answer
-therefore carries `recon: true`, and the app sends the photo itself unless the
-upload said so. Either side can be deployed first. Rolling the server back between
-an upload and its submit would still drop that reference.
+On a line, the app writes the reference as `upload://<id>`. The
+[form validation](../../backend/models/submission.py) turns it into the usual
+`upload:<id>`. A server that predates this would drop a plain reference without a
+word. It refuses the `upload://` form with a 422 before saving anything. The app
+then sends the photos themselves, once, with the same idempotency key. This
+protects a submission that reaches an older server during a deploy or a rollback,
+whichever server took the upload. A failure that may have saved the car is never
+repeated.
 
-Submit waits for unfinished uploads while one finishes at least every 15 seconds.
-After 15 seconds without one, it sends the remaining photos themselves. On the
-local preview with six car photos and ten recon photos, the wait after the tap
+Submit waits for unfinished uploads while one arrives at least every 15 seconds.
+A failed upload doesn't lengthen the wait. After 15 seconds without an arrival,
+Submit sends the remaining photos themselves. The app remembers every upload an
+open form holds, however many there are, and the ten newest others.
+
+On the local preview with six car photos and ten recon photos, the wait after the tap
 fell from 11.5 to 0.2 seconds at 2 Mbps with uploads finished. The request fell
 from 2.69 MB to under 0.01 MB. At 0.5 Mbps with uploads still running, the wait
 fell from 81 to 45 seconds.
