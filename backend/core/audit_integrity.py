@@ -66,6 +66,7 @@ committed. Verification counts entries that are overdue for a seal, and a trail 
 verified."""
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import hmac
@@ -93,6 +94,7 @@ BATCH = 2000
 UNSIGNED = "the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite"
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
+               "privilege_problems": [], "external_anchor": "not configured",
                "app_role_can_change_rows": None, "app_role_can_replace_functions": None, "sealing": "not started",
                "last_seal_at": None, "sealed_last_pass": 0, "waiting_to_age": 0, "last_reconcile_at": None, "last_verify": None}
 _SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
@@ -180,6 +182,17 @@ def production_gaps() -> list[str]:
     elif STATE.get("app_role_can_change_rows"):
         gaps.append("the application's database role holds UPDATE or DELETE on the audit tables, so by setting the maintenance "
                     "setting it can change them; the change is recorded and fails verification, but is not prevented (#325)")
+    elif STATE.get("privilege_problems"):
+        gaps.append("the audit grants need attention (#642): " + ", ".join(STATE["privilege_problems"]))
+    if STATE.get("guard") != "installed":
+        gaps.append("the append-only guard has not passed its catalogue check (#642)")
+    external = STATE.get("external_anchor", "not configured")
+    if external == "confirmed":
+        at = STATE.get("external_anchor_at")
+        if not at or datetime.now(timezone.utc) - datetime.fromisoformat(at) > timedelta(hours=36):
+            external = "last comparison is stale"
+    if external not in ("not configured", "confirmed"):
+        gaps.append("independent anchor (#641): " + external)
     # AUDIT_GUARD_REQUIRED is not a gap: the owner chose to warn, not refuse to start (#325, 5 December 2026)
     return gaps
 
@@ -225,8 +238,10 @@ END """
 # marked and signed again, never re-chained.
 REDACTABLE = ("changes", "document", "details", "summary", "actor_name", "actor_email", "ip", "user_agent", "sec03_scrubbed")
 _REMOVE_FN, _REDACT_FN = "tradeapp_audit_remove", "tradeapp_audit_redact"
+_ADVANCE_FN = "tradeapp_audit_advance"
 _FN_ARGS = {_REMOVE_FN: ("ids text[], seal_raws text[]", "integer"),
-            _REDACT_FN: ("entry_id text, new_raw text, seal_raw text", "boolean")}
+            _REDACT_FN: ("entry_id text, new_raw text, seal_raw text", "boolean"),
+            _ADVANCE_FN: ("checkpoint_raw text", "void")}
 _FN_CONFIG = ["search_path=pg_catalog, pg_temp"]
 _FN_BATCH = 1000
 _NUL_SQL = r"'(?<!\\)((?:\\\\)*)\\u0000'"  # docstore.values._NUL_ESCAPE: jsonb can't hold an escaped NUL; raw keeps it
@@ -267,6 +282,33 @@ def _mark_ok(m: str) -> str:
 
 
 _HEX64 = r"'^[0-9a-f]{64}$'"
+# Only the sealer's single checkpoint may advance, to the exact newest seal. No direct UPDATE grant.
+# The database has no signing secret. The sealer and verifier check the MAC independently of these bounds.
+_ADVANCE_BODY = """
+DECLARE
+  cp jsonb := checkpoint_raw::jsonb;
+  tip jsonb;
+BEGIN
+  SELECT raw::jsonb INTO tip FROM %(seals)s ORDER BY seq DESC LIMIT 1;
+  IF tip IS NULL OR (cp ->> '_id') IS DISTINCT FROM 'head'
+     OR (cp -> 'n') IS DISTINCT FROM (tip -> 'n')
+     OR (cp -> 'entry_seq') IS DISTINCT FROM (tip -> 'entry_seq')
+     OR (cp -> 'kid') IS DISTINCT FROM (tip -> 'kid')
+     OR (cp -> 'chain') IS DISTINCT FROM (tip -> 'chain')
+     OR (cp -> 'at') IS DISTINCT FROM (tip -> 'sealed_at')
+     OR NOT coalesce((cp ->> 'n')::bigint > 0, false)
+     OR NOT coalesce(cp ->> 'chain' ~ %(hex64)s, false)
+     OR NOT coalesce(cp ->> 'mac' ~ %(hex64)s, false) THEN
+    RAISE EXCEPTION 'checkpoint must identify the newest seal' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO %(checkpoint)s AS old_cp (_id, raw, doc) VALUES ('%(head)s', checkpoint_raw, %(checkpoint_doc)s)
+  ON CONFLICT (_id) DO UPDATE SET raw = excluded.raw, doc = excluded.doc
+  WHERE (old_cp.doc ->> 'n')::bigint < (cp ->> 'n')::bigint
+    AND (coalesce(old_cp.doc ->> 'kid', '') = '' OR coalesce(cp ->> 'kid', '') <> '');
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'checkpoint must move forward' USING ERRCODE = '42501';
+  END IF;
+END """
 _REMOVE_BODY = """
 DECLARE
   n integer := 0; i integer; ev text; old_seal_raw text; old_seal jsonb; new_seal jsonb;
@@ -388,9 +430,10 @@ def _guard_plan(db) -> dict:
 
 
 def _function_plan(db) -> dict:
-    """The retention and redaction functions: {name: (signature, returns, body)}."""
+    """The maintenance and checkpoint functions: {name: (signature, returns, body)}."""
     schema = docstore._ident(db._schema)
     fill = {"setting": _SETTING, "batch": _FN_BATCH, "audit": db[docstore.AUDIT_COLLECTION]._tbl, "seals": db[SEALS]._tbl,
+            "checkpoint": db[CHECKPOINT]._tbl, "checkpoint_doc": _stored_doc("checkpoint_raw"), "head": _KEY_PREFIX + "head",
             "redactable": ", ".join(f"'{f}'" for f in REDACTABLE), "redactable_text": ", ".join(REDACTABLE),
             "marker": f"'{MARKER}'", "hex64": _HEX64,
             "old_entry": _parsed("old_raw"), "new_entry": _parsed("new_raw"), "entry_doc": _stored_doc("new_raw"),
@@ -398,18 +441,21 @@ def _function_plan(db) -> dict:
             "new_seal_rd": _parsed("seal_raw"), "seal_doc_rd": _stored_doc("seal_raw"),
             "removed_ok": _mark_ok("(new_seal -> 'removed')"), "rewritten_ok": _mark_ok("(new_seal -> 'rewritten')")}
     return {name: (f"{schema}.{name}({_FN_ARGS[name][0]})", _FN_ARGS[name][1], body % fill)
-            for name, body in ((_REMOVE_FN, _REMOVE_BODY), (_REDACT_FN, _REDACT_BODY))}
+            for name, body in ((_REMOVE_FN, _REMOVE_BODY), (_REDACT_FN, _REDACT_BODY), (_ADVANCE_FN, _ADVANCE_BODY))}
 
 
-# Everything about the two functions that decides what they do and who may run them (#373 review): one function per
+# Everything about the functions that decides what they do and who may run them (#373 review): one function per
 # name (an overload could stand in), its exact arguments and result, SECURITY DEFINER, the fixed search_path, the
 # body, an owner that is the audit table's owner (the role trusted with the trail), and who may execute it.
 _FUNCTIONS_SQL = (
     "SELECT p.proname, p.prosrc, p.prosecdef, p.proconfig, pg_get_function_identity_arguments(p.oid) AS args, "
+    "p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AND p.pronargdefaults = 0 "
+    "AND NOT p.proisstrict AND p.provolatile = 'v' AND NOT p.proretset AND p.prokind = 'f' AS expected_shape, "
     "pg_get_function_result(p.oid) AS returns, pg_get_userbyid(p.proowner) AS owner, "
     "p.proowner = (SELECT c.relowner FROM pg_class c WHERE c.oid = to_regclass($3::text)) AS trusted_owner, "
     "pg_has_role(current_user, p.proowner, 'MEMBER') AS replaceable, "
     "has_function_privilege(current_user, p.oid, 'EXECUTE') AS callable, current_user::text AS me, "
+    "EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner AND a.is_grantable) AS can_regrant, "
     "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END "
     "      FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE') AS executors "
     "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = ANY($2::text[])")
@@ -422,28 +468,64 @@ def _function_problems(plan: dict, functions: list) -> list[str]:
     for name, (_sig, returns, body) in plan.items():
         found = [f for f in functions if f["proname"] == name]
         if not found:
-            problems.append(f"no {name} function (retention and redaction go through it)")
+            problems.append(f"no {name} function")
             continue
         if len(found) > 1:
             problems.append(f"{len(found)} functions are named {name}: only the expected one may exist")
         f = next((f for f in found if f["args"] == _FN_ARGS[name][0]), found[0])
         if f["args"] != _FN_ARGS[name][0] or f["returns"] != returns:
             problems.append(f"the {name} function takes or returns something other than expected")
-        if not f["prosecdef"] or (f["prosrc"] or "").strip() != body.strip():
+        if not f["expected_shape"] or not f["prosecdef"] or (f["prosrc"] or "").strip() != body.strip():
             problems.append(f"the {name} function is not the expected one")
         if list(f["proconfig"] or []) != _FN_CONFIG:
             problems.append(f"the {name} function does not run with search_path pg_catalog, pg_temp")
         if not f["trusted_owner"]:
             problems.append(f"the {name} function is owned by {f['owner']}, not by the audit table's owner")
+        if f["can_regrant"]:
+            problems.append(f"a caller can grant other roles access to {name}")
         extra = sorted(set(f["executors"] or []) - {f["owner"], f["me"], *([app_role] if app_role else [])})
         if "PUBLIC" in extra:
             problems.append(f"anyone (PUBLIC) may call {name}")
         if [r for r in extra if r != "PUBLIC"]:
             problems.append(f"roles other than the owner and AUDIT_APP_ROLE may call {name}: "
                             f"{', '.join(r for r in extra if r != 'PUBLIC')}")
-        if not f["callable"]:
+        if not f["callable"] or (app_role and app_role not in f["executors"]):
             problems.append(f"this role may not call {name} (grant EXECUTE to the app's role)")
     return problems
+
+
+async def _permissions(db, conn):
+    """Inspect every audit table, including column grants, ownership via SET ROLE and schema powers."""
+    tables = [*GUARDED, CHECKPOINT, BYPASS]
+    rows = await conn.fetch(
+        "SELECT c.relname, c.relowner, pg_has_role(current_user, c.relowner, 'MEMBER') AS owns, "
+        "has_table_privilege(c.oid, 'UPDATE,DELETE,TRUNCATE') OR has_any_column_privilege(c.oid, 'UPDATE') AS changes, "
+        "has_table_privilege(c.oid, 'TRIGGER,REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION') "
+        "OR has_any_column_privilege(c.oid, 'REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION') AS controls, "
+        "has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') AS usable, "
+        "has_schema_privilege(n.oid, 'CREATE') OR has_database_privilege(current_database(), 'CREATE') "
+        "OR pg_has_role(current_user, n.nspowner, 'MEMBER') AS ddl, "
+        "EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.privilege_type = 'MAINTAIN' AND "
+        "CASE WHEN a.grantee = 0 THEN true ELSE pg_has_role(current_user, a.grantee, 'MEMBER') END) AS maintains "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = $1 AND c.relname = ANY($2::text[]) AND c.relkind = 'r'", db._schema, tables)
+    owned = any(r["owns"] for r in rows)
+    problems = []
+    if len(rows) != len(tables) or len({r["relowner"] for r in rows}) != 1:
+        problems.append("the four audit tables need the same owner")
+    if any(not r["usable"] for r in rows):
+        problems.append("missing SELECT or INSERT")
+    if any(r["controls"] or r["maintains"] for r in rows):
+        problems.append("excess table or column grants")
+    if any(r["ddl"] for r in rows):
+        problems.append("schema creation or ownership rights")
+    if db._runtime_only:
+        from docstore import runtime
+        try:
+            await runtime.check_role(conn)
+        except RuntimeError:
+            problems.append("the restricted login or its role memberships changed")
+    return owned, any(r["changes"] for r in rows), problems
 
 
 async def check_guard(db, conn=None) -> list[str]:
@@ -453,31 +535,23 @@ async def check_guard(db, conn=None) -> list[str]:
 
     async def read(c):
         rows = await c.fetch(
-            "SELECT c.relname, t.tgname, t.tgenabled::text AS enabled, t.tgtype::int AS kind, p.proname, p.prosrc "
+            "SELECT c.relname, t.tgname, t.tgenabled::text AS enabled, t.tgtype::int AS kind, p.proname, p.prosrc, "
+            "t.tgqual IS NULL AND t.tgnargs = 0 AND cardinality(t.tgattr::int2[]) = 0 AND p.pronamespace = n.oid "
+            "AND p.proowner = c.relowner AND NOT p.prosecdef AND p.proconfig IS NULL "
+            "AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql') AS trusted "
             "FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
             "JOIN pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = $1 AND NOT t.tgisinternal AND c.relname = ANY($2::text[])",
             db._schema, list(plan))
-        owned = await c.fetchval(
-            "SELECT bool_or(pg_get_userbyid(c.relowner) = current_user) OR "
-            "coalesce((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) "
-            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
-            db._schema, list(plan))
-        # what this role may do to the rows, whoever owns the tables: UPDATE or DELETE is the door the maintenance
-        # setting opens, so a role holding either can change the trail by setting it
-        privileged = await c.fetchval(
-            "SELECT bool_or(has_table_privilege(current_user, c.oid, 'UPDATE') OR has_table_privilege(current_user, c.oid, 'DELETE') "
-            "OR has_table_privilege(current_user, c.oid, 'TRUNCATE')) "
-            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2::text[])",
-            db._schema, [t for t in plan if t != BYPASS])
-        functions = await c.fetch(_FUNCTIONS_SQL, db._schema, [_REMOVE_FN, _REDACT_FN], db[docstore.AUDIT_COLLECTION]._tbl)
-        return rows, owned, privileged, functions
+        permissions = await _permissions(db, c)
+        functions = await c.fetch(_FUNCTIONS_SQL, db._schema, list(_FN_ARGS), db[docstore.AUDIT_COLLECTION]._tbl)
+        return rows, permissions, functions
 
     if conn is not None:
-        rows, owned, privileged, functions = await read(conn)
+        rows, (owned, privileged, grants), functions = await read(conn)
     else:
         pool = await db.client._pool.get()
         async with docstore._pooled(pool) as c:
-            rows, owned, privileged, functions = await read(c)
+            rows, (owned, privileged, grants), functions = await read(c)
     problems = []
     for table, (_tbl, fn, body) in plan.items():
         for name, kind, what in ((fn, _ROW, "UPDATE and DELETE"), (fn + "_truncate", _TRUNCATE, "TRUNCATE")):
@@ -486,12 +560,16 @@ async def check_guard(db, conn=None) -> list[str]:
                 problems.append(f"{table}: no trigger refusing {what}")
             elif found[0]["enabled"] not in ("O", "A"):
                 problems.append(f"{table}: the trigger refusing {what} is disabled")
-            elif found[0]["kind"] != kind or found[0]["proname"] != fn or found[0]["prosrc"].strip() != body.strip():
+            elif (not found[0]["trusted"] or found[0]["kind"] != kind or found[0]["proname"] != fn
+                  or found[0]["prosrc"].strip() != body.strip()):
                 problems.append(f"{table}: the trigger refusing {what} is not the expected one")
     problems += _function_problems(_function_plan(db), functions)
     STATE["guard_problems"] = problems
     STATE["app_role_can_remove_guard"] = bool(owned)
     STATE["app_role_can_replace_functions"] = any(f["replaceable"] for f in functions)
+    if STATE["app_role_can_replace_functions"]:
+        grants.append("the application can replace the maintenance functions")
+    STATE["privilege_problems"] = grants
     STATE["app_role_can_change_rows"] = bool(owned or privileged)
     STATE["guard"] = "installed" if not problems else "incomplete: " + "; ".join(problems[:3])
     return problems
@@ -504,8 +582,12 @@ async def install_guard(db) -> bool:
     starts, because refusing to serve would turn a permissions problem into an outage, unless
     AUDIT_GUARD_REQUIRED=true: then start-up fails instead of running with the trail unguarded."""
     try:
-        for name in GUARDED:
+        for name in (*GUARDED, CHECKPOINT):
             await db[name]._conn_pool()  # the table exists
+        if db._runtime_only:
+            if (await check_guard(db) or STATE["app_role_can_change_rows"] or STATE["privilege_problems"]):
+                raise RuntimeError("Runtime audit guards or grants failed verification. Run the owner migration.")
+            return True
         plan = _guard_plan(db)
         schema = docstore._ident(db._schema)
         pool = await db.client._pool.get()
@@ -524,7 +606,7 @@ async def install_guard(db) -> bool:
                         await conn.execute(f"DROP TRIGGER IF EXISTS {fn}_truncate ON {tbl}")
                         await conn.execute(f"CREATE TRIGGER {fn}_truncate BEFORE TRUNCATE ON {tbl} FOR EACH STATEMENT EXECUTE FUNCTION {schema}.{fn}()")
                     app_role = os.environ.get("AUDIT_APP_ROLE", "").strip()
-                    found = await conn.fetch(_FUNCTIONS_SQL, db._schema, [_REMOVE_FN, _REDACT_FN],
+                    found = await conn.fetch(_FUNCTIONS_SQL, db._schema, list(_FN_ARGS),
                                              db[docstore.AUDIT_COLLECTION]._tbl)
                     for f in found:  # an overload could stand in for the expected function: none may exist
                         if f["args"] != _FN_ARGS[f["proname"]][0]:
@@ -542,12 +624,16 @@ async def install_guard(db) -> bool:
                                 for role in set(f["executors"] or []) - {"PUBLIC", f["owner"], f["me"], app_role}:
                                     await conn.execute(f"REVOKE ALL ON FUNCTION {sig} FROM {docstore._ident(role)}")
                         if app_role:  # under #325 this runs as the owner role; the app's role may only call them
+                            if any(f["proname"] == name and f["can_regrant"] for f in found):
+                                await conn.execute(f"REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION {sig} FROM {docstore._ident(app_role)}")
                             await conn.execute(f"GRANT EXECUTE ON FUNCTION {sig} TO {docstore._ident(app_role)}")
                     problems = await check_guard(db, conn)
                     if problems:
                         raise RuntimeError("the triggers were created but do not check out: " + "; ".join(problems))
     except Exception as e:
         STATE["guard"] = f"failed: {type(e).__name__}"
+        if db._runtime_only:
+            raise RuntimeError("The restricted runtime requires verified audit guards and grants") from e
         logger.exception("The audit trail's append-only trigger could not be installed: entries can be changed or deleted")
         if os.environ.get("AUDIT_GUARD_REQUIRED", "").strip().lower() in ("1", "true", "yes"):
             raise RuntimeError("AUDIT_GUARD_REQUIRED is set and the audit trail's append-only trigger could not be installed") from e
@@ -777,7 +863,11 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
             new_cp = {"n": head_n, "entry_seq": docs[-1]["entry_seq"], "chain": chain, "at": now.isoformat(), "kid": kid,
                       "unkeyed_through": unkeyed_through}
             new_cp["mac"] = _checkpoint_mac(new_cp)
-            await db[CHECKPOINT].update_one({"_id": "head"}, {"$set": new_cp}, upsert=True)
+            if db._runtime_only:
+                await conn.execute(f"SELECT {docstore._ident(db._schema)}.{_ADVANCE_FN}($1::text)",
+                                   docstore.values._dump({"_id": "head", **new_cp}))
+            else:
+                await db[CHECKPOINT].update_one({"_id": "head"}, {"$set": new_cp}, upsert=True)
             # only once this transaction has committed: a rolled-back pass must leave no memory of seals that never were
             docstore.after_commit(lambda n=head_n, c=chain: _remember(db, n, c))
             sealed = len(docs)
@@ -817,7 +907,8 @@ async def _contradicts_known(db, conn, head: Optional[dict]) -> Optional[str]:
     return None if there == chain else f"seal {n} no longer has the chain value this server saw"
 
 
-async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = None) -> dict:
+async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = None,
+                 stored_anchors: Optional[dict[int, str]] = None) -> dict:
     """Check the trail against its seals. Reads only.
 
     Every seal (or the newest `limit`, which makes the result "incomplete"): its entry still matches its digest, its
@@ -836,6 +927,7 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     altered, missing, forged, breaks, checked, other_key, downgraded = [], [], [], 0, 0, 0, 0
     plain_ok: dict = {}  # entry id -> seal number, for unsigned (pre-key) seals whose link, signature and entry all check out
     failed, incomplete = [], []
+    unmatched = dict(stored_anchors or {})
     # Everything is read on one connection inside one REPEATABLE READ transaction: one snapshot of the checkpoint,
     # the seals, the entries, the trigger's record and the maintenance events. The sealer and maintenance can commit
     # while this runs without it ever seeing half of what they did (a seal without its checkpoint, an entry removed
@@ -870,6 +962,8 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
                 kid = s.get("kid") or ""
                 if s.get("n") == want_n:
                     by_anchor = s
+                if unmatched and s.get("n") in unmatched and unmatched[s["n"]] == s["chain"]:
+                    del unmatched[s["n"]]
                 if seen is not None and s.get("n") == seen[0]:
                     at_seen = s
                 if kid not in known:  # sealed with a key this server doesn't have: its links can't be checked here
@@ -943,7 +1037,9 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     checkpoint = _checkpoint_problem(head, cp)
     if checkpoint:
         failed.append(checkpoint)
-    rolled_back = False
+    rolled_back = bool(unmatched)
+    if unmatched:
+        failed.append("the chain is missing or contradicts an independently retained audit anchor")
     if seen is not None and seen[0] > 0 and (limit is None or at_seen is not None):
         if at_seen is None or at_seen.get("chain") != seen[1]:
             rolled_back = True
@@ -973,6 +1069,8 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
     if in_production() and not kid_now:
         # in production an unsigned chain proves nothing against someone with database access: never "verified"
         incomplete.append(UNSIGNED)
+    elif in_production() and head and not (cp or {}).get("kid"):
+        incomplete.append("the first signed checkpoint is still pending")
     if STATE["sealing"].startswith("stopped"):
         incomplete.append("sealing has " + STATE["sealing"])
     status = "failed" if failed else "incomplete" if incomplete else "ok"
@@ -984,6 +1082,7 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
               "chain_breaks": breaks, "forged": forged[:200], "forged_count": len(forged), "downgraded": downgraded,
               "other_key": other_key, "unsealed_overdue": unsealed, "checkpoint": checkpoint or "matches",
               "rolled_back": rolled_back, "anchor": anchor_result,
+              "stored_anchor_mismatches": len(unmatched), "signed_head": bool((cp or {}).get("kid") and (head or {}).get("kid")),
               "unrecorded_maintenance": unrecorded[:200], "unrecorded_maintenance_count": len(unrecorded),
               "guard": STATE["guard"], "keyed": bool(kid_now), "production_gaps": gaps, "production_ready": not gaps,
               "head": {"n": head.get("n"), "chain": head["chain"], "entry_seq": head["entry_seq"], "sealed_at": head["sealed_at"],
@@ -1005,10 +1104,45 @@ async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
             (now - timedelta(days=days)).isoformat(), (now - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
 
 
-async def verify_and_say(db) -> dict:
+async def _scheduled_verify(db, store=None) -> dict:
+    """No storage is selected. Only explicitly supplied, trusted integrations can compare retained heads."""
+    if store is None:
+        return await verify(db)
+
+    from core import audit_anchor
+    status = "store unavailable or retention unconfirmed"
+    try:
+        anchors = await asyncio.to_thread(audit_anchor.snapshot, store)
+    except Exception as exc:
+        logger.warning("Independent audit anchor read failed (%s)", type(exc).__name__)
+        anchors = None
+    result = await verify(db, stored_anchors=anchors)
+    if result["stored_anchor_mismatches"]:
+        status = "independent comparison failed"
+    elif anchors and result["ok"] and result["signed_head"] and result["keyed"]:
+        try:
+            await asyncio.to_thread(audit_anchor.publish, store, anchors, result["head"])
+        except Exception as exc:
+            logger.warning("Independent audit anchor publication failed (%s)", type(exc).__name__)
+        else:
+            status = "confirmed"
+            STATE["external_anchor_at"] = result["at"]
+    elif anchors:
+        status = "waiting for a fully verified signed head"
+    STATE["external_anchor"] = status
+    if status != "confirmed" and result["status"] != "failed":
+        result.update(status="incomplete", ok=False)
+        result["problems"].append("independent audit anchor: " + status)
+    gaps = production_gaps()
+    result.update(production_gaps=gaps, production_ready=not gaps)
+    STATE["last_verify"] = result
+    return result
+
+
+async def verify_and_say(db, *, store=None) -> dict:
     """The scheduled check. A failure is an ERROR and an incomplete check a WARNING (system log, and from there the
     log scans). The newest seal is logged as an anchor, so a copy of it exists outside the database."""
-    result = await verify(db)
+    result = await _scheduled_verify(db, store)
     if result["status"] == "failed":
         logger.error("AUDIT TRAIL INTEGRITY: %s (%d seals checked)", "; ".join(result["problems"]), result["checked"])
     elif result["status"] == "incomplete":
@@ -1017,8 +1151,8 @@ async def verify_and_say(db) -> dict:
         # The anchor goes out as its own field: the console masking treats a 64-character digest in a message as a
         # token, and lets through only a value that is exactly an anchor (governance.ConsoleRedaction).
         import governance
-        logger.info("Audit trail verified: %d seals checked, %s, sealed up to %s.", result["checked"],
-                    "signed with the seal key" if result["keyed"] else "NOT keyed (AUDIT_SEAL_KEY is not set)",
+        logger.info("Audit trail %s: %d seals checked, %s, sealed up to %s.", "verified" if result["ok"] else "incomplete",
+                    result["checked"], "signed with the seal key" if result["signed_head"] else "unsigned checkpoint",
                     result["head"]["sealed_at"], extra={governance.ANCHOR_FIELD: result["head"]["anchor"]})
     if in_production() and result["production_gaps"]:
         logger.warning("Audit trail: not ready for production: %s", "; ".join(result["production_gaps"]))

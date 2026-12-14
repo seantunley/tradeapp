@@ -37,7 +37,7 @@ export function chooseDealership(id: string) {
 }
 
 /** A strip of chips for group managers: All, then each dealership. Renders nothing for other users. */
-export function DealershipSwitcher() {
+export function DealershipSwitcher({ onChoose = chooseDealership }: { onChoose?: (id: string) => void }) {
   const { user } = useAuth();
   useRestoreActing(user);
   const acting = useActingDealership();
@@ -56,7 +56,7 @@ export function DealershipSwitcher() {
               testID={`dealership-chip-${o.id}`}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              onPress={() => chooseDealership(o.id)}
+              onPress={() => onChoose(o.id)}
               style={[styles.chip, active && styles.chipActive]}
             >
               <Text style={[styles.chipText, active && styles.chipTextActive]}>{o.name}</Text>

@@ -144,9 +144,31 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
 });
 
 async function chooseOutcome(id: "record-sale" | "no-deal") {
-  if (mockDesk) await fireEvent.press(screen.getByTestId("record-outcome"));
   await fireEvent.press(screen.getAllByTestId(id)[0]);
 }
+
+it.each([
+  { button: "record-sale", sheet: "sale-sheet", offers: covers },
+  { button: "record-sale", sheet: "sale-sheet", offers: [] },
+  { button: "no-deal", sheet: "nodeal-sheet", offers: covers },
+  { button: "no-deal", sheet: "nodeal-sheet", offers: [] },
+])("opens $sheet directly from the desktop footer without saving (case $#)", async ({ button, sheet, offers }) => {
+  await render(<VehicleRedesign view={view({ covers: offers })} />);
+  const footer = within(screen.getByTestId("vehicle-outcome"));
+  expect(footer.getByTestId("record-sale")).toBeEnabled();
+  expect(footer.getByTestId("no-deal")).toBeEnabled();
+  await fireEvent.press(footer.getByTestId(button));
+  expect(screen.getByTestId(sheet)).toBeTruthy();
+  expect(patches()).toHaveLength(0);
+});
+
+it("hides both desktop actions while the vehicle is awaiting pricing", async () => {
+  const v = view({ covers: [] });
+  v.sub.status = "pending";
+  await render(<VehicleRedesign view={v} />);
+  expect(screen.queryByTestId("record-sale")).toBeNull();
+  expect(screen.queryByTestId("no-deal")).toBeNull();
+});
 
 it("keeps the customer offer separate from the highest open cover and displays real changes", async () => {
   const v = view({ deal: { dealer_offer_zar: 180000 }, covers: [
@@ -183,7 +205,9 @@ it("does not position a cover against a missing reference or a closed deal", asy
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("—");
   await result.rerender(<VehicleRedesign view={view({ deal: { done: false } })} />);
   expect(screen.queryByTestId("cover-gauge")).toBeNull();
-  expect(screen.queryByTestId("record-outcome")).toBeNull();
+  expect(screen.queryByTestId("record-sale")).toBeNull();
+  expect(screen.queryByTestId("no-deal")).toBeNull();
+  expect(screen.getByTestId("change-outcome")).toBeEnabled();
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
@@ -279,7 +303,7 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
     expect(screen.queryByTestId("record-sale")).toBeNull();
-    expect(screen.queryByTestId("record-outcome")).toBeNull();
+    expect(screen.queryByTestId("no-deal")).toBeNull();
     expect(screen.queryByTestId("edit-my-offer")).toBeNull();
     if (!desk) expect(screen.getByTestId("my-offer").props.editable).toBe(false);
   });
