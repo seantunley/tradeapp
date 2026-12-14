@@ -100,9 +100,14 @@ This runbook addition was checked against the proposed code on 14 December 2026.
 | D-HA-8 | Interim availability target after a month of measurement | Client | Open |
 | D-HA-9 | New collections for jobs, outbox and tokens | Client | Open |
 
+## Notification provider suspension (#866, stage 1)
+
+A configuration failure on the mail server or SMS account logs one ERROR (`notifications: <provider> suspended`) and records the audit event `notifications.provider_suspended`. Messages then wait, and are not lost. To recover, correct the settings in the cockpit and run "Check connection". Uncertain deliveries are not an availability signal: an admin settles each one from the provider's own log.
+
 ## Revision history
 
 | Date | Change |
 | --- | --- |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
+| 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |

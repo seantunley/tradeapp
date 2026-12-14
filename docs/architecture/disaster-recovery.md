@@ -170,6 +170,10 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 
 Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
 
+## Notification settings after a restore (#866, stage 1)
+
+Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action.
+
 ## Recon photo uploads (#1029)
 
 A recon photo added but not yet submitted exists as a `photo_uploads` row and its stored copies. Restoring to a point before the upload loses that row. The server then refuses the submission with a message to add the photo again, and the app sends the photo itself once. Nothing is saved with a missing photo. After submission the manifest names the copies, as for any recon photo.
@@ -195,3 +199,4 @@ A recon photo added but not yet submitted exists as a `photo_uploads` row and it
 | 2026-12-14 | 3.8 | Updated restoring inspection evidence for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.9 | Added “Recon photo uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |

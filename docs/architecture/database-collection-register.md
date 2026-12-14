@@ -68,6 +68,10 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
 
+## Notification records (#866, stage 1)
+
+`notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
+
 ## Condition and cover fields (#873)
 
 In `submissions`, `cover_revision` tracks the last change affecting a cover, and
@@ -98,3 +102,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-14 | 3.10 | Added “Recon photos in photo_uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |
 | 2026-12-14 | 3.12 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.13 | Added the notification records (#866, stage 1). Only this section was checked. |
