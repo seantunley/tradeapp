@@ -205,6 +205,7 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
  *  - Otherwise by outcome: another cover bought it, sold outside TradeAPP, kept for stock, or no deal.
  *  A legacy cover with no status reads as an open one. */
 export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (c.status === "cancelled") return { bought: false, text: "Cancelled · vehicle condition changed" };
   if (deal?.done == null || c.status === "declined") return null;
   const buyer = deal.done === true ? deal.buyer ?? null : null;
   if (buyer?.kind === "cover" && buyer.cover_id === c.id) {

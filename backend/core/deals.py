@@ -34,12 +34,20 @@ def open_until(sub: dict) -> Optional[str]:
     """When the car archives: its valuation stops holding (ARCHIVE_AFTER_DAYS from submission, as compute_bucket
     below). Shown as "Valuation valid N more days" (#211)."""
     made = _made(sub)
-    return (made + timedelta(days=ARCHIVE_AFTER_DAYS)).isoformat() if made else None
+    if not made:
+        return None
+    normal = made + timedelta(days=ARCHIVE_AFTER_DAYS)
+    return _through_feed(sub, normal).isoformat()
+
+
+def _through_feed(sub, normal):
+    relisted = cover_time(sub.get("cover_relisted_at"))
+    return max(normal, relisted + timedelta(days=COVER_FEED_DAYS)) if relisted else normal
 
 
 def feed_until(sub: dict) -> Optional[str]:
-    """When the car leaves the live feed: COVER_FEED_DAYS from submission (#454). Shown as a car's time left."""
-    made = _made(sub)
+    """A confirmed condition change with standing covers restarts the feed without redating the car."""
+    made = cover_time(sub.get("cover_relisted_at")) or _made(sub)
     return (made + timedelta(days=COVER_FEED_DAYS)).isoformat() if made else None
 
 
@@ -109,7 +117,7 @@ def archives_at(sub: dict) -> Optional[datetime]:
         _bad_date(sub, anchor_raw)
         return None
     try:
-        return anchor + timedelta(days=ARCHIVE_AFTER_DAYS)
+        return _through_feed(sub, anchor + timedelta(days=ARCHIVE_AFTER_DAYS))
     except OverflowError:  # a date at the end of the calendar: never older than the window
         return None
 
@@ -127,8 +135,8 @@ def archives_at(sub: dict) -> Optional[datetime]:
 # An unknown value means the car is judged by its dates, exactly as before #556, and the backfill works it out again.
 # Format: "<rule>|<UTC time with microseconds>#<digest>", so this rule's values compare in time order.
 LIST_UNTIL = "list_until"
-LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at")
-LIST_RULE = f"r1.{ARCHIVE_AFTER_DAYS}|"  # r1: archives_at as it is now; a change to the rule bumps it
+LIST_DEPENDS = ("status", "retracted", "created_at", "submitted_at", "priced_at", "declined_at", "cover_relisted_at")
+LIST_RULE = f"r2.{ARCHIVE_AFTER_DAYS}.{COVER_FEED_DAYS}|"  # r2 holds the archive through a fresh feed window
 _RULE_END = LIST_RULE[:-1] + "}"  # the first text after every value of this rule ("}" follows "|")
 LIST_NEVER = "9999-12-31T23:59:59.999999+00:00"   # doesn't archive (incoming, or no readable date)
 LIST_GONE = "0000-01-01T00:00:00.000000+00:00"    # retracted (Edit & Re-submit): never listed
@@ -223,6 +231,8 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     query: dict = {
         "status": "priced",
         "created_at": {"$lt": cutoff_iso},
+        "$and": [{"$or": [{"cover_relisted_at": None}, {"cover_relisted_at": {
+            "$lt": (datetime.now(timezone.utc) - timedelta(days=COVER_FEED_DAYS)).isoformat()}}]}],
         # Skip retracted (Edit & Re-submit) originals — their `-vN`
         # replacement is what carries the outcome now.
         "retracted": {"$ne": True},
@@ -348,7 +358,7 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False)
     for s in subs:
         covers = sorted(by_sub.get(s.get("id"), []), key=order)
         open_ = [c for c in covers if (c.get("status") or "active") == "active"]
-        standing = [c for c in covers if c.get("status") != "declined"]  # a price the owner declined isn't the highest (#442)
+        standing = [c for c in covers if c.get("status") not in ("declined", "cancelled")]
         high, top = (standing or [None])[0], (open_ or [None])[0]
         s["cover_count"] = len(covers)
         s["highest_cover_zar"] = high.get("price_zar") if high else None

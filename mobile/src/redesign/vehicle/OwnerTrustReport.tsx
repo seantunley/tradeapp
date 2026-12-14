@@ -80,17 +80,19 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const highest = x.covers.find(cover => cover.id === best)?.price_zar;
   const coverIssue = x.v.coversLoadedAt === null ? "Couldn’t check covers. Refresh the vehicle to try again."
     : count > 0 ? undefined : x.v.coversLoadedAt ? "No covers have been received for this vehicle yet." : "Checking for covers…";
-  const offerIssue = hasOffer ? undefined : x.canEdit ? "Use Add offer to record My Offer and include it."
+  const offerIssue = hasOffer ? undefined : offer != null ? "Only offers above R 0 can appear in the report."
+    : x.canEdit ? "Use Add offer to record My Offer and include it."
     : "Ask a dealership manager to record My Offer on this vehicle.";
   const saving = x.outcome.saving;
   // If a refresh removes a selected extra, require an explicit choice before generating again.
   const missing = (includeOffer && !hasOffer) || (includeCovers && !!coverIssue);
-  const editing = draft !== null && x.canEdit;
+  const canAdd = x.canEdit && offer == null;
+  const editing = draft !== null && canAdd;
   const amount = parseRand(draft ?? "");
   const valid = amount != null && amount > 0 && amount <= 1e12 && /^(?:\d+|\d{1,3}(?:[ ,]\d{3})+)$/.test(draft?.trim() ?? "");
   const save = async () => {
     if (!editing || !valid || saving) return;
-    if (await x.outcome.saveOffer(amount)) {
+    if (await x.outcome.addOffer(amount)) {
       setIncludeOffer(true);
       setDraft(null);
     }
@@ -118,11 +120,11 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     </View>
     <Readiness screen={x} />
     <View style={s.panel}>
-      <Option name="Purchase Offer" detail={hasOffer ? rand(offer) : "No offer recorded"} reason={offerIssue}
+      <Option name="Purchase Offer" detail={offer != null ? rand(offer) : "No offer recorded"} reason={offerIssue}
         testID="trust-report-offer" checked={includeOffer && hasOffer} saving={saving || editing}
         toggle={() => setIncludeOffer(!includeOffer)} />
       {editing ? <View style={s.editor}>
-        <Text style={s.detail}>This updates My Offer on the vehicle.</Text>
+        <Text style={s.detail}>This records My Offer on the vehicle.</Text>
         <View style={s.actions}>
           <View style={s.field}><Field testID="trust-report-offer-amount" accessibilityLabel="My Offer amount" prefix="R"
             keyboardType="number-pad" placeholder="Enter amount" value={draft} onChangeText={setDraft} editable={!saving} /></View>
@@ -131,9 +133,9 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
           <Btn small kind="graphite" label="Cancel" disabled={saving} onPress={() => setDraft(null)} />
         </View>
         {draft && !valid ? <Text style={s.warning}>Enter a positive amount in whole rand, up to R 1 000 000 000 000.</Text> : null}
-      </View> : x.canEdit ? <View style={s.editor}>
-        <Btn small kind="graphite" icon={hasOffer ? "edit" : "plus"} label={hasOffer ? "Edit offer" : "Add offer"}
-          testID="trust-report-add-offer" disabled={saving} onPress={() => setDraft(hasOffer ? String(offer) : "")} />
+      </View> : canAdd ? <View style={s.editor}>
+        <Btn small kind="graphite" icon="plus" label="Add offer"
+          testID="trust-report-add-offer" disabled={saving} onPress={() => setDraft("")} />
       </View> : null}
       <View style={s.divider} />
       <Option name="Covers Received" detail={coverIssue || (count + (count === 1 ? " cover" : " covers")

@@ -251,7 +251,9 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
-## Inspection evidence access (#965, #1012)
+## Inspection evidence access (#965, #1012, #1033)
+
+Detailing uses the existing condition write permission and revision check. The cover projection allows service names, costs and sanitised Other text. It excludes free-form detailer instructions. The owner can add evidence through the existing restricted photo slots.
 
 Treat Other as report-visible vehicle information. The server limits each description to 120 printable characters and replaces angle brackets. The covering dealer projection applies `_label` with contact redaction and bounds tread depth to 0–50 mm. The Trust Report uses the same `redact_contacts` function before drawing plain text. This masks email addresses and runs of at least nine digits. It cannot detect every form of personal information. Only the authorised evidence endpoint exposes private images.
 
@@ -313,5 +315,6 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-14 | 3.12 | Documented failure handling for missing or invalid limit decisions (#361). Review limited to this section. |
 | 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.14 | Added “Recon photo references” (#1029). Only this section was checked. |
-| 2026-12-13 | 3.15 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
+| 2026-12-14 | 3.15 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
