@@ -311,6 +311,10 @@ stateDiagram-v2
 
 This diagram describes delivery status. The transitions after `accepted` apply to SMS only: email has no receipts and ends at `accepted` (section 7). Queue status remains a separate contract. `queued` and `deferred` map to `pending` with a due time. `sending` holds the lease. `accepted` maps to outbox `sent`, even when a later receipt reports a bounce. Hold uncertain work: the delivery is `uncertain` and the outbox row is `failed` with `last_error` "held: <reason>", so the sweep never claims it again (this is the one meaning of "held" in this document); `skipped` and `expired` for exclusions, and `failed` or `dead` for terminal dispatch failures. Update all readers before writing these states. A late acceptance cannot regress a confirmed outcome. Store adverse evidence even after delivery and suppress further affected sends pending review.
 
+### One attempt count (built, #1038)
+
+The outbox keeps the only attempt count. While a sender runs, `notify_outbox.attempt()` gives that try's number, and the delivery records it when it moves to `sending`. The last-try decision (`dead` after `MAX_ATTEMPTS`) uses the same number. A try that stops before `sending` (the delivery changed meanwhile, or a database error) still counts once in both. When the outbox marks a row `dead` for any reason, its `ON_DEAD` hook closes the delivery: `dead` with `outbox_gave_up` if it was waiting, `uncertain` if it was caught mid-send. A delivery that is already closed is left as it is.
+
 ### Retry decision
 
 | Last known result | Next action |

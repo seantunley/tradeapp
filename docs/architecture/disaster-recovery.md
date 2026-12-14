@@ -172,7 +172,7 @@ Recover the original bytes, display objects, manifest line stamps and correspond
 
 ## Notification settings after a restore (#866, stage 1)
 
-Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action.
+Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action. The outbox row and its delivery share one attempt count, and an outbox row marked `dead` has closed its delivery (#1038). So after a restore, an open delivery whose outbox row is dead or missing (or a count that differs) means the two tables came back from different points: settle it by hand.
 
 ## Recon photo uploads (#1029)
 
@@ -200,3 +200,4 @@ A recon photo added but not yet submitted exists as a `photo_uploads` row and it
 | 2026-12-14 | 3.9 | Added “Recon photo uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |
+| 2026-12-14 | 3.12 | Reconciling deliveries with the outbox after a restore (#1038). Only this section was checked. |

@@ -102,7 +102,7 @@ This runbook addition was checked against the proposed code on 14 December 2026.
 
 ## Notification provider suspension (#866, stage 1)
 
-A configuration failure on the mail server or SMS account logs one ERROR (`notifications: <provider> suspended`) and records the audit event `notifications.provider_suspended`. Messages then wait, and are not lost. To recover, correct the settings in the cockpit and run "Check connection". Uncertain deliveries are not an availability signal: an admin settles each one from the provider's own log.
+A configuration failure on the mail server or SMS account logs one ERROR (`notifications: <provider> suspended`) and records the audit event `notifications.provider_suspended`. Messages then wait, and are not lost. To recover, correct the settings in the cockpit and run "Check connection". Uncertain deliveries are not an availability signal: an admin settles each one from the provider's own log. A message the outbox gives up on logs `notifications: <id> closed after the outbox gave up`, shows `dead` (`outbox_gave_up`) in the delivery log, and emails support once, like any dead notice (#1038).
 
 ## Revision history
 
@@ -111,3 +111,4 @@ A configuration failure on the mail server or SMS account logs one ERROR (`notif
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
 | 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |
+| 2026-12-14 | Added the signal for a message the outbox gives up on (#1038). Only this guidance was checked. |
