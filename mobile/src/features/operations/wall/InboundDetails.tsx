@@ -1,5 +1,5 @@
 import React from "react";
-import { formatDateTime, parseTime } from "../model";
+import { formatClock, formatDateTime, parseTime } from "../model";
 import type { InboundSource } from "../noc/types";
 import { Micro } from "./Charts";
 import { colour, count, ms } from "./readings";
@@ -35,6 +35,26 @@ export function InboundDetails({ source: s, billing }: { source: InboundSource; 
         </p>
       )}
       {graded > 0 && s.p95_ms == null && <p>Too few requests to show a reliable p95.</p>}
+      {!!s.slowest_routes?.length && (
+        <Part title="Slowest web requests · 5 min">
+          <table className="route-peaks">
+            <thead>
+              <tr><th>API route</th><th>SAST</th><th>HTTP</th><th>Peak</th></tr>
+            </thead>
+            <tbody>
+              {s.slowest_routes.map((peak) => (
+                <tr key={peak.route}>
+                  <td>{peak.route}</td>
+                  <td>{formatClock(parseTime(peak.at), true)}</td>
+                  <td className={peak.status >= 500 ? "red" : undefined}>{peak.status}</td>
+                  <td>{ms(peak.peak_ms)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <small>Longest API response per route on this server. The p95 above covers all web requests.</small>
+        </Part>
+      )}
       {s.breakdown && (
         <Part title={callbacks ? "Webhook deliveries" : "Native apps"}>
           <table>

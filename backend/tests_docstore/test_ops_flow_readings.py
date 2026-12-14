@@ -176,3 +176,36 @@ def test_worker_response_distinguishes_empty_and_invalid_from_zero():
     assert ops_edge._read(payload([row]))["requests"] == 0
     row["sum"]["requests"] = -1
     assert ops_edge._read(payload([row])) == {"status": "unavailable"}
+
+
+def test_outbound_kredo_products_count_once_and_last_success_outlives_window(monkeypatch):
+    meter = ops_telemetry.Meter(client_errors_fail=True)
+    monkeypatch.setattr(ops_telemetry, "outbound", meter)
+    monkeypatch.setattr(ops_telemetry, "storage", ops_telemetry.Meter(client_errors_fail=True))
+    monkeypatch.setattr(httpx.AsyncClient, "send", httpx.AsyncClient.send)
+    ops_telemetry.install_outbound()
+    ops_telemetry.install_outbound()
+
+    async def scenario():
+        transport = httpx.MockTransport(lambda req: httpx.Response(200))
+        async with httpx.AsyncClient(transport=transport, base_url="https://api.kredo.co.za") as api:
+            await api.post("/private/client/user/auth")
+            await api.post("/public/tu_values?ignored=private")
+            await api.post("/public/cartrust_pdf")
+            await api.get("https://www.outvin.com/api/v1/vehicle/private")
+
+    asyncio.run(scenario())
+    now = ops_telemetry.time.time()
+    rows = ops_telemetry.traffic_rows(5, now)
+    assert {r["key"]: r["requests"] for r in rows} == {"Kredo": 1, "TransUnion": 1, "CarTrust": 1, "OutVIN": 1}
+    assert ops_telemetry.provider("invalid.example", "/public/tu_values") == "Other"
+    assert ops_telemetry.provider("api.kredo.co.za", "/public/cartrust_pdf_extra") == "Kredo"
+    first = ops_telemetry.provider_successes()
+    assert set(first) == {"Kredo", "TransUnion", "CarTrust", "OutVIN"}
+    meter.add("TransUnion", 503, 20, now + 60)
+    meter.add("CarTrust", 404, 20, now + 60)
+    meter.add("private", 200, 10, now + 60)
+    assert not ops_telemetry.traffic_rows(5, now + 1200)
+    assert ops_telemetry.provider_successes() == first
+    monkeypatch.setattr(ops_telemetry, "outbound", ops_telemetry.Meter(client_errors_fail=True))
+    assert ops_telemetry.provider_successes() == {}

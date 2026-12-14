@@ -41,10 +41,16 @@ PROVIDERS = {
 }
 
 
-def provider(host: str | None) -> str:
+# Kredo is a gateway. Count the actual product once, with auth and other requests under Kredo.
+_KREDO_PRODUCTS = {"/public/tu_values": "TransUnion", "/public/cartrust_pdf": "CarTrust"}
+
+
+def provider(host: str | None, path: str = "") -> str:
     parts = (host or "").lower().rstrip(".").split(".")
     for i in range(len(parts) - 1):  # the host itself, then each parent domain
         name = PROVIDERS.get(".".join(parts[i:]))
+        if name == "Kredo":
+            return _KREDO_PRODUCTS.get(path.rstrip("/"), name)
         if name:
             return name
     return "Other"
@@ -60,12 +66,15 @@ class Meter:
         # outbound: a refusal from a provider (401, 403, 429) is our failure; any other 4xx, such as 404 "no data for
         # this VIN", is an answer
         self.client_errors_fail = client_errors_fail
+        self.last_success: dict[str, float] = {}
 
     def add(self, key: str, status: int, ms: float, now: float | None = None) -> None:
+        now = time.time() if now is None else now
         if self.trends is not None and key in GROUPS:
-            now = time.time() if now is None else now
             self.trends.add(GROUPS[key], status, ms, now)
-        minute = int((now or time.time()) // 60)
+        if self.client_errors_fail and 200 <= status < 300 and key in _TRACKED_PROVIDERS:
+            self.last_success[key] = now
+        minute = int(now // 60)
         bucket = self.minutes.get(minute)
         if bucket is None:
             bucket = self.minutes[minute] = {}
@@ -329,6 +338,13 @@ outbound = Meter(client_errors_fail=True)
 # SDK timings are for diagnostics only. Keep the alert collector's provider inputs unchanged.
 STORAGE_KEY = "File storage SDK"
 storage = Meter(client_errors_fail=True)
+_TRACKED_PROVIDERS = frozenset(PROVIDERS.values()) | {STORAGE_KEY}
+
+
+def provider_successes() -> dict[str, str]:
+    """Process lifetime, independent of the rolling window. Never synthesize a traffic row."""
+    return {key: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+            for meter in (outbound, storage) for key, at in meter.last_success.items()}
 
 
 def traffic_rows(minutes: int, now: float):
@@ -357,7 +373,7 @@ def install_outbound() -> None:
             status = response.status_code
             return response
         finally:
-            outbound.add(provider(request.url.host), status, (time.monotonic() - start) * 1000)
+            outbound.add(provider(request.url.host, request.url.path), status, (time.monotonic() - start) * 1000)
 
     send._ops_metered = True
     httpx.AsyncClient.send = send

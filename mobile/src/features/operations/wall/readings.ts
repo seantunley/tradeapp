@@ -139,9 +139,10 @@ export function buildWall(input: Inputs, now: number) {
     .sort(
       (a, b) => priority(a.status) - priority(b.status) || order(a.key) - order(b.key) || b.requests - a.requests,
     );
-  const quiet = preferred
-    .filter((key) => !flows.some((row) => row.key === key) && nodes.some((n) => n.providers?.includes(key)))
-    .slice(0, Math.max(0, 6 - providers.length));
+  const lastSuccess = traffic?.provider_last_success ?? {};
+  const inactive = [...new Set([...preferred, ...Object.keys(lastSuccess)])]
+    .filter((key) => !flows.some((row) => row.key === key) && nodes.some((n) => n.providers?.includes(key)));
+  const quiet = inactive.slice(0, Math.max(0, 6 - providers.length));
   const node = (id: string) => nodes.find((n) => n.id === id);
   const linked = (n?: TopologyNode) => flows.filter((r) => n?.providers?.includes(r.key));
   const stats = db.data,
@@ -185,6 +186,8 @@ export function buildWall(input: Inputs, now: number) {
     affected,
     providers,
     quiet,
+    inactive,
+    lastSuccess,
     node,
     linked,
     stats,
@@ -212,11 +215,13 @@ export type Wall = ReturnType<typeof buildWall>;
 function priority(status?: string) {
   return status === "failed" ? 0 : status === "degraded" ? 1 : status === "healthy" ? 2 : 3;
 }
-export const providerName = (r: MeterRow) =>
-  r.key === "File storage SDK" ? "Cloudflare R2" : r.key === "Google (FCM)" ? "Push notifications" : r.key;
+export const providerTitle = (key: string) =>
+  key === "File storage SDK" ? "Cloudflare R2" : key === "Google (FCM)" ? "Push notifications" : key;
+export const providerName = (r: MeterRow) => providerTitle(r.key);
+export const nodeLabel = (node?: TopologyNode) => node?.latency_only ? "Slow" : node?.status || "unknown";
 export const providerTone = (r: MeterRow) => (r.requests ? colour(r.status) : "grey");
 export const providerLabel = (r: MeterRow) =>
-  !r.requests ? "No calls" : r.status === "degraded" && !r.failures ? "Slow" : nameOf(providerTone(r));
+  !r.requests ? "No calls" : ["degraded", "failed"].includes(r.status ?? "") && !(r.failures ?? r.server_errors) ? "Slow" : nameOf(providerTone(r));
 
 export type Flag = { id: string; name: string; value: string; tone: Tone; detail: string };
 function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
@@ -385,7 +390,7 @@ function summary(
     );
   if (f.open) return say(count(f.open) + " open incidents", "Check the shared incident list", "amber");
   const bad = problems.find((n) => n.status === "failed") ?? problems[0];
-  if (bad) return say(bad.name + " needs attention", bad.source, colour(bad.status), "node:" + bad.id);
+  if (bad) return say(bad.name + (bad.latency_only ? " is slow" : " needs attention"), bad.source, colour(bad.status), "node:" + bad.id);
   if (f.head.level === "down" || f.head.level === "warn")
     return say(f.head.title, f.head.detail, tone(f.head.level), "help");
   const warning = flags.find((row) => row.tone === "amber");
