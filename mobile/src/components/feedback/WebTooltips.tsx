@@ -28,6 +28,17 @@ function labelFor(el: Element): string | null {
   return label && !text ? label : null;
 }
 
+/** Tab to a half-hidden chip or tab and its sideways strip moves until all of it shows: the browser leaves it cut (#1003). */
+function reveal(target: EventTarget | null) {
+  if (!(target instanceof Element)) return;
+  for (let p = target.parentElement; p; p = p.parentElement) {
+    if (p.scrollWidth <= p.clientWidth || !/auto|scroll/.test(getComputedStyle(p).overflowX)) continue;
+    const el = target.getBoundingClientRect(), strip = p.getBoundingClientRect();
+    p.scrollLeft += Math.min(0, el.left - strip.left) || Math.max(0, el.right - strip.right);
+    return;
+  }
+}
+
 export function WebTooltips() {
   const [tip, setTip] = useState<Tip | null>(null);
   useEffect(() => {
@@ -58,7 +69,7 @@ export function WebTooltips() {
     const onPointer = () => { viaKeyboard = false; hide(); };
     // Hover with a real mouse only; focus only when it came from the keyboard (a tap focuses the button too).
     const over = (e: Event) => { if ((e as PointerEvent).pointerType === "mouse") show(e.target); };
-    const focus = (e: Event) => { if (viaKeyboard) show(e.target); };
+    const focus = (e: Event) => { if (viaKeyboard) { reveal(e.target); show(e.target); } };
     document.addEventListener("pointerover", over);
     document.addEventListener("focusin", focus);
     document.addEventListener("pointerdown", onPointer, true);

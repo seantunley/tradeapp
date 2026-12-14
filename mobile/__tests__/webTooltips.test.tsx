@@ -65,6 +65,33 @@ describe("WebTooltips", () => {
     expect(s.queryByText("Close")).toBeTruthy();
   });
 
+  it("Tab moves a sideways strip until all of the focused chip shows; a tap leaves it (#1003)", async () => {
+    await render(<WebTooltips />);
+    const strip = document.createElement("div");
+    strip.style.overflowX = "auto";
+    document.body.appendChild(strip);
+    const at = (left: number, right: number) => () => ({ left, right }) as DOMRect;
+    Object.defineProperties(strip, { scrollWidth: { value: 900 }, clientWidth: { value: 356 } });
+    strip.getBoundingClientRect = at(16, 372);
+    const chip = (left: number, right: number) => {
+      const el = strip.appendChild(button("No Deal Done"));
+      el.getBoundingClientRect = at(left, right);
+      return el;
+    };
+    const [off, whole, before] = [chip(371, 519), chip(100, 200), chip(-84, 28)];
+    pointer(off, "pointerdown", "touch");
+    off.focus();
+    expect(strip.scrollLeft).toBe(0);
+    off.blur();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    off.focus();
+    expect(strip.scrollLeft).toBe(147); // its right edge meets the strip's
+    whole.focus();
+    expect(strip.scrollLeft).toBe(147);
+    before.focus();
+    expect(strip.scrollLeft).toBe(47); // Shift+Tab: its left edge meets the strip's
+  });
+
   it("a click hides a tip that is showing", async () => {
     const s = await render(<WebTooltips />);
     const el = button("Close");
