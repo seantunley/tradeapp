@@ -122,26 +122,18 @@ def test_disabled_link_and_denied_requests_never_lookup_drive(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_market_measurements_are_opt_in_and_operator_only(monkeypatch):
+def test_market_measurements_are_opt_in_and_operator_only():
     from fastapi import Response
-    from routes import operations
-
-    async def collect():
-        return {"services": []}
-
-    async def read():
-        return None
-
-    monkeypatch.setattr(operations, "collect", collect)
-    monkeypatch.setattr(operations.store, "read", read)
+    from routes import operations_insights
 
     async def scenario():
         operator = {"security_operator": True}
-        assert "market_timings" not in await operations.snapshot(Response(), operator)
-        assert "market_timings" not in await operations.snapshot(Response(), {}, market_timings=True)
+        read = operations_insights.endpoints
+        assert "market_timings" not in await read(Response(), 5, None, operator)
+        assert "market_timings" not in await read(Response(), 5, None, {}, market_timings=True)
         response = Response()
-        result = await operations.snapshot(response, operator, market_timings=True)
-        assert set(result["market_timings"]) == {"scope", "rows"}
+        result = await read(response, 5, None, operator, market_timings=True)
+        assert isinstance(result["market_timings"], list) and result["minutes"] == 5
         assert "no-store" in response.headers["Cache-Control"]
 
     asyncio.run(scenario())

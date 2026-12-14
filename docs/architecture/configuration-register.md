@@ -179,7 +179,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 
 ### Market diagnostics and retrieval settings (#982)
 
-The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the operations snapshot for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
+The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
 
 ## Frontend and edge
 

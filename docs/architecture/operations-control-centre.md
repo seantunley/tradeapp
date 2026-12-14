@@ -155,7 +155,7 @@ ops_operator uses admin + security_operator and strong authentication within600s
 
 ### Market timing access (#982)
 
-A security operator can add `?market_timings=1` to GET /api/operations/snapshot. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the last fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
+A security operator can add `?market_timings=1` to GET /api/operations/endpoints. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the selected one to fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
 
 ## 6. UI and operational workflow
 

@@ -290,7 +290,7 @@ async def collector_loop():
 
 
 @router.get("/snapshot")
-async def snapshot(response: Response, _admin: dict = Depends(require_admin), market_timings: bool = False):
+async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
@@ -305,9 +305,6 @@ async def snapshot(response: Response, _admin: dict = Depends(require_admin), ma
     except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         result["shared"] = None
         result["shared_status"] = "failed"
-    if market_timings and _admin.get("security_operator"):
-        from services import live_listings
-        result["market_timings"] = {"scope": "local instance, last 15 minutes", "rows": live_listings.stages.summary(15)}
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}
     if _admin.get("security_operator"):
         result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
