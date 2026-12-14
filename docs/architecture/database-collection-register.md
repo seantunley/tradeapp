@@ -54,7 +54,9 @@ current token's id and the one before it, how the person signed in, when the ses
 It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
 sign-in once they are a day past their end.
 
-## Vehicle condition records (#965, #1012)
+## Vehicle condition records (#965, #1012, #1033)
+
+Detailing uses `submissions.marked_panels` with `detail_*` keys, optional `note`, `recon_zar` and the existing `other` description. Derived `reconditioning_items` are matched by `body_panel`. There is no new collection or independent subtotal stored.
 
 `marked_panels[].other` stores a single-line description. `marked_panels[].tread_mm` is optional on tyres. A wheel can have two linked costs, for example `left_front_tyre` and `left_front_rim`, each with independent evidence. The server derives `Tyres`, `Rims` or `Mechanical` from the part ID.
 
@@ -73,6 +75,14 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 ## Vehicle catalogue rows (#1019)
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
+
+## Condition and cover fields (#873)
+
+In `submissions`, `cover_revision` tracks the last change affecting a cover, and
+`cover_relisted_at` restarts the feed following a confirmed cancellation. The original
+`created_at` remains the age and reporting anchor. In `cover_offers`, status `cancelled`
+stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
+previous price's history. The independent audit event retains the closure after renewal.
 
 ## Recon photos in photo_uploads (#1029)
 
@@ -94,5 +104,7 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 | 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.9 | Added “Vehicle catalogue rows” (#1019). Only that section was checked. |
 | 2026-12-14 | 3.10 | Added “Recon photos in photo_uploads” (#1029). Only this section was checked. |
-| 2026-12-13 | 3.11 | Regional access and directory reads (#742). |
-| 2026-12-13 | 3.12 | Dealer management centre (#745). |
+| 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |
+| 2026-12-14 | 3.12 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-13 | 3.13 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.14 | Dealer management centre (#745). |

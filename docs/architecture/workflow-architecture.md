@@ -223,7 +223,7 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 | open_for_cover | deal_open plus inside COVER_FEED_DAYS window |
 | deal_open | pending/priced, not archived/retracted, no resubmit_in_progress, deal.done unset/null |
 
-ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
+ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r2.<archive days>.<feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
 ### Last cover activity on the owner's list
 
@@ -385,16 +385,17 @@ flowchart TD
 ```
 
 Use sold date, then purchase date, then update date as in Home's existing monthly summary.
-The current month and five preceding months are selectable. An unknown buyer on a
+Deals done defaults to **Last 30 days**, covering today and the previous 29 calendar days
+in South Africa. The picker lists **This month** next, followed by five earlier months. An unknown buyer on a
 dated, completed deal is shown separately. No-deal reasons never determine these categories.
 The queue and covered lists link to cover detail. Neither list changes a price or records
 an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
 count reconciliation, role checks, navigation and ticker controls.
 
-Collapsing Analytics changes only panel visibility. Deals done still loads the chosen month's summary.
-The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
-ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
-by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+Collapsing Analytics changes only panel visibility. The [Home analytics read](../../backend/services/home_analytics.py)
+includes archived deals for the ring, buyer groups and detail lists. The cumulative chart and
+conversion stay on the current calendar month for the rolling view. Selecting a calendar month
+aligns those metrics with the ring. Conversion divides completed deals by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
 For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
 Each cover counts once when first placed in the period, regardless of later edits or closure.
 The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
@@ -406,7 +407,9 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965, #1012)
+## Inspecting a vehicle (#965, #1012, #1033)
+
+In Detailing select one or more services. Other requires a description. Each service may have a price, instructions and evidence. Selecting Valet is disabled when the vehicle already has a manual Valet line. Its price is included once. Adding, changing or clearing private detailer instructions is audited and leaves covers intact. Changing the service selection, price or Other description with active covers requires the same confirmation as a changed panel, even when the instructions change too. Cancel keeps the draft. Confirm records the condition update and a cancellation event for each affected cover in the same transaction.
 
 In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
 
@@ -417,6 +420,16 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 ## Car names in messages (#1020)
 
 Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
+
+## Condition changes with active covers (#873)
+
+When the dealer saves a changed inspection, service history, extras, panel or recon line, the
+[condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
+if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
+the live feed for 14 days and queues dealer notices. The dealer must check the updated vehicle
+before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
+A completed deal and its accepted cover keep their outcome. The original submission date and the
+dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
 
 ## Opening photos on repair lines (#609, in review)
 
@@ -462,3 +475,8 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
 | 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.16 | Added “Submitting with recon photos” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.17 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.19 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
+| 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |

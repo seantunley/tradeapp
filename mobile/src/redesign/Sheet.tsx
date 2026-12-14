@@ -50,7 +50,7 @@ type SheetProps = {
   onClose: () => void;
   title: string;
   titleDetail?: string;
-  /** Optional desktop view selector, pinned beside the title as the form scrolls. */
+  /** Optional desktop view selector, pinned below the title as the form scrolls. */
   headerControl?: React.ReactNode;
   children?: React.ReactNode;
   /** Buttons: stacked full width on the phone (pass `block`), a row on the right on desktop, in the order given. */
@@ -158,13 +158,13 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, childr
                   style={[heading(700), desk ? s.titleDesk : s.titlePhone, s.title]}>{title}{titleDetail ? (
                     <Text style={[body(400), { fontSize: 15, textTransform: "none", color: C.paper }]}>   {titleDetail}</Text>
                   ) : null}</Text>
-                {headerControl}
                 <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6}
                   style={({ hovered }) => [s.x, hovered && s.xHover]}
                   testID={testID ? `${testID}-x` : undefined}>
                   <NavIcon name="x" size={20} color={C.sand} />
                 </Pressable>
               </View>
+              {headerControl}
               <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: desk ? 12 : 0, paddingTop: desk ? 12 : 8 }}>
                 <SheetFocusContext.Provider value={yieldFocus}>
                   {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
