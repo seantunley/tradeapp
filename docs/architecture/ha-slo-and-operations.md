@@ -114,6 +114,12 @@ The map uses a single process's API minute, latest database probe and measured o
 
 The Worker panel reads a separate account-scoped dataset. Successful script execution does not establish origin success. A storage SDK failure can explain a slow report without changing the existing outbound alert inputs. Neither these new counters nor a slow dashboard query change readiness, uptime targets or paging thresholds. The independent collector continues while an administrator's screen is hidden.
 
+## Reading the NOC wall (#1050)
+
+Use the [wall](operations-control-centre.md#noc-wall-1050) to locate a problem, then verify its scope. The API plot covers this server and includes the current partial minute. Read the headline p95 from the last completed minute. Treat rates for incomplete windows as unavailable. Workflow latency needs at least 20 samples. Review the other instances and shared history before declaring a fleet-wide incident.
+
+The Worker panel uses its own 15 completed minutes. A missing or delayed provider reading does not change readiness. The database trend collects successive round trips on the current instance and starts again when that instance changes. The dashboard alone cannot certify an availability objective. See the [recovery checks](disaster-recovery.md#interpreting-the-wall-during-recovery-1050).
+
 ## Revision history
 
 | Date | Change |
@@ -123,3 +129,4 @@ The Worker panel reads a separate account-scoped dataset. Successful script exec
 | 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |
 | 2026-12-14 | Added the signal for a message the outbox gives up on (#1038). Only this guidance was checked. |
 | 2026-12-14 | Service health and analytics window boundaries (#1043). Only this change was reviewed. |
+| 2026-12-14 | Reading scope, sample sufficiency and freshness on the NOC wall (#1050). Only this change was reviewed. |

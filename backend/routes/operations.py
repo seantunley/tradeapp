@@ -296,6 +296,7 @@ async def snapshot(
     database_timings: bool = False,
     topology_minutes: Annotated[Optional[int], Query(ge=1, le=ops_telemetry.WINDOW)] = None,
     workflows: bool = False,
+    wall: bool = False,
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
@@ -315,15 +316,26 @@ async def snapshot(
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only",
                           "can_acknowledge": can_ack}
     # Attach only the visible panel to this reading. No second collect(), paid calls or extra primary probes.
+    if wall:
+        topology_minutes = 5  # fixed provider window, longer aggregate API chart on this same server
+        # The wall uses aggregate traffic and the topology's provider window. Leave route inventories
+        # and other servers' full reports on their dedicated views.
+        result.pop("endpoints", None)
+        result.pop("flows", None)
+        if result["shared"]:
+            result["shared"] = {**result["shared"], "instances": [
+                {k: row[k] for k in ("id", "observed_at", "stale") if k in row}
+                for row in result["shared"].get("instances", [])
+            ]}
     if topology_minutes or workflows:
         from routes.operations_thresholds import effective
         th, _ = await effective()
+        samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
         if topology_minutes:
             from routes.operations_insights import topology_reading
-            result["topology"] = topology_reading(result, th, topology_minutes, detail=True)
+            result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
         if workflows:
             from core.ops_workflows import workflows as read_workflows
-            samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
             result["workflows"] = read_workflows(th, client=samples)
     if _admin.get("security_operator"):
         from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
@@ -336,7 +348,8 @@ async def snapshot(
             "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip()),
             "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
         }
-        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
+        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",
+                                        "rows": [] if wall else client_performance.meter.summary(15)}
         if database_timings:
             result["database_timings"] = ops_telemetry.database.summary()
     return result

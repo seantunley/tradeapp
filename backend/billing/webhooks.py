@@ -72,6 +72,7 @@ async def lago_webhook(request: Request):
     if request.headers.get("x-lago-signature-algorithm", "").lower() != "hmac" \
             or not signature_ok(body, request.headers.get("x-lago-signature", ""), key):
         return _no(401, "Bad signature.")
+    request.state.webhook_verified = True
     try:
         payload = json.loads(body)
         kind = str(payload.get("webhook_type") or "")[:80]
@@ -89,4 +90,5 @@ async def lago_webhook(request: Request):
             seen = True
         if not seen and kind in INVOICE_EVENTS:
             await invoices.apply(kind, payload.get("invoice"))
+    request.state.webhook_duplicate = seen
     return JSONResponse({"ok": True, **({"duplicate": True} if seen else {})}, headers={"Cache-Control": "no-store"})
