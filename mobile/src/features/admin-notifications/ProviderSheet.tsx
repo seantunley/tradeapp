@@ -27,6 +27,8 @@ type Props = {
   onSaved: (next: SettingsView, message: string) => void;
   /** Asks to remove the installed settings (a confirmed step of its own). */
   onRemove: (provider: Provider) => void;
+  /** Reads the settings again after a save was refused as made from an old copy (409). */
+  onStale: () => Promise<void>;
 };
 
 type Factors = { totp: boolean; passkeys: number };
@@ -59,14 +61,32 @@ function Choice({ label, selected, onPress, testID }: { label: string; selected:
 /**
  * The panel exists only while it is open. Each opening mounts a fresh form from what is installed now (never a secret:
  * the server doesn't send one), and closing (Cancel or a save) unmounts it, so a typed secret is held only while open.
+ *
+ * If another admin saved first (409), the form is thrown away: the settings are read again and a fresh form shows what
+ * is saved now, with the typed secret cleared and a note asking the admin to check it. The old draft is never re-sent.
  */
 export function ProviderSheet(props: Props) {
-  const { provider, settings } = props;
+  const { provider, settings, onClose, onSaved, onStale } = props;
+  const [round, setRound] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   if (!provider || !settings.providers[provider]) return null;
-  return <ProviderForm key={provider} {...props} provider={provider} />;
+  const stale = async () => {
+    await onStale();
+    setNotice(STALE_NOTE);
+    setRound((r) => r + 1);
+  };
+  return (
+    <ProviderForm key={`${provider}:${round}`} {...props} provider={provider} notice={notice} onStale={stale}
+      onClose={() => { setNotice(null); onClose(); }}
+      onSaved={(next, message) => { setNotice(null); onSaved(next, message); }} />
+  );
 }
 
-function ProviderForm({ provider, settings, onClose, onSaved, onRemove }: Props & { provider: Provider }) {
+const STALE_NOTE = "Another admin changed these settings while you were editing. This shows what is saved now. "
+  + "Check it, enter the password or token secret again if needed, and save.";
+
+function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale, notice }:
+  Props & { provider: Provider; notice: string | null }) {
   const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
@@ -82,7 +102,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove }: Props 
   const [bounce, setBounce] = useState(installed ? p.bounce_address || "" : "");
   const [tokenId, setTokenId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(notice);
   const [stepUp, setStepUp] = useState<Factors | null>(null);
   const email = provider === "smtp";
   const channel = email ? "Email" : "SMS";
@@ -117,6 +137,13 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove }: Props 
       const next = (await send(`/providers/${provider}/credentials`, "PUT", body)) as SettingsView;
       onSaved(next, email ? "Mail server checked and saved." : "BulkSMS checked and saved.");
     } catch (e) {
+      if ((e as { status?: number })?.status === 409) {
+        // Saved meanwhile by someone else: drop this draft and its secret, read again, and show a fresh form.
+        setPassword("");
+        setTokenId("");
+        await onStale();
+        return;
+      }
       setBusy(false);
       if (needsStepUp(e)) {
         try {

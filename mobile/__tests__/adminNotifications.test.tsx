@@ -26,6 +26,9 @@ const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", p
   status: "uncertain", reason: "no_final_reply", attempts: 1, created_at: "2026-12-14T07:40:37Z" };
 
 let mockPutError: unknown = null;
+let mockPutErrorOnce = false;
+let mockSaved: any = null; // what another admin saved meanwhile: the settings view a later GET returns
+let mockPageError: { cursor: string; release: Promise<void> } | null = null;
 let mockRows: object[] | null = null;
 const mockHeld: Record<string, Promise<void> | undefined> = {};
 const mockCalls: { path: string; method: string; body?: any }[] = [];
@@ -35,14 +38,24 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     const p = path.replace("/api/admin/notifications", "");
-    if (p === "/settings" && method === "GET") return SETTINGS();
+    if (p === "/settings" && method === "GET") return mockSaved || SETTINGS();
     if (p === "/settings" && method === "PATCH") return { ...SETTINGS(), revision: 5, channels: { email: { enabled: true }, sms: { enabled: false } } };
     if (p === "/providers/smtp/credentials" && method === "PUT") {
-      if (mockPutError) throw mockPutError;
+      if (mockPutError) {
+        const e = mockPutError;
+        if (mockPutErrorOnce) mockPutError = null;
+        throw e;
+      }
       return { ...SETTINGS(), revision: 5 };
     }
     if (p === "/providers/smtp/test") return { delivery_id: "admin_test:email:x" };
-    if (p.startsWith("/deliveries?") || p === "/deliveries") return { deliveries: mockRows || [ROW], next_cursor: null };
+    if (mockPageError && p.includes(`cursor=${mockPageError.cursor}`)) {
+      await mockPageError.release;
+      throw Object.assign(new Error("Old page failed"), { status: 500, data: { detail: "Old page failed" } });
+    }
+    if (p.startsWith("/deliveries?") || p === "/deliveries") {
+      return { deliveries: mockRows || [ROW], next_cursor: mockPageError && !p.includes("status=") ? mockPageError.cursor : null };
+    }
     if (p.startsWith("/deliveries/")) {
       const id = decodeURIComponent(p.slice("/deliveries/".length));
       if (mockHeld[id]) await mockHeld[id];
@@ -63,6 +76,9 @@ const calls = (method: string, part: string) => mockCalls.filter((c) => c.method
 beforeEach(() => {
   mockCalls.length = 0;
   mockPutError = null;
+  mockPutErrorOnce = false;
+  mockSaved = null;
+  mockPageError = null;
   mockRows = null;
   for (const k of Object.keys(mockHeld)) delete mockHeld[k];
 });
@@ -128,6 +144,27 @@ describe("channels and providers", () => {
     expect(screen.getByTestId("notifications-sheet")).toBeTruthy();
   });
 
+  test("a save refused as stale (409) reads again and shows what is saved now, never re-sending the old draft", async () => {
+    const saved = SETTINGS();
+    saved.revision = 5;
+    saved.providers.smtp.host = "mail2.tradeapp.example";
+    mockPutError = Object.assign(new Error("stale"), { status: 409, data: { detail: "Changed meanwhile." } });
+    mockPutErrorOnce = true;
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    await fireEvent.changeText(await screen.findByTestId("notifications-smtp-password"), "typed-secret");
+    mockSaved = saved; // another admin saves revision 5 before this save lands
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    expect(await screen.findByText(/Another admin changed these settings/)).toBeTruthy();
+    expect(calls("GET", "/settings")).toHaveLength(2);
+    expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(1); // nothing re-sent on its own
+    expect(screen.getByTestId("notifications-smtp-host").props.value).toBe("mail2.tradeapp.example");
+    expect(screen.getByTestId("notifications-smtp-password").props.value).toBe("");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(2));
+    expect(calls("PUT", "/providers/smtp/credentials")[1].body.revision).toBe(5);
+  });
+
   test("a step-up request shows the identity prompt instead of an error", async () => {
     mockPutError = Object.assign(new Error("Confirm"), { status: 403, data: { step_up: "mfa", detail: "Confirm with your passkey or authenticator code" } });
     await open();
@@ -173,6 +210,20 @@ describe("delivery log", () => {
     await fireEvent.press(await screen.findByTestId(`notifications-row-${ROW.id}`));
     expect(await screen.findByTestId("notifications-detail-uncertain")).toBeTruthy();
     expect(screen.getByText("Outcome unknown: no reply after the message was handed over")).toBeTruthy();
+  });
+
+  test("an old Load more that fails after the filter changed shows no error, and Load more waits for the new page", async () => {
+    let release: () => void = () => undefined;
+    mockPageError = { cursor: "c1", release: new Promise<void>((r) => { release = r; }) };
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-tab-log"));
+    await fireEvent.press(await screen.findByTestId("notifications-log-more")); // old filters, cursor c1: held
+    await fireEvent.press(screen.getByTestId("notifications-filter-dead"));
+    await waitFor(() => expect(calls("GET", "/deliveries?status=dead")).toHaveLength(1));
+    await screen.findByTestId(`notifications-row-${ROW.id}`); // the new first page is in
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); }); // the old page fails last
+    expect(screen.queryByText("Old page failed")).toBeNull();
+    expect(screen.queryByTestId("notifications-log-more")).toBeNull(); // the new page has no cursor
   });
 
   test("a slow answer for an earlier row never replaces the row opened last", async () => {

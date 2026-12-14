@@ -139,17 +139,25 @@ export function DeliveryLogTab() {
     fail: (e) => { reads.current += 1; setRows(null); setCursor(null); setError(errorText(e)); },
   });
 
+  // A new filter makes any "Load more" still running stale at once: its page, its error and its spinner are dropped,
+  // and Load more stays hidden until the new first page is in, so the old cursor is never used with the new filters.
+  const pick = (next: (f: Filter) => Filter) => {
+    reads.current += 1;
+    setMore(false);
+    setFilter(next);
+  };
+
   const loadMore = async () => {
-    if (!cursor) return;
+    if (!cursor || reading) return;
     setMore(true);
     const n = reads.current;
     try {
       const p = (await apiFetch(query(filter, cursor))) as DeliveryPage;
-      if (n === reads.current) { setRows((r) => [...(r || []), ...p.deliveries]); setCursor(p.next_cursor); }
+      if (n === reads.current) { setRows((r) => [...(r || []), ...p.deliveries]); setCursor(p.next_cursor); setError(null); }
     } catch (e) {
-      setError(errorText(e));
+      if (n === reads.current) setError(errorText(e));
     } finally {
-      setMore(false);
+      if (n === reads.current) setMore(false);
     }
   };
 
@@ -177,13 +185,13 @@ export function DeliveryLogTab() {
 
   const chips = (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-      <Chip testID="notifications-filter-all-channels" label="All channels" on={!filter.channel} onPress={() => setFilter((f) => ({ ...f, channel: null }))} />
-      <Chip testID="notifications-filter-email" label="Email" on={filter.channel === "email"} onPress={() => setFilter((f) => ({ ...f, channel: "email" }))} />
-      <Chip testID="notifications-filter-sms" label="SMS" on={filter.channel === "sms"} onPress={() => setFilter((f) => ({ ...f, channel: "sms" }))} />
-      <Chip testID="notifications-filter-all-statuses" label="All statuses" on={!filter.status} onPress={() => setFilter((f) => ({ ...f, status: null }))} />
-      <Chip testID="notifications-filter-uncertain" label="Needs review" on={filter.status === "uncertain"} onPress={() => setFilter((f) => ({ ...f, status: "uncertain" }))} />
-      <Chip testID="notifications-filter-waiting" label="Waiting" on={filter.status === "deferred"} onPress={() => setFilter((f) => ({ ...f, status: "deferred" }))} />
-      <Chip testID="notifications-filter-dead" label="Dead" on={filter.status === "dead"} onPress={() => setFilter((f) => ({ ...f, status: "dead" }))} />
+      <Chip testID="notifications-filter-all-channels" label="All channels" on={!filter.channel} onPress={() => pick((f) => ({ ...f, channel: null }))} />
+      <Chip testID="notifications-filter-email" label="Email" on={filter.channel === "email"} onPress={() => pick((f) => ({ ...f, channel: "email" }))} />
+      <Chip testID="notifications-filter-sms" label="SMS" on={filter.channel === "sms"} onPress={() => pick((f) => ({ ...f, channel: "sms" }))} />
+      <Chip testID="notifications-filter-all-statuses" label="All statuses" on={!filter.status} onPress={() => pick((f) => ({ ...f, status: null }))} />
+      <Chip testID="notifications-filter-uncertain" label="Needs review" on={filter.status === "uncertain"} onPress={() => pick((f) => ({ ...f, status: "uncertain" }))} />
+      <Chip testID="notifications-filter-waiting" label="Waiting" on={filter.status === "deferred"} onPress={() => pick((f) => ({ ...f, status: "deferred" }))} />
+      <Chip testID="notifications-filter-dead" label="Dead" on={filter.status === "dead"} onPress={() => pick((f) => ({ ...f, status: "dead" }))} />
     </View>
   );
 
@@ -264,12 +272,12 @@ export function DeliveryLogTab() {
         {stacked ? <View style={{ width: "100%" }}>{detailPane}</View> : null}
         <View style={{ flex: stacked ? undefined : 2.4, width: stacked ? "100%" : undefined, minWidth: 0 }}>
           {list}
-          {cursor ? (
+          {cursor && !reading ? (
             <View style={{ flexDirection: "row", marginTop: 12 }}>
               <Button testID="notifications-log-more" label="Load more" loading={more} onPress={() => void loadMore()} />
             </View>
           ) : null}
-          {error && rows ? <Text style={{ color: c.danger, fontSize: 13, marginTop: 8 }}>{error}</Text> : null}
+          {error && rows && !reading ? <Text style={{ color: c.danger, fontSize: 13, marginTop: 8 }}>{error}</Text> : null}
         </View>
         {stacked ? null : <View style={{ flex: 1, minWidth: 290 }}>{detailPane}</View>}
       </View>
