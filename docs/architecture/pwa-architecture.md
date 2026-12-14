@@ -102,6 +102,10 @@ api.ts attaches bearer token or cookie transport, captures authGeneration before
 
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
 
+### First sign-in and later launches (#962)
+
+A new web session requests the same compact dealer view as a restored session. The app adds the startup query at dispatch, so credential ordering, challenge handling and error reporting continue to use the original paths. The service worker still excludes the API. Test both a clean sign-in and a reload, including the group switcher and the province on a new submission.
+
 ## 6. Configuration and native/web separation
 | Variable | Location | Meaning |
 | --- | --- | --- |
@@ -163,3 +167,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
+| 2026-12-14 | #962 | First sign-in and later launches. Reviewed the changed contract only. |
