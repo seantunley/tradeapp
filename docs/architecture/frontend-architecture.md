@@ -419,6 +419,10 @@ The header reflects the highest severity across affected dealer workflows. A det
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.
 
+## Incoming traffic on the service map (#1050)
+
+[WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -482,3 +486,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-13 | 3.50 | Regional network performance (#751). |
 | 2026-12-14 | 3.51 | Admin console navigation and refresh lifecycle (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
+| 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |

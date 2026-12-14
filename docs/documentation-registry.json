@@ -600,6 +600,7 @@
         "backend/core/operations_registry.py",
         "backend/core/operations_store.py",
         "backend/core/ops_alerts.py",
+        "backend/core/ops_inbound.py",
         "backend/core/ops_lifecycle.py",
         "backend/core/ops_operator.py",
         "backend/core/ops_readiness.py",

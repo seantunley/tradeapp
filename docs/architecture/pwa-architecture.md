@@ -188,6 +188,10 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 
 The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing private browser policy on an exact ad image path with matching ETag. The same policy covers eligible vehicle photo links, including recon images. Each GET still reaches the API for authorization. CDN storage remains disabled and the service worker continues to exclude API responses. A response containing a cookie, unexpected variance or a mismatched validator falls back to no-store.
 
+## Web traffic attribution (#1050)
+
+A phone running the installed PWA appears under Web app. The [API meter](../../backend/core/ops_inbound.py) recognises cookie transport, allowed origins and same-origin browser fetch metadata. The [shared client](../../mobile/src/api.ts) adds a platform header only on native dispatches. Existing web builds can therefore contribute on the first qualifying request after the API rolls out. A cache hit or offline navigation generates no server request. Page-load timing still depends on separately enabled client sampling.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -202,3 +206,4 @@ The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing pr
 | 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.5 | Explained why rate limit responses never enter the offline cache (#361). Review limited to this section. |
 | 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |
+| 2026-12-14 | 3.7 | Web traffic attribution (#1050). Review limited to this change. |

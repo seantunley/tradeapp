@@ -305,6 +305,9 @@ flowchart TD
   A["Operations admin"] --> B["Wall host"]
   B --> C["Admin snapshot"]
   C --> D["Topology and API traffic"]
+  D --> N["Process-local source counters"]
+  N --> O["Web and native API calls"]
+  N --> P["Registered callback attempts"]
   C --> E["Completed workflows"]
   C --> F["Shared incidents if available"]
   B --> G["Database summary"]
@@ -330,7 +333,17 @@ Worker analytics, thresholds and eligible database summaries have separate one-m
 
 The same display rendered with synthetic readings at [1440 × 900](../design/operations-1050/wall-1440.jpg), [1280 × 720](../design/operations-1050/wall-1280.jpg) and [390 × 844](../design/operations-1050/wall-390.jpg). See also the [open inspector](../design/operations-1050/detail-1440.jpg), [wall tests](../../mobile/__tests__/operationsNoc.test.tsx) and [manual monitoring tests](../../mobile/__tests__/economyMonitoring.test.tsx).
 
-A three-minute local comparison used 106 populated API route groups and two outbound providers at ideal cadence. The previous schedule used 36 basic snapshots, 18 endpoint reads, four maps and four flow reads. The wall used 18 snapshots, three including workflows. Serialised traffic for those calls fell from 693,292 to 142,500 bytes, or 45,670 to 31,917 bytes with independent gzip compression. This excludes database summaries, Worker analytics, thresholds, collector work, network latency and authentication. It measures a synthetic workload. Verify hosted cost and timing independently.
+Before adding the source breakdown, a three-minute local comparison used 106 populated API route groups and two outbound providers at ideal cadence. The previous schedule used 36 basic snapshots, 18 endpoint reads, four maps and four flow reads. The wall used 18 snapshots, three including workflows. Serialised traffic for those calls fell from 693,292 to 142,500 bytes, or 45,670 to 31,917 bytes with independent gzip compression. This excludes database summaries, Worker analytics, thresholds, collector work, network latency and authentication. It measures a synthetic workload. Verify hosted cost and timing independently.
+
+### Incoming requests on the wall (#1050)
+
+[Request middleware](../../backend/server.py) records the same completion time and duration in the endpoint and [source meters](../../backend/core/ops_inbound.py). Each API process keeps 15 one-minute buckets in memory. The three inputs share the existing snapshot cadence. No extra query, vendor request or telemetry switch is needed. The last activity time survives quiet windows and resets at process restart.
+
+Web app includes PWAs. Mobile separates iOS and Android using the updated native client label, with a limited fallback for bearer requests using known native HTTP stacks. Webhooks covers registered CarTrust and Lago POST attempts. Lago requires billing. The API inspector accounts for all remaining traffic separately. See the [response contract](api-architecture.md#inbound-traffic-contract-1050).
+
+A solid path indicates requests in the last five minute buckets, including the current minute. Dashed paths have no measured traffic in that window. After a restart, counts appear immediately and rates wait for a full window. Blue indicates observed traffic with insufficient evidence for a health grade. The workflow sample rules suppress p95 below 20 requests. Callback health includes 4xx refusals alongside 5xx failures. The worst failing platform or provider remains visible even when a busy peer succeeds. These visual grades do not create pages.
+
+In a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,405 JSON bytes and 272 bytes compressed independently with gzip. Recording an additional source averaged about 2.7 microseconds across 100,000 calls. Reading the source groups averaged about 0.19 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
 ## Revision history
 
@@ -346,3 +359,4 @@ A three-minute local comparison used 106 populated API route groups and two outb
 | 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |

@@ -95,6 +95,27 @@ describe("operations NOC views", () => {
     expect(await screen.findByTestId("flow-Kredo")).toBeTruthy();
   });
 
+  test("inbound requests and quiet callbacks share the attached snapshot with no extra polls", async () => {
+    const o:any = ops();
+    o.data.instance = {id:"local"};
+    o.data.controls = {can_acknowledge:false};
+    const base = RESPONSES["/api/operations/topology"];
+    const web = {...row("web"), complete:true, status:"healthy", last_at:o.data.observed_at, history:[30]};
+    const webhooks = {...web, requests:0, per_minute:0, last_at:null, p95_ms:null, history:[0], status:"unknown"};
+    o.data.topology = {...base, minutes:5, instance:"local", observed_at:o.data.observed_at,
+      nodes:[...base.nodes, {id:"web", name:"Web app", status:"healthy", source:"30 API requests in 5 min"},
+        {id:"webhooks", name:"Inbound webhooks", status:"unknown", source:"No traffic in 5 min"}],
+      edges:[...base.edges, {from:"web",to:"api"}, {from:"webhooks",to:"api"}],
+      traffic:{...RESPONSES["/api/operations/flows"], sources:{web,webhooks}}};
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    expect(screen.getByText("30 requests")).toBeTruthy();
+    expect(screen.getByText("No traffic")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("map-web"));
+    expect(screen.getByText("30 API requests in 5 min")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
   test("one attached graph, optional Worker data and no extra topology or traffic probes", async () => {
     const o:any = ops();
     o.data.controls = {can_acknowledge:false};

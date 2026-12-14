@@ -253,12 +253,18 @@ function ServiceMap({ w, open }: Props) {
     const item = node(id),
       rows = linked(item).filter((p) => p.requests);
     const calls = rows.reduce((sum, r) => sum + r.requests, 0);
-    const measured = id === "database" ? w.dbMs != null : calls > 0;
-    const c = colour(item?.status),
+    const source = lane === 0 ? w.traffic?.sources?.[id] : undefined;
+    const measured = source ? source.requests > 0 : id === "database" ? w.dbMs != null : calls > 0;
+    const status = colour(item?.status);
+    const c = source && measured && status === "grey" ? "blue" : status,
       role = lane === 1 && c === "green" ? "blue" : c;
     const note =
       lane === 0
-        ? ""
+        ? source
+          ? source.requests
+            ? count(source.requests) + (source.complete ? " req" : " req*")
+            : source.complete ? "No traffic" : "Collecting"
+          : ""
         : lane === 1
           ? count(w.n) + " requests"
           : id === "database"
@@ -294,7 +300,7 @@ function ServiceMap({ w, open }: Props) {
             strokeDasharray={measured ? undefined : "4 5"}
             fill="none"
           />
-          {measured && w.live && (
+          {measured && w.live && !w.manual && (
             <circle r="4.7" fill={ink}>
               <animateMotion
                 dur={c === "amber" ? "3.3s" : "2.25s"}
@@ -310,6 +316,7 @@ function ServiceMap({ w, open }: Props) {
     return (
       <button
         key={id}
+        title={source ? item?.source : undefined}
         style={{ top: y + "%" }}
         className={"node lane" + lane + " " + role}
         onClick={() => open("node:" + id)}

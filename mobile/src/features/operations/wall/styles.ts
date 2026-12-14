@@ -105,7 +105,9 @@ export const styles = `
 :where(.ops-noc) .node small{font-size:.74rem;margin-top:.19rem}
 :where(.ops-noc) .node .ico{width:1.12rem;height:1.12rem}
 :where(.ops-noc) .node .dot{margin-left:auto}
-:where(.ops-noc) .lane0{left:0;width:22%;height:19.8%;color:#a3b4c4}
+:where(.ops-noc) .lane0{left:0;width:22%;min-height:19.8%;padding-block:.28rem}
+:where(.ops-noc) .lane0 small{color:currentColor;line-height:1.12;margin-top:.12rem}
+:where(.ops-noc) .source-history{height:4.8rem;margin:.5rem 0}
 :where(.ops-noc) .lane1{left:36.5%;width:22%;flex-direction:column;justify-content:center;text-align:center;min-height:47%;background:color-mix(in srgb,currentColor 8%,var(--surface));border:1px solid color-mix(in srgb,currentColor 60%,var(--line));padding:.6rem .06rem;gap:.5rem}
 :where(.ops-noc) .lane1:hover{background:color-mix(in srgb,currentColor 17%,var(--surface))}
 :where(.ops-noc) .lane1 .ico{height:1.56rem;width:1.56rem}
@@ -239,7 +241,7 @@ export const styles = `
 :where(.ops-noc) .filters button{padding:.48rem .78rem;font-size:.88rem;border:1px solid #36414a;background:#1f262e;border-radius:.43rem;color:#bfced9}
 :where(.ops-noc) .filters button[aria-pressed=true]{background:#1d3550;border-color:#4374a3;color:#c1e0ff}
 :where(.ops-noc) .filters button:hover{border-color:#7b95ab}
-:where(.ops-noc) table{width:100%;border-collapse:collapse;font-size:.91rem}
+:where(.ops-noc) table{width:100%;color:var(--white);border-collapse:collapse;font-size:.91rem}
 :where(.ops-noc) th{font-weight:570;color:var(--muted)}
 :where(.ops-noc) th,:where(.ops-noc) td{padding:.55rem;text-align:right;border-bottom:1px solid var(--line)}
 :where(.ops-noc) th:first-child,:where(.ops-noc) td:first-child{text-align:left}

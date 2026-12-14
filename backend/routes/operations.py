@@ -330,12 +330,12 @@ async def snapshot(
     if topology_minutes or workflows:
         from routes.operations_thresholds import effective
         th, _ = await effective()
+        samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
         if topology_minutes:
             from routes.operations_insights import topology_reading
-            result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall)
+            result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
         if workflows:
             from core.ops_workflows import workflows as read_workflows
-            samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
             result["workflows"] = read_workflows(th, client=samples)
     if _admin.get("security_operator"):
         from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF

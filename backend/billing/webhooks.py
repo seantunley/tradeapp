@@ -89,4 +89,5 @@ async def lago_webhook(request: Request):
             seen = True
         if not seen and kind in INVOICE_EVENTS:
             await invoices.apply(kind, payload.get("invoice"))
+    request.state.webhook_duplicate = seen
     return JSONResponse({"ok": True, **({"duplicate": True} if seen else {})}, headers={"Cache-Control": "no-store"})

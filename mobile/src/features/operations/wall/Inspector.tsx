@@ -4,6 +4,7 @@ import { tasks } from "../workflowTasks";
 import { colour, count, ms, names, providerLabel, providerName, providerTone, time, type Tone } from "./readings";
 import { Icon, type Glyph } from "./Icon";
 import { glyph } from "./parts";
+import { InboundDetails } from "./InboundDetails";
 import { IncidentDetails } from "./IncidentDetails";
 import { Jump, Links, Note, Readouts, Part, type DetailProps } from "./sections";
 
@@ -223,9 +224,17 @@ function details(props: DetailProps) {
           {ms(w.limit)}.
         </Note>
         <Links>
+          {Object.entries(w.traffic?.sources ?? {}).map(([source, row]) => (
+            <Jump key={source} id={"node:" + source} open={open} title={w.node(source)?.name || source}
+              detail={count(row.requests) + " requests"} icon={glyph(source)} tone={colour(row.status)} />
+          ))}
           <Jump id="workflows" open={open} title="Dealer workflows" icon="ListChecks" />
           <Jump id="list" open={open} title="Incidents" icon="BellRing" />
         </Links>
+        {w.traffic?.sources && w.n != null && (
+          <p>Other API traffic · {count(w.n - Object.values(w.traffic.sources).reduce((n, s) => n + s.requests, 0))} requests
+            including preflights and clients without a recognised source.</p>
+        )}
         <Part title="Minute readings · SAST">
           <table>
             <thead>
@@ -424,6 +433,10 @@ function details(props: DetailProps) {
   if (id.startsWith("node:")) {
     const n = w.node(key),
       links = w.linked(n);
+    const inbound = w.traffic?.sources?.[key];
+    const grade = inbound && n?.status === "unknown"
+      ? inbound.requests ? "Measured" : inbound.complete ? "No traffic" : "Collecting"
+      : n?.status || "unknown";
     const pairs = w.t?.edges.filter((e) => e.from === key || e.to === key) ?? [];
     return page(
       n?.name || key,
@@ -431,6 +444,7 @@ function details(props: DetailProps) {
       colour(n?.status),
       <>
         <p className="lede">{n?.source || "No current reading for this node."}</p>
+        {inbound && <InboundDetails source={inbound} billing={w.frame.billing} />}
         {n?.needs && <Note>{n.needs}</Note>}
         {links.length > 0 && (
           <Part title="Measured calls">
@@ -483,7 +497,7 @@ function details(props: DetailProps) {
           All services
         </button>
       </>,
-      "Service map · " + (n?.status || "unknown"),
+      "Service map · " + grade,
     );
   }
   const flag = w.status.find((r) => r.id === id);
