@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { createContext, useContext, useMemo, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import LogOut from "lucide-react-native/icons/log-out";
 import Moon from "lucide-react-native/icons/moon";
@@ -39,7 +39,8 @@ function makeStyles(c: Palette) {
       paddingHorizontal: 18,
     },
     logo: { width: 100, height: 36 },
-    nav: { paddingHorizontal: 12, paddingBottom: 12, paddingTop: 20, gap: 20 },
+    navScroll: { flex: 1, minHeight: 0 },
+    navContent: { paddingHorizontal: 12, paddingTop: 20, paddingBottom: 12, gap: 20 },
     groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
     item: {
       flexDirection: "row",
@@ -89,8 +90,7 @@ function makeStyles(c: Palette) {
     whoMail: { color: c.textSecondary, fontSize: 12 },
     tooltip: {
       position: "absolute",
-      left: 52,
-      top: 5,
+      left: SIDEBAR_COLLAPSED_WIDTH - 4,
       zIndex: 50,
       paddingHorizontal: 10,
       paddingVertical: 5,
@@ -103,6 +103,13 @@ function makeStyles(c: Palette) {
 }
 
 type Styles = ReturnType<typeof makeStyles>;
+
+/** A collapsed row's hover label: its text and the row's element, or null when the pointer leaves. */
+type Tip = { label: string; node: unknown } | null;
+const TipContext = createContext<(tip: Tip) => void>(() => undefined);
+type Rect = { top: number };
+const rectOf = (node: unknown): Rect | null =>
+  (node as { getBoundingClientRect?: () => Rect } | null)?.getBoundingClientRect?.() || null;
 
 function NavRow({
   item,
@@ -125,11 +132,14 @@ function NavRow({
 }) {
   const Icon = item.icon;
   const color = danger ? c.danger : active ? c.text : c.textSecondary;
-  const [hover, setHover] = useState(false);
+  // Collapsed, the sidebar draws this row's label at its root, so the scrolling menu can't clip it.
+  const showTip = useContext(TipContext);
+  const ref = useRef<View>(null);
   return (
     <Pressable
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
+      ref={ref}
+      onHoverIn={() => collapsed && showTip({ label: count ? `${item.label} (${count})` : item.label, node: ref.current })}
+      onHoverOut={() => showTip(null)}
       testID={item.testID}
       // The collapsed sidebar shows its own label beside the icon: no second, app-wide tooltip (WebTooltips).
       {...({ dataSet: { tooltipOff: "1" } } as object)}
@@ -150,12 +160,6 @@ function NavRow({
         <Text numberOfLines={1} style={[s.itemText, active && s.itemTextActive, danger && { color: c.danger }]}>
           {item.label}
         </Text>
-      ) : null}
-      {collapsed && hover ? (
-        // Collapsed to icons: the label appears beside the icon on hover.
-        <View pointerEvents="none" style={s.tooltip}>
-          <Text style={s.tooltipText}>{count ? `${item.label} (${count})` : item.label}</Text>
-        </View>
       ) : null}
       {count ? (
         collapsed ? (
@@ -199,8 +203,39 @@ export function AdminSidebar({
   const s = useMemo(() => makeStyles(c), [c]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   const groups = navGroupsWith(useFeatures()); // no Rewards while the module is off (#440)
+  // Collapsed to icons, the hovered row's label is drawn here, beside the rail, outside the scrolling menu.
+  const rootRef = useRef<View>(null);
+  const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
+  const showTip = (t: Tip) => {
+    const row = t ? rectOf(t.node) : null;
+    const root = rectOf(rootRef.current);
+    setTip(t && row && root ? { label: t.label, top: row.top - root.top + 5 } : null);
+  };
+  const menu = groups.map((group) => (
+    <View key={group.label} style={{ gap: 2 }}>
+      {!collapsed ? (
+        <Text style={s.groupLabel}>{group.label}</Text>
+      ) : (
+        <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
+      )}
+      {group.items.map((item) => (
+        <NavRow
+          key={item.key}
+          item={item}
+          active={item.key === active}
+          collapsed={collapsed}
+          count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
+          onPress={() => onNavigate(item.key)}
+          s={s}
+          c={c}
+        />
+      ))}
+    </View>
+  ));
   return (
+    <TipContext.Provider value={showTip}>
     <View
+      ref={rootRef}
       testID="admin-sidebar"
       role="navigation"
       style={[s.root, { width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH }]}
@@ -218,35 +253,26 @@ export function AdminSidebar({
           testID="admin-sidebar-toggle"
           accessibilityRole="button"
           accessibilityLabel={collapsed ? "Expand menu" : "Collapse menu"}
-          onPress={onToggleCollapsed}
+          onPress={() => {
+            setTip(null);
+            onToggleCollapsed();
+          }}
           style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [s.iconBtn, hovered && s.itemHover]}
         >
           <Toggle size={ICON} strokeWidth={STROKE} color={c.textSecondary} />
         </Pressable>
       </View>
 
-      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={s.nav}>
-        {groups.map((group) => (
-          <View key={group.label} style={{ gap: 2 }}>
-            {!collapsed ? (
-              <Text style={s.groupLabel}>{group.label}</Text>
-            ) : (
-              <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
-            )}
-            {group.items.map((item) => (
-              <NavRow
-                key={item.key}
-                item={item}
-                active={item.key === active}
-                collapsed={collapsed}
-                count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
-                onPress={() => onNavigate(item.key)}
-                s={s}
-                c={c}
-              />
-            ))}
-          </View>
-        ))}
+      {/* The menu scrolls when the window is too short for it (1280x720 hid the last items under the footer), expanded
+          or collapsed. The collapsed rail's hover labels are drawn at the sidebar's root, so the scroll area can't clip them. */}
+      <ScrollView
+        testID="admin-sidebar-scroll"
+        style={s.navScroll}
+        contentContainerStyle={s.navContent}
+        onScroll={() => setTip(null)}
+        scrollEventThrottle={100}
+      >
+        {menu}
       </ScrollView>
 
       <View style={s.foot}>
@@ -287,6 +313,12 @@ export function AdminSidebar({
           ) : null}
         </View>
       </View>
+      {collapsed && tip ? (
+        <View pointerEvents="none" testID="admin-sidebar-tip" style={[s.tooltip, { top: tip.top }]}>
+          <Text style={s.tooltipText}>{tip.label}</Text>
+        </View>
+      ) : null}
     </View>
+    </TipContext.Provider>
   );
 }

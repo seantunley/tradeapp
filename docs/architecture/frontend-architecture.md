@@ -233,9 +233,10 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | admin-ai | [feature](../../mobile/src/features/admin-ai/) |
 | admin-dashboard | [feature](../../mobile/src/features/admin-dashboard/) |
 | admin-dealers | [feature](../../mobile/src/features/admin-dealers/) |
+| admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866), see [notifications-architecture](notifications-architecture.md) |
 | admin-overview | [feature](../../mobile/src/features/admin-overview/) |
 | admin-rating | [feature](../../mobile/src/features/admin-rating/) |
-| admin-shell | [feature](../../mobile/src/features/admin-shell/) |
+| admin-shell | [feature](../../mobile/src/features/admin-shell/): the cockpit menu scrolls when the window is too short for it, open or collapsed; collapsed, the hovered icon's label is drawn at the sidebar root, outside the scroll area, so it is not clipped |
 | admin-users | [feature](../../mobile/src/features/admin-users/) |
 | auth | [feature](../../mobile/src/features/auth/) |
 | dealers | [feature](../../mobile/src/features/dealers/) |
@@ -480,3 +481,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.50 | Regional network performance (#751). |
 | 2026-12-14 | 3.51 | Admin console navigation and refresh lifecycle (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
