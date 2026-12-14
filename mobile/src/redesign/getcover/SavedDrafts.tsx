@@ -1,5 +1,5 @@
 import React from "react";
-import { Redirect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { apiFetch } from "@/src/api";
 import type { DraftRow } from "@/src/features/submit/submitTypes";
 import { dayMonthTime } from "../format";
@@ -9,7 +9,7 @@ import { DTable, sortDate, type Col } from "../Table";
 import { Pressable, Text, View } from "react-native";
 import { phone as p } from "../Phone";
 import { STEPS } from "../submit/model";
-import { nativeApp, useDesk } from "../tokens";
+import { useDesk } from "../tokens";
 import { Btn, Empty } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 
@@ -75,5 +75,5 @@ function DraftsApp() {
 
 export function SavedDrafts() {
   const desk = useDesk();
-  return nativeApp() ? <DraftsApp /> : desk ? <DraftsTable /> : <Redirect href="/scan" />;
+  return desk ? <DraftsTable /> : <DraftsApp />;
 }

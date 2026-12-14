@@ -20,6 +20,14 @@ flowchart TD
   P[Web push] --> S
 ```
 
+### Dealer layout on phones (#1070)
+
+The same web build serves an installed PWA and a browser tab. [The dealer shell](../../mobile/app/(app)/_layout.tsx) and [dealer screens](frontend-architecture.md) use the existing 960 CSS pixel breakpoint. Below it, Home, Get cover, Give cover, Valuations and More share the phone navigation. History is under More. Scan, Submit and full vehicle details have their own back controls. At 960 and above, the desktop sidebar, tables and five-step capture stay in place. Admin routing is separate.
+
+Get cover loads drafts and in-progress valuations on demand. The [disc photo chooser](licence-disc-scanning-architecture.md) starts on the tap. The one-use image stays in memory. Capture keeps photos before body panels and shows a running parts total. Give cover uses the loaded queues for filters and Saved, with Skip car inside Vehicle actions. The browser retains its PDF preview and download path. This layout change adds no offline writes, service worker caching rules or manifest changes.
+
+### Installation
+
 The manifest uses standalone display, root scope and home-screen shortcuts for submit, scan and history. Production web registers /sw.js on HTTPS (localhost exception); dev unregisters workers; native builds do not use this browser service worker. iOS installation uses browser-specific guidance rather than assuming an install event.
 
 ## 2. Cache and offline contract
@@ -207,3 +215,4 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 | 2026-12-14 | 3.5 | Explained why rate limit responses never enter the offline cache (#361). Review limited to this section. |
 | 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |
 | 2026-12-14 | 3.7 | Web traffic attribution (#1050). Review limited to this change. |
+| 2026-12-14 | 3.8 | Added the shared phone web layout, upload entry and desktop boundary (#1070). |

@@ -3,11 +3,11 @@
  * cover agent may see it (core/cover_view, through /api/cover/submissions/{id}) and the cover form, never the owner's
  * actions. Desktop: back and Previous / Next over the photos, the title, the TransUnion strip with the live listings
  * and the seller's VIN reports, beside Your cover, Identity and Mileage; then condition, recon and recalls. Phone: the
- * same sections in one column, with the cover box on the page under the title (owner, 9 Dec 2026, #687). A car out of the
+ * same sections in one column, with the cover box inline and separate vehicle actions. A car out of the
  * live feed is read-only (#454).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -15,29 +15,25 @@ import { apiFetch } from "@/src/api";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { toast } from "@/src/components/feedback/toast";
 import type { ListingsSite } from "@/src/features/vehicle/liveListingsNames";
-import { OFF_FEED, offFeedMine } from "@/src/utils/coverFeed";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
-import { km, rand } from "../format";
+import { rand } from "../format";
 import { useVehicleSupport } from "../dealerDialogContext";
 import { useDeskBack } from "../trading-desk/useDeskBack";
 import { body, TYPE } from "../fonts";
-import { Page, PhoneHead } from "../Page";
+import { Page } from "../Page";
 import { PhoneHeader } from "../Phone";
 import { Sheet } from "../Sheet";
 import type { FeedOpening } from "./AppDetail";
-import { C, LAYOUT, nativeApp, useDesk } from "../tokens";
+import { C, LAYOUT, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
-import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
-import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
 import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { TrustReportSheet } from "../TrustReportSheet";
-import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
-import { timeLeft } from "./filters";
-import { carTitle, CoverAction, Gallery } from "./OpenCar";
+import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
@@ -112,26 +108,6 @@ function CoverStatus({ d }: { d: CarDetail }) {
   return <Tag label="Waiting for your cover" />;
 }
 
-/** The title and its line (app.js vCover's P_top): where it stands for you, mileage, condition, service, where, the
- *  reference and how long it stays in the live feed. */
-function Title({ d, now }: { d: CarDetail; now: number }) {
-  const sub = d.sub;
-  const deadline = timeLeft({ id: "", open_until: d.feedUntil ?? undefined, can_place_cover: d.canPlace }, now);
-  const soon = /^\d+(h|m) left$/.test(deadline);
-  return (
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{carTitle(sub)}</Text>
-      <View style={s.line}>
-        <CoverStatus d={d} />
-        <Text style={[TYPE.textMd, { color: C.sand, flexShrink: 1 }]}>
-          {[km(sub?.mileage), conditionLabel(sub), serviceLabel(sub), sub?.dealership_province, sub?.reference].filter(Boolean).join(" · ")}
-          <Text style={{ color: soon ? C.amber : C.sand }}>{` · ${deadline}`}</Text>
-        </Text>
-      </View>
-    </View>
-  );
-}
-
 /**
  * One opening of a car (`opening`: user, acting dealership and car). The route keys this page by it, so every opening
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
@@ -200,7 +176,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
 
   const nav = (
     <View style={s.nav}>
-      <Back label={fromDesk ? "Back to Trading desk" : desk ? "Back to Give cover" : "Back to all cars"} onPress={back} testID="cover-back" />
+      <Back label={fromDesk ? "Back to Trading desk" : "Back to Give cover"} onPress={back} testID="cover-back" />
       {navigation ? (
         <View style={s.line}>
           <Btn small label="Previous" onPress={navigation.previous} testID="cover-prev" />
@@ -214,18 +190,15 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
     ) : <View style={s.line} testID="cover-car-loading"><TradeAppLoading /><Text style={sand}>Loading the car…</Text></View>;
-    if (!desk && nativeApp()) return (
+    if (!desk) return (
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
         <PhoneHeader title="Give cover" back={back} />
         <View style={{ paddingHorizontal: LAYOUT.gutter }}>{body}</View>
       </SafeAreaView>
     );
-    return desk ? <Page>{nav}{body}</Page> : (
-      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
-    );
+    return <Page>{nav}{body}</Page>;
   }
-  const app = !desk && nativeApp();
-  const cover = <CoverAction app={app} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
+  const cover = <CoverAction app={!desk} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
       <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
@@ -248,54 +221,24 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   }
   const mine = d.mine;
   const again = mine?.status === "declined" || mine?.status === "cancelled";
-  if (Platform.OS === "ios" || Platform.OS === "android") {
-    const { AppDetail } = require("./AppDetail") as typeof import("./AppDetail");
-    const decline = d.canPlace && feed?.takes !== false && !feed?.declined && (!mine || again) ? () => {
-      void d.decline().then(ok => { if (ok) declined(`Declined · ${title}`); });
-    } : undefined;
-    return (
-      <>
-        <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
-          onTrust={() => setReportView("trust")} onReports={() => setReportView("vin")}
-          listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}
-          cover={cover} decline={decline} />
-        {sheets}
-      </>
-    );
-  }
-  // The cover box is on the page, as on desktop (owner, 9 Dec 2026, #687): no bar fixed at the foot, no pop-up.
+  const { AppDetail } = require("./AppDetail") as typeof import("./AppDetail");
+  const decline = d.canPlace && feed?.takes !== false && !feed?.declined && (!mine || again) ? () => {
+    void d.decline().then(ok => { if (ok) declined(`Declined · ${title}`); });
+  } : undefined;
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }} testID="cover-car">
-      <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
-        <PhoneHead />
-        <View style={{ paddingHorizontal: LAYOUT.gutter }}>{nav}</View>
-        <Gallery sub={sub} title={title} height={380} thumbs={false} flat />
-        <View style={s.body}>
-          <Title d={d} now={now} />
-          <TrustReportButton block preview waiting={d.historyArriving} testID="open-trust-report" onPress={() => setReportView("trust")} />
-          {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine?.status === "cancelled" ? "Your cover was cancelled when the vehicle condition changed." : mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
-          <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
-          <Identity sub={sub} columns={2} />
-          <TuValues sub={sub} />
-          <MileageIndicator sub={sub} />
-          <ConditionService sub={sub} />
-          <Recalls sub={sub} />
-          <Recon sub={sub} />
-          <Panel title="VIN-linked reports" right={<Text style={sand}>{d.reports.length ? `${d.reports.length} ordered by the seller` : "None ordered"}</Text>}>
-            <Btn small label="See the reports" onPress={() => setReportView("vin")} style={{ alignSelf: "flex-start" }} testID="open-reports" />
-          </Panel>
-          <Panel title="Live listings"><SiteButtons sites={market} onOpen={site => setListingSite(site.site)} /></Panel>
-        </View>
-      </ScrollView>
+    <>
+      <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
+        onTrust={() => setReportView("trust")} onReports={() => setReportView("vin")}
+        listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}
+        cover={cover} decline={decline} />
       {sheets}
-    </SafeAreaView>
+    </>
   );
 }
 
 const s = StyleSheet.create({
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
-  body: { paddingHorizontal: LAYOUT.gutter, paddingTop: 16, gap: 16 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },
 });
 

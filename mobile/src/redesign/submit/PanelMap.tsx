@@ -11,7 +11,7 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { C, nativeApp } from "../tokens";
+import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
 import { rand } from "../format";
@@ -365,8 +365,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const { view, sel, select, change, collapsed, setCollapsed, listing, setListing } = navigation;
   const [width, setWidth] = useState<number>();
   const stacked = !desk || (width != null && width < 620);
-  const app = !desk && nativeApp();
-  const partsTotal = app ? panelCostTotal(marks) : 0;
+  const partsTotal = desk ? 0 : panelCostTotal(marks);
   const choices = statesFor(sel);
   const options = [NONE, ...choices.filter(item => item !== CLEAR)];
   const idx = PANELS.findIndex(([id]) => id === sel);
@@ -425,7 +424,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
         {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
           .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
-            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, app && s.touch, (hovered || focused) && { borderColor: C.green }]}>
+            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, !desk && s.touch, (hovered || focused) && { borderColor: C.green }]}>
             <Badge marks={marks} panel={key} />
             <Text style={s.panelName}>{label}</Text>
           </Pressable>)}</View> :
@@ -443,12 +442,12 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           {sel === "right_front_seat" ? <Text style={s.hint}>Driver</Text> : null}
           {([-1, 1] as const).map(delta => <Pressable key={delta} accessibilityRole="button"
             accessibilityLabel={delta < 0 ? "Previous panel" : "Next panel"} onPress={() => step(delta)}
-            style={({ pressed, hovered }: any) => [s.arrow, app && s.touch, (pressed || hovered) && { backgroundColor: C.mist }]}>
+            style={({ pressed, hovered }: any) => [s.arrow, !desk && s.touch, (pressed || hovered) && { backgroundColor: C.mist }]}>
             <NavIcon name={delta < 0 ? "back" : "chevron"} color={C.paper} size={19} />
           </Pressable>)}
           {stacked && sel ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: !collapsed }}
             accessibilityLabel={collapsed ? "Expand panel controls" : "Collapse panel controls"}
-            onPress={() => setCollapsed(!collapsed)} style={[s.arrow, app && s.touch]}>
+            onPress={() => setCollapsed(!collapsed)} style={[s.arrow, !desk && s.touch]}>
             <NavIcon name={collapsed ? "down" : "chevUp"} size={17} color={C.white} />
           </Pressable> : null}
         </View>

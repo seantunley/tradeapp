@@ -41,7 +41,9 @@ function Item({ icon, label, onPress, chevron, desk, testID }: { icon: IconName;
 }
 
 export default function MoreScreen() {
-  if (Platform.OS === "ios" || Platform.OS === "android") {
+  const { user } = useAuth();
+  const desk = useDesk();
+  if (!desk && (Platform.OS !== "web" || user?.role === "dealer")) {
     const { MoreApp } = require("@/src/redesign/MoreApp") as typeof import("@/src/redesign/MoreApp");
     return <MoreApp />;
   }

@@ -27,6 +27,7 @@ const stub = (name: string) => {
 jest.mock("@/src/redesign/home/HomeRedesign", () => ({ HomeRedesign: stub("HomeRedesign") }));
 jest.mock("@/src/redesign/home/SinceRedesign", () => ({ SinceRedesign: stub("SinceRedesign") }));
 jest.mock("@/src/redesign/scan/ScanRedesign", () => ({ ScanRedesign: stub("ScanRedesign"), sendable: () => true, useCameraRelease: () => {} }));
+jest.mock("@/src/redesign/getcover/GetCoverApp", () => ({ GetCoverApp: stub("GetCoverApp") }));
 jest.mock("@/src/redesign/getcover/GetCoverDesktop", () => ({ GetCoverDesktop: stub("GetCoverDesktop") }));
 jest.mock("@/src/redesign/submit/SubmitRedesign", () => ({ SubmitRedesign: stub("SubmitRedesign") }));
 jest.mock("@/src/redesign/submissions/SubmissionsRedesign", () => ({ SubmissionsRedesign: stub("SubmissionsRedesign") }));
@@ -68,7 +69,7 @@ describe("dealer routes with the flag off", () => {
     expect(screen.getByText(expected)).toBeTruthy();
   });
 
-  test("get cover: the desktop page on a wide web window, the scan on a phone", async () => {
+  test("get cover shows the phone hub in the PWA and browser below the desktop breakpoint", async () => {
     const { Platform } = require("react-native");
     const dims = jest.spyOn(require("react-native"), "useWindowDimensions");
     const os = Platform.OS;
@@ -78,9 +79,11 @@ describe("dealer routes with the flag off", () => {
       const GetCover = require("@/app/(app)/get-cover").default;
       await render(<GetCover />);
       expect(screen.getByText("GetCoverDesktop")).toBeTruthy();
-      dims.mockReturnValue({ width: 390, height: 844, scale: 1, fontScale: 1 });
-      await screen.rerender(<GetCover />);
-      expect(screen.getByText("redirect /scan")).toBeTruthy();
+      for (const width of [390, 959, 960, 1280]) {
+        dims.mockReturnValue({ width, height: 844, scale: 1, fontScale: 1 });
+        await screen.rerender(<GetCover />);
+        expect(screen.getByText(width < 960 ? "GetCoverApp" : "GetCoverDesktop")).toBeTruthy();
+      }
     } finally {
       Platform.OS = os;
       dims.mockRestore();
