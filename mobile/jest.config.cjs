@@ -2,7 +2,7 @@
 // under brace-containing roots. Check both paths before discovery, including symlink targets.
 const { realpathSync } = require('node:fs');
 
-for (const root of [__dirname, process.cwd()]) {
+for (const root of [module.path, process.cwd()]) {
   if (/[{}]/.test(root) || /[{}]/.test(realpathSync(root))) {
     throw new Error('Run mobile tests from a checkout and working directory without braces (#578).');
   }
