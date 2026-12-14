@@ -1,6 +1,7 @@
 /** The outcome draft and its saving (README §5), shared by the desktop card and the phone sheet. */
 import { useCallback, useMemo, useRef, useState } from "react";
 
+import type { Buyer } from "../ExternalDealers";
 import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
@@ -9,6 +10,9 @@ import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type 
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT);
+  const [selection, select] = useState<{ buyer: Buyer; enabled: boolean } | null>(null);
+  const outsideVersion = useRef<string | null>(null);
+  const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const options = useMemo(() => buyerOptions(covers), [covers]);
   const resolved = resolveDraft(draft, options);
@@ -38,20 +42,33 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
   }, [subId, setSub, reloadCovers]);
 
   return {
-    draft,
+    draft, selection, select, review, setReview,
+    outsideSale: sub?.deal?.buyer?.kind === "outside" && sub?.deal?.sold === true,
+    saveOutside: (send: boolean) => {
+      if (!resolved.canSave || resolved.chosen?.key !== "outside" || (send && !selection?.enabled)) return Promise.resolve(false);
+      const outside = selection ? { contact_id: selection.buyer.id, contact_version: selection.buyer.version,
+        expected_version: outsideVersion.current, send } : undefined;
+      return patch({ ...outcomeBody(draft, options), outside }, () => {
+        setDraftState(EMPTY_DRAFT); select(null); setReview(false);
+      });
+    },
     // Every way a buyer is chosen pins it with its version: picking one, starting "Deal done" (the default shown) or
     // typing a price for the default. A refresh that removes, re-prices or replaces it then asks the owner to choose
     // again instead of applying a price to another offer (#443 review).
-    setDraft: (p: Partial<Draft>) => setDraftState((d) => {
-      const next = { ...d, ...p };
-      if ("buyer" in p && p.buyer && p.version === undefined) {
-        next.version = options.find((o) => o.key === p.buyer)?.version ?? null;
-      } else if (!next.buyer && next.outcome === "done" && resolved.chosen && (p.outcome === "done" || p.final !== undefined)) {
-        next.buyer = resolved.chosen.key;
-        next.version = resolved.chosen.version ?? null;
-      }
-      return next;
-    }),
+    setDraft: (p: Partial<Draft>) => {
+      if ("buyer" in p || p.outcome === "nodeal") { select(null); setReview(false); }
+      if (p.buyer === "outside") outsideVersion.current = sub?.deal?.updated_at ?? null;
+      setDraftState((d) => {
+        const next = { ...d, ...p };
+        if ("buyer" in p && p.buyer && p.version === undefined) {
+          next.version = options.find((o) => o.key === p.buyer)?.version ?? null;
+        } else if (!next.buyer && next.outcome === "done" && resolved.chosen && (p.outcome === "done" || p.final !== undefined)) {
+          next.buyer = resolved.chosen.key;
+          next.version = resolved.chosen.version ?? null;
+        }
+        return next;
+      });
+    },
     options,
     ...resolved,
     saving,

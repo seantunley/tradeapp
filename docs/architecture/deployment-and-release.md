@@ -144,3 +144,9 @@ its session and is signed out one idle window after signing in.
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+
+## External dealer confirmations (#991)
+
+The API container includes routes/outside_guest.html alongside its Python router. Leave external invitations disabled until a dedicated HTTPS host routes the guest paths to the API with no PWA fallback. Verify sender configuration, secret provisioning and origin checks in an isolated test environment. Disabling dispatch leaves manager directory and record-only sales available.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

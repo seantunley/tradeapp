@@ -4,6 +4,7 @@
  * specs and the Trust Report PDF. A Deal done / No deal bar sticks to the foot once the page is scrolled.
  */
 import React, { useState } from "react";
+import { BuyerStatus } from "../ExternalDealers";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -114,7 +115,9 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           <Timeline track={x.track} />
           <View style={{ alignSelf: "flex-start" }}><DealLogButton sub={x.sub} /></View>
           <StateCallout x={x} />
-          {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
+          {x.committed && x.canEdit && x.outcome.outsideSale ?
+      <BuyerStatus id={x.sub.id} key={x.sub.id + x.sub.deal.updated_at} choose={() => x.sheet.reviewBuyer(x.sub.deal.sale_price_zar)} /> : null}
+    {x.committed && x.canEdit ? <Btn kind="link" label="Change outcome" onPress={o.reopen} disabled={o.saving} testID="change-outcome" /> : null}
           <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
             {x.tu.estimate ? <EstimateTag answered={x.tu.answered} /> : null}
             <Text style={sand}>{[trade == null ? null : `${x.tu.estimate ? "Estimated trade" : "TransUnion trade"} ${rand(trade)}`,

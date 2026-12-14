@@ -317,3 +317,9 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
 | 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
+
+## External dealer confirmations (#991)
+
+Dealer managers reach External dealers through Settings on desktop and More on phones. Both screens use the shared directory and editor in ExternalDealers.tsx, keyed to the signed-in user and current dealership. The outside selection and review live in useOutcome so changing viewport preserves the chosen buyer. The guest page uses a small independent HTML document with no account context.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

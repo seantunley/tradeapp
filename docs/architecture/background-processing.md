@@ -127,3 +127,9 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
+
+## External dealer confirmations (#991)
+
+The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It supplies the same provider idempotency key across retries and only records acceptance on a successful provider response. SMS runs after a user gesture and a committed quota claim, outside the database lock.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

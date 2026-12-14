@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { body } from "./fonts";
 import { DealerDialogContext, type DealerDialog, type VehicleSupport, VehicleSupportContext } from "./dealerDialogContext";
-import { MORE_LIST } from "./nav";
+import { dealerTools, MORE_LIST } from "./nav";
 import { NavIcon } from "./NavIcon";
 import { ProfileRedesign } from "./profile/ProfileRedesign";
 import { Sheet } from "./Sheet";
@@ -30,7 +30,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
   const currentVehicle = vehicle?.scope === scope ? vehicle : null;
   const show = (kind: DealerDialog) => { setHelpVehicle(kind === "help" ? currentVehicle : null); setDialog(kind); };
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const [wasEnabled, setWasEnabled] = useState(enabled);
   if (wasEnabled !== enabled) {
     setWasEnabled(enabled);
@@ -53,7 +53,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
           accent={dialog === "help" ? C.whatsapp : C.sky} icon={dialog === "help" ? "help" : dialog === "profile" ? "user" : "more"}>
           {dialog === "profile" ? <ProfileRedesign embedded /> : dialog === "help" ? <SupportContent embedded={enabled} onNavigate={close} vehicle={visibleVehicle ?? undefined} /> : (
             <>
-              {settingsItems.map(item => (
+              {dealerTools(settingsItems, user).map(item => (
                 <Pressable key={item.to} role="link" onPress={() => { close(); router.push(item.to as never); }}
                   style={({ hovered }) => [s.item, hovered && s.hover]} testID={`dealer-setting-${item.to.slice(1)}`}>
                   <NavIcon name={item.icon} size={18} color={C.paper} />

@@ -121,10 +121,10 @@ _PROJECTION = {
     "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
-    "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
+    "document.state": 1, "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
     # Values only for fields shown with a value: photos, reports and other bodies stay in Postgres.
     **{f"changes.{k}": 1 for k, (_, kind) in VEHICLE_FIELDS.items() if kind != "none"},
-    **{f"changes.{k}": 1 for k in ("deal", "status", "price_zar")},
+    **{f"changes.{k}": 1 for k in ("deal", "status", "price_zar", "state")},
 }
 
 
@@ -284,6 +284,12 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     # insert says "Ordered".
     if entry.get("event") == "report.ordered" and collection == "submissions":
         return [(what, None, "reports")] if (what := _ON_CAR.get((entry.get("details") or {}).get("kind"))) else []
+    if collection == "outside_sales":
+        status = _pair(changes["state"])[1] if "state" in changes else (entry.get("document") or {}).get("state")
+        what = {"pending": "Requested outside sale confirmation", "matched": "Buyer confirmed purchase and price",
+                "review": "Outside sale needs review", "withdrawn": "Withdrew outside sale request",
+                "unrequested": "Saved external buyer"}.get(status)
+        return [(what, None, "deal")] if what else []
     if collection == "submissions":
         if op == "insert":
             return [("Submitted the vehicle", None, "vehicle")]

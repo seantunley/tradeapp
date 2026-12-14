@@ -11,7 +11,7 @@ import { TYPE } from "@/src/redesign/fonts";
 import { NavIcon, type IconName } from "@/src/redesign/NavIcon";
 import { Page, PageHead } from "@/src/redesign/Page";
 import { DTable, type Col } from "@/src/redesign/Table";
-import { MORE_LIST, shownWith } from "@/src/redesign/nav";
+import { dealerTools, MORE_LIST, shownWith } from "@/src/redesign/nav";
 import { C, useDesk } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
 import { useFeatures } from "@/src/utils/features";
@@ -23,6 +23,7 @@ const descriptions: Record<string, string> = {
   "/trading-desk": "Review cover activity and feed deadlines",
   "/vin-reports": "Order reports and view completed results",
   "/rewards": "Check your points and redeem vouchers",
+  "/external-dealers": "Manage private buyers and review outside sales",
   "/suppliers": "Find and manage recon suppliers",
   "/support": "Find answers and contact support",
   "/privacy": "Read how TradeApp handles your information",
@@ -41,12 +42,12 @@ function Item({ icon, label, onPress, chevron, desk, testID }: { icon: IconName;
 }
 
 export default function MoreScreen() {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const router = useRouter();
   const features = useFeatures();
   const deskAccess = useTradingDeskAccess();
   const desk = useDesk();
-  const items = shownWith(MORE_LIST, { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
+  const items = shownWith(dealerTools(MORE_LIST, user), { ...features, tradingDesk: deskAccess.receiving || deskAccess.giving });
   const signOut = async () => { await logout(); router.replace("/(auth)/login"); };
   if (desk) {
     type Item = (typeof items)[number];

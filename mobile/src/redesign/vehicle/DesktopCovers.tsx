@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { BuyerStatus } from "../ExternalDealers";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Phone from "lucide-react-native/icons/phone";
@@ -54,7 +55,7 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
   const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
   const loaded = x.v.coversLoadedAt;
   const canRecord = x.canEdit && !x.committed && x.stage === "decide";
-  return <View style={s.footer} testID="vehicle-outcome">
+  return <View style={[s.footer, x.outcome.outsideSale && { flexWrap: "wrap" }]} testID="vehicle-outcome">
     <View style={{ flex: 1, minWidth: 0 }}>
       {x.committed || x.stage === "await" ? <StateCallout x={x} /> : <>
         <Pressable accessibilityRole="button" accessibilityLabel="Refresh covers" disabled={refreshing || x.outcome.saving}
@@ -69,6 +70,8 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
         {!x.canEdit ? <Text style={ds.small}>A manager at your dealership records the outcome.</Text> : null}
       </>}
     </View>
+    {x.committed && x.canEdit && x.outcome.outsideSale ?
+      <BuyerStatus id={x.sub.id} key={x.sub.id + x.sub.deal.updated_at} choose={() => x.sheet.reviewBuyer(x.sub.deal.sale_price_zar)} /> : null}
     {x.committed && x.canEdit ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
     {canRecord ? <>
       <Btn label="Record outcome" onPress={() => setChoosing(true)} disabled={x.outcome.saving} testID="record-outcome" style={s.record} />

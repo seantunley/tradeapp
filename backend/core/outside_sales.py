@@ -1,0 +1,233 @@
+"""Outside sales (#991). The submission remains authoritative. No guest credentials or contacts on it."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import json
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
+
+import docstore
+import email_direct
+from core import field_crypto, notify_outbox, tenancy
+from core.auth import is_manager
+from core.car_fields import car_fields, TITLE
+from core.db import db
+
+COLLECTIONS = ("outside_contacts", "outside_sales", "outside_limits", "outside_blocks",
+               "submissions", "dealerships", "users", "notify_outbox")
+FIELDS = car_fields(*TITLE, "vin", "deal.done", "deal.sold", "deal.buyer.kind", "deal.sale_price_zar",
+                    "deal.sold_at", "deal.purchased_at", "deal.updated_at", "deleted_at", "archived_at")
+CHANNEL = "outside_purchase"
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def key():
+    return os.getenv("OUTSIDE_CONFIRMATION_SECRET", "").encode()
+
+
+def origin():
+    url = os.getenv("OUTSIDE_CONFIRMATION_ORIGIN", "").rstrip("/")
+    return url if re.fullmatch(r"https://[a-zA-Z0-9.-]+", url) else ""
+
+
+def enabled():
+    return bool(origin() and len(key()) >= 32 and os.getenv("OUTSIDE_CONFIRMATION_ENABLED") == "true"
+                and email_direct.resend_configured() and os.getenv("BULKSMS_TOKEN_ID")
+                and os.getenv("BULKSMS_TOKEN_SECRET"))
+
+
+def digest(purpose, value):
+    return hmac.new(key(), (purpose + ":" + value).encode(), hashlib.sha256).hexdigest()
+
+
+def seal(data, context):
+    return field_crypto.seal(json.dumps(data), context)
+
+
+def read(doc, field):
+    raw = field_crypto.reveal(doc.get(field), field + "/" + doc["id"])
+    if not raw:
+        raise HTTPException(503, "The contact is temporarily unavailable.")
+    return json.loads(raw)
+
+
+def tenant(user):
+    if user.get("role") != "dealer" or not is_manager(user):
+        raise HTTPException(403, "Only dealership managers can manage external buyers.")
+    if user.get("view_all") or not user.get("dealership_id"):
+        raise HTTPException(400, "Choose one dealership first.")
+    return user["dealership_id"]
+
+
+async def recheck(user):
+    # The user row is locked by write_guard.
+    fresh = await db.users.find_one({"id": user["id"]}, {"role": 1, "is_manager": 1, "is_pricing_agent": 1})
+    if not fresh or fresh.get("role") != "dealer" or not is_manager(fresh):
+        raise HTTPException(403, "Manager access required.")
+
+
+def active(deal):
+    return (deal.get("done") is True and deal.get("sold") is True
+            and (deal.get("buyer") or {}).get("kind") == "outside")
+
+
+def vehicle(sub):
+    return " ".join(str(sub.get(k) or "") for k in ("year", "make_name", "model_name")).strip()
+
+
+def binding(sub, deal):
+    # Deliberately exclude My Offer, recon, notes and general updated_at.
+    fields = [sub.get(k) for k in ("id", "dealership_id", "vin", "year", "make_name", "model_name")]
+    fields += [deal.get("sale_price_zar"), deal.get("sold_at"), deal.get("purchased_at"), active(deal)]
+    return hashlib.sha256(json.dumps(fields, default=str).encode()).hexdigest()
+
+
+def state(row):
+    if row and row["state"] == "pending" and row["expires"] <= now().isoformat():
+        return "expired"
+    return row["state"] if row else "unrequested"
+
+
+async def quota(limits):
+    """Rolling daily windows. Caller is in a transaction. Only hashed destinations and addresses."""
+    stamp = now()
+    for name, limit in sorted(limits):
+        identity = digest("quota", name)
+        await docstore.lock("outside-quota:" + identity)
+        row = await db.outside_limits.find_one({"_id": identity})
+        cutoff = (stamp - timedelta(days=1)).isoformat()
+        recent = [t for t in (row or {}).get("times", []) if t > cutoff]
+        if len(recent) >= limit:
+            raise HTTPException(429, "Too many requests. Please try again later.")
+        await db.outside_limits.update_one({"_id": identity}, {"$set": {"times": recent + [stamp.isoformat()]}}, upsert=True)
+
+
+def suppression_key(address, secret):
+    return hmac.new(secret, ("outside-stop:" + address).encode(), hashlib.sha256).hexdigest()
+
+
+async def blocked(person):
+    # Independent of invitation secret rotation. Retain previous field keys through a rotation.
+    ids = [suppression_key(person["email"], k) for k in field_crypto.KEYS]
+    return bool(await db.outside_blocks.find_one({"_id": {"$in": ids}}, {"_id": 1}))
+
+
+async def issue(row, user):
+    if not enabled():
+        raise HTTPException(503, "Confirmation is unavailable. Save the sale without sending.")
+    person = read(row, "buyer_enc")
+    own_phone = re.sub(r"\D", "", str((user.get("dealer_info") or {}).get("phone") or ""))[-9:]
+    if (await blocked(person) or person["email"].casefold() == (user.get("email") or "").casefold()
+            or own_phone == person["mobile"][-9:]):
+        raise HTTPException(400, "This contact cannot receive a request. Save without sending.")
+    await quota([("sale/" + row["id"], 2), ("tenant/" + row["tenant"], 60), ("user/" + user["id"], 30),
+                 ("email/" + person["email"], 6), ("phone/" + person["mobile"], 6)])
+    request_id = secrets.token_hex(32)
+    stamp = now()
+    row.update(request_id=request_id, state="pending", delivery="queued", issued=stamp.isoformat(),
+               expires=(stamp + timedelta(hours=48)).isoformat(), access={}, actor=user["id"])
+    await notify_outbox.enqueue("outside:" + request_id, CHANNEL, row["id"], {"request_id": request_id})
+
+
+async def current(row):
+    """Check against the live record even on edits made through older or administrative paths."""
+    sub = await db.submissions.find_one({"id": row["id"], "dealership_id": row["tenant"]}, FIELDS)
+    dealer = await db.dealerships.find_one({"id": row["tenant"]},
+        {"name": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
+    if not sub or sub.get("deleted_at") or sub.get("archived_at") or not tenancy.live(dealer):
+        return None
+    if binding(sub, sub.get("deal") or {}) != row["binding"]:
+        return None
+    contact = await db.outside_contacts.find_one({"tenant": row["tenant"], "id": row["contact_id"],
+        "version": row["contact_version"], "active": True}, {"id": 1})
+    if not contact or await blocked(read(row, "buyer_enc")):
+        return None
+    return sub, dealer
+
+
+async def sync(sub, prev, deal, payload, user):
+    """Inside the existing sale transaction, before settlement. All financial changes invalidate evidence."""
+    details = payload.get("outside")
+    if "outside" not in payload and not active(prev):
+        return
+    old = await db.outside_sales.find_one({"_id": sub["id"]})
+    if "outside" not in payload:
+        if old and old.get("active") and (not active(deal) or old["binding"] != binding(sub, deal)):
+            await db.outside_sales.update_one({"_id": sub["id"]},
+                {"$set": {"state": "withdrawn", "active": False, "access": {}}})
+        return
+    if not isinstance(details, dict) or not active(deal) or not deal.get("sale_price_zar") or \
+            not isinstance(details.get("send"), bool):
+        raise HTTPException(400, "Record a sold outside vehicle and its agreed price first.")
+    if "sale_price_zar" in payload and type(payload["sale_price_zar"]) is not int:
+        raise HTTPException(400, "Enter the agreed price in whole rand.")
+    owner = tenant(user)
+    if sub.get("dealership_id") != owner or sub.get("deleted_at") or sub.get("archived_at"):
+        raise HTTPException(403, "Choose an active vehicle from your dealership.")
+    if "expected_version" not in details or details["expected_version"] != prev.get("updated_at"):
+        raise HTTPException(409, "The outcome changed. Refresh and check it again.")
+    cid = details.get("contact_id")
+    if not isinstance(cid, str) or not isinstance(details.get("contact_version"), str):
+        raise HTTPException(400, "Select a buyer.")
+    contact = await db.outside_contacts.find_one({"tenant": owner, "id": cid, "active": True,
+                                                  "version": details["contact_version"]})
+    if not contact:
+        raise HTTPException(409, "The selected contact is unavailable or changed. Choose again.")
+    if old and old.get("active") and old["state"] in ("matched", "review") and old["binding"] == binding(sub, deal) \
+            and old["contact_id"] == cid and old["contact_version"] == contact["version"]:
+        raise HTTPException(409, "This buyer already responded. Check the sale and correct the details first.")
+    best = None
+    if not active(prev):
+        best = await db.cover_offers.find_one({"submission_id": sub["id"], "status": {"$in": ["active", None]}},
+                                             {"price_zar": 1}, sort=[("price_zar", -1)])
+    sold_at = deal.get("sold_at") or deal.get("purchased_at") or prev.get("updated_at") or now().isoformat()
+    buyer = read(contact, "contact_enc")
+    row = dict(id=sub["id"], tenant=owner, actor=user["id"], contact_id=cid, contact_version=contact["version"],
+               buyer_enc=seal(buyer, "buyer_enc/" + sub["id"]), state="unrequested", delivery=None,
+               sold_at=sold_at, vehicle=vehicle(sub), amount=deal["sale_price_zar"], active=True,
+               best=(old.get("best") if old and old.get("active") else (best or {}).get("price_zar")),
+               binding=binding(sub, deal), revision=secrets.token_hex(16), access={}, request_id=None,
+               answered=None, reason=None, issued=None, expires=None, declaration=None)
+    if details.get("send") is True:
+        await issue(row, user)
+    await db.outside_sales.update_one({"_id": sub["id"]}, {"$set": row}, upsert=True)
+
+
+def invite_token(row):
+    # Deterministic MAC for safe provider retries. The random request ID alone cannot grant access.
+    return row["request_id"] + "." + digest("invite", row["request_id"] + row["revision"])
+
+
+async def deliver(sub_id, payload):
+    request_id = payload["request_id"]
+    query = {"_id": sub_id, "request_id": request_id, "state": "pending", "active": True}
+    row = await db.outside_sales.find_one(query)
+    if not row or state(row) != "pending" or row["delivery"] == "accepted":
+        return True
+    live = await current(row) if enabled() else None
+    if not live:
+        await db.outside_sales.update_one(query, {"$set": {"delivery": "stopped", "state": "withdrawn", "access": {}}})
+        return True
+    seller = html.escape(live[1].get("name") or "The selling dealership")
+    link = origin() + "/api/outside-guest/#" + invite_token(row)
+    body = (f"<h2>Confirm a vehicle purchase</h2><p>{seller} supplied your details to confirm one purchase. "
+            "No payment or account is required. The link expires in 48 hours. Never share a security code.</p>"
+            f'<p><a href="{link}">Review purchase or report an unexpected request</a></p>'
+            "<p>TradeApp uses your response to record the sale and for aggregate reporting. "
+            "If you were contacted in error, you can stop these requests on the review page.</p>")
+    ok = await email_direct.send_via_resend(to=read(row, "buyer_enc")["email"],
+        subject="Please confirm a vehicle purchase", html=body, from_name="TradeApp", idempotency_key=request_id)
+    await db.outside_sales.update_one(query, {"$set": {"delivery": "accepted" if ok else "retrying"}})
+    return ok
+
+
+notify_outbox.SENDERS[CHANNEL] = deliver

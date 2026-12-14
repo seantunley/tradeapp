@@ -74,7 +74,7 @@ NOT_AUDITED = {
     AUDIT_COLLECTION, SYSTEM_LOG_COLLECTION, TRASH_COLLECTION, "audit_seals", "audit_seal_checkpoint", "audit_findings",
     "log_scan_known_errors", "log_scan_state", "log_scan_pending", "counters",
     "public_valuation_ratelimit", "public_valuation_ocr_ratelimit", "partner_api_rate", "login_failures", "security_events", "tu_lookup_log",
-    "auth_challenges", "cartrust_callback_deliveries",
+    "auth_challenges", "cartrust_callback_deliveries", "outside_limits",
     # A catalogue file staged for 30 minutes between its preview and confirm: vehicle data, not a decision. The
     # preview and the confirm are each recorded as an event with their counts.
     "catalogue_previews",
@@ -87,7 +87,9 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
                   "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
 # Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
 # metadata (who, when, which version, size) is still recorded on insert and delete.
-AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
+AUDIT_OMIT_FIELDS = {"outside_contacts": {"contact_enc", "fingerprint"},
+                     "outside_sales": {"buyer_enc", "access", "binding", "request_id"},
+                     "stored_documents": {"stored"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.

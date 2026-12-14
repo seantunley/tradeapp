@@ -344,3 +344,9 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+
+## External dealer confirmations (#991)
+
+The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

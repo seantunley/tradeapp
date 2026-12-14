@@ -154,3 +154,9 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
+
+## External dealer confirmations (#991)
+
+The outside_contacts and outside_sales audit projections omit encrypted personal details, destination fingerprints, access material and binding hashes. The sales row retains the seller amount and current response state. An unmatched buyer amount never enters a document. Outside limits contain keyed identifiers and timestamps. An email suppression is stored separately from the contact so editing the directory cannot bypass it.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

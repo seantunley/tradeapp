@@ -36,6 +36,14 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Why TradeAPP", to: "/why", icon: "check" },
 ];
 
+export function dealerTools(items: typeof MORE_LIST, user?: { role: string; is_manager?: boolean; is_pricing_agent?: boolean } | null) {
+  if (user?.role !== "dealer" || !(user.is_manager ?? user.is_pricing_agent)) return items;
+  const result = [...items];
+  result.splice(items.findIndex(i => i.to === "/suppliers") + 1, 0,
+    { label: "External dealers", to: "/external-dealers", icon: "user" });
+  return result;
+}
+
 /** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
 export function shownWith<T extends { to: string }>(items: readonly T[], features: { rewards: boolean; tradingDesk?: boolean }): T[] {
   return items.filter(({ to }) => (features.rewards || to !== "/rewards") && (features.tradingDesk || to !== "/trading-desk"));

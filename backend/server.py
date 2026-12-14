@@ -244,6 +244,10 @@ api_router.include_router(live_listings_router)
 api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
+from routes.outside_dealers import router as outside_dealers_router  # noqa: E402
+from routes.outside_guest import router as outside_guest_router  # noqa: E402
+api_router.include_router(outside_dealers_router)
+api_router.include_router(outside_guest_router)
 api_router.include_router(submission_edits_router)
 api_router.include_router(deal_log_router)
 api_router.include_router(submission_condition_router)

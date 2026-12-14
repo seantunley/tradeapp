@@ -208,3 +208,9 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
+
+## External dealer confirmations (#991)
+
+Outside purchase access uses a signed fragment link, a separate SMS challenge and a ten-minute host-only cookie scoped by a server-side request and browser flow. The verified guest sees a limited vehicle description. Access is single-response and does not inherit dealership privileges. Control of seller-provided contact channels is insufficient to establish the legal identity of a dealership.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

@@ -48,6 +48,8 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 
 ## Dedicated module references
 
+- [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
+
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)
 - [Advertising placements and images](advertising-architecture.md)
 - [Public valuation portal and delivery](public-valuation-architecture.md)
