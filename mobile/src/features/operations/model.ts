@@ -399,9 +399,19 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
       detail:r.server_errors+" of "+r.requests+" samples failed on this server. "+
         (r.p95_ms == null ? "Too few samples for p95." : "p95 "+formatMs(r.p95_ms)+(r.previous_ms!=null?" · previously "+formatMs(r.previous_ms):"")+".")};
   }
-  if (affected.length) return { level: "warn", title: affected.length+" dealer workflows need attention",
-    detail: "Review the failures and response times below. These are measurements from this server." };
+  if (affected.length) return {
+    level: affected.some(r => r.status === "failed") ? "down" : "warn",
+    title: affected.length + " dealer workflows need attention",
+    detail: "Review the failures and response times below. These are measurements from this server.",
+  };
   if (!monitored.length) return { level: "none", title: "No measurements yet", detail: coverage + "." };
+  // Detail views deliberately omit the workflow payload. That is never evidence of recovery.
+  if (!data.workflows?.rows.length) return {
+    level: "none", title: "Service checks only · Workflows not assessed", detail: coverage + ".",
+  };
+  if (!data.workflows.rows.some(r => r.status === "healthy")) return {
+    level: "none", title: "Waiting for more workflow samples", detail: coverage + ".",
+  };
   return { level: "ok", title: "Everything checked is working", detail: coverage + "." };
 }
 

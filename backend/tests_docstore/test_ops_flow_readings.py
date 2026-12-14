@@ -18,6 +18,56 @@ def window():
     return m
 
 
+@pytest.mark.parametrize("count,http,ms,expected", [
+    (0, 200, 100, "unknown"),
+    (1, 200, 1400, "unknown"),
+    (19, 200, 1400, "unknown"),
+    (1, 500, 100, "degraded"),
+    (4, 500, 100, "degraded"),
+    (5, 500, 100, "failed"),
+    (20, 200, 1400, "failed"),
+    (20, 200, 100, "healthy"),
+])
+def test_sign_in_node_and_workflow_share_volume_rules(monkeypatch, count, http, ms, expected):
+    from routes.operations_insights import measured_statuses
+
+    meter = window()
+    monkeypatch.setattr(ops_telemetry, "endpoints", meter)
+    for _ in range(count):
+        meter.add(ops_workflows.SIGN_IN[2], http, ms, END - 10)
+    snap = {"services": [], "api": {"requests": 0}, "database": {"status": "healthy", "latency_ms": 2}}
+
+    def node(minutes):
+        return measured_statuses(snap, [], TH, minutes=minutes, now=END + 1)["authentication"]
+
+    sign_in = next(r for r in ops_workflows.workflows(TH, now=END + 1)["rows"] if r["key"] == "sign_in")
+    assert node(5)["status"] == node(15)["status"] == sign_in["status"] == expected
+    assert (sign_in["p95_ms"] is not None) == (count >= 20)
+    if 0 < count < 20:
+        assert "too few samples for p95" in node(15)["source"]
+    if expected == "healthy":
+        meter.since = meter.trends.since = END // 60 - 1
+        assert node(15)["status"] == "unknown"
+    snap["services"].append({"id": "authentication", "source": "configured HTTPS probe", "status": "failed"})
+    assert node(5)["status"] == "failed"
+
+
+def test_home_samples_require_repeated_failures_and_ignore_server_latency():
+    screens = window()
+    def home():
+        rows = ops_workflows.workflows(TH, client=screens, now=END + 1)["rows"]
+        return next(r for r in rows if r["key"] == "home")
+
+    screens.add("web/screen/home/first/failed", 500, 9000, END - 5)
+    assert home()["server_errors"] == 1 and home()["status"] == "unknown"
+    for _ in range(4):
+        screens.add("ios/screen/home/first/failed", 500, 9000, END - 5)
+    assert home()["status"] == "degraded"
+    for _ in range(996):
+        screens.add("android/screen/home/first/ok", 200, 9000, END - 5)
+    assert home()["status"] == "unknown" and home()["p95_ms"] > 8000
+
+
 def test_workflows_merge_histograms_not_percentiles_and_keep_current_minute_out(monkeypatch):
     server, screens = window(), window()
     monkeypatch.setattr(ops_telemetry, "endpoints", server)
@@ -56,7 +106,8 @@ def test_refusals_count_once_and_startup_gaps_remain_unknown():
     series = m.series("A", END, minutes=3)
     assert [p["failures"] for p in series] == [None, 0, 4]
     assert series[-1]["server_errors"] == 1 and m.summary(3, END)[0]["failures"] == 4
-    assert ops_workflows.severity(dict(requests=40, failures=0, p95_ms=6000), TH) == "failed"
+    assert ops_workflows.severity(dict(requests=40, failures=0, p95_ms=4999), TH) == "degraded"
+    assert ops_workflows.severity(dict(requests=40, failures=0, p95_ms=5000), TH) == "failed"
 
 
 def test_storage_times_logical_operations_and_never_changes_the_outcome(monkeypatch):

@@ -8,6 +8,7 @@ jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: unknown) => m
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin" } }) }));
 
 import { useOperationsData } from "@/src/features/operations/useOperationsData";
+import { headline } from "@/src/features/operations/model";
 import { useInsight } from "@/src/features/operations/noc/useInsight";
 import { manualMonitoring, monitoringTimeout } from "@/src/features/operations/economy";
 
@@ -123,6 +124,28 @@ test("unchanged workflow minutes transfer once and never carry across servers", 
   await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
   expect(root.result.current.data?.workflows?.end).toBe(end);
   expect(mockFetch.mock.calls.filter(([p])=>p.includes("workflows=true"))).toHaveLength(2);
+  await root.unmount();
+});
+
+test("investigating a failed workflow never turns the next service-only poll into a recovery", async () => {
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
+  const end = 1800000000;
+  const workflow = { key: "trust_report", requests: 100, server_errors: 10, p95_ms: 1200, status: "failed" };
+  mockFetch.mockImplementation(async path => ({
+    observed_at: new Date(end * 1000 + 5000).toISOString(), instance: { id: "A" },
+    services: [{ id: "api", status: "healthy" }], database: { status: "healthy" },
+    ...(path.includes("workflows=true") ? { workflows: { end, minutes: 15, rows: [workflow] } } : {}),
+  }));
+  const root = await renderHook(() => useOperationsData(true));
+  const status = () => headline(root.result.current.phase, root.result.current.data, []);
+  expect(status()).toMatchObject({ level: "down", title: "Trust Report needs attention" });
+  await act(async () => { root.result.current.setScope!({ view: "endpoints", minutes: 15 }); });
+  expect(status()).toMatchObject({ level: "none", title: expect.stringContaining("Workflows not assessed") });
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+  expect(status().level).toBe("none");
+  expect(mockFetch.mock.calls.filter(([p]) => p.includes("workflows=true"))).toHaveLength(1);
+  await act(async () => { root.result.current.setScope!({ view: "overview", minutes: 15 }); });
+  expect(status().level).toBe("down");
   await root.unmount();
 });
 

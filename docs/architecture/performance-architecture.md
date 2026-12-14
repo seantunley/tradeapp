@@ -88,6 +88,10 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 
 ## Console overhead (#1043)
 
+The snapshot and incident pages look up the latest acknowledgement by incident. The partial `ops_actions_ack` index keeps each lookup ordered and excludes unrelated actions. It adds one index entry per acknowledgement and stores no notes or email addresses. See the [rollout procedure](deployment-and-release.md#operations-console-rollout-1043) for existing stores.
+
+On disposable PostgreSQL 18.7, the first resolved page with 40,000 incidents and 20,000 acknowledgements used 101 sequential scans of `ops.actions` before the index. After applying the schema it used 101 index scans, including the lookahead row. Median execution time over five local runs fell from 133.757 ms to 0.395 ms (`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`). These synthetic figures exclude network time. Hosted performance depends on the data and query plan.
+
 Regular route and provider histories remain 15 one-minute buckets. In addition, only six fixed workflow families can contribute to 31 buckets of merged counts and latency histograms. The current partial minute is excluded from the comparison. Unknown or low-volume minutes leave chart gaps. No raw URL, session, user or payload is copied into these aggregates. API request recording incurs one key lookup and, for matched traffic, an additional histogram update.
 
 Normal overview reads reuse completed workflow charts within a server minute when the responding process and sampling permission match. The detail chart asks for `series_only` to avoid a second route table. Opening Topology asks the snapshot for the selected window, without an additional database probe. The optional Worker query is single-flight and cached for a minute per process. It is excluded from the measured provider stream to avoid measuring itself.

@@ -412,6 +412,8 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 
 ## Admin Operations navigation (#1043)
 
+The header reflects the highest severity across affected dealer workflows. A detail response omits workflow rows, so the header switches to a neutral service-only reading. A fresh Overview needs at least one assessed workflow before it can show a healthy result. If a client sample is unavailable, the console still shows the server checks. The original investigation stays visible independently of this status.
+
 `mobile/app/operations.tsx` mounts the console only for a focused administrator and keys it to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.

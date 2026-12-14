@@ -274,11 +274,17 @@ flowchart TD
 
 `core/ops_workflows.py` selects six fixed groups. The API meter and opt-in client meter keep per-minute group counts and merged logarithmic histograms for two 15-minute periods plus the running minute. Route-level retention stays at 15 minutes. p95 needs 20 observations at the displayed granularity, so a window can have a value while individual points show gaps. A restart makes the first partial minute unknown. The previous value requires both windows to be complete. API thresholds apply to server failures and p95. These colours are diagnostic. They never open incidents or change the two-reading confirmation policy.
 
+The Authentication node and Sign-in row both use `ops_workflows.assess`. Below 20 requests, suppress p95. A slow success alone leaves health unknown, one to four server failures prompt a check and five failures allow a rate assessment. The worse result wins when an independent HTTPS probe is configured. The map includes the running minute, while Overview uses completed minutes. Compare the same traffic before interpreting a difference.
+
+Home counts failed client samples even at low volume. It prompts a check only with at least five failures and a failure rate at or above the configured API warning rate. It never grades device latency against backend targets. Provider cards use inclusive warning and critical thresholds for both failure rate and p95. For example, at the default 5,000 ms critical limit the card reads Critical even with zero failures. The provider paging rule still depends on failures and confirmation.
+
 ### Investigation and incident lifecycle
 
 Start with the named workflow and open its endpoint, topology, releases or the relevant runbook. The investigation banner retains sample count, failures, p95, server and SAST interval. Subsequent panels are live and may come from a different process. Use the server labels to check comparability. A nearby release is evidence to investigate, not proof of cause.
 
-Open counts use `shared.open_total` even when the snapshot contains only the newest 100 records. The list requests keyset pages when open rows exceed that cap, and always for resolved history. `core/ops_reads.py` limits the page first, then reads each row's latest delivery and acknowledgement. New activity can move a row during paging. Return to page one and refresh to reconcile. Live observations outside the snapshot are labelled separately. A webhook acceptance, a human acknowledgement and a resolution are distinct.
+The highest severity wins across workflow warnings. During investigation, a service-only snapshot leaves workflow health unassessed. Return to Overview for a fresh workflow reading. An omitted measurement cannot confirm recovery.
+
+Open counts use `shared.open_total` even when the snapshot contains only the newest 100 records. The list requests keyset pages when open rows exceed that cap, and always for resolved history. `core/ops_reads.py` limits the page first, then reads each row's latest delivery and acknowledgement using `ops_alert_events_incident` and `ops_actions_ack`. [Install the second index on existing stores](deployment-and-release.md#operations-console-rollout-1043) to avoid repeated scans. New activity can move a row during paging. Return to page one and refresh to reconcile. Live observations outside the snapshot are labelled separately. A webhook acceptance, a human acknowledgement and a resolution are distinct.
 
 The acknowledgement form posts `note` (3–500 trimmed characters), retains the draft on refusal and displays the outcome on both entry screens. Include the owner, action and next update in the note. This is a human handover, with no scheduled reminder. Only a security operator with the operations store available sees the active control on the new server. The server still checks the session and role transactionally. Retirement continues to require a reason, recent strong authentication and a valid target.
 
@@ -302,4 +308,4 @@ Infrastructure shows configuration checks for operators. Verify actual alert rec
 | 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
-| 2026-12-14 | 3.6 | Workflow comparisons, topology, Worker analytics, incident pages and console cost controls (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |

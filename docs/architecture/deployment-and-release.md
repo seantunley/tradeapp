@@ -237,7 +237,16 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 
 ## Operations console rollout (#1043)
 
-Deploy the API first. Check that an administrator can request a five-minute enriched snapshot, a dealer cannot, and the Worker panel says it is disconnected without server settings. The new UI recognises a legacy snapshot by the absence of `controls.can_acknowledge` and uses the standalone topology reads. No store migration, new service or background schedule is required.
+For installations with a dedicated Operations database, install the acknowledgement index there before enabling paged incident reads. Use the Operations migration role. Leave the business database untouched. A new store gets the index from [operations_schema.sql](../../backend/operations_schema.sql). For an existing version 5 store, reapply that script during a quiet period, or run the following standalone statement outside a transaction to keep writes available during the build.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ops_actions_ack
+    ON ops.actions (incident_id, id DESC) WHERE action = 'acknowledge';
+```
+
+Confirm `indisvalid` in `pg_index` for `'ops.ops_actions_ack'::regclass` and check the query plan on representative data. This additive index leaves the schema version at 5. It can remain during an application rollback. A deployment without a dedicated store skips this step.
+
+Deploy the API before the UI. Check that an administrator can request a five-minute enriched snapshot, a dealer cannot, and the Worker panel says it is disconnected without server settings. The new UI recognises a legacy snapshot by the absence of `controls.can_acknowledge` and uses the standalone topology reads. No additional service or background schedule is required.
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
@@ -271,4 +280,4 @@ If analytics are enabled later, compare one completed 15-minute UTC window for t
 | 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
-| 2026-12-14 | 3.22 | Operations rollout and optional analytics rollback (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |

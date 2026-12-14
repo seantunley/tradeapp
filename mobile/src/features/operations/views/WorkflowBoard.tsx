@@ -130,7 +130,7 @@ export function WorkflowBoard({
           Dealer workflows
         </Text>
         <Text style={s.meta}>
-          {formatClock(start)} – {formatClock(end)} SAST · Server {data.instance?.id.slice(0, 8) ?? "local"} ·{" "}
+          {formatClock(start)} – {formatClock(end)} SAST · Server {data.instance?.id?.slice(0, 8) || "local"} ·{" "}
           {w.minutes} completed minutes
         </Text>
         <View style={line}>

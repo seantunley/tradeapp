@@ -129,10 +129,14 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int =
     out["database"] = {**out.get("database", {}), "source":
                        database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}
     warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
-    auth = ops_telemetry.endpoints.combined(minutes, now or time.time(), ops_workflows.SIGN_IN)
-    auth_state = ops_workflows.severity(auth, th, "api")
-    sign_ins = (f"{auth['requests']} sign-in requests in {minutes} min, {auth['server_errors']} server errors, "
-                f"p95 {auth['p95_ms']:g} ms" if auth["requests"] else f"no sign-ins in the last {minutes} minutes")
+    auth = ops_workflows.assess(ops_telemetry.endpoints.combined(minutes, now or time.time(), ops_workflows.SIGN_IN), th)
+    auth_state = auth["status"]
+    sign_ins = f"no sign-ins in the last {minutes} minutes"
+    if auth["requests"]:
+        delay = f"p95 {auth['p95_ms']:g} ms" if auth["p95_ms"] is not None else "too few samples for p95"
+        calls = "request" if auth["requests"] == 1 else "requests"
+        errors = "error" if auth["server_errors"] == 1 else "errors"
+        sign_ins = f"{auth['requests']} sign-in {calls} in {minutes} min, {auth['server_errors']} server {errors}, {delay}"
     if not auth["complete"]:
         sign_ins += " (partial window)"
     probe = out.get("authentication", {})

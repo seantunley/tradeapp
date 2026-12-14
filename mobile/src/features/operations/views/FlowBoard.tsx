@@ -40,6 +40,10 @@ function state(n: TopologyNode) {
   if (n.status === "disabled") return "Off by design";
   if (n.status === "not_configured") return "Setup pending";
   if (n.status === "unknown" && /^no (calls|sign-ins|app requests)/i.test(n.source)) return "No traffic";
+  if (n.id === "authentication" && n.status === "unknown") {
+    if (n.source?.includes("too few samples")) return "Low volume";
+    if (n.source?.includes("partial window")) return "Partial";
+  }
   return levelNames[levelOf(n.status)];
 }
 

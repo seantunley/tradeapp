@@ -6,7 +6,7 @@ import { describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { currentIssues, formatMs, headline, serviceGroups, vitals } from "@/src/features/operations/model";
 import { OperationsScreen } from "@/src/features/operations/OperationsScreen";
-import type { Snapshot } from "@/src/features/operations/types";
+import type { Snapshot, Workflow } from "@/src/features/operations/types";
 import type { OperationsData } from "@/src/features/operations/useOperationsData";
 
 function snapshot(over: Partial<Snapshot> = {}): Snapshot {
@@ -40,6 +40,15 @@ function snapshot(over: Partial<Snapshot> = {}): Snapshot {
 }
 
 const SLOW_DB = { severity: "P2", service: "database", message: "Database response exceeds 500 ms" };
+
+const signIn: Workflow = {
+  key: "sign_in", requests: 25, server_errors: 0, client_errors: 0, complete: true, status: "healthy",
+  p95_ms: 140, previous_ms: 120, route: "POST /api/auth/login", series: [],
+};
+
+function withWorkflows(...rows: Workflow[]) {
+  return snapshot({ workflows: { minutes: 15, end: 1796100000, rows } });
+}
 
 function ops(over: Partial<OperationsData> = {}): OperationsData {
   return {
@@ -92,7 +101,7 @@ describe("operations model", () => {
   });
 
   test("the headline never claims more than was checked", () => {
-    const data = snapshot();
+    const data = withWorkflows(signIn);
     expect(headline("live", data, [])).toMatchObject({
       level: "ok",
       title: "Everything checked is working",
@@ -103,10 +112,24 @@ describe("operations model", () => {
     );
     expect(headline("unreachable", null, []).title).toBe("Can't reach the server");
     expect(headline("loading", null, []).level).toBe("none");
+    expect(headline("live", snapshot(), [])).toMatchObject({ level: "none", title: expect.stringContaining("Workflows not assessed") });
+    expect(headline("live", withWorkflows(), []).level).toBe("none");
+    expect(headline("live", withWorkflows({ ...signIn, status: "unknown", requests: 1, p95_ms: null }), []).level).toBe("none");
+  });
+
+  test("several affected workflows retain the worst severity in either order", () => {
+    const slow = { ...signIn, status: "degraded", p95_ms: 650 };
+    const failed = { ...signIn, status: "failed", key: "trust_report", server_errors: 7 };
+    for (const rows of [[slow, failed], [failed, slow]]) {
+      expect(headline("live", withWorkflows(...rows), [])).toMatchObject({
+        level: "down", title: "2 dealer workflows need attention",
+      });
+    }
+    expect(headline("live", withWorkflows(slow, { ...slow, key: "photos" }), []).level).toBe("warn");
   });
 
   test("TLS headline distinguishes verified, exempt, failed and unknown readings", () => {
-    const data = snapshot();
+    const data = withWorkflows(signIn);
     for (const status of ["ok", "not_required", "fail", "not_measured"] as const) {
       data.database.tls = { status, detail: "sample" };
       expect(headline("live", data, []).level).toBe(status === "fail" ? "down" : status === "not_measured" ? "warn" : "ok");
@@ -139,7 +162,7 @@ describe("operations model", () => {
 
 describe("operations screen", () => {
   test("healthy: says so, and says what is not monitored", async () => {
-    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await render(<OperationsScreen ops={ops({ data: withWorkflows(signIn) })} onBack={jest.fn()} />);
     expect(screen.getByText("Everything checked is working")).toBeTruthy();
     expect(screen.getByText("1 not monitored")).toBeTruthy();
   });

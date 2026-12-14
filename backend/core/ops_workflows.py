@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import time
 
+from core.ops_alerts import MIN_CALLS, MIN_FAILURES
+
 SIGN_IN = tuple("POST /api/auth/" + path for path in (
     "login", "passkey/options", "passkey/verify", "mfa/verify", "mfa/enrol/start", "mfa/enrol/confirm",
 ))
@@ -35,12 +37,29 @@ def severity(reading: dict, thresholds: dict, prefix: str = "provider") -> str:
     return "healthy" if p95 is not None else "unknown"
 
 
+def assess(reading: dict, thresholds: dict, *, screen: bool = False) -> dict:
+    """Use the same sample rules for an API workflow and its map node."""
+    n, errors = reading["requests"], reading["server_errors"]
+    if n < MIN_CALLS:
+        reading = {**reading, "p95_ms": None}
+    if screen:
+        # Sampled Home failures are a diagnostic hint. Never grade client latency as server latency.
+        repeated = errors >= MIN_FAILURES and errors / n >= thresholds["api_error_rate"]["warn"]
+        status = "degraded" if repeated else "unknown"
+    elif n < MIN_CALLS and errors < MIN_FAILURES:
+        status = "degraded" if errors else "unknown"
+    else:
+        status = severity(reading, thresholds, "api")
+    if not reading["complete"] and status == "healthy":
+        status = "unknown"
+    return {**reading, "status": status}
+
+
 def workflows(thresholds: dict, *, client=None, now: float | None = None) -> dict:
     """Two adjacent windows from the six fixed group counters. Home includes client work
     and has no server latency threshold. Exclude the currently running minute.
     """
     from core import ops_telemetry
-    from core.ops_alerts import MIN_CALLS, MIN_FAILURES
     end = int((time.time() if now is None else now) // 60) * 60
     result = []
     for key, keys in ROUTES.items():
@@ -51,23 +70,15 @@ def workflows(thresholds: dict, *, client=None, now: float | None = None) -> dic
         meter = meter.trends
         if meter is None:
             continue
-        current = meter.combined(PERIOD, end - 1, (key,))
+        current = assess(meter.combined(PERIOD, end - 1, (key,)), thresholds, screen=screen)
         previous = meter.combined(PERIOD, end - PERIOD * 60 - 1, (key,))
-        if current["requests"] < MIN_CALLS:
-            current["p95_ms"] = None
-        if screen or (current["requests"] < MIN_CALLS and current["server_errors"] < MIN_FAILURES):
-            status = "degraded" if current["server_errors"] else "unknown"
-        else:
-            status = severity(current, thresholds, "api")
-        if not current["complete"] and status == "healthy":
-            status = "unknown"
         points = []
         for offset in range(PERIOD, 0, -1):
             minute = end - offset * 60
             point = meter.combined(1, minute, (key,))
             points.append({"at": minute, "requests": point["requests"] if point["complete"] else None,
                            "p95_ms": point["p95_ms"] if point["complete"] and point["requests"] >= MIN_CALLS else None})
-        result.append({"key": key, **current, "status": status, "series": points,
+        result.append({"key": key, **current, "series": points,
                        "previous_ms": previous["p95_ms"] if current["complete"] and previous["complete"]
                        and previous["requests"] >= MIN_CALLS else None,
                        "route": None if screen else keys[0]})
