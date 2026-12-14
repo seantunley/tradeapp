@@ -192,6 +192,57 @@ def check_scroll_regions(browser):
     context.close()
 
 
+def check_keyboard_focus(browser):
+    """Tab and Shift+Tab at phone widths: every chip in a sideways strip ends up wholly inside it, and the ring of a
+    link inside a sentence goes round all of its words (#1003)."""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block")
+    with_dealer_lists(context, state())
+    page = context.new_page()
+    for path, first, last in (
+        ("/history", "history-chip-All", "history-chip-No Deal Done"),
+        ("/submissions", "subs-f-all", "subs-f-done"),
+        ("/deal-outcomes", "bucket-pill-pending", "bucket-pill-no_deal"),
+    ):
+        page.goto(f"{BASE}{path}", wait_until="domcontentloaded", timeout=120_000)
+        expect(page.get_by_test_id(first)).to_be_visible(timeout=60_000)
+        page.get_by_test_id(first).focus()
+        for key, end in (("Tab", last), ("Shift+Tab", first)):
+            for _ in range(12):
+                page.keyboard.press(key)
+                page.wait_for_timeout(50)
+                found = page.evaluate("""() => {
+                    const el = document.activeElement, r = el.getBoundingClientRect();
+                    let p = el.parentElement;
+                    while (p && !(p.scrollWidth > p.clientWidth && /auto|scroll/.test(getComputedStyle(p).overflowX))) p = p.parentElement;
+                    const s = p ? p.getBoundingClientRect() : { left: 0, right: innerWidth };
+                    return [el.dataset.testid, r.left - s.left, s.right - r.right];
+                }""")
+                assert min(found[1:]) >= -1, (path, key, found)
+                if found[0] == end:
+                    break
+            else:
+                raise AssertionError(f"{key} never reached {end} on {path}")
+    context.close()
+    for width in (360, 1440):
+        context = browser.new_context(viewport={"width": width, "height": 844}, service_workers="block")
+        context.route("**/api/**", lambda route: route.fulfill(status=401, json={"detail": "Signed out"}))
+        page = context.new_page()
+        page.goto(f"{BASE}/register", wait_until="domcontentloaded", timeout=120_000)
+        link = page.get_by_role("link", name="privacy policy", exact=True)
+        expect(link).to_be_visible(timeout=60_000)
+        page.evaluate("document.fonts.ready")
+        page.keyboard.press("Tab")
+        link.focus()
+        pieces, words, ring = link.evaluate("""el => {
+            const s = getComputedStyle(el, "::after"), range = document.createRange();
+            range.selectNodeContents(el);
+            const words = range.getBoundingClientRect();
+            return [el.getClientRects().length, [words.width, words.height], [parseFloat(s.width), parseFloat(s.height)]];
+        }""")
+        assert pieces == 1 and all(r > w for r, w in zip(ring, words)), (width, pieces, words, ring)
+        context.close()
+
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -211,7 +262,10 @@ def main():
         joke = sidebar.get_by_test_id("dad-joke").bounding_box()
         help_row = sidebar.get_by_role("button", name="Help & support").bounding_box()
         assert 0 <= help_row["y"] - joke["y"] - joke["height"] <= 14
-        assert sidebar.get_by_test_id("web-nav-settings").bounding_box()["y"] > help_row["y"]
+        settings_row = sidebar.get_by_test_id("web-nav-settings").bounding_box()
+        assert settings_row["y"] > help_row["y"]
+        sign_out = sidebar.get_by_role("button", name="Sign out").bounding_box()
+        assert sign_out["y"] == settings_row["y"] and sign_out["x"] >= settings_row["x"] + settings_row["width"]
         expect(page.get_by_test_id("web-nav-profile")).to_have_css("display", "flex")
         choose = page.get_by_test_id("home-choose-mock-car")
         give = page.get_by_test_id("home-give-mock-queue")
@@ -415,10 +469,11 @@ def main():
         page.get_by_role("button", name="Run search").click()
         expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
         sidebar = page.get_by_test_id("dealer-sidebar")
-        expect(sidebar.get_by_role("link", name="VIN reports")).to_be_visible()
+        expect(sidebar.get_by_role("link", name="VIN reports")).to_have_count(0)
         expect(sidebar.get_by_role("link", name="Recent activity")).to_have_count(0)
-        sidebar.get_by_test_id("web-nav-vinReports").click()
-        expect(sidebar.get_by_test_id("web-nav-vinReports")).to_have_attribute("aria-current", "page")
+        sidebar.get_by_test_id("web-nav-settings").click()
+        page.get_by_test_id("dealer-setting-vin-reports").click()
+        expect(sidebar.get_by_test_id("web-nav-settings")).to_have_attribute("aria-current", "location")
         page.get_by_role("button", name="Order report", exact=True).click()
         expect(page.get_by_test_id("vin-form")).to_be_visible()
         expect(page.get_by_text("Order summary")).to_be_visible()
@@ -493,8 +548,9 @@ def main():
         assert not errors, errors
         context.close()
         check_scroll_regions(browser)
+        check_keyboard_focus(browser)
         browser.close()
-        print("PASS: desktop dealer workflows, local table and feed scrolling, fixed window, short desktop and phone layouts")
+        print("PASS: desktop dealer workflows, local table and feed scrolling, fixed window, short desktop and phone layouts, keyboard focus")
 
 
 if __name__ == "__main__":

@@ -81,6 +81,96 @@ def test_direct_guide_reuses_definite_misses_but_retries_failures(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def vehicle_value(**prices):
+    return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+        "VehicleCode": "22048150", "ResultCode": [], "NewListPrice": "416900", **prices}}}}
+
+
+ESTIMATED = dict(EstimatedTradePrice="220200", EstimatedRetailPrice="255300",
+                 AdjustedEstimatedTradePrice="242220", AdjustedEstimatedRetailPrice="280830")
+
+
+def test_transunions_estimated_prices_count_when_its_normal_ones_are_zero(monkeypatch):
+    """#1013: the 2022 EcoSport. Both lookups (before submitting, and the car page) read them, unadjusted."""
+    calls = supplier(monkeypatch, [vehicle_value(TradePrice="0", RetailPrice="0", **ESTIMATED)])
+
+    async def scenario(api, tokens, db):
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]),
+                                json={"vin": VIN, "reg": "CA123456"})).json()
+        logged = await db.tu_lookup_log.find_one({"id": quote["quote_id"]})
+        await car(db, "ecosport", market_values={"status": "ok", "trade_price_zar": 284318})
+        await lookup(api, tokens, "ecosport")(auto=True)
+        again = (await lookup(api, tokens, "ecosport")(auto=True)).json()
+        return quote, logged, again, await db.submissions.find_one({"id": "ecosport"})
+
+    quote, logged, again, sub = run(monkeypatch, scenario)
+    for reply in (quote, logged, again):
+        assert (reply["trade"], reply["retail"], reply["list_price"]) == (220200, 255300, 416900)
+    assert (sub["tu_values_trade"], sub["tu_values_retail"]) == (220200, 255300)
+    assert logged["estimated"] is sub["tu_values_attempt"]["estimated"] is sub["tu_values_estimated"] is True
+    assert len(calls) == 2 and again["reused"]
+
+
+def test_the_estimated_mark_stays_with_the_figures_it_describes(monkeypatch):
+    """#1016 review: from the accepted quote to the car, kept through an answer without a price, reset by a normal one."""
+    from test_lifecycle import CAR
+    calls = supplier(monkeypatch, [vehicle_value(TradePrice="0", RetailPrice="0", **ESTIMATED), MSG039, PRICED])
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        quote = (await api.post("/api/kredo/tu-values", headers=a, json={
+            "vin": VIN, "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020})).json()
+        sent = await api.post("/api/submissions", headers=a, json={
+            **CAR, "vin": VIN, "license_number": "CA 123456", "tu_quote_id": quote["quote_id"]})
+        assert sent.status_code == 200, sent.text
+        sid = sent.json()["id"]
+
+        async def saved():
+            s = await db.submissions.find_one({"id": sid})
+            return s["tu_values_trade"], s["tu_values_retail"], s["tu_values_estimated"]
+        seen = [await saved()]
+        for _ in range(2):
+            assert (await lookup(api, tokens, sid)()).status_code == 200
+            seen.append(await saved())
+            await db.submissions.update_one({"id": sid}, {"$set": {"tu_values_attempt.at": ago(days=1)}})
+        return seen
+
+    accepted, after_no_price, after_normal = run(monkeypatch, scenario)
+    assert accepted == after_no_price == (220200, 255300, True)
+    assert after_normal == (250000, 290000, False)
+    assert len(calls) == 3
+
+
+def test_a_price_that_is_no_real_amount_is_no_price(monkeypatch):
+    """#1016 review: an infinite, negative or unreadable figure is never stored, and never hides a good estimated one."""
+    from routes.market_values import _tu_prices
+    for bad in ("1e999", "-1e999", "inf", "nan", "-5", "0.0", "", "n/a", None, []):
+        assert _tu_prices({"TradePrice": bad, "RetailPrice": bad, **ESTIMATED}) == (220200, 255300, True), bad
+        assert _tu_prices({"EstimatedTradePrice": bad, "EstimatedRetailPrice": bad}) == (None, None, False), bad
+    calls = supplier(monkeypatch, [vehicle_value(TradePrice="-1", RetailPrice="nan", NewListPrice="inf",
+                                                 EstimatedTradePrice="1e999", EstimatedRetailPrice="255300")])
+
+    async def scenario(api, tokens, db):
+        ask = {"vin": VIN, "reg": "CA123456"}
+        return [await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=ask) for _ in range(2)]
+
+    for reply in run(monkeypatch, scenario):
+        assert reply.status_code == 200
+        assert [reply.json()[k] for k in ("trade", "retail", "list_price")] == [None, 255300, None]
+    assert calls
+
+
+def test_transunions_normal_price_is_never_mixed_with_an_estimated_one():
+    from routes.market_values import _tu_prices
+    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "290000", **ESTIMATED}) == (250000, 290000, False)
+    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "0", **ESTIMATED}) == (250000, None, False)
+    assert _tu_prices({"TradePrice": "0", "RetailPrice": "0"}) == (None, None, False)
+    assert _tu_prices({}) == (None, None, False)
+
+
 def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch):
     calls = supplier(monkeypatch, [MSG039])
 

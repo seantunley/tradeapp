@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
-import { OperationsScreen } from "@/src/features/operations/OperationsScreen";
+import { OperationsScreen } from "@/src/features/admin-shell/OperationsPanel";
 import { useOperationsData } from "@/src/features/operations/useOperationsData";
 
 /** Admin-only operations page. The server enforces access; this only avoids polling for anyone else. */

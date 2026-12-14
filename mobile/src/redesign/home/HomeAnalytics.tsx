@@ -7,6 +7,7 @@ import { body } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { C, HOME } from "../tokens";
+import { FOCUS_ROOM } from "../ui";
 import { age, followUps, type Summary } from "./dashboardAnalytics";
 import { FollowUpSheet, labels, type FollowUp } from "./FollowUpSheet";
 import { MonthlyPerformance } from "./MonthlyPerformance";
@@ -63,7 +64,7 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
     {(["gaps", "waiting", "revisions"] as const).map((k, i) => {
       const ok = k === "revisions" ? !!full : ready;
       const n = rows[k].length;
-      return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok}
+      return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok} {...FOCUS_ROOM}
         onPress={() => { onOpenDetails?.(); show(k); }} style={({ pressed, hovered }) =>
           [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
         <View style={[s.flex, { gap: 3 }]}>

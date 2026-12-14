@@ -11,6 +11,12 @@ import { apiTarget, clock, configureClientPerformance, PERF_ENABLED, recordPerf 
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
 export const TOKEN_KEY = "app.auth.token";
+// In cookie builds the same storage slot contains only a non-authorizing selector. The family portion
+// lets tabs recognize a rotation. The credential portion selects exactly one HttpOnly cookie.
+export const COOKIE_SESSION = Platform.OS === "web" && process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE === "true";
+const REFERENCE = "X-Session-Reference";
+const isReference = (value: string) => /^web:[a-f0-9]{32}:[a-f0-9]{32}$/.test(value);
+const credentialSent = (headers: Record<string, string>) => headers[REFERENCE] || (headers.Authorization || "").slice(7);
 /** A read started before a successful write cannot be shared with a later reader. */
 export let committedWriteVersion = 0;
 
@@ -38,6 +44,7 @@ function recordCredential(token: string, receipt: CredentialReceipt): void {
   while (credentialReceipts.size > 32) credentialReceipts.delete(credentialReceipts.keys().next().value!);
 }
 function familyIdentity(token: string): string | null {
+  if (isReference(token)) return token.slice(0, 36);
   try {
     const part = token.split(".")[1];
     if (!part || typeof atob !== "function") return null;
@@ -60,12 +67,31 @@ function changedInAnotherTab(stored: string): never {
   throw new SessionChanged();
 }
 async function boundToken(): Promise<string> {
-  const stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+  let stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
+  if (Platform.OS === "web" && stored && isReference(stored) !== COOKIE_SESSION) {
+    // On a transport change require fresh authentication. Never present an old bearer as the cookie session,
+    // or a reference as a bearer on rollback. Retire the old credential using only its original transport.
+    await underCredentialLock(() => acrossTabs(async () => {
+      if (await storage.secureGet<string>(TOKEN_KEY, "") !== stored) throw new SessionChanged();
+      requireStored(await storage.secureRemove(TOKEN_KEY));
+      volatileLogouts.add(stored);
+      clearShared();
+    }));
+    stored = "";
+    void retryPendingLogout();
+  }
   if (stored && (locallyBlockedToken && sameSignIn(locallyBlockedToken, stored))) return "";
   if (tabToken === undefined) {
+    const pending = await pendingLogouts();
+    if (COOKIE_SESSION && pending.some(t => !isReference(t))) {
+      // Scrub pre-migration bearer proofs even when the browser starts offline with no active sign-in.
+      // changePending keeps them only in memory for the next revocation attempt.
+      await changePending(list => list);
+      void retryPendingLogout();
+    }
     // A crash or failed delete after logout must not restore a credential whose
     // revocation was durably queued. Send no authenticated request with it.
-    if (stored && (await pendingLogouts()).some((t) => sameSignIn(t, stored))) {
+    if (stored && pending.some((t) => sameSignIn(t, stored))) {
       locallyBlockedToken = stored;
       tabToken = "";
       void retryPendingLogout();
@@ -78,22 +104,17 @@ async function boundToken(): Promise<string> {
   return stored;
 }
 
-/**
- * SEC-11 (#71): in the browser with EXPO_PUBLIC_WEB_SESSION_COOKIE=true the session lives in an HttpOnly cookie the
- * server sets (backend core/session_cookie.py), so no script on the page can read it. It needs the app and the API
- * on one site (app. and api.tradeapp.co.za) and WEB_SESSION_COOKIE on the server. Phones keep a bearer token.
- */
-export const COOKIE_SESSION = Platform.OS === "web" && process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE === "true";
-
-/** A request's session: the cookie (sent with credentials, and the header that proves it came from the app), plus
- *  a bearer token if one is stored (always on phones; on the web only if the server still answers with tokens). */
+/** Cookie mode and bearer mode are mutually exclusive. An unselected cookie can never sign the page back in. */
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
   await credentials;  // a sign-in, renewal or sign-out already under way has committed: never read the token before it
   const token = await boundToken();
+  if (COOKIE_SESSION) {
+    if (token) headers[REFERENCE] = token;
+    return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
+  }
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (!COOKIE_SESSION) return { ...init, headers };
-  return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
+  return { ...init, headers };
 }
 
 /** One change to the stored credentials at a time, in the order asked (the review of PR #717): a late renewal answer must
@@ -106,18 +127,13 @@ function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Keeps the session token an answer carried (sign-in, step-up, factor changes). In cookie mode there is none:
- *  the server already set the cookie. */
+/** Commit a returned bearer or cookie reference only for the request that obtained it. */
 export async function keepSession(token?: string | null) {
-  if (!token) { // retained for the existing cookie transport interface
-    sessionFamily = null;
-    bumpAuthGeneration();
-    return;
-  }
+  if (!token || isReference(token) !== COOKIE_SESSION) throw new SessionChanged();
   const receipt = credentialReceipts.get(token);
   // Real session JWTs must originate from this API's authenticated response.
   // Opaque tokens are supported by local fixture/legacy callers only.
-  if (!receipt && (token.split(".").length === 3 || consumedReceipts.has(token))) throw new SessionChanged();
+  if (!receipt && (COOKIE_SESSION || token.split(".").length === 3 || consumedReceipts.has(token))) throw new SessionChanged();
   const asked = receipt?.generation ?? authGeneration();
   await underCredentialLock(() => acrossTabs(async () => {
     if (asked !== authGeneration()) throw new SessionChanged();
@@ -160,10 +176,14 @@ async function pendingLogouts(): Promise<string[]> {
 }
 // A failed durable write must not silently discard a revoke proof while the app is open.
 const volatileLogouts = new Set<string>();
+// In a cookie build a pre-migration bearer can be retried in memory only.
+const persistable = (tokens: string[]) => COOKIE_SESSION ? tokens.filter(isReference) : tokens;
 const changePending = (change: (list: string[]) => string[]) => underCredentialLock(() => acrossTabs(async () => {
   const next = change([...new Set([...(await pendingLogouts()), ...volatileLogouts])]);
-  requireStored(next.length ? await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(next))
+  const durable = persistable(next);
+  requireStored(durable.length ? await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(durable))
     : await storage.secureRemove(PENDING_LOGOUT_KEY));
+  for (const token of next) if (!durable.includes(token)) volatileLogouts.add(token);
   for (const token of volatileLogouts) if (!next.includes(token)) volatileLogouts.delete(token);
 }));
 async function confirmLogout(token: string): Promise<void> {
@@ -176,11 +196,14 @@ async function confirmLogout(token: string): Promise<void> {
   await changePending((l) => l.filter((t) => t !== token));
 }
 
-/** A sign-in change goes to the server one at a time, in this tab (the lock) and across the browser's tabs (Web Locks), so
- *  a late answer, above all a Set-Cookie, can never land after a newer sign-in's and put the old session back (review of
- *  PR #717). Sign-in, second-factor, step-up, renew and logout; not reads, not download grants. */
+/** Serialize auth writes where Web Locks are available. Each reply still needs its own credential check. */
 const changesCredentials = (path: string, method: string) =>
   method !== "GET" && path.startsWith("/api/auth/") && !path.startsWith("/api/auth/download-grant");
+// As on restore, dealer screens need the dealership and group, never the original profile pictures.
+const signInSteps = new Set([
+  "/api/auth/login", "/api/auth/mfa/verify", "/api/auth/mfa/enrol/confirm", "/api/auth/passkey/verify",
+]);
+
 function acrossTabs<T>(step: () => Promise<T>, name = "tradeapp-credential-storage"): Promise<T> {
   const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
   return locks?.request ? locks.request(name, step) : step();
@@ -189,8 +212,7 @@ function acrossTabs<T>(step: () => Promise<T>, name = "tradeapp-credential-stora
 // hold up the OTHER sign-in changes, never every read. And a request that never answers lets go after this long.
 const AUTH_REQUEST_MAX_MS = 20_000;
 let authRequests: Promise<unknown> = Promise.resolve();
-/** `send` gets a signal that aborts at the limit: a request that is let go of is also CANCELLED, so its answer (above all
- *  a Set-Cookie) can never land after a newer sign-in's. */
+/** Cancel a request at the limit so other sign-in changes do not have to keep waiting. */
 function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const bounded = () => {
     const stop = new AbortController();
@@ -204,6 +226,14 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   return run;
 }
 
+function logoutRequest(token: string, signal?: AbortSignal) {
+  const cookie = isReference(token);
+  const headers: Record<string, string> = cookie
+    ? { "X-Session-Transport": "cookie", [REFERENCE]: token }
+    : { Authorization: `Bearer ${token}` };
+  return fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: cookie ? "include" : "omit", headers, signal });
+}
+
 /** Ends this device's session: the server is told FIRST on paper (the token is kept as a pending sign-out until the server
  *  has revoked it, and sent again later if this try fails), then the token is forgotten and the family revoked, for a phone
  *  and the browser alike: a copy of the token can no longer authorize or renew. In cookie mode the answer also expires
@@ -212,13 +242,13 @@ export async function endSession() {
   bumpAuthGeneration();
   const { sent, storageFailed } = await underCredentialLock(() => acrossTabs(async () => {
     const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
-    const own = tabToken === undefined ? current : (tabToken || locallyBlockedToken);
+    const own = tabToken === undefined || sameSignIn(tabToken, current) ? current : (tabToken || locallyBlockedToken);
     let storageFailed = false;
     // Even if another tab signed in meanwhile, revoke ONLY this tab's old family.
     if (own) {
       locallyBlockedToken = own;
       volatileLogouts.add(own);
-      const list = [...new Set([...(await pendingLogouts()), ...volatileLogouts])];
+      const list = persistable([...new Set([...(await pendingLogouts()), ...volatileLogouts])]);
       if (!(await storage.secureSet(PENDING_LOGOUT_KEY, JSON.stringify(list)))) storageFailed = true;
     }
     if (sameSignIn(own, current)) {
@@ -230,13 +260,11 @@ export async function endSession() {
     return { sent: own, storageFailed };
   }));
   sessionFamily = null;
-  if (!sent && !COOKIE_SESSION) return;
-  const init: RequestInit = {
-    method: "POST",
-    headers: sent ? { Authorization: `Bearer ${sent}` } : { "X-Session-Transport": "cookie" },
-    credentials: sent ? "omit" : "include",
-  };
-  void oneAuthRequestAtATime((signal) => fetch(`${BASE_URL}/api/auth/logout`, { ...init, signal }))
+  if (!sent) {
+    if (storageFailed) throw new Error(PERSISTENCE_ERROR);
+    return;
+  }
+  void oneAuthRequestAtATime((signal) => logoutRequest(sent, signal))
     .then(async (res: Response) => {
       // Only the server's own "revoked" (200) confirms. Anything else (an error, a refusal) keeps it to be sent again.
       if (res.ok && sent) await confirmLogout(sent);
@@ -255,7 +283,7 @@ async function retryPendingLogout() {
   try {
     for (const token of new Set([...(await pendingLogouts()), ...volatileLogouts])) {
       try {
-        const res = await fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "omit" });
+        const res = await logoutRequest(token);
         if (res.ok) await confirmLogout(token);
       } catch {
         /* still not confirmed: tried again at the next answer */
@@ -294,7 +322,7 @@ configureErrorReports(async (body, sameSession) => {
 configureClientPerformance(async (events, generation, signal) => {
   const init = await withSession({ method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events }) });
   if (generation !== authGeneration() || signal.aborted) return;
-  if (!(init.headers as Record<string, string>)["Authorization"] && !COOKIE_SESSION) return;
+  if (!credentialSent(init.headers as Record<string, string>)) return;
   return (await fetch(`${BASE_URL}/api/operations/client-performance`, init)).status;
 });
 
@@ -365,12 +393,16 @@ export async function renewSession(token: string | null | undefined, generation:
     const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
     if (tabToken !== undefined && !sameSignIn(tabToken, current)) return false;
     if (expected !== undefined && current !== expected) return false;
-    if (token && familyIdentity(current) && !sameSignIn(current, token)) return false;
-    if (token) {
-      requireStored(await storage.secureSet(TOKEN_KEY, token));
-      tabToken = token;
+    if (!token || isReference(token) !== COOKIE_SESSION || (familyIdentity(current) && !sameSignIn(current, token))) return false;
+    if (COOKIE_SESSION) {
+      const receipt = credentialReceipts.get(token);
+      if (!receipt || receipt.generation !== generation || receipt.previous !== current || Date.now() - receipt.at > RECEIPT_MS) return false;
     }
-    return !!token || COOKIE_SESSION;
+    if (generation !== authGeneration()) return false;
+    requireStored(await storage.secureSet(TOKEN_KEY, token));
+    credentialReceipts.delete(token);
+    tabToken = token;
+    return true;
   }));
 }
 
@@ -415,7 +447,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     if (forRequest && !h["X-Dealership-Id"]) h["X-Dealership-Id"] = forRequest;
     // A change names the sign-in this screen belongs to: if the browser's shared token is another one's now, the server
     // refuses it (409) instead of doing it under the new sign-in from a stale screen.
-    if (sessionFamily && h["Authorization"]) h["X-Session-Family"] = sessionFamily;
+    if (sessionFamily && credentialSent(h)) h["X-Session-Family"] = sessionFamily;
     return prepared;
   };
   const method = (options.method || "GET").toUpperCase();
@@ -428,11 +460,12 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   let init: RequestInit = {};
   const send = async (limit?: AbortSignal) => {
     init = await prepare();
-    if (PERF_ENABLED && !writing && ((init.headers as Record<string, string>)["Authorization"] || COOKIE_SESSION)) {
+    if (PERF_ENABLED && !writing && credentialSent(init.headers as Record<string, string>)) {
       target = apiTarget(path);
       start = target ? clock() : 0;  // from the moment it is sent, never the wait before it
     }
-    return fetch(`${BASE_URL}${path}`, limit ? { ...init, signal: init.signal ?? limit } : init);
+    const url = method === "POST" && signInSteps.has(path) ? path + "?startup=1" : path;
+    return fetch(`${BASE_URL}${url}`, limit ? { ...init, signal: init.signal ?? limit } : init);
   };
   try {
     res = changesCredentials(path, method) ? await oneAuthRequestAtATime(send) : await send();
@@ -444,7 +477,8 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     throw e;
   }
   const headers = init.headers as Record<string, string>;
-  const signedIn = !!headers["Authorization"] || COOKIE_SESSION;
+  const responseToken = credentialSent(headers);
+  const signedIn = !!responseToken;
   const text = await res.text().catch((e) => {
     if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
     throw e;
@@ -461,8 +495,8 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     // never sign out whoever is signed in now.
     // A 401 for a token that has been renewed since it was sent (it ran out while the answer was on its way) says nothing
     // about the session now: the renewed one is fine, so it is not signed out (review of PR #717).
-    const sentToken = (headers["Authorization"] || "").slice(7);
-    const staleToken = res.status === 401 && !!sentToken && sentToken !== (await storage.secureGet<string>(TOKEN_KEY, ""));
+    const staleToken = res.status === 401 && signedIn && responseToken !== (await storage.secureGet<string>(TOKEN_KEY, ""));
+    const staleSession = staleToken || asked !== authGeneration();
     if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login") && !staleToken) {
       onUnauthorized?.(data?.detail);
     }
@@ -477,13 +511,12 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     (err as any).data = data;
     // Asked with no session: signed out, or a screen reloading as its user signs out. The sign-in screen is already
     // the answer, so the error is quiet (toast.error skips it). Sign-in steps themselves (/api/auth/...) still report.
-    if (res.status === 401 && !signedIn && !path.startsWith("/api/auth/")) (err as any).cancelled = true;
+    if (res.status === 401 && (staleSession || (!signedIn && !path.startsWith("/api/auth/")))) (err as any).cancelled = true;
     throw err;
   }
   if (writing) committedWriteVersion++;  // the server saved it, whoever is signed in now
   // A successful response can also be stale. Never deliver old-account data to a new screen.
   if (asked !== authGeneration()) throw new SessionChanged();
-  const responseToken = (headers["Authorization"] || "").slice(7);
   const stored = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
   if (responseToken && !sameSignIn(responseToken, stored)) {
     // An opaque test/legacy token may have been quietly renewed in this tab; the
@@ -492,9 +525,18 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   }
   // Record the exact dispatch credential, not the one a later UI callback happens to see.
   if (asked !== authGeneration()) throw new SessionChanged();
-  if (path.startsWith("/api/auth/") && path !== "/api/auth/renew" && path !== "/api/auth/download-grant" &&
-      typeof data?.token === "string" && data.token) {
-    recordCredential(data.token, { generation: asked, previous: responseToken, at: Date.now() });
+  const endpoint = path.split("?")[0];
+  if (endpoint.startsWith("/api/auth/") && endpoint !== "/api/auth/download-grant") {
+    if (COOKIE_SESSION && (data?.token || data?.session === "cookie")) {
+      // Existing callers handle the returned selector exactly as a credential receipt. No bearer fallback.
+      if (data.token !== null || data.session !== "cookie" || typeof data.session_ref !== "string" || !isReference(data.session_ref)) {
+        throw new Error("Web sign-in is unavailable. Reload and try again.");
+      }
+      data.token = data.session_ref;
+    }
+    if ((COOKIE_SESSION || endpoint !== "/api/auth/renew") && typeof data?.token === "string" && data.token) {
+      recordCredential(data.token, { generation: asked, previous: responseToken, at: Date.now() });
+    }
   }
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now
   void retryPendingLogout(); // and any sign-out it hadn't confirmed

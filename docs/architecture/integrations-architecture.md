@@ -86,6 +86,10 @@ flowchart LR
 
 [market_listings.py](../../backend/services/market_listings.py) keyed (source,listing_id) unique, one transaction/advisory lock per advert; merge newer observation only, failure/cancel rollback advert, background store max2, deadline60s. Price/mileage history only changes, cap50; submission_ids last20; probable cross-site vehicle fingerprint (mileage band20,000km) not authoritative identity. Vehicle facts, area and link only, no seller/photo/notes. gone only complete successful own-search absence and unseen>=14d; unobserved not gone. Retain unseen730d (owner confirm policy); deletion batch500, regardless store switch. Daily recheck while deal_open, max18 searches/pass, examine100, page25, job budget20/10min; economy daily shared wake. No exact whole-site coverage or sale inference. Persisted listings/searches excluded ordinary audit hook intentionally; separate metadata and job evidence. Verify stale observations, duplicate advert, partial read, rate refusal, disabled store, retention and background cancellation.
 
+### Model identity and simultaneous catalogue reads (#982)
+
+Advert matching checks the entire model segment and allows a numeric generation suffix (#876). Corolla and Corolla Cross remain distinct. Drive selection uses the submission's stored code or complete make, model and derivative. All matching specifications must agree. Overlapping readers for the same account and car share one lookup, capped at 64 tracked identities. Additional distinct searches use the normal lookup. Cancellation removes only the departing caller until none remain.
+
 ## 6. Adapter inventory and maintenance boundary
 
 | Adapter | Source | Integration responsibility / failure |
@@ -112,6 +116,13 @@ VIN, registration, mileage, manufacture year, condition and guide period before 
 The [quote service](../../backend/services/tu_valuation.py) reuses fresh paid answers including
 a definite no-match (MSG039) and a recognised vehicle awaiting prices. An upstream failure
 is retryable. A reused answer without a valid trade value still cannot be accepted as a price.
+
+TransUnion sometimes returns `TradePrice` and `RetailPrice` as 0 and puts the figures in `EstimatedTradePrice` and
+`EstimatedRetailPrice` of the same reply (#1013). The lookup then uses that pair, unadjusted, as the trade and retail,
+before and after submission. The lookup log and the car's latest answer record it as `estimated: true`, and the car keeps
+`tu_values_estimated` beside the figures: set when a quote is accepted and on each priced lookup, and left as it is by an
+answer without a price. A figure that is not a finite positive number counts as no price. A normal price
+is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
 ## Dedicated module contracts
@@ -134,3 +145,5 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
+| 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |

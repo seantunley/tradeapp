@@ -1,6 +1,20 @@
 const FRONTEND = "https://tradeapp-dev.vercel.app";
 const BACKEND = "https://tradeapp-api-development.up.railway.app";
 
+// __Host- cookies require Path=/. On a shared public origin even an asset request can carry API
+// credentials. Keep them out of the frontend origin. Cache eligibility still uses the original request.
+function stripFrontendSessions(headers) {
+  for (const name of ["Authorization", "X-Session-Transport", "X-Session-Reference", "X-Session-Family", "X-Dealership-Id"]) {
+    headers.delete(name);
+  }
+  const cookies = headers.get("Cookie");
+  if (!cookies?.includes("__Host-tradeapp_session")) return;
+  const other = cookies.split(";").map(item => item.trim())
+    .filter(item => item && !/(?:^|,\s*)__Host-tradeapp_session/.test(item));
+  if (other.length) headers.set("Cookie", other.join("; "));
+  else headers.delete("Cookie");
+}
+
 const PRIVATE_HEADERS = [
   "x-vercel-protection-bypass",
   "x-vercel-set-bypass-cookie",
@@ -237,7 +251,8 @@ function allowEdgeCache(url, request) {
 
 // Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
 function privatePhotoPolicy(url, request, response) {
-  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname);
+  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname)
+    || /^\/api\/ads\/images\/([0-9a-f]{40})$/.exec(url.pathname);
   if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
       response.headers.has("Set-Cookie") ||
       (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||
@@ -368,6 +383,7 @@ export default {
           visitorIp
         );
       } else {
+        stripFrontendSessions(upstream.headers);
         upstream.headers.set(
           "x-vercel-protection-bypass",
           secret

@@ -11,7 +11,7 @@ import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
-import { Btn } from "../ui";
+import { Btn, FOCUS_ROOM } from "../ui";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
@@ -49,7 +49,6 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
 }
 
 function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
-  const [choosing, setChoosing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
   const loaded = x.v.coversLoadedAt;
@@ -58,7 +57,7 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
     <View style={{ flex: 1, minWidth: 0 }}>
       {x.committed || x.stage === "await" ? <StateCallout x={x} /> : <>
         <Pressable accessibilityRole="button" accessibilityLabel="Refresh covers" disabled={refreshing || x.outcome.saving}
-          testID="refresh-covers" onPress={async () => {
+          testID="refresh-covers" {...FOCUS_ROOM} style={s.room} onPress={async () => {
             setRefreshing(true);
             try { await x.v.loadCoverOffers(true); } finally { setRefreshing(false); }
           }}>
@@ -70,16 +69,12 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
       </>}
     </View>
     {x.committed && x.canEdit ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
-    {canRecord ? <>
-      <Btn label="Record outcome" onPress={() => setChoosing(true)} disabled={x.outcome.saving} testID="record-outcome" style={s.record} />
-      <Sheet open={choosing} onClose={() => setChoosing(false)} title="Record outcome" width={480} testID="choose-outcome">
-        <Text style={ds.text}>{x.title}</Text>
-        <View style={ds.row}>
-          <Btn label={SUBMISSION_STATUS.done.label} onPress={() => { setChoosing(false); x.sheet.record(); }} testID="record-sale" style={s.choice} />
-          <Btn label={SUBMISSION_STATUS.nodeal.label} onPress={() => { setChoosing(false); x.sheet.noDeal(); }} testID="no-deal" style={s.choice} />
-        </View>
-      </Sheet>
-    </> : null}
+    {canRecord ? <View style={s.outcomes}>
+      <Btn kind="primary" label={SUBMISSION_STATUS.done.label} onPress={x.sheet.record}
+        disabled={x.outcome.saving} testID="record-sale" style={s.choice} />
+      <Btn kind="graphite" label={SUBMISSION_STATUS.nodeal.label} onPress={x.sheet.noDeal}
+        disabled={x.outcome.saving} testID="no-deal" style={s.choice} />
+    </View> : null}
   </View>;
 }
 
@@ -109,7 +104,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
         <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
-        <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" onPress={() => setHistory({})}>
+        <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
         </Pressable>
       </View>
@@ -120,7 +115,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
           {columns.map(c => <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={[ds.th, large && s.largeCell]}
             dir={sort.key === c.key ? sort.dir : undefined}
             onSort={c.value ? () => setSort(previous => nextTableSort(previous, c.key)) : undefined}
-            testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />)}
+            testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} buttonStyle={s.sort} />)}
         </View>
         <ScrollRegion style={{ maxHeight: large ? 246 : 216 }} role="rowgroup" testID="cover-comparison-scroll">
           {covers.map(c => {
@@ -177,6 +172,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
 const s = StyleSheet.create({
   title: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderColor: D.border },
   count: { ...body(600), fontSize: 15, color: D.text, backgroundColor: C.slate, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 3 },
+  room: { paddingVertical: 3, marginVertical: -3 }, // for the focus ring
+  sort: { paddingVertical: 3, marginVertical: -3, paddingLeft: 6, marginLeft: -6 },
   history: { marginLeft: "auto", flexDirection: "row", gap: 5, alignItems: "center", minHeight: 32 },
   summary: { flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderColor: D.border, paddingVertical: 4 },
   instrument: { flex: 1, alignItems: "center", paddingRight: 10 },
@@ -188,8 +185,8 @@ const s = StyleSheet.create({
   actions: { width: 84, flexDirection: "row", justifyContent: "space-between", paddingVertical: 0 },
   action: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", marginTop: "auto", gap: 12, paddingTop: 12 },
-  record: { borderRadius: 8, minHeight: 42, paddingHorizontal: 20 },
-  choice: { flex: 1, borderRadius: radius.nav },
+  outcomes: { flexDirection: "row", gap: 10 },
+  choice: { minWidth: 136, minHeight: 42, paddingHorizontal: 14, borderRadius: radius.nav },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },
