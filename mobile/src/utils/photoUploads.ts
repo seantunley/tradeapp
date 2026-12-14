@@ -112,9 +112,12 @@ export async function withUploadRefs(slots: Record<string, string>, waitMs = 0, 
   while (authGeneration() === generation) {
     const left = states.filter((s) => s.status === "waiting" || s.status === "uploading");
     if (!left.length || Date.now() >= until) break;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([...left.map((s) => s.done), new Promise((r) => { timer = setTimeout(r, until - Date.now()); })]);
-    clearTimeout(timer);
+    let cancelTimer = () => {};
+    await Promise.race([...left.map((s) => s.done), new Promise((r) => {
+      const timer = setTimeout(r, until - Date.now());
+      cancelTimer = () => clearTimeout(timer);
+    })]);
+    cancelTimer();
     if (arrived() > before) { before = arrived(); until = Date.now() + waitMs; }
   }
   if (authGeneration() !== generation) throw sessionChanged();
