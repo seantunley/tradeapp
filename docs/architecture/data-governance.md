@@ -184,6 +184,10 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+## Days in the live feed (#1063)
+
+`feed_days` and `feed_ends_at` describe the car, not a person. They follow the car record: the same access, trash and retention. The loading is audited as before, and `feed_ends_at` is ignored by the trail because it is worked out from fields already in it.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -195,3 +199,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
+| 2026-12-14 | 3.6 | Classified the two live feed fields (#1063). Only this change was reviewed. |

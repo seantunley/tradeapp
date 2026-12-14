@@ -165,6 +165,10 @@ Recon photos reach private storage when they are added, through the same adapter
 
 The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only when the existing claim and certificate retry path returns a duplicate acknowledgement. The [Lago handler](../../backend/billing/webhooks.py) signals the equivalent result after its transaction. The [source meter](../../backend/core/ops_inbound.py) counts requests to the two registered POST templates once each. The NOC separates rejections, server errors and acknowledged repeats from outbound supplier calls. A 2xx response alone cannot establish that a report matched an order or an invoice changed. Both receivers flag signature verification on request state before validating the payload. A signed malformed delivery affects health. Missing and invalid signatures appear among the unverified rejections. [Integration tests](../../backend/tests_docstore/test_ops_inbound.py) replay both signed payloads through the metrics middleware and read the admin snapshot.
 
+## Days in the live feed (#1063)
+
+No supplier call is added or changed. The days are chosen beside the TransUnion reference on the last step of Submit, and changing them does not ask for a new lookup.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -182,3 +186,4 @@ The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only 
 | 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
 | 2026-12-14 | 3.7 | Inbound delivery counting (#1050). Review limited to this change. |
 | 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
+| 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |

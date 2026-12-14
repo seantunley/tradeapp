@@ -256,6 +256,10 @@ Deploy the compatible [API read options](api-architecture.md#operations-wall-rea
 
 In an admin session check wide and narrow layouts, open a service and an incident, then exit to Operations. Confirm a hidden or paused wall stops recurring reads. In manual mode check that opening the wall leaves detailed database diagnostics idle until requested. Test unavailable shared history and unconfigured Worker analytics separately. Roll back the console first if necessary. The API continues to serve callers without the new flags. Release verification on real devices and hosted infrastructure is separate from local bundle checks.
 
+## Days in the live feed (#1063)
+
+No setting or migration. On the first start, the existing `list_until` backfill rewrites each car once under rule `r3` and adds `feed_ends_at`. Lists are right before it finishes. Check its log line once. The server and web app can be released in either order: without `feed_days` a car gets 14 days, and an older server ignores the field. After a rollback, a car loaded with another number is treated as 14 days until the new release returns.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -288,3 +292,4 @@ In an admin session check wide and narrow layouts, open a service and an inciden
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.24 | One-time backfill, release order and rollback (#1063). Only this change was reviewed. |
