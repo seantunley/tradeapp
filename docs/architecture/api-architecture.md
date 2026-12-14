@@ -271,6 +271,8 @@ Do not assume 2xx means every downstream notification or vendor job completed; i
 
 ### Verification failures (14 December 2026, #362 and #363)
 
+While compatibility mode is active, a manager changing a bank number reads the current encrypted field to preserve its format. A masked submission needs no extra read. If a concurrent edit or key upgrade changes the stored value before the replacement lands, both manager and administrator updates return HTTP 409. Reload before attempting another change.
+
 The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
 
 `routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.

@@ -151,6 +151,8 @@ AES-GCM uses random 12-byte nonce, authenticated context field/object name, vers
 
 ### Database key rotation (14 December 2026, #362 and #363)
 
+New records use the legacy encrypted format until an operator opts in. Existing version two values remain version two on edits, enrolment replacement and recovery. Bank replacements compare against the previously read ciphertext when compatibility mode is in effect. Authenticator setup serialises competing starts and checks the active and pending formats. The startup check still protects imported plaintext in either mode.
+
 `core/field_crypto.py` authenticates a canonical JSON sequence of format, collection, record id, dealership id and field using AES-GCM for identity and bank values. A dealership is its own tenant. Older values authenticate only the field. The version selects the reader before authentication. A failed check cannot switch readers. An authenticator secret has a version and key identifier. A legacy secret is tried against the configured keys in order. Neither mechanism logs stored values on failure.
 
 `core/key_rotation.py` scans bounded pages up to each table's initial sequence limit. It selects only relevant subtrees and processes a large report or trash bundle individually. A replacement must authenticate, parse and produce no further changes on a second pass. The writer locks the original row and compares its projected fields, including ownership, before changing any values. It commits a maintenance event with each changed row. If another edit wins, the operator reruns verification. The database scan cannot certify external objects, archives, backups or restored copies.

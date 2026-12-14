@@ -16,7 +16,7 @@ class Unreadable(ValueError):
 
 def write_v2() -> bool:
     # A rolling upgrade can first run the dual reader with old writers. Never downgrade existing v2 data.
-    mode = os.environ.get("RECORD_ENCRYPTION_V2", "on").strip().lower()
+    mode = os.environ.get("RECORD_ENCRYPTION_V2", "").strip().lower() or "off"
     if mode not in ("on", "off"):
         raise RuntimeError("RECORD_ENCRYPTION_V2 must be on or off")
     return mode == "on"
@@ -86,9 +86,10 @@ class FactorKeys:
             raise RuntimeError("MFA_ENCRYPTION_KEY contains duplicate key ids.")
         self.current = next(iter(self.keys))
 
-    def seal(self, raw: bytes) -> str:
+    def seal(self, raw: bytes, *existing: str | None) -> str:
         token = self.keys[self.current].encrypt(raw).decode()
-        return f"2:{self.current}:{token}" if write_v2() else f"1:{token}"
+        versioned = write_v2() or any(isinstance(v, str) and v.startswith("2:") for v in existing)
+        return f"2:{self.current}:{token}" if versioned else f"1:{token}"
 
     def read(self, sealed: str) -> tuple[bytes, str]:
         """Verified bytes and the key id that actually opened them, including for version one."""

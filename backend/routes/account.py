@@ -225,13 +225,15 @@ async def patch_my_dealership(
         updates = {k: v for k, v in updates.items() if k not in bank}
         if not updates:
             return {"dealership": stored}
-    unset = field_crypto.take(updates, "bank_account_no", collection="dealerships", doc={"id": dealership_id}, last4=True)
+    match, unset = await field_crypto.bank_change(db, dealership_id, updates)
     updates["updated_at"] = now_utc()
 
     result = await db.dealerships.update_one(
-        {"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})}
+        match, {"$set": updates, **({"$unset": unset} if unset else {})}
     )
     if result.matched_count == 0:
+        if "bank_account_no_enc" in match and await db.dealerships.find_one({"id": dealership_id}, {"id": 1}):
+            raise HTTPException(409, "The bank details changed. Reload them and try again.")
         raise HTTPException(404, "Dealership not found.")
     fresh = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
     return {"dealership": field_crypto.present(fresh, "bank_account_no")}

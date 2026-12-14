@@ -181,13 +181,16 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
-    unset = {**field_crypto.take(updates, "bank_account_no", collection="dealerships", doc=d, last4=True), **stale_lines}
+    match, unset = await field_crypto.bank_change(db, dealership_id, updates, stored=d)
+    unset.update(stale_lines)
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
-        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})})
+        changed = await db.dealerships.update_one(match, {"$set": updates, **({"$unset": unset} if unset else {})})
+        if not changed.matched_count:
+            raise HTTPException(409, "The dealership changed. Reload it and try again.")
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
         # restores users this switch disabled (DEAL-13..20).

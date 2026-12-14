@@ -1,7 +1,8 @@
 """Field encryption for the most sensitive values (SEC-03, decision SD-3): SA ID numbers and dealership bank account
 numbers, with AES-256-GCM under a key held outside the database (FIELD_ENCRYPTION_KEY; SD-4: Railway's secret store,
-with an offline escrow copy). Identity and bank values authenticate their collection, id, tenant and field.
-Stored as "fe2:<key id>:<base64 of nonce + ciphertext>" in `<field>_enc`, never in the plain
+with an offline escrow copy). With version two enabled, identity and bank values authenticate their collection,
+id, tenant and field. The default writer retains version one compatibility for new values.
+Stored as "fe1" or "fe2", the key id and base64 of nonce + ciphertext in `<field>_enc`, never in the plain
 field; bank account numbers also keep `<field>_last4` for a masked display. Several keys rotate: the first seals,
 every listed key opens.
 
@@ -78,7 +79,10 @@ def _context(collection: str, doc: dict, field: str) -> bytes:
 
 def seal_record(value: str, collection: str, doc: dict, field: str) -> str:
     context = _context(collection, doc, field)
-    return _seal(value, context, RECORD_PREFIX) if write_v2() else seal(value, field)
+    current = get(doc, field + "_enc")
+    if write_v2() or (isinstance(current, str) and current.startswith(RECORD_PREFIX + ":")):
+        return _seal(value, context, RECORD_PREFIX)
+    return seal(value, field)
 
 
 def reveal_record(sealed: str, collection: str, doc: dict, field: str) -> str:
@@ -153,6 +157,18 @@ def present(doc: dict, field: str) -> dict:
     last4 = doc.get(f"{field}_last4")
     doc[field] = f"{MASK} {last4}" if last4 else None
     return doc
+
+
+async def bank_change(db, dealership_id: str, updates: dict, stored: Optional[dict] = None) -> tuple[dict, dict]:
+    """Return the update filter and unset patch. Only a real number replacement in compatibility mode needs
+    the previous ciphertext. Match that exact value so a concurrent upgrade can never be downgraded."""
+    match = {"id": dealership_id}
+    value = str(updates.get("bank_account_no") or "").strip()
+    if value and not value.startswith(MASK) and not write_v2():
+        if stored is None:
+            stored = await db.dealerships.find_one(match, {"_id": 0, "bank_account_no_enc": 1})
+        match["bank_account_no_enc"] = (stored or {}).get("bank_account_no_enc")
+    return match, take(updates, "bank_account_no", collection="dealerships", doc=match, last4=True)
 
 
 # Plain values written before SEC-03 (or imported): (collection, field, keep the last 4 for display)

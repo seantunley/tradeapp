@@ -109,6 +109,7 @@ def test_production_requires_the_field_key():
 
 
 def test_bank_copy_from_another_dealership_does_not_produce_a_partial_document(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     from core import field_crypto as fc
 
     async def scenario(api, tokens, db):
@@ -121,6 +122,7 @@ def test_bank_copy_from_another_dealership_does_not_produce_a_partial_document(m
 
 
 def test_apply_is_bounded_resumable_and_does_not_overwrite_a_concurrent_edit(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     from test_governance import run as run_audited
     from core import field_crypto as fc, key_rotation as rotation
 
@@ -153,6 +155,7 @@ def test_apply_is_bounded_resumable_and_does_not_overwrite_a_concurrent_edit(mon
 
 
 def test_rotation_covers_pending_factors_credentials_and_the_revocation_queue(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     from test_governance import run as run_audited
     from core import key_rotation as rotation, mfa
     from core.keyrings import FactorKeys
@@ -189,6 +192,7 @@ def test_rotation_covers_pending_factors_credentials_and_the_revocation_queue(mo
 
 
 def test_trash_upgrades_plain_fields_and_refuses_a_different_tenant_atomically(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     import pytest
     import trash
     from test_governance import run as run_audited
@@ -209,3 +213,29 @@ def test_trash_upgrades_plain_fields_and_refuses_a_different_tenant_atomically(m
         assert await db.trash.find_one({"id": last["id"]})
 
     run_audited(monkeypatch, scenario)
+
+
+def test_compatibility_writer_cannot_overwrite_a_concurrent_upgrade(monkeypatch):
+    from core import field_crypto as fc
+    monkeypatch.delenv("RECORD_ENCRYPTION_V2", raising=False)
+
+    async def scenario(api, tokens, db):
+        pending = {"bank_account_no": ACCOUNT}
+        match, unset = await fc.bank_change(db, "DA", pending)
+        assert pending["bank_account_no_enc"].startswith("fe1:")
+        monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+        newer = fc.seal_record("latest", "dealerships", {"id": "DA"}, "bank_account_no")
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"bank_account_no_enc": newer}})
+        monkeypatch.delenv("RECORD_ENCRYPTION_V2")
+        stale = await db.dealerships.update_one(match, {"$set": pending, "$unset": unset})
+        assert not stale.matched_count
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        import server
+        manager = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
+        for path, actor in (("/api/my-dealership", manager), ("/api/admin/dealerships/DA", auth(tokens["admin"]))):
+            assert (await api.patch(path, headers=actor, json={"bank_account_no": ACCOUNT})).status_code == 200
+            doc = await db.dealerships.find_one({"id": "DA"})
+            assert doc["bank_account_no_enc"].startswith("fe2:")
+            assert fc.reveal_record(doc["bank_account_no_enc"], "dealerships", doc, "bank_account_no") == ACCOUNT
+
+    run(monkeypatch, scenario)

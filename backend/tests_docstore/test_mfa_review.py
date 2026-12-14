@@ -188,6 +188,7 @@ def test_admin_reset_ends_sessions_tickets_and_challenges(monkeypatch):
 
 
 def test_totp_compare_and_set_and_ticket_binding(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
     async def scenario(api, tokens, db):
         _setup(monkeypatch, db)
         from core import mfa
@@ -220,6 +221,24 @@ def test_totp_compare_and_set_and_ticket_binding(monkeypatch):
     assert r["ended"].status_code == 401
     assert r["suspended"].status_code == 403
     assert r["stored"].startswith("2:")  # the key version is stored with the secret
+
+
+def test_compatibility_mode_keeps_established_and_pending_version_two_factors(monkeypatch):
+    async def scenario(api, tokens, db):
+        _setup(monkeypatch, db)
+        from core import mfa
+        user = await db.users.find_one({"id": "adm"})
+        monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+        await mfa.start_totp(user, "first")
+        monkeypatch.delenv("RECORD_ENCRYPTION_V2")
+        pending = await mfa.start_totp(user, "second")
+        assert (await mfa.get("adm"))["pending_totp_secret"].startswith("2:")
+        await mfa.confirm_totp(user, code(pending["secret"], -1), "second", {"sv": mfa.epoch(user)})
+        assert (await mfa.get("adm"))["totp_secret"].startswith("2:")
+        await mfa.start_totp(await db.users.find_one({"id": "adm"}), "third")
+        assert (await mfa.get("adm"))["pending_totp_secret"].startswith("2:")
+
+    run(monkeypatch, scenario)
 
 
 def test_challenge_and_verify_paths_are_rate_limited(monkeypatch):

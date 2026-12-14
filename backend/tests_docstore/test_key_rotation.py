@@ -1,4 +1,5 @@
 """Synthetic offline checks for overlap, authenticated context, legacy bundles and key separation."""
+import asyncio
 import base64
 import copy
 import os
@@ -15,6 +16,26 @@ class RotationTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {"RECORD_ENCRYPTION_V2": "on"}))
         self.enterContext(patch.object(fc, "KEYS", [os.urandom(32)]))
+
+    def test_first_deployment_and_rollback_do_not_change_existing_formats(self):
+        factor = keyrings.FactorKeys(Fernet.generate_key().decode(), "")
+        enrolled = factor.seal(b"a" * 20)
+        dealer = {"id": "shop"}
+        account = fc.seal_record("current", "dealerships", dealer, "bank_account_no")
+        del os.environ["RECORD_ENCRYPTION_V2"]
+        self.assertFalse(keyrings.write_v2())
+        self.assertTrue(fc.seal_record("initial", "dealerships", dealer, "bank_account_no").startswith("fe1:"))
+        self.assertTrue(factor.seal(b"b" * 20).startswith("1:"))
+        self.assertTrue(factor.seal(b"c" * 20, enrolled).startswith("2:"))
+        dealer["bank_account_no_enc"] = account
+        fc.KEYS.insert(0, os.urandom(32))
+        key_rotation.upgrade("dealerships", dealer, Counter())
+        self.assertEqual(dealer["bank_account_no_enc"], account)
+        self.assertTrue(fc.seal_record("replacement", "dealerships", dealer, "bank_account_no").startswith("fe2:"))
+        with self.assertRaisesRegex(RuntimeError, "Enable version two"):
+            asyncio.run(key_rotation.scan(None, apply=True))  # refused before opening the database
+        with patch.dict(os.environ, {"RECORD_ENCRYPTION_V2": "typo"}), self.assertRaises(RuntimeError):
+            keyrings.write_v2()
 
     def test_record_binding_and_failure_privacy(self):
         doc = {"id": "one:two", "dealership_id": "three"}

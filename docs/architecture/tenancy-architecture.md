@@ -85,6 +85,8 @@ so a renewed session never carries an old scope. A change sent from a screen of 
 
 ### Record identity across moves (14 December 2026, #363)
 
+The default compatibility phase keeps new writes readable by the previous release. The binding below takes effect on a version two write or an explicit upgrade. A rollback to compatible writes leaves existing record and tenant binding in place.
+
 The identity number of a dealership user binds to the stored user id and home dealership. The bank number binds to the dealership id itself. Switching the active view or delegated access leaves the stored context unchanged. Restore preserves those ids. An import or export must keep both the original context and its authorised key custody.
 
 For a genuine transfer, authorise the source and destination independently, authenticate with the original context under a row lock and seal under the destination in the same audited transaction. A transfer without that procedure is unsupported. A decryption error must stop the move. Routine rotation never substitutes a different tenant to make a record open.

@@ -40,7 +40,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WEBAUTHN_RP_ID` | Review classification | Private | Blank | Passkeys (WebAuthn). Required in production: the domain passkeys belong to, and the comma-separated https:// addresses the web app is opened from. Empty in development means localhost. Changing the domain makes every registered passkey stop working. |
 | `WEBAUTHN_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `MFA_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Required in production. Comma-separated Fernet keys for enrolled and pending authenticator secrets. Put the writer first. All listed keys can read. |
-| `RECORD_ENCRYPTION_V2` | Optional / coordinate | Private | `on` | Use `off` only for the initial deployment of compatible readers. Enable after all instances can read the new format. It controls new identity, bank and authenticator writes. |
+| `RECORD_ENCRYPTION_V2` | Optional / coordinate | Private | `off` | Missing, blank or `off` keeps new identity, bank and authenticator writes compatible with older readers. Explicitly set `on` only after all readers can open the new format. A return to `off` preserves upgraded values. |
 | `APP_BASE_URL` | Review classification | Private | Blank | Public URLs Required in production: password-reset links point here and nowhere else (never taken from the request). |
 | `PUBLIC_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |

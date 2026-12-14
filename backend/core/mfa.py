@@ -38,7 +38,7 @@ from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
 from core import jwt_keys, session_family
-from core.keyrings import FactorKeys, Unreadable
+from core.keyrings import FactorKeys, Unreadable, write_v2
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -284,9 +284,18 @@ async def start_totp(user: dict, owner: str) -> dict:
     Only `owner` (the session or sign-in ticket that started it) can confirm it, within SETUP_TTL, and only while
     the user's session generation is unchanged."""
     raw = secrets.token_bytes(20)
-    await db.user_mfa.update_one({"user_id": user["id"]}, {"$set": {
-        "user_id": user["id"], "pending_totp_secret": _seal(raw),
-        "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
+    query = {"user_id": user["id"]}
+    # Order even two first-time setups before a row exists. A compatibility writer preserves a previous v2
+    # enrolment or pending setup. Holding the row also orders this choice with a maintenance rewrap.
+    await docstore.prepare(db, ("user_mfa", "audit_events"))
+    async with docstore.transaction(db, lock="totp-setup:" + user["id"]):
+        existing = [] if write_v2() else await db.user_mfa.find_locked(
+            query, {"_id": 0, "totp_secret": 1, "pending_totp_secret": 1})
+        prior = existing[0] if existing else {}
+        await db.user_mfa.update_one(query, {"$set": {
+            "user_id": user["id"],
+            "pending_totp_secret": _KEYS.seal(raw, prior.get("totp_secret"), prior.get("pending_totp_secret")),
+            "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
     uri = _totp(raw).get_provisioning_uri(user["email"], ISSUER)
     return {"secret": base64.b32encode(raw).decode().rstrip("="), "otpauth_uri": uri, "qr_svg": _qr_svg(uri)}
 
@@ -318,7 +327,8 @@ async def confirm_totp(user: dict, code: str, owner: str, claims: dict) -> tuple
     up). The set-up must be `owner`'s (_own_setup) and the session or ticket (`claims`) still the one checked, both
     again under the user's row lock. Returns new recovery codes (shown once) and the new session generation."""
     sealed = _own_setup(await get(user["id"]), owner, epoch(user))
-    step = _matching_step(_open(sealed), _clean(code))
+    raw = _open(sealed)
+    step = _matching_step(raw, _clean(code))
     if step is None:
         await governance.record("auth.mfa_code_failed", "Wrong code while setting up an authenticator app",
                                 entity_type="users", entity_id=user["id"])
@@ -327,10 +337,12 @@ async def confirm_totp(user: dict, code: str, owner: str, claims: dict) -> tuple
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
         fresh = await hold(user["id"], claims)
-        if _own_setup(await get(user["id"]), owner, epoch(fresh)) != sealed:
+        current = await get(user["id"])
+        if _own_setup(current, owner, epoch(fresh)) != sealed:
             raise HTTPException(409, STALE_SETUP)
-        done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed}, {
-            "$set": {"totp_secret": sealed, "totp_last_step": step, "totp_enrolled_at": _now().isoformat(),
+        prior = current.get("totp_secret")
+        done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed, "totp_secret": prior}, {
+            "$set": {"totp_secret": _KEYS.seal(raw, prior, sealed), "totp_last_step": step, "totp_enrolled_at": _now().isoformat(),
                      "recovery_code_hashes": [_hash(c) for c in codes]},
             "$unset": {"pending_totp_secret": "", "pending_totp": ""}})
         if done.modified_count != 1:
