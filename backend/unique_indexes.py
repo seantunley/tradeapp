@@ -54,7 +54,7 @@ async def ensure_unique_indexes(db, migrate: set[str] | None = None) -> list[str
     collections: the importer passes the ones it imports, so it never changes rows outside its backup (#37 RR-25).
     Index creation itself changes no rows."""
     failed = []
-    if migrate is None or "push_tokens" in migrate:
+    if not db.runtime_only and (migrate is None or "push_tokens" in migrate):
         # A device can only belong to one account: duplicate bindings (possible before the rule existed) keep the
         # most recently registered one. Housekeeping rows, re-created at the app's next launch.
         seen: set = set()

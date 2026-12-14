@@ -121,10 +121,12 @@ flowchart LR
  P[Previous seal] --> C
  C --> S[Signed seal incl maintenance flags]
  S --> H[Signed checkpoint]
- H --> X[External anchor n:chain]
+ H --> X[Signed head after full verification]
+ X --> J[Conditional append to a separately seeded locked store]
+ J --> K[Check retained object version and bytes]
  S --> V[Repeatable-read verifier]
  A --> V
- X --> V
+ K --> V
 ```
 
 | Seal field | Contract |
@@ -278,11 +280,23 @@ Each layer, and what it does not stop:
 **Before production.** These are gates, not optional hardening. Trail health lists whichever are still open, and in production they are one standing finding:
 
 1. `AUDIT_SEAL_KEY` set. Without it, verification in production is `incomplete`, never `ok`.
-2. A separate owner role for the audit tables (#325).
+2. A separate owner role, verified grants and the expected guards (#325, #642).
+3. A recent comparison against independently retained evidence (#641). An operator checking a value in the admin area cannot clear this gap.
 
 Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
 
-**What only the deployment can close.** The application's database role owns the audit tables, so it could drop the trigger. Giving the tables a separate owner role closes that: the owner role installs the triggers and the two maintenance functions (start the server once as the owner, with `AUDIT_APP_ROLE` set to the app's role so it is granted EXECUTE on the functions), and the app's role is granted only INSERT and SELECT on the audit tables. Trail health shows whether it is open.
+**Deployment procedure in review.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
+
+### Signing an existing trail and retaining evidence
+
+Before commissioning, pause writes, let existing events age, reconcile the full trail and compare the head against a previously trusted copy. Resolve any missing entries or unsealed maintenance events before continuing. Generate at least 32 random bytes per environment, encode as hex or base64 and set `AUDIT_SEAL_KEY` only in the private API secret store. Replace all signing processes together. The next new seal binds the unsigned prefix through `unkeyed_through`. An unsigned checkpoint with the key configured still reports incomplete in production. Never abandon a required historical key. Only one previous key is supported. Confirm a full signed daily verification before closing #640.
+
+For #641, choose a separate private S3 general-purpose bucket with versioning and default **Compliance** retention under a separate administrator. Establish an approved region, retention period, renewal process and costs before use. Give the runtime a dedicated identity with prefix-limited listing of versions, reading versions and retention, and conditional creation only. Deny deletion, replacement, retention changes and administration. Retention alone leaves room for new versions and delete markers. See [object retention](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html).
+
+1. A separate operator compares a trusted signed head with the verified chain and creates the first locked object. Use `audit/TRACK/NNNNNNNNNNNNNNNNNNN-CHAIN.txt`, a 19-digit zero-padded seal number and the lowercase 64-digit hex chain. The exact ASCII body is `number:chain`, without padding or a newline. The application refuses to seed an empty prefix.
+2. Configure `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_OWNER` (12-digit expected account), `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_TRACK` (a unique environment identifier of 1–64 lowercase letters, digits, underscores or hyphens), and private `AUDIT_ANCHOR_ACCESS_KEY_ID` and `AUDIT_ANCHOR_SECRET_ACCESS_KEY`. All default empty. Restart the API. Any partial configuration leaves verification incomplete.
+3. [The daily job](../../backend/core/audit_anchor.py) lists all versions, checks the newest object's bytes and actual remaining Compliance retention (over 48 hours), and compares every indexed anchor during the usual full scan. An incomplete or failed scan never publishes. A new signed head is created conditionally, then independently listed and read back. There is no external request when disabled and no write for an unchanged head. The verifier stops on duplicate versions, delete markers or more than 32 pages. A failed comparison is a critical integrity finding. Unavailable storage leaves a high verification finding. A confirmed comparison ages out after 36 hours.
+4. Separately verify bucket policy, key custody and restoration using isolated evidence. Keep the dated grants report, locked version evidence and daily check result privately. This procedure makes no claim about any live environment. It provides independent storage, while the comparison job still runs inside the API.
 
 ## When recording itself fails
 
@@ -330,17 +344,16 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | `AUDIT_WORK_HOURS` | 6-20 | Local hours admins normally work |
 | `AUDIT_TIMEZONE` | Africa/Johannesburg | The time zone for those hours and the weekly summary |
 | `AUDIT_ALERT_EMAILS` | (empty) | Extra addresses for finding e-mails, besides every active admin |
-| `AUDIT_SEAL_KEY` | (empty) | The secret that signs the trail's seals: 32+ random characters, kept only in the hosting platform's secrets |
+| `AUDIT_SEAL_KEY` | (empty) | Signing secret generated from at least 32 random bytes and held in the hosting platform's secrets |
 | `AUDIT_SEAL_KEY_PREVIOUS` | (empty) | The old key while changing it, so existing seals still verify |
 | `AUDIT_GUARD_REQUIRED` | false | `true`: start-up fails if the append-only trigger cannot be installed |
-| `AUDIT_APP_ROLE` | (empty) | Under the separate owner role (#325): the app's database role, granted EXECUTE on the retention and redaction functions when the owner installs them |
+| `AUDIT_APP_ROLE` | (empty) | The restricted application login with execute rights on retention, redaction and checkpoint advance |
 
 ## Not built
 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
-- A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").
-- A copy of the anchor sent to a store outside TradeAPP automatically. Today it is in the hosting log and the weekly e-mail.
+- Independent operation of the comparison job outside the application. Separate schema ownership and locked anchor retention still require deployment and private verification.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 
@@ -350,3 +363,4 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | --- | --- | --- |
 | 2026-12-09 | 3.0 | Added source-level event schema, registry, coverage exceptions, seal/scan contracts, failure/verification diagrams and observed gaps |
 | 2026-12-12 | 3.1 | Described which findings are raised once only (#934); only that point was re-verified |
+| 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |

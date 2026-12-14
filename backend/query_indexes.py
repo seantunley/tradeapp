@@ -67,6 +67,8 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
 
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
+    if db.runtime_only:
+        return []  # the migration job owns all DDL
     wanted = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() if only is None or coll in only
               for name, sql in index_specs(coll, fields)]
     pool = None

@@ -528,9 +528,10 @@ def test_in_production_an_unsigned_trail_is_never_reported_as_verified(monkeypat
     assert elsewhere["status"] == "ok" and elsewhere["production_ready"] is False   # fine for development, and said
     assert production["status"] == "incomplete" and production["ok"] is False
     assert any("not signed" in p for p in production["problems"])
-    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 2
+    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 3
     assert [g.split(":")[0] for g in state["production_gaps"]] == [
-        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)"]
+        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)",
+        "independent anchor (#641)"]
     # the owner chose to warn, not refuse to start (#325): AUDIT_GUARD_REQUIRED is not a gap either way
     assert gaps_with_guard == state["production_gaps"]
 
@@ -692,6 +693,7 @@ def test_with_the_separate_owner_role_of_325_the_database_itself_refuses_a_chang
     refused, inserted, gaps, before, after = run(monkeypatch, scenario)
     assert refused == [True, True, True] and inserted
     assert not any("database role" in g for g in gaps)   # that gap is closed under this role
+    assert any("#642" in g for g in gaps)  # this login lacks access to the checkpoint and maintenance record
     assert before is True and after is True              # the test's own (owner) role is reported as able to change rows
 
 

@@ -96,6 +96,10 @@ Enqueue inserts within a nested docstore transaction/savepoint. Duplicate event 
 
 job_loop.run_tracked records start/finish via ops_jobs, attributes writes to named system actor, catches normal exceptions and logs, then continues; cancellation terminates via finally. Each job declares shared/activity/always scheduling, optional next_wait and wake event. In economy mode shared wake boundaries 00:00, 06:00, 12:00, 18:00 UTC with early window 60s; routine daily jobs still daily (interval rounds to shared boundary), activity jobs wake following writes with settle min(60s, ordinary interval), always jobs retain own schedule. A custom deadline wins; its failure is recorded as job failure rather than healthy. Outbox next_wait looks at earliest pending row, max(EVERY_S=15s,due), capped by shared wake. Idle economy mode reduces unnecessary DB wake; actual APP_ECONOMY_MODE withheld. Economy pool min0, idle 60s, connection budget 10s, diagnostic budget default cold 15s; does not change APP_ENV/security.
 
+### Daily audit comparison
+
+With the [external anchor settings](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence), the existing daily verification lists the retained versions before opening its database transaction. It compares all stored anchors during one pass, then releases the connection before publishing any new signed head. A repeated head costs no write. The scheduler gains no extra polling loop. An unavailable or empty store leaves verification incomplete. A history mismatch fails verification and suppresses publication.
+
 ### Restart and failure validation
 
 | Failure injection (isolated DB/mock provider) | Required result |
@@ -127,3 +131,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
+| 2026-12-14 | 3.3 | Added the scheduled comparison contract for #641. Only this job was checked. |
