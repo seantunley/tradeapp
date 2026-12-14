@@ -84,3 +84,29 @@ def test_compact_sign_in_matches_restore_for_dealer_and_group_manager(monkeypatc
                 assert "dealer_group" not in user and "dealership_ids" not in user
 
     run(monkeypatch, scenario)
+
+
+def test_sign_in_timings_have_no_account_dimensions_and_require_operator_opt_in(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core.ops_telemetry import Meter
+        from routes import auth as route
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(route, "sign_in_timings", Meter())
+        assert (await login(api, "a@example.com")).status_code == 200
+        path = "/api/operations/flows"
+        opt_in = path + "?sign_in_timings=1"
+        assert (await api.get(opt_in, headers=auth(tokens["a"]))).status_code == 403
+        admin = auth(tokens["admin"])
+        assert "sign_in_timings" not in (await api.get(opt_in, headers=admin)).json()
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        assert "sign_in_timings" not in (await api.get(path, headers=admin)).json()
+        result = await api.get(opt_in, headers=admin)
+        assert "no-store" in result.headers["Cache-Control"]
+        rows = result.json()["sign_in_timings"]
+        assert {r["key"] for r in rows} == {"admission", "account_read", "password_check", "account_status",
+                                             "issue", "audit", "profile"}
+        assert all(r["requests"] == 1 for r in rows)
+        assert "a@example.com" not in str(rows)
+
+    run(monkeypatch, scenario)

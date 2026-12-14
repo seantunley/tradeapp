@@ -27,6 +27,8 @@ import asyncio
 import os
 import re
 import secrets as _pw_secrets
+from contextlib import contextmanager
+from time import perf_counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -47,6 +49,7 @@ from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, WITHOUT_PHOTOS, curre
 from core import jwt_keys
 from core.config import logger
 from core.db import db
+from core.ops_telemetry import Meter
 from core.dealerships import _get_user_dealership_id
 from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
@@ -85,20 +88,46 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 WRONG_DETAILS = "That email and password don't match. Check both, or reset your password."
 
 
+# Fixed keys only. These aggregate server phases have no account label or user input.
+sign_in_timings = Meter()
+
+
+@contextmanager
+def _phase(key: str):
+    start = perf_counter()
+    status = 200
+    try:
+        yield
+    except HTTPException as exc:
+        status = exc.status_code
+        raise
+    except asyncio.CancelledError:
+        status = 499
+        raise
+    except Exception:
+        status = 500
+        raise
+    finally:
+        sign_in_timings.add(key, status, (perf_counter() - start) * 1000)
+
+
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request, startup: bool = False):
     import governance
-    await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
-    email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
-    attempt =await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
-    user = await db.users.find_one({"email": email}, WITHOUT_PHOTOS)
-    try:
-        async with login_guard.hashing():
-            # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
-            ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
-    except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
-        await login_guard.done(attempt)
-        raise
+    with _phase("admission"):
+        await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
+        email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
+        attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
+    with _phase("account_read"):
+        user = await db.users.find_one({"email": email}, WITHOUT_PHOTOS)
+    with _phase("password_check"):
+        try:
+            async with login_guard.hashing():
+                # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
+                ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
+        except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
+            await login_guard.done(attempt)
+            raise
     if not user or not ok:
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
@@ -116,7 +145,8 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                 user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
-    await check_can_sign_in(user)
+    with _phase("account_status"):
+        await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
@@ -161,22 +191,25 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
     per-user lock and binds the token to them."""
     import governance
-    await check_can_sign_in(user)
-    token, user = await mfa.issue_token(
-        user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
-        pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
-        amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-        passkey_id=passkey_id)
-    dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
-    await login_guard.clear(user["email"])
-    await login_guard.clear(f"mfa:{user['id']}")
-    governance.set_actor(user)
-    await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
-    if user.get("dealer_group_id") and user["role"] == "dealer":
-        from core.tenancy import attach_group
-        await attach_group(user, None)  # a new sign-in starts at home, never in a previous session's scope
-    view = await _session_user(user, startup, dealership=dealership)
+    with _phase("issue"):
+        await check_can_sign_in(user)
+        token, user = await mfa.issue_token(
+            user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+            pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+            amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+            passkey_id=passkey_id)
+        dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
+    with _phase("audit"):
+        await login_guard.clear(user["email"])
+        await login_guard.clear(f"mfa:{user['id']}")
+        governance.set_actor(user)
+        await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
+                                dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
+    with _phase("profile"):
+        if user.get("dealer_group_id") and user["role"] == "dealer":
+            from core.tenancy import attach_group
+            await attach_group(user, None)  # a new sign-in starts at home, never in a previous session's scope
+        view = await _session_user(user, startup, dealership=dealership)
     if not startup or user["role"] != "dealer":
         view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
         view.setdefault("cover_photo", None)

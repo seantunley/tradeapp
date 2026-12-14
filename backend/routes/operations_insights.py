@@ -47,12 +47,16 @@ async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_tel
 
 @router.get("/flows")
 async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
-                _admin: dict = Depends(require_admin)):
+                _admin: dict = Depends(require_admin), sign_in_timings: bool = False):
     """Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called."""
     _no_store(response)
     api = ops_telemetry.endpoints.summary(minutes)
     total = sum(r["requests"] for r in api)
-    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+    timings = {}
+    if sign_in_timings and _admin.get("security_operator"):
+        from routes import auth
+        timings["sign_in_timings"] = auth.sign_in_timings.summary(minutes)
+    return {**timings, "scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
                         "server_errors": sum(r["server_errors"] for r in api)},
             "outbound": ops_telemetry.outbound.summary(minutes),

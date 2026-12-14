@@ -36,6 +36,10 @@ and the hosted server refuses a token with no session family. The probe must ren
 **Escalation:** warn notifies the team channel. A page goes to on-call, then to the engineering lead after 15
 minutes without acknowledgement, then to the Client contact after 60 minutes **[CLIENT: names and channels]**.
 
+### Sign-in latency (#962)
+
+Separate admission and account reads from password processing, session creation, audit writes and the public profile. Phase timings use the current instance's bounded histograms and exclude time a person spends entering a second factor. Use the endpoint total for overall latency. A slow phase is a diagnostic signal and has no effect on authentication policy.
+
 ## 3. Recovery objectives and how they are measured
 
 | Objective | Initial target (from the brief) | Measured by |
@@ -75,3 +79,9 @@ monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded wit
 | D-HA-7 | Readiness policy: "degraded, not unready" for the catalogue and paused invoicing | Reviewer | Proposed (ADR-HA-6) |
 | D-HA-8 | Interim availability target after a month of measurement | Client | Open |
 | D-HA-9 | New collections for jobs, outbox and tokens | Client | Open |
+
+## Revision history
+
+| Date | Change |
+| --- | --- |
+| 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
