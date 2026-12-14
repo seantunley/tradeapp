@@ -179,6 +179,20 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 
+### Authenticated work limits (14 December 2026, #361)
+
+Two non-secret backend settings are read at import. Restart the worker to apply them.
+`REQUEST_BUDGETS_MODE` accepts `observe` (default), `off` or `enforce`.
+`REQUEST_BUDGETS_PER_MINUTE` defaults to blank. When supplied, its JSON object
+must have exactly `all`, `pdf`, `export`, `ocr` and `lookup`, each mapped to
+two positive integers in account and dealership order. The dealership limit must
+be at least the account limit. Missing limits in enforce mode, malformed inputs
+or unknown modes stop startup. No numerical defaults are enforced.
+
+The [edge preflight](../../infrastructure/cloudflare/README.md) accepts a projected
+array in `TRADEAPP_LIMITER_PREFLIGHT` in the release test environment only. That
+input is separate from runtime Worker bindings and contains no secret material.
+
 ### Market diagnostics and retrieval settings (#982)
 
 The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
@@ -186,6 +200,10 @@ The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still de
 ## Frontend and edge
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
+
+### Web export measurement (#989)
+
+The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
 
 ## Restore and change procedure
 
@@ -208,10 +226,15 @@ per query. The platform make ranking has a 50,000 request limit and a 120 second
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
+## Media compatibility settings (#609, in review)
+
+The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
@@ -220,3 +243,5 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
 | 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |

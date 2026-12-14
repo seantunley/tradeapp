@@ -248,6 +248,16 @@ flowchart TD
 
 [core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
 
+### Authenticated work admission (14 December 2026, #361)
+
+`current_session` and `get_user_flexible` call `_request_budget` after identity
+and scope checks. A request-local flag prevents another charge during session
+revalidation. A refused request stops before its handler and returns 429 with
+an integer `Retry-After` from 1 to 60 seconds. The default observes activity
+without refusing it. `GET /api/operations/security` adds `request_budgets` to
+its admin response with aggregate peaks and limits in account, dealership order.
+The existing `summary` and event pagination contracts stay unchanged.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -540,11 +550,17 @@ When dealer limits are exceeded, `partial` replaces the period and revision resu
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
-## Vehicle condition inputs (#965)
+## Vehicle condition inputs (#965, #1012)
+
+Each of the 52 part IDs accepts `Other` alone or alongside its presets. Send the `other` description on the same item, one printable line up to 120 characters. Drafts may omit unfinished text. Final submissions and condition edits reject blank descriptions, mismatched fields and invalid measurements with 422. Only tyre IDs accept `tread_mm` from 0 to 50 in tenths. Mechanical `No issues found` is exclusive and cannot have a cost.
 
 Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
+
+## Opt-in recon photos (#609, in review)
+
+`GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
 
 ## TransUnion values reply (#1013)
 
@@ -558,6 +574,7 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | --- | --- | --- |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
+| 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
@@ -574,3 +591,5 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
+| 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
+| 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |

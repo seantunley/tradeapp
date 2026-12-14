@@ -732,18 +732,49 @@ def _unbound_lines(items, lines: list) -> bool:
                for i, line in enumerate(lines))
 
 
-async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False) -> list:
+def _recon_digest(entry) -> Optional[str]:
+    """Only a decoded, re-encoded WebP can have a recon link. Legacy entries use the old inline display path."""
+    display = entry.get("display") if isinstance(entry, dict) else None
+    if not isinstance(display, dict) or display.get("type") != "image/webp" or not display.get("w") or not display.get("h"):
+        return None
+    key = display.get("key")
+    if isinstance(key, str) and re.fullmatch(r"display/[0-9a-f]{40}", key):
+        return key.split("/", 1)[1]
+    return None
+
+
+async def recon_display_key(sub: dict, digest: str) -> Optional[str]:
+    """The owner may still see this display copy only while a current line names it at the same position."""
+    items = sub.get(RECON)
+    if not isinstance(items, list) or not items:
+        return None
+    doc = await _manifest(sub["id"], (RECON,))
+    lines = ((doc or {}).get(RECON) or {}).get("lines") or []
+    flat = _flat(lines, _bare_lines(items, lines))
+    if any(_recon_digest(entry) == digest for entry in flat.values()):
+        return f"display/{digest}"
+    return None
+
+
+async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False, *, link=None) -> list:
     lines = (field or {}).get("lines") or []
     todo = _bare_lines(items, lines)
     if not todo:
         return items
     flat = _flat(lines, todo)
-    got = await (rebuild_values(flat, strict=strict) if original else display_values(flat))
+    if original:
+        got = await rebuild_values(flat, strict=strict)
+    elif link:
+        got = {k: link(digest) for k, entry in flat.items() if (digest := _recon_digest(entry))}
+        if len(got) != len(flat):
+            got.update(await display_values({k: entry for k, entry in flat.items() if k not in got}))
+    else:
+        got = await display_values(flat)
     return [{**it, **_unflat(lines[i], i, got, drop_empty=not original)} if i in todo else it
             for i, it in enumerate(items)]
 
 
-async def with_recon(sub: dict, original: bool = False, strict: bool = False) -> dict:
+async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None) -> dict:
     """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
     Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
     items = sub.get(RECON)
@@ -753,6 +784,16 @@ async def with_recon(sub: dict, original: bool = False, strict: bool = False) ->
     doc = await _manifest(sub["id"], (RECON,))
     if not doc or not isinstance(doc.get(RECON), dict):
         return sub
+    if sign and not original and refs_on() and off_record():
+        urls = {}
+
+        def link(digest):
+            if digest not in urls:  # the legacy photo and the first list item often share bytes
+                path = photo_path(sub["id"], digest)
+                urls[digest] = f"{path}?access_token={sign(path)}"
+            return urls[digest]
+
+        return {**sub, RECON: await _fold_recon(items, doc[RECON], False, link=link)}
     return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
 
 

@@ -402,9 +402,11 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965)
+## Inspecting a vehicle (#965, #1012)
 
-After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
+
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new paint measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
@@ -412,12 +414,27 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 
 Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
 
+## Opening photos on repair lines (#609, in review)
+
+For an owning dealership or admin, [the light detail read](../../backend/routes/submissions.py) can return links inside the existing repair lines. Each image loads on demand. The assignment and amount stay on the same line. An edit that changes a line’s binding displaces the old image. Original media still comes from the separate authenticated read during edit and re-submit. Existing apps and covering dealers retain the inline flow.
+
+```mermaid
+flowchart TD
+  A[Read authorized repair lines] --> B{Eligible client, viewer and storage phase}
+  B -->|No| C[Keep existing display values]
+  B -->|Yes| D{Matching stored display copy}
+  D -->|No| C
+  D -->|Yes| E[Return a signed photo link]
+  E --> F[Verify access and line binding on image request]
+```
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
+| 2026-12-14 | 3.12 | Opening photos on repair lines in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
@@ -433,4 +450,5 @@ Cover messages, saved-search alerts and reports name a car with [car_name.py](..
 | 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
 | 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
-| 2026-12-14 | 3.12 | Added “Car names in messages” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.14 | Added “Car names in messages” (#1020). Only this section was checked. |

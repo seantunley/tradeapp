@@ -1,5 +1,5 @@
 {
-  "buildCommand": "yarn build:web",
+  "buildCommand": "yarn build:web && node scripts/measure-web-build.mjs dist --summary",
   "routes": [
     {
       "src": "/(.*)",

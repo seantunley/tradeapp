@@ -150,7 +150,9 @@ Isolate the restored database from production writers. Restore the owner and app
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Restoring inspection evidence (#965)
+## Restoring inspection evidence (#965, #1012)
+
+After restoring a newer inspection, confirm that tyre and rim slot IDs resolve separately, the tread and Other descriptions survived and the mechanical cost appears once. Use a server that understands all 52 part IDs. Restore the eight selector illustrations with the client release.
 
 Restore the matching server, the map JSON and all three WebP illustrations. Restore the submission, its `submission_media` manifest and the private objects together. Compare `panel_photo_ids` against the manifest and retrieve an original and a later addition through the owner account. Confirm a new report shows the findings while leaving the photos private.
 
@@ -162,10 +164,15 @@ until that row's own end, at most one idle window after the recovery point. If t
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
+## Recon link recovery (#609, in review)
+
+Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -179,3 +186,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-14 | #982 | Market checks after a restart. Reviewed the changed contract only. |
 | 2026-12-14 | 3.6 | Observing sign-in after recovery (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.7 | Added the local export contract, isolated media checks and informational loader checks for #277. Operational proof remains outstanding. |
+| 2026-12-14 | 3.8 | Updated restoring inspection evidence for wheel and mechanical findings (#1012). Only this section was checked. |

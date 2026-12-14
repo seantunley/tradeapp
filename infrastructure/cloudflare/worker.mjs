@@ -152,6 +152,25 @@ function rateLimited(category) {
   );
 }
 
+const LIMITERS = [
+  ["API_RATE_LIMITER", "general_api"],
+  ["AUTH_RATE_LIMITER", "authentication"],
+  ["SENSITIVE_RATE_LIMITER", "sensitive_operations"],
+];
+
+function limiterFailure(event, category) {
+  // The operator needs to distinguish release configuration from a temporary
+  // outage. Neither a caller nor a log needs an exception, address or URL.
+  console.error(JSON.stringify({ event, category, timestamp: new Date().toISOString() }));
+  return Response.json({
+    detail: "Service temporarily unavailable. Try again in a minute.",
+    code: "RATE_LIMIT_UNAVAILABLE",
+  }, {
+    status: 503,
+    headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+  });
+}
+
 async function enforceRateLimits(request, env, url, visitorIp) {
   const method = request.method.toUpperCase();
 
@@ -173,53 +192,25 @@ async function enforceRateLimits(request, env, url, visitorIp) {
     return unavailable("Invalid request path.", 400);
   }
 
-  const checks = [
-    {
-      binding: env.API_RATE_LIMITER,
-      category: "general_api",
-    },
-  ];
-
-  if (method === "POST") {
-    if (AUTH_PATHS.has(path)) {
-      checks.push({
-        binding: env.AUTH_RATE_LIMITER,
-        category: "authentication",
-      });
-    }
-
-    if (SENSITIVE_PATHS.has(path)) {
-      checks.push({
-        binding: env.SENSITIVE_RATE_LIMITER,
-        category: "sensitive_operations",
-      });
+  // A partial release must fail on the first non-health API request, even if
+  // that particular path does not consume the missing binding's allowance.
+  for (const [name, category] of LIMITERS) {
+    if (typeof env[name]?.limit !== "function") {
+      return limiterFailure("rate_limiter_misconfigured", category);
     }
   }
 
-  for (const check of checks) {
+  for (const [name, category] of LIMITERS) {
+    if (name === "AUTH_RATE_LIMITER" && (method !== "POST" || !AUTH_PATHS.has(path))) continue;
+    if (name === "SENSITIVE_RATE_LIMITER" && (method !== "POST" || !SENSITIVE_PATHS.has(path))) continue;
     try {
-      if (!check.binding) {
-        throw new Error("Missing rate limiter binding");
+      const result = await env[name].limit({ key: visitorIp });
+      if (typeof result?.success !== "boolean") {
+        return limiterFailure("rate_limiter_invalid_response", category);
       }
-
-      const { success } = await check.binding.limit({
-        key: visitorIp,
-      });
-
-      if (!success) {
-        return rateLimited(check.category);
-      }
-
+      if (!result.success) return rateLimited(category);
     } catch {
-      console.error(JSON.stringify({
-        event: "rate_limiter_unavailable",
-        category: check.category,
-        timestamp: new Date().toISOString(),
-      }));
-
-      return unavailable(
-        "Security service temporarily unavailable."
-      );
+      return limiterFailure("rate_limiter_unavailable", category);
     }
   }
 
@@ -251,7 +242,8 @@ function allowEdgeCache(url, request) {
 
 // Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
 function privatePhotoPolicy(url, request, response) {
-  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname);
+  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname)
+    || /^\/api\/ads\/images\/([0-9a-f]{40})$/.exec(url.pathname);
   if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
       response.headers.has("Set-Cookie") ||
       (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||

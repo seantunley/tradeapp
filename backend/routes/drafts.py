@@ -30,7 +30,7 @@ class SubmissionDraft(BaseModel):
         """Extras fitted and marked panels (#631) keep the submission's shape in a draft too: an unknown extra or
         panel is refused here, not only at submit."""
         for key, clean in (("extras_fitted", clean_extras), ("extras_other", clean_extras_other),
-                           ("marked_panels", clean_panels)):
+                           ("marked_panels", lambda value: clean_panels(value, draft=True))):
             if key in data:
                 data[key] = clean(data[key])
         if "panel_photos" in data:

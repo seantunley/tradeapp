@@ -4,6 +4,8 @@ import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 
 import Phone from "lucide-react-native/icons/phone";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import CircleX from "lucide-react-native/icons/circle-x";
 import { body } from "../fonts";
 import { Gauge } from "../Gauge";
 import { coverGauge } from "../give/view";
@@ -70,10 +72,18 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
     </View>
     {x.committed && x.canEdit ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
     {canRecord ? <View style={s.outcomes}>
-      <Btn kind="primary" label={SUBMISSION_STATUS.done.label} onPress={x.sheet.record}
-        disabled={x.outcome.saving} testID="record-sale" style={s.choice} />
-      <Btn kind="graphite" label={SUBMISSION_STATUS.nodeal.label} onPress={x.sheet.noDeal}
-        disabled={x.outcome.saving} testID="no-deal" style={s.choice} />
+      <Btn kind="success" onPress={x.sheet.record} disabled={x.outcome.saving}
+        testID="record-sale" style={s.choice} accessibilityLabel={SUBMISSION_STATUS.done.label}
+        label={<>
+          <CircleCheck size={19} color={C.void} aria-hidden />
+          <Text style={[s.choiceLabel, { color: C.void }]}>{SUBMISSION_STATUS.done.label}</Text>
+        </>} />
+      <Btn kind="graphite" onPress={x.sheet.noDeal} disabled={x.outcome.saving}
+        testID="no-deal" style={s.choice} accessibilityLabel={SUBMISSION_STATUS.nodeal.label}
+        label={<>
+          <CircleX size={19} color={C.amber} aria-hidden />
+          <Text style={s.choiceLabel}>{SUBMISSION_STATUS.nodeal.label}</Text>
+        </>} />
     </View> : null}
   </View>;
 }
@@ -186,7 +196,8 @@ const s = StyleSheet.create({
   action: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", marginTop: "auto", gap: 12, paddingTop: 12 },
   outcomes: { flexDirection: "row", gap: 10 },
-  choice: { minWidth: 136, minHeight: 42, paddingHorizontal: 14, borderRadius: radius.nav },
+  choice: { minWidth: 152, minHeight: 44, paddingHorizontal: 12, gap: 8, borderRadius: radius.nav },
+  choiceLabel: { ...body(700), fontSize: 14, lineHeight: 20, color: C.white },
   contact: { gap: 4, padding: 14, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.slate },
   number: { ...ds.text, color: C.white, fontSize: 22, lineHeight: 28, fontWeight: "700", fontVariant: ["tabular-nums"] },
   contactAction: { borderRadius: radius.nav, minWidth: 104 },
