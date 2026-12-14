@@ -57,7 +57,7 @@ export const GUIDES: readonly Guide[] = [
 export const FAQ: readonly Faq[] = [
   ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Work through the steps and check the details before you submit."],
   ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle."],
-  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to Valuation History."],
+  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to Valuation History (History on a phone)."],
   ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
   ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days from when you send it for cover, or from when you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],

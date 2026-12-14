@@ -320,7 +320,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
     <Page testID="history-page">
-      <PageHead title="Valuation History" sub={<DealOutcomesLink />} right={
+      <PageHead title="History" sub={<DealOutcomesLink />} right={
         h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.shown.length})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />

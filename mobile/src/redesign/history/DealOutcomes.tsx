@@ -154,7 +154,7 @@ function Screen() {
   const top = (
     <>
       <View>
-        <Back label="Valuation History" onPress={() => router.push("/history" as never)} testID="outcomes-back" />
+        <Back label={desk ? "Valuation History" : "History"} onPress={() => router.push("/history" as never)} testID="outcomes-back" />
         <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" style={{ marginTop: 8 }} />
       </View>
       {r ? (
