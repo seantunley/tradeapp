@@ -22,7 +22,7 @@ Security: MFA/passkey requirement, default-deny request allowlist, no acting dea
 
 Administrators replace assignments on eligible users through `PUT /api/admin/users/{user_id}/regional-scope`. Send the current `scope_version` (zero initially) with group_id, mode (none, group, province or direct), dealership_ids and provinces. The group allows up to 200 members. A recent passkey or authenticator check is required. A stale version returns 409. Mode none revokes reach. Each write audits the change and ends sessions. Group deletion also advances the version. Operational dealer accounts retain their original role.
 
-Open gates: review every added endpoint, real PostgreSQL regression tests and access-matrix coverage, validate indexes and realistic dataset performance, dedicated account provisioning/reversion policy, client integration, analytics and approved applicant-review lifecycle. Do not extend the allowlist to legacy broad reads without a new scope and sensitive-field review.
+Before deployment, verify account recovery, the permission matrix, real device navigation and query latency under concurrent load. Review any expansion of the regional allowlist for dealership scope and sensitive fields.
 
 Only new direct grants require live dealerships. A suspended dealership can remain assigned while unrelated grants change. It grants no access until reactivated. Checking the difference avoids loading every retained dealership on each save. Regional sessions can renew while the user works and record the actor on refusals and sign-out.
 
@@ -68,3 +68,11 @@ flowchart LR
   H --> I[Confirm and verify]
   G --> I
 ```
+
+## Regional network analytics
+
+Admins, regional managers and authorised dealer readers can read `GET /api/admin/dealer-directory/analytics`. PostgreSQL resolves the live network, counts active users, compares adjacent 30, 60 or 90 day UTC submission cohorts and selects up to 20 active dealerships in one statement. The report excludes drafts, retractions and deleted records. Decisions use the latest recorded state and exclude automatic expiries. Valuations without a dealership have no authorised network and are excluded. It never runs the outcome sweep or returns individual vehicle records. The response is private and uncached. Dealers open Performance inside Profile. Both layouts share the same period selector values, metric definitions and request cancellation. An ASGI disconnect cancels the queued or running report and releases the per-process lock. The [middleware test](../../backend/tests_docstore/test_regional_analytics.py) disconnects during an asyncpg query.
+
+## Illustrated design record
+
+See [Regional dealer management and permissions](regional-dealer-management-v1.md) for the permission model, setup steps, metrics and rollout checks.

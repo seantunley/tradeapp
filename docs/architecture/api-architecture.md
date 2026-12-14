@@ -594,6 +594,10 @@ GET /api/admin/access-network searches groups and independent dealerships. GET /
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
+## Regional network performance
+
+[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. The priced count requires a trade value. Conversion counts explicit decisions only and is null when there are none. Automatic expiries count as unanswered. The report omits turnaround and sold totals.
+
 ## Opt-in recon photos (#609, in review)
 
 `GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
@@ -677,3 +681,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-13 | 3.25 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.26 | Dealer management centre (#745). |
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.28 | Regional network performance (#751). |

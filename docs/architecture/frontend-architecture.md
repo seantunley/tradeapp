@@ -365,9 +365,13 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ## Regional invitations and account settings
 
-[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory and team pages use the dealer navigation. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
 The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+
+## Regional network performance
+
+The [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
 ## Recon photos in vehicle details (#609, in review)
 
@@ -466,3 +470,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-13 | 3.47 | Added group removal confirmation (#742). |
 | 2026-12-13 | 3.48 | Dealer management centre (#745). |
 | 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.50 | Regional network performance (#751). |

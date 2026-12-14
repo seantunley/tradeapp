@@ -191,6 +191,10 @@ The user directory is restricted to administrators. A regional account remains d
 
 [Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
 
+## Regional network performance
+
+The [regional report](../../backend/core/regional.py) intersects live dealerships with the same group, direct and province grants used by the directory. Only administrators can select the full live network. Empty assignments return zero counts. The read uses one PostgreSQL snapshot and excludes individual submissions and personal details.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -208,3 +212,4 @@ The user directory is restricted to administrators. A regional account remains d
 | 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.8 | Dealer management centre (#745). |
 | 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.10 | Regional network performance (#751). |

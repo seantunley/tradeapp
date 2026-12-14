@@ -6,6 +6,7 @@ import re
 import secrets
 import html
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import docstore
@@ -17,7 +18,7 @@ from core import business_events
 from core.auth import end_sessions, get_current_user, hash_password, require_admin
 from core.util import now_utc
 from core.db import db
-from core.regional import network_ids, directory_page, name_pattern, next_cursor, read_cursor, scope_size, reporting_identity
+from core.regional import network_ids, directory_page, name_pattern, next_cursor, read_cursor, scope_size, performance_report, reporting_identity
 from routes.security_operators import step_up
 from core.tenancy import REGIONAL_ROLE, dealership_scope, is_regional, live, recheck_admin
 from models.registration import PROVINCES
@@ -553,3 +554,45 @@ async def dealership_team(response: Response, dealership_id: str = Query(..., mi
               "active": 1, "archived_at": 1}
     rows = await db.users.find(query, fields).sort("id", 1).limit(limit + 1).to_list(limit + 1)
     return {"users": rows[:limit], "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+
+
+_report_lock = asyncio.Lock()
+
+
+async def _connected_report(request, current, period, now):
+    # A disconnect cancels both pool waiting and asyncpg's in-flight statement.
+    async def run():
+        async with _report_lock:
+            return await performance_report(db, current, now - period * 2, now - period, now)
+
+    # Polling is_disconnected() misses disconnects through HTTP middleware.
+    # This GET has no body consumer. Wait for the ASGI event even while queued.
+    async def disconnected():
+        while (await request.receive())["type"] != "http.disconnect":
+            continue
+
+    task = asyncio.create_task(run())
+    closed = asyncio.create_task(disconnected())
+    try:
+        done, _ = await asyncio.wait({task, closed}, return_when=asyncio.FIRST_COMPLETED)
+        if task not in done:
+            raise HTTPException(499, "Report closed")
+        return task.result()
+    finally:
+        for pending in (task, closed):
+            if not pending.done():
+                pending.cancel()
+        await asyncio.gather(task, closed, return_exceptions=True)
+
+
+@router.get("/admin/dealer-directory/analytics")
+async def dealer_analytics(request: Request, response: Response, days: int = Query(30, ge=30, le=90),
+                           current: dict = Depends(require_directory_reader)):
+    """Compare two bounded submission cohorts using read-only scoped aggregates."""
+    if days not in (30, 60, 90):
+        raise HTTPException(422, "Choose 30, 60 or 90 days")
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(timezone.utc)
+    period = timedelta(days=days)
+    metrics = await _connected_report(request, current, period, now)
+    return {"days": days, "as_of": now.isoformat(), **metrics}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
+import { DealerPerformance } from "./DealerPerformance";
 import { TYPE } from "../fonts";
 import { C } from "../tokens";
 import { Back, Btn, Callout, Empty, Field, Panel, Row, Rows, Tag } from "../ui";
@@ -14,6 +15,7 @@ const directory = "/api/admin/dealer-directory";
 const line = { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 } as const;
 
 export function DealerReporting({ onClose }: { onClose: () => void }) {
+  const [performance, setPerformance] = useState(false);
   const [site, setSite] = useState<Site>();
   const [term, setTerm] = useState("");
   const [search, setSearch] = useState("");
@@ -35,6 +37,7 @@ export function DealerReporting({ onClose }: { onClose: () => void }) {
     ? directory + "/team?" + new URLSearchParams({ dealership_id: site.id, after, limit: "20" })
     : directory + "?" + new URLSearchParams({ q: search, after, status: "active", limit: "20" });
   useFocusEffect(useCallback(() => {
+    if (performance) return;
     const controller = new AbortController();
     const { signal } = controller;
     setPage(undefined); setError("");
@@ -42,14 +45,16 @@ export function DealerReporting({ onClose }: { onClose: () => void }) {
       if (!signal.aborted) setPage(data);
     }).catch(e => { if (!signal.aborted) setError(e?.message || "Unable to load reporting"); });
     return () => controller.abort();
-  }, [path, retry]));
+  }, [path, retry, performance]));
 
+  if (performance) return <DealerPerformance onClose={() => setPerformance(false)} />;
   return <View style={{ gap: 16 }} testID="dealer-reporting">
     <View style={[line, { justifyContent: "space-between" }]}>
       <Back label={site ? "Dealerships" : "Profile"} onPress={site ? () => setSite(undefined) : onClose} />
       <Tag label="Read-only" />
     </View>
     <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{site?.name || "Regional reporting"}</Text>
+    {!site && <Btn small label="Performance" style={{ alignSelf: "flex-start" }} onPress={() => setPerformance(true)} />}
     {!site && <Field accessibilityLabel="Search dealerships" placeholder="Search dealerships" autoCapitalize="none"
       maxLength={120} value={term} onChangeText={setTerm} />}
     <Panel title={site ? "Team" : page?.dealerships?.[0]?.groups[0]?.name || "My dealerships"}

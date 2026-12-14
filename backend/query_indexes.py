@@ -71,6 +71,12 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "submissions":
+        date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
+        specs += [
+            (f"{base}__regional_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({date_key})"),
+            (f"{base}__regional_dealer_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key('dealership_id')}, {date_key})"),
+        ]
     if coll == "dealerships":
         specs.append((f"{base}__directory", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
                       (lower(coalesce(doc->>'name','')), {string_key('id')})"""))

@@ -76,6 +76,10 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 
 [Provisioning](../../backend/routes/regional_managers.py) writes scope_version zero and invitation_pending on the new users row. The password_resets entry marks the invitation. Password setup clears the pending flag. Session revocation and audit writes use the existing collections.
 
+## Regional reporting indexes
+
+The [query index builder](../../backend/query_indexes.py) adds a valuation date lookup and a dealership plus date lookup on submissions. Both use created_at with submitted_at as a fallback. They add no new collection or stored copy of a vehicle. The backend applies live membership before counting outcomes.
+
 ## Vehicle catalogue rows (#1019)
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
@@ -118,3 +122,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.14 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.15 | Dealer management centre (#745). |
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.17 | Added valuation period indexes (#751). |

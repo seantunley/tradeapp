@@ -14,6 +14,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import SecuritySection from "@/src/features/profile/SecuritySection";
 import { PasswordChange } from "@/src/redesign/profile/PasswordChange";
 import { RegionalTeam } from "./RegionalTeam";
+import { RegionalAnalytics } from "./RegionalAnalytics";
 import { emptyDealershipForm } from "@/src/features/dealers/hooks/useDealersData";
 
 export const PROVINCES = ["Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape", "North West", "Western Cape"];
@@ -68,6 +69,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const [next, setNext] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [analytics, setAnalytics] = useState(false);
   const [team, setTeam] = useState<Dealership | null>(null);
   const colors = useThemeColors();
   const [security, setSecurity] = useState(false);
@@ -116,12 +118,13 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
     finally { if (generation === request.current) { setLoading(false); } }
   }, [admin, regional, tab, search, province, group, status, cursor, filterKey]);
   useFocusEffect(useCallback(() => {
-    if (manage || team || security) return;
+    if (manage || team || security || analytics) return;
     void load();
     return () => { request.current++; pending.current?.abort(); };
-  }, [load, reload, manage, team, security, user?.id]));
+  }, [load, reload, manage, team, security, analytics, user?.id]));
   const closeManagement = () => { setManage(null); setReload(n => n + 1); };
   if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
+  if (analytics && (admin || regional)) return <RegionalAnalytics onClose={() => setAnalytics(false)} />;
   if (regional && security) return <AdminPage>
     <PageHeader title="Account security" actions={<Button label="Back to directory" onPress={() => setSecurity(false)} />} />
     <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 32 }}>
@@ -168,6 +171,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const visibleTabs: Tab[] = admin ? ["active", "applications", "archivedUsers", "hierarchy", "archived"] : ["active", "hierarchy"];
   return <AdminPage testID="admin-dealers"><PageHeader title={regional ? "My dealerships" : "Dealer management"} description={regional ? "View teams and performance across your assigned dealerships." : "Manage dealerships and applications. For people and access, open Users & permissions."} actions={<>
     {onExit && <Button label="Back" onPress={onExit} />}
+    <Button label="Performance" onPress={() => setAnalytics(true)} />
     {dedicated && <Button label="Security" onPress={() => setSecurity(true)} />}
     {dedicated && <Button label="Sign out" onPress={() => { void logout(); }} />}
     {admin && <Button label="Management tools" variant="primary" onPress={() => setManage({ archived: tab === "archived" || tab === "archivedUsers" })} />}
