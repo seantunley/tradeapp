@@ -580,6 +580,22 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+## Notification cockpit routes (#866, stage 1)
+
+`backend/notifications/admin.py` adds `/api/admin/notifications/*`, mounted on the app beside the staff routes. Every route needs an admin. A route that changes something also needs a passkey or authenticator sign-in within 10 minutes. Without it, the route answers 403 `{"step_up": "mfa"}`.
+
+| Route | Contract |
+|---|---|
+| `GET /settings` | Revision, pause, channel switches, and each provider's source, state, health and public fields. Never a secret, its length or its sealed form. |
+| `PATCH /settings` | `revision` plus any of `dispatch_paused`, `channels` and `sources` (`cockpit` or `environment`). A stale revision is 409. A channel can't be switched on until its provider is usable and not suspended (422). Switching to the Railway variables needs a complete set. |
+| `PUT /providers/smtp/credentials`, `PUT /providers/bulksms/credentials` | The provider checks the values by signing in without sending; a failure is 422 with a fixed `code` and nothing is saved. A blank password or secret keeps the installed cockpit value. Unknown fields are 422. |
+| `DELETE /providers/{provider}/credentials?revision=N` | Removes the values and switches the channel off. |
+| `POST /providers/{provider}/check` | Signs in without sending, and records health. A passing check releases messages that were waiting on a suspension. |
+| `POST /providers/{provider}/test` | `{"request_id": uuid}`. Sends one fixed message to the admin's own address or number. Repeating a request id returns the same delivery. The limit is five an hour per admin (429). |
+| `GET /deliveries`, `GET /deliveries/{id}` | The log, newest first, 50 rows. It uses an opaque keyset cursor tied to its filters (`channel`, `status`, `event`). The list omits each row's history; the detail view includes it. |
+
+Every change is written in the same transaction as its audit event (`notifications.*`). Error text is fixed per code, so no server reply reaches a response.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -606,3 +622,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
+| 2026-12-14 | 3.16 | Added the notification cockpit routes (#866, stage 1). Only this section was checked. |

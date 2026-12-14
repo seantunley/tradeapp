@@ -456,6 +456,15 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+## Notification records (#866, stage 1)
+
+| Collection | Contract |
+|---|---|
+| `notification_settings` | One row, `id` "notifications". It holds the `revision` (compare-and-set on every change), `dispatch_paused`, the channel switches, and each provider's public fields and `source`. Secrets are stored only as `<secret>_enc`, sealed with `field_crypto` in the context `notification_settings:<provider>:<purpose>:g<generation>`, so a sealed value can't be moved to another provider or generation. `health` is written without a revision bump. |
+| `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination, a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
+
+Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -473,3 +482,4 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
+| 2026-12-14 | 2.12 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |

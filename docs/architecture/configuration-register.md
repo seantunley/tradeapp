@@ -235,6 +235,17 @@ can have price changes today. The existing list read budget applies to this endp
 
 The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
 
+## Notification settings (#866, stage 1)
+
+| Variable | Secret classification | Deployment status | Repository example value (not live) | Description |
+| --- | --- | --- | --- | --- |
+| `NOTIFICATIONS_ENABLED` | No | Private | false | Gates every producer of the notification layer. The cockpit test message is allowed while it is off. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` | No | Private | Blank | The owner's outgoing mail server, used only as a complete set, when no cockpit settings were ever installed or an admin switched to them. Port 587 with `starttls` or 465 with `tls`. |
+| `SMTP_PASSWORD` | Yes / protect | Private | Secret / withheld | Its password. Normally installed in the cockpit instead (sealed in the database). |
+| `SMTP_REPLY_TO`, `SMTP_BOUNCE_ADDRESS` | No | Private | Blank | Optional. The bounce address must be on the from address's domain. |
+
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -250,3 +261,4 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |
+| 2026-12-14 | 2.8 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |

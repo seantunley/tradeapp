@@ -10,6 +10,20 @@ The `notifications` module will give features one way to request an email or SMS
 
 Start with email and SMS. Keep push and saved-search WhatsApp working through their current senders until they move over. The in-app inbox ([#449](https://github.com/seantunley/tradeapp/issues/449)), additional providers and grouped digests come later. Marketing, bulk campaigns and inbound conversations are outside this design. Receiving opt-outs is essential to SMS.
 
+### Stage 1 · built in this branch (in review), switched off
+
+What exists in `backend/notifications/` once stage 1 merges, and how it differs from the target below:
+
+| Part | Built | Simplified compared with the target |
+|---|---|---|
+| Entry point | `notify(event, user_id=, channel=, key=)` writes the outbox row (`notify.v1`) and its delivery row in one transaction. A repeated key is one message. `NOTIFICATIONS_ENABLED` (default false) blocks every event except the cockpit test. | Recipients are users only. There is no fan-out and no priority lane. |
+| Catalogue | One event, `admin_test`, with fixed wording and allowed variables. | No template store and no publishing. |
+| Settings | `notification_settings` holds the revision, pause, channel switches, sources, health, and secrets sealed by generation. New values are checked against the provider before saving. Switching to the Railway variables is explicit and audited. | There are no candidate and active generations: a failed check saves nothing, so the working values stay. |
+| Adapters | SMTP adapter: pinned public address, TLS required, separate `MAIL`, `RCPT` and `DATA` steps, `354` as the point of no return, one session per message. BulkSMS adapter: non-sending profile check, one request per message, no deduplication id. | There is no batch session reuse, no IMAP bounce reading and no BulkSMS callbacks. |
+| Dispatch | `sending` is committed before the adapter runs. A transient failure retries. A configuration failure suspends the provider and raises one alert. A refusal fails. Anything that may have reached the provider is held `uncertain`. The destination is read again at send time. | The attempt lives on the delivery row. There are no `notification_attempts`, budgets, suppressions or receipts tables yet. The alert is an ERROR log plus an audit event. |
+| Delivery log | `notification_deliveries` holds the masked destination, a reason code and 20 history entries. It is listed with a keyset cursor and purged daily after 180 days. | No cockpit screen yet: the routes are ready for it. |
+| Cockpit API | Settings, credentials, check, test (five an hour) and deliveries, all with step-up and audit. | No template, retry or preference routes. |
+
 ### Today · source-verified at `6962591`
 
 | Area | Source and behaviour |
@@ -394,3 +408,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-14 | Independent review fixes: `scan_link` is a requested-now SMS (no opt-in, no quiet hours, claimed first); indexes come from `QUERY_INDEXES` B-trees because `docstore.create_index` builds only unique ones; per-message write budget; BulkSMS reconciliation runs only while ids are pending. | PR #1000 review 6325540332, proposed |
 | 2026-12-14 | Email moves from Resend to the owner's outgoing mail server over SMTP (owner, 14 Dec 2026): SMTP adapter, cockpit mail-server settings, check and test, what SMTP cannot report, Railway Pro precondition. SMS stays on BulkSMS. | #866, proposed |
 | 2026-12-14 | Review fixes for the SMTP change: one mail account with no automatic failover; login, TLS and sender-refused errors suspend email instead of retrying; the point of no return is the `354` reply to `DATA`, with rows for `4xx` and `5xx` final replies; the worker deadline inside `data()` holds the row `uncertain`; connect to the checked address; bounce address on the from domain; one SMTP session per message; SMS-only receipt transitions marked; Railway Pro dated as a provider observation. | PR #1031 |
+| 2026-12-14 | Stage 1 built (in review): `backend/notifications/` with `notify()`, the `notify.v1` outbox handler, SMTP and BulkSMS adapters, sealed cockpit settings, the delivery log and its admin routes, switched off by default. Added the "Stage 1" table that says what is built and what is simplified. | #866 |

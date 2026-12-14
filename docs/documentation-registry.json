@@ -580,6 +580,13 @@
       ]
     },
     {
+      "id": "notifications-architecture",
+      "doc": "docs/architecture/notifications-architecture.md",
+      "globs": [
+        "backend/notifications/**"
+      ]
+    },
+    {
       "id": "operations-control-centre",
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [

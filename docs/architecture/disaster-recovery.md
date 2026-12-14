@@ -168,6 +168,10 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 
 Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
 
+## Notification settings after a restore (#866, stage 1)
+
+Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -187,3 +191,4 @@ Recover the original bytes, display objects, manifest line stamps and correspond
 | 2026-12-14 | 3.6 | Observing sign-in after recovery (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.7 | Added the local export contract, isolated media checks and informational loader checks for #277. Operational proof remains outstanding. |
 | 2026-12-14 | 3.8 | Updated restoring inspection evidence for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.9 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |

@@ -432,6 +432,10 @@ flowchart TD
   E --> F[Verify access and line binding on image request]
 ```
 
+## Notification layer (#866, stage 1)
+
+No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -457,3 +461,4 @@ flowchart TD
 | 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
 | 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.16 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
