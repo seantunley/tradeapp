@@ -129,7 +129,7 @@ async def ad_image(image_hash: str, current: dict = Depends(get_user_flexible),
     if not slots or not (current.get("role") == "admin" or any(_active(s, now) for s in slots)):
         raise HTTPException(404, "Image not found")
     headers = {"Cache-Control": AD_CACHE_CONTROL, "ETag": f'"{image_hash}"'}
-    if if_none_match and f'"{image_hash}"' in if_none_match:
+    if if_none_match and headers["ETag"] in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]:
         return Response(status_code=304, headers=headers)
     got = await ad_images.display_bytes(f"display/{image_hash}")
     if not got:

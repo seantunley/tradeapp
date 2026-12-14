@@ -162,3 +162,55 @@ def test_vehicle_condition_attachments_and_recon(monkeypatch):
         assert captures["left_headlight"]["take_on"]
         assert captures["left_headlight"]["at"] != original["panel_captures"]["left_headlight"]["at"]
     run(monkeypatch, scenario)
+
+
+def test_distinct_wheel_and_mechanical_findings(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core.cover_view import for_cover_agent
+
+        await _ready(db)
+        owner = auth(tokens["a"])
+        pic = "data:image/jpeg;base64," + base64.b64encode(_jpeg((320, 240))).decode("ascii")
+        marks = [
+            {"panel": "suspension", "state": "Knocking", "additional_states": ["Other"],
+             "other": "Loose strut mount", "recon_zar": 2450},
+            {"panel": "left_front_tyre", "state": "Uneven wear", "tread_mm": 2.5, "recon_zar": 1650},
+            {"panel": "left_front_rim", "state": "Kerb rash", "recon_zar": 850},
+            {"panel": "spare_tyre", "tread_mm": 0},
+        ]
+        form = {**CAR, "unseen": False, "service_history": "Partial Service History", "marked_panels": marks}
+        unfinished = {"panel": "right_front_seat", "state": "Other"}
+        draft = await api.post("/api/drafts", headers=owner, json={"data": {"marked_panels": [unfinished]}})
+        assert draft.status_code == 200
+        for invalid in (unfinished, {"panel": "bonnet", "state": "Other", "other": "   "},
+                        {"panel": "engine", "state": "No issues found", "additional_states": ["Smoke"]},
+                        {"panel": "engine", "state": "No issues found", "recon_zar": 150},
+                        {**marks[0], "other": None}, {**marks[0], "other": "x" * 121},
+                        {**marks[1], "state": "Bent"}, {**marks[2], "tread_mm": 1},
+                        {**marks[1], "tread_mm": -1}, {**marks[1], "tread_mm": 2.55}):
+            response = await api.post("/api/submissions", headers=owner, json={**form, "marked_panels": [invalid]})
+            assert response.status_code == 422, response.text
+        new = await api.post("/api/submissions", headers=owner, json={**form, "panel_photos": {"left_front_rim": pic}})
+        assert new.status_code == 200, new.text
+        path = "/api/submissions/" + new.json()["id"]
+        snapshot = (await api.get(path + "/condition", headers=owner)).json()
+        assert snapshot["reconditioning_total_zar"] == 4950
+        assert [r["category"] for r in snapshot["reconditioning_items"]] == ["Tyres", "Rims", "Mechanical"]
+        assert snapshot["marked_panels"][2]["tread_mm"] == 0
+        shared = for_cover_agent(snapshot)
+        assert shared["marked_panels"][0]["tread_mm"] == 2.5
+        assert shared["marked_panels"][-1]["other"] == "Loose strut mount"
+        assert "panel_photo_ids" not in shared
+        redacted = for_cover_agent({"marked_panels": [{**marks[0], "other": "Broken mount 0123456789"}]})
+        assert redacted["marked_panels"][0]["other"] == "Broken mount [hidden]"
+        marks[0]["other"] = "Right front mount"
+        marks[1]["recon_zar"] = 1500
+        patch = {"revision": 0, "marked_panels": marks, "panel_photos": {"left_front_tyre": pic, "suspension": pic}}
+        updated = await api.patch(path + "/condition", headers=owner, json=patch)
+        assert updated.status_code == 200, updated.text
+        saved = updated.json()
+        assert saved["reconditioning_total_zar"] == 4800 and len(saved["reconditioning_items"]) == 3
+        assert saved["marked_panels"][-1]["other"] == "Right front mount"
+        assert set(saved["panel_photo_ids"]) == {"left_front_tyre", "left_front_rim", "suspension"}
+
+    run(monkeypatch, scenario)

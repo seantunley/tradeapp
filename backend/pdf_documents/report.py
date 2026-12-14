@@ -1,7 +1,7 @@
 """PDF of a single ordered vehicle report (spec, history, CarTrust and the rest), white-labelled."""
 from __future__ import annotations
 
-from core.car_name import model_label
+from core.car_name import model_name
 from core.sast import sast_date, sast_datetime  # every time shown is SAST (#671)
 from core.pdf_support import tradeapp_logo  # the logo in the header (#677)
 import asyncio
@@ -31,7 +31,8 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
         return await asyncio.to_thread(
             options_report_pdf, report_type, order.get("result_data") or {},
             vehicle=" ".join(str(x) for x in (sub.get("year"), sub.get("make_name"),
-                                              model_label(sub.get("model_name"))) if x),
+                                              model_name(sub.get("model_name"), sub.get("derivative_name"),
+                                                         sub.get("make_name"))) if x),
             vin=order.get("vin") or sub.get("vin") or "", reference=sub.get("reference") or sub.get("id", "")[:8],
             report_date=sast_date(order.get("delivered_at") or order.get("ordered_at")), sample=bool(order.get("mocked")))
     provider_map = {
@@ -94,7 +95,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
 
     # Meta row
     meta_rows = [[
-        Paragraph(f"<b>{sub.get('year') or ''} {sub.get('make_name') or ''} {model_label(sub.get('model_name'))}</b>", body),
+        Paragraph(f"<b>{sub.get('year') or ''} {sub.get('make_name') or ''} {model_name(sub.get('model_name'), sub.get('derivative_name'), sub.get('make_name'))}</b>", body),
         Paragraph(f"<b>Reference:</b> {sub.get('reference') or sub.get('id', '')[:8]}", small),
         Paragraph(
             f"<b>Report Date:</b> {sast_date(order.get('delivered_at') or order.get('ordered_at'))}",  # SAST (#671)

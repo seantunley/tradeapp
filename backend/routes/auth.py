@@ -27,6 +27,8 @@ import asyncio
 import os
 import re
 import secrets as _pw_secrets
+from contextlib import contextmanager
+from time import perf_counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -40,13 +42,14 @@ from pydantic import BaseModel, EmailStr, Field
 import docstore
 from core import business_events
 from core import login_guard, mfa, session_family, turnstile
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, current_session, end_sessions, get_current_user,
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, WITHOUT_PHOTOS, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
                        _session_from_token)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
+from core.ops_telemetry import Meter
 from core.dealerships import _get_user_dealership_id
 from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
@@ -85,20 +88,46 @@ async def register(payload: RegisterRequest):  # noqa: ARG001 - schema kept for 
 WRONG_DETAILS = "That email and password don't match. Check both, or reset your password."
 
 
-@router.post("/auth/login")
-async def login(payload: LoginRequest, request: Request):
-    import governance
-    await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
-    email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
-    attempt =await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
-    user = await db.users.find_one({"email": email})
+# Fixed keys only. These aggregate server phases have no account label or user input.
+sign_in_timings = Meter()
+
+
+@contextmanager
+def _phase(key: str):
+    start = perf_counter()
+    status = 200
     try:
-        async with login_guard.hashing():
-            # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
-            ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
-    except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
-        await login_guard.done(attempt)
+        yield
+    except HTTPException as exc:
+        status = exc.status_code
         raise
+    except asyncio.CancelledError:
+        status = 499
+        raise
+    except Exception:
+        status = 500
+        raise
+    finally:
+        sign_in_timings.add(key, status, (perf_counter() - start) * 1000)
+
+
+@router.post("/auth/login")
+async def login(payload: LoginRequest, request: Request, startup: bool = False):
+    import governance
+    with _phase("admission"):
+        await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
+        email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
+        attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
+    with _phase("account_read"):
+        user = await db.users.find_one({"email": email}, WITHOUT_PHOTOS)
+    with _phase("password_check"):
+        try:
+            async with login_guard.hashing():
+                # An unknown e-mail costs the same bcrypt work as a known one, so timing doesn't reveal who has an account.
+                ok = await asyncio.to_thread(verify_password, payload.password, (user or {}).get("password_hash") or DUMMY_HASH)
+        except HTTPException:  # too busy to check: no password was tried, so the attempt doesn't count
+            await login_guard.done(attempt)
+            raise
     if not user or not ok:
         await governance.record("auth.login_failed", "Failed sign-in", entity_type="users",
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
@@ -116,14 +145,19 @@ async def login(payload: LoginRequest, request: Request):
                 user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
-    await check_can_sign_in(user)
+    with _phase("account_status"):
+        await check_can_sign_in(user)
     if mfa.required(user):  # admins and managers: a password alone never gives a session
         return await mfa.second_step(user)
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
-    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password")
+    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password", startup=startup)
 
 
-async def check_can_sign_in(user: dict) -> None:
+# Never return the whole dealership record (internal notes, configuration, attachments).
+_SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "active": 1}
+
+
+async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optional[dict]:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
@@ -135,100 +169,51 @@ async def check_can_sign_in(user: dict) -> None:
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        dship = await db.dealerships.find_one({"id": user.get("dealership_id")}, {"_id": 0, "active": 1}) or {}
+        dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
+                                                _SESSION_DEALER if for_session else {"_id": 0, "active": 1}) or {}
         if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
                 "Your account has been suspended. Please contact TradeAPP to settle any outstanding balance.",
             )
+        return dship
+    return None
 
 
 AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",)}  # otherwise a password and then a code (RFC 8176 names)
 
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
-                        pwv: Optional[str] = None, passkey_id: Optional[str] = None) -> dict:
+                        pwv: Optional[str] = None, passkey_id: Optional[str] = None,
+                        startup: bool = False) -> dict:
     """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
     session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
     per-user lock and binds the token to them."""
     import governance
-    await check_can_sign_in(user)
-    token, user = await mfa.issue_token(
-        user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
-        pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
-        amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-        passkey_id=passkey_id)
-    await check_can_sign_in(user)  # as it is now, not as it was read
-    await login_guard.clear(user["email"])
-    await login_guard.clear(f"mfa:{user['id']}")
-    governance.set_actor(user)
-    await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                            dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
-    # Ensure legacy dealer users have a dealership_id — the startup migration
-    # covers this too, but a lazy fallback keeps login robust on fresh dumps.
-    dealership_id = None
-    referral_code = user.get("referral_code")
-    referred_by_payload = None
-    if user["role"] == "dealer":
-        dealership_id = await _get_user_dealership_id(user)
-        # Lazily assign a lifetime referral code to any dealer that doesn't
-        # already have one, so the Profile screen renders it immediately
-        # after login (instead of only after the next /auth/me refresh).
-        if not referral_code:
-            async def _code_exists(c: str) -> bool:
-                return (await db.users.count_documents({"referral_code": c})) > 0
-            referral_code = await allocate_unique_code(_code_exists)
-            await db.users.update_one(
-                {"id": user["id"]}, {"$set": {"referral_code": referral_code}}
-            )
-        # Mirror the /auth/me referred_by enrichment so the Profile screen
-        # can render "Referred by …" without waiting for a second call.
-        rb_id = user.get("referred_by_user_id")
-        if rb_id:
-            referrer = await db.users.find_one(
-                {"id": rb_id},
-                {"_id": 0, "dealer_info": 1, "dealership_id": 1, "referral_code": 1},
-            )
-            if referrer:
-                info = referrer.get("dealer_info") or {}
-                first = (info.get("first_name") or "").strip()
-                last = (info.get("last_name") or "").strip()
-                name = (first + " " + last).strip() or "a TradeAPP dealer"
-                rb_dship_name = None
-                if referrer.get("dealership_id"):
-                    rdship = await db.dealerships.find_one(
-                        {"id": referrer["dealership_id"]}, {"_id": 0, "name": 1}
-                    )
-                    rb_dship_name = (rdship or {}).get("name")
-                referred_by_payload = {
-                    "name": name,
-                    "dealership": rb_dship_name,
-                    "code": user.get("referred_by_code") or referrer.get("referral_code"),
-                }
-    from core.tenancy import capabilities
-    return {
-        "token": token,
-        "user": {
-            "id": user["id"],
-            "email": user["email"],
-            "role": user["role"],
-            "capabilities": capabilities(user),
-            "active": user.get("active", True),
-            "archived_at": user.get("archived_at"),
-            "dealer_info": user.get("dealer_info"),
-            "company_info": user.get("company_info"),
-            "profile_pic": None, "cover_photo": None,  # sign-in always names both, as it did (null: none)
-            **await _own_pictures(user),  # the Profile screen's, from the photo store (#585)
-            "dealership_id": dealership_id,
-            "referral_code": referral_code,
-            "referred_by": referred_by_payload,
-            "is_manager": is_manager(user),
-            "is_cover_agent": is_cover_agent(user),
-            "is_pricing_agent": is_manager(user) or is_cover_agent(user),  # older app builds
-            "session_window": _idle_window(user),
-        },
-    }
+    with _phase("issue"):
+        await check_can_sign_in(user)
+        token, user = await mfa.issue_token(
+            user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+            pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+            amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+            passkey_id=passkey_id)
+        dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
+    with _phase("audit"):
+        await login_guard.clear(user["email"])
+        await login_guard.clear(f"mfa:{user['id']}")
+        governance.set_actor(user)
+        await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
+                                dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
+    with _phase("profile"):
+        if user.get("dealer_group_id") and user["role"] == "dealer":
+            from core.tenancy import attach_group
+            await attach_group(user, None)  # a new sign-in starts at home, never in a previous session's scope
+        view = await _session_user(user, startup, dealership=dealership)
+    if not startup or user["role"] != "dealer":
+        view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
+        view.setdefault("cover_photo", None)
+    return {"token": token, "user": view}
 
 
 # ==================================================================
@@ -394,7 +379,6 @@ async def issue_password_link(user: dict, request: Request, *, invitation: bool 
 async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
-    import governance
     await turnstile.require_for_web(request, turnstile.ACTION_FORGOT_PASSWORD)
     generic = {
         "status": "ok",
@@ -629,11 +613,9 @@ async def renew_session(request: Request, response: Response, session: tuple = D
     family; a signed-out family doesn't renew. The same methods, the same step-up time (a renewal doesn't make a session
     look freshly confirmed), the same password and session generation: a sign-out everywhere, a password change or a
     suspension since ends it like any other token (401). A token with no family (signed in before families) is NOT
-    renewed: the person signs in again (owner's decision). The browser cookie transport (off today) is not supported
-    yet: renewals there would race the Set-Cookie of a newer sign-in."""
+    renewed: the person signs in again (owner's decision). The browser uses this same rotation. SessionCookieMiddleware
+    gives the answer its own cookie name so a late response cannot replace a newer credential."""
     response.headers.update(NO_STORE)
-    if request.headers.get("x-session-transport") == "cookie":
-        raise HTTPException(409, "Renewing a cookie session is not supported yet.")
     user, claims = session
     fid, sid = claims.get("fid"), claims.get("sid")
     if not fid or not sid:
@@ -655,8 +637,21 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
         return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
                          "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
-    current["capabilities"] = capabilities(current)
-    current["active"] = current.get("active", True)
+    return {"user": await _session_user(current, startup)}
+
+
+async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None) -> dict:
+    """One public view for sign-in and restore. The issuer sees a locked account including its credentials.
+    Only explicit account fields and the live group context from attach_group may cross this boundary."""
+    from core.tenancy import capabilities
+    current = {k: source.get(k) for k in ("id", "role", "email", "archived_at", "dealer_info", "company_info",
+                                         "dealership_id", "referral_code")}
+    current["active"] = source.get("active", True)
+    current["capabilities"] = capabilities(source)
+    current["referred_by"] = None
+    if source.get("role") == "dealer" and source.get("dealer_group_id") and source.get("dealership_ids"):
+        current.update({k: source[k] for k in ("dealer_group_id", "dealer_group_name", "dealership_ids",
+                                              "home_dealership_id", "view_all") if k in source})
     if not startup or current.get("role") != "dealer":
         current.update(await _own_pictures(current))
     # Lazily assign a lifetime referral code to any dealer that doesn't
@@ -674,13 +669,15 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
         dealership_id = await _get_user_dealership_id(current)
         if dealership_id:
             current["dealership_id"] = dealership_id
-            dship = await db.dealerships.find_one({"id": dealership_id}, {"_id": 0})
+            dship = dealership
+            if dship is None or dship.get("id") != dealership_id:
+                dship = await db.dealerships.find_one({"id": dealership_id}, _SESSION_DEALER)
             if dship:
                 current["dealership"] = dship
         # Attach a friendly "referred_by" payload so the Profile screen can
         # render a "Referred by …" line without a second round-trip. We only
         # expose safe fields (name + dealership) — never id/email/phone.
-        rb_id = current.get("referred_by_user_id")
+        rb_id = source.get("referred_by_user_id")
         if rb_id:
             referrer = await db.users.find_one(
                 {"id": rb_id},
@@ -700,7 +697,7 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
                 current["referred_by"] = {
                     "name": name,
                     "dealership": rb_dship_name,
-                    "code": current.get("referred_by_code") or referrer.get("referral_code"),
+                    "code": source.get("referred_by_code") or referrer.get("referral_code"),
                 }
     if current.get("dealership_ids"):  # a group manager: the dealerships the app lets them switch between
         rows = {d["id"]: d for d in await db.dealerships.find(
@@ -710,13 +707,13 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
                                    "dealerships": [{"id": i, "name": (rows.get(i) or {}).get("name") or i,
                                                     "province": (rows.get(i) or {}).get("province")}
                                                    for i in current["dealership_ids"]]}
-    current["is_manager"] = is_manager(current)
-    current["is_cover_agent"] = is_cover_agent(current)
+    current["is_manager"] = is_manager(source)
+    current["is_cover_agent"] = is_cover_agent(source)
     current["is_pricing_agent"] = current["is_manager"] or current["is_cover_agent"]  # older app builds
-    current["session_window"] = _idle_window(current)
+    current["session_window"] = _idle_window(source)
     # The photos the request's user is read without (core.auth.WITHOUT_PHOTOS, #548) were added above, from the photo
     # store or the record (_own_pictures, #585), for the profile.
-    return {"user":{k: v for k, v in current.items() if not k.startswith("_")}}  # request-internal keys stay here
+    return current
 
 
 @router.get("/referral/lookup")

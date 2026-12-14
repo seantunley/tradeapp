@@ -4,7 +4,8 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { Image as Artwork } from "expo-image";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
-import { type MarkedPanel, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
+import { ConditionParts } from "./ConditionParts";
+import { type MarkedPanel, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
@@ -15,10 +16,11 @@ import { Btn, Field } from "../ui";
 import { rand } from "../format";
 
 type PanelShape = { d: string; hit: [number, number, number, number]; label: [number, number] };
-export type ConditionView = "panels" | "interior" | "dashboard";
+type DiagramView = "panels" | "interior" | "dashboard";
+export type ConditionView = DiagramView | "wheels" | "mechanical";
 const layout = require("../../../assets/images/body-panels.json") as {
   size: number; colors: Record<string, string>;
-} & Record<ConditionView, Record<string, PanelShape>>;
+} & Record<DiagramView, Record<string, PanelShape>>;
 const { size, colors } = layout;
 export const PANEL_GEOMETRY = { ...layout.panels, ...layout.interior, ...layout.dashboard };
 const art = {
@@ -27,23 +29,29 @@ const art = {
   dashboard: require("../../../assets/images/condition-dashboard.webp"),
 };
 export function viewFor(id?: string | null): ConditionView {
+  if (id && WHEELS.includes(id)) return "wheels";
+  if (id && Object.prototype.hasOwnProperty.call(MECHANICAL, id)) return "mechanical";
   return id && layout.dashboard[id] ? "dashboard" : id && layout.interior[id] ? "interior" : "panels";
 }
 
 export function ViewSwitcher({ view, change }: { view: ConditionView; change: (next: ConditionView) => void }) {
+  const [compact, setCompact] = useState(false);
+  const interior = view === "interior" || view === "dashboard";
   const tab = (label: string, next: ConditionView, active: boolean) => (
     <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} testID={"condition-" + label}
-      onPress={() => change(next)} style={({ hovered, focused }: any) => [s.tab, active && s.activeTab,
+      onPress={() => change(next)} style={({ hovered, focused }: any) => [s.tab, compact && { flexBasis: "43%" }, active && s.activeTab,
         (hovered || focused) && { borderColor: C.white }]}>
       <Text style={[s.tabText, active && { color: C.green }]}>{label}</Text>
     </Pressable>
   );
-  return <View style={s.switchers}>
-    <View style={s.tabs} accessibilityRole="tablist">
+  return <View style={s.switchers} onLayout={e => setCompact(e.nativeEvent.layout.width < 442)}>
+    <View style={[s.tabs, { flexGrow: 1 }]} accessibilityRole="tablist">
       {tab("Exterior", "panels", view === "panels")}
-      {tab("Interior", "interior", view !== "panels")}
+      {tab("Interior", "interior", interior)}
+      {tab("Tyres & Rims", "wheels", view === "wheels")}
+      {tab("Mechanical", "mechanical", view === "mechanical")}
     </View>
-    {view !== "panels" ? <View style={s.tabs} accessibilityRole="tablist">
+    {interior ? <View style={[s.tabs, compact && { width: "100%" }]} accessibilityRole="tablist">
       {tab("Overview", "interior", view === "interior")}
       {tab("Dashboard", "dashboard", view === "dashboard")}
     </View> : null}
@@ -51,8 +59,9 @@ export function ViewSwitcher({ view, change }: { view: ConditionView; change: (n
 }
 
 const pct = (value: number): `${number}%` => `${value * 100 / size}%`;
-const colorOf = (mark: MarkedPanel) => colors[mark.state ?? "reading"] ?? colors.reading;
+const colorOf = (mark: MarkedPanel) => colors[mark.state ?? "reading"] ?? "#FFBC43";
 const NONE = "No damage";
+const CLEAR = "No issues found";
 
 /** One-shot, eased selection wash; no continuous animation. The outline is
  * immediate, and only decorative lighting changes when motion is reduced. */
@@ -85,6 +94,9 @@ export function PanelDiagram({ marks, selected = null, hovered = null, focused =
   marks: MarkedPanel[]; selected?: string | null; hovered?: string | null; focused?: string | null;
   centered?: boolean; children?: React.ReactNode; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
+  if (view === "wheels" || view === "mechanical") {
+    return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected} fill={fill || centered} />;
+  }
   return (
     <View style={[s.diagram, fill && { width: "100%" }, centered && s.carPhone]} role="group" accessibilityLabel={view === "panels" ? "Exterior, front at the top" : view === "dashboard" ? "Front cabin" : "Interior, front at the top"}>
       <Text style={s.orientation} aria-hidden>{view === "dashboard" ? "FRONT CABIN" : "↑ FRONT"}</Text>
@@ -137,13 +149,13 @@ export function PanelReadings({ marks, empty = "No panels marked yet", selected,
   return <View style={s.list}>
     <View style={[s.section, { justifyContent: "space-between" }]}>
       <Text style={s.listTitle} accessibilityRole="header">Marked items</Text>
-      {subtotal > 0 ? <Text style={[s.label, { color: C.green }]} testID="panel-subtotal">Panel recon {rand(subtotal)}</Text> : null}
+      {subtotal > 0 ? <Text style={[s.label, { color: C.green }]} testID="panel-subtotal">Condition recon {rand(subtotal)}</Text> : null}
     </View>
     {!marks.length ? <Text style={s.hint}>{empty}</Text> : null}
     {marks.map(mark => {
       const active = selected === mark.panel;
       const name = PANELS.find(([id]) => id === mark.panel)?.[1] ?? mark.panel;
-      const value = [...panelConditions(mark), ...(mark.recon_zar ? [rand(mark.recon_zar)] : []), ...(mark.microns ? [mark.microns + " microns"] : [])].join(" · ");
+      const value = [...panelDetails(mark), ...(mark.recon_zar ? [rand(mark.recon_zar)] : []), ...(mark.microns ? [mark.microns + " microns"] : [])].join(" · ");
       const content = <>
         <Badge marks={marks} panel={mark.panel} />
         <Text style={s.panelName}>{name}</Text>
@@ -163,6 +175,10 @@ export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
+  if (view === "wheels" || view === "mechanical") {
+    return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected}
+      onSelect={onSelect} photoPanels={photoPanels} fill={fill || centered} />;
+  }
   return <PanelDiagram fill={fill} view={view} openDash={openDash} marks={marks} selected={selected} hovered={hovered} focused={focused} centered={centered}>
     {PANELS.filter(([id]) => layout[view][id]).map(([id, label]) => {
       const [x, y, w, h] = PANEL_GEOMETRY[id].hit;
@@ -170,7 +186,7 @@ export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels
       const photo = photoPanels.includes(id);
       const on = selected === id;
       return <Pressable key={id} onPress={() => onSelect(id)} testID={`panel-${id}`} accessibilityRole="button"
-        accessibilityLabel={`${label}${mark?.state ? `: ${panelConditions(mark).join(", ").toLowerCase()}` : ""}${photo ? ", photo attached" : ""}`}
+        accessibilityLabel={`${label}${mark?.state ? `: ${panelDetails(mark).join(", ").toLowerCase()}` : ""}${photo ? ", photo attached" : ""}`}
         accessibilityHint={mark?.recon_zar ? `Recon cost ${rand(mark.recon_zar)}` : mark?.microns ? `Paint meter reading: ${mark.microns} microns` : undefined}
         accessibilityState={{ selected: on }} aria-pressed={on}
         onHoverIn={() => setHovered(id)} onHoverOut={() => setHovered(value => value === id ? null : value)}
@@ -195,7 +211,7 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
   const free = slots.find(key => !photos[key] && !saved.includes(key));
   const count = slots.filter(key => photos[key] || saved.includes(key)).length;
   return <View style={s.attachment}>
-    <Text style={s.photoLabel}>Panel photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
+    <Text style={s.photoLabel}>{panel.endsWith("_tyre") ? "Tyre" : panel.endsWith("_rim") ? "Rim" : viewFor(panel) === "mechanical" ? name : "Panel"} photos <Text style={s.optional}>(optional) · {count} of 3</Text></Text>
     <View style={s.photoActions}>
       {existing}
       {slots.filter(key => photos[key]).map(key => <View key={key} style={s.tile}>
@@ -231,6 +247,11 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
 }
 
 const icons: Record<string, string> = {
+  Other: "M3 21l5-1L21 7l-4-4L4 16zM14 6l4 4",
+  "Uneven wear": "M2 16L12 5M5 21L21 3M13 20l9-10",
+  Puncture: "M4 3l7 7-3 3 5-1 7 8M15 3l-1 4M20 10l-4 1",
+  "Leaking shock": "M12 2Q6 10 6 15A6 6 0 0 0 18 15Q18 10 12 2Z",
+  "Requires diagnosis": "M10 3a7 7 0 1 0 .01 14 7 7 0 1 0-.01-14M15 15l6 6",
   [NONE]: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M7 12l3 3 7-7",
   Cracked: "M15 2L8 10L14 13L8 22M8 10L3 8M14 13L21 10",
   Cloudy: "M6 18A4 4 0 0 1 5 10A7 7 0 0 1 19 11A4 4 0 0 1 18 18Z",
@@ -244,18 +265,19 @@ const icons: Record<string, string> = {
   "Needs replacing": "M3 3l4 1 8 9 2-1 5 6-4 4-6-5 1-2-9-8zM14 8l3-5 4-1-2 4 3 2-4 2-2 2M9 13l-7 7 2 2 7-7",
 };
 
-function Choice({ label, checked, press }: { label: string; checked: boolean; press: () => void }) {
-  const color = checked ? C.green : colors[label] ?? C.green;
+function Choice({ label, checked, press, mechanical }: { mechanical?: boolean; label: string; checked: boolean; press: () => void }) {
+  const title = mechanical && label === NONE ? CLEAR : label;
+  const color = checked ? C.green : colors[label] ?? (label === NONE ? C.paper : "#FFBC43");
   return <Pressable accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked }}
-    accessibilityLabel={label} testID={"pstate-" + label} onPress={press}
-    style={({ focused, hovered, pressed }: any) => [s.choice, Platform.OS === "web" && { minHeight: 39 }, label !== NONE && s.half,
+    accessibilityLabel={title} testID={"pstate-" + label} onPress={press}
+    style={({ focused, hovered, pressed }: any) => [s.choice, Platform.OS === "web" && { minHeight: 39 }, s.half,
       { borderColor: focused ? C.white : checked ? color : hovered ? C.sand : C.fog,
         backgroundColor: checked ? color + "21" : pressed || hovered ? C.mist : C.ink }]}>
     <Svg width={20} height={20} viewBox="0 0 24 24" aria-hidden>
       <Path d={icons[label] ?? (label === "Stained" ? icons.Moisture : label === "Broken" ? icons.Cracked : icons.Dents)} fill="none" stroke={label === NONE && !checked ? C.paper : color}
         strokeLinecap="round" strokeLinejoin="round" strokeWidth={label === "Dents" ? 2.8 : 1.8} />
     </Svg>
-    <Text style={[s.choiceLabel, checked && { color }]}>{label}</Text>
+    <Text style={[s.choiceLabel, checked && { color }]}>{title}</Text>
     {checked ? <View style={[s.tick, { backgroundColor: color }]}><NavIcon name="check" size={13} color={C.void} /></View> : null}
   </Pressable>;
 }
@@ -272,11 +294,32 @@ export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
   };
   const change = (next: ConditionView) => {
     if (view === next) return;
-    setTarget({ view: next, sel: marks.find(m => viewFor(m.panel) === next)?.panel ?? null });
+    setTarget({ view: next, sel: marks.find(m => viewFor(m.panel) === next)?.panel ??
+      (next === "wheels" ? WHEELS[0] : next === "mechanical" ? "suspension" : null) });
     setCollapsed(false);
     setListing(false);
   };
   return { view, sel, select, change, collapsed, setCollapsed, listing, setListing };
+}
+
+function TreadField({ value, change }: { value?: number; change: (value: number | null) => void }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const [error, setError] = useState(false);
+  return <View style={[s.half, { gap: 6 }]}>
+    <Text style={s.label}>Tread depth <Text style={s.hint}>(mm)</Text></Text>
+    <Field keyboardType="decimal-pad" accessibilityLabel="Tread depth in millimetres" testID="tyre-tread"
+      placeholder="Optional" value={text} onChangeText={raw => {
+        const v = raw.replace(",", ".");
+        if (v && (!/^\d{1,2}(\.\d?)?$/.test(v) || Number(v) > TREAD_MAX)) {
+          setError(true);
+          return;
+        }
+        setError(false);
+        setText(v);
+        change(v ? Number(v) : null);
+      }} />
+    {error ? <Text accessibilityRole="alert" style={s.hint}>Unchanged. Enter 0–50 mm to one decimal place.</Text> : null}
+  </View>;
 }
 
 export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation }: {
@@ -288,28 +331,44 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const [width, setWidth] = useState<number>();
   const stacked = !desk || (width != null && width < 620);
   const choices = statesFor(sel);
+  const options = [NONE, ...choices.filter(item => item !== CLEAR)];
   const idx = PANELS.findIndex(([id]) => id === sel);
   const name = PANELS[idx]?.[1];
   const cur = marks.find(p => p.panel === sel);
   const conditions = panelConditions(cur);
   const [costError, setCostError] = useState<string | null>(null);
-  const set = (items: string[], cost?: number, microns = cur?.microns ?? null) => {
+  const tyre = sel?.endsWith("_tyre");
+  const wheel = view === "wheels";
+  const mechanical = view === "mechanical";
+  const defaultChecked = mechanical ? conditions.includes(CLEAR) : !conditions.length && !cur?.recon_zar;
+  const position = wheel && sel ? sel.slice(0, sel.lastIndexOf("_")) : null;
+  const amount = (kind: string) => marks.find(m => m.panel === position + "_" + kind)?.recon_zar ?? 0;
+  const invalid = panelError(marks);
+  const conditionLabel = mechanical ? "Condition" : wheel ? (tyre ? "Tyre condition" : "Rim condition") :
+    sel?.endsWith("light") ? "Light condition" : sel?.includes("seat") ? "Seat condition" :
+    sel === "steering_wheel" ? "Steering wheel condition" : view === "panels" ? "Panel condition" : "Part condition";
+  const set = (items: string[], cost?: number, microns = cur?.microns ?? null,
+    other = cur?.other, tread: number | null = cur?.tread_mm ?? null) => {
     if (!sel) return;
     setCostError(null);
-    const [state, ...others] = choices.filter(item => items.includes(item));
+    const [state, ...others] = choices.filter(item => items.includes(item) && !(item === CLEAR && cost));
     const next: MarkedPanel = { panel: sel, state: state ?? null, microns, ...(cost ? { recon_zar: cost } : {}),
+      ...(items.includes("Other") ? { other: other ?? "" } : {}),
+      ...(tread != null ? { tread_mm: tread } : {}),
       ...(others.length ? { additional_states: others } : {}) };
-    const all = marks.filter(p => p.panel !== sel);
-    if (state || microns || cost) all.push(next);
-    setMarks(PANELS.flatMap(([id]) => all.filter(p => p.panel === id)));
+    const all = new Map(marks.map(mark => [mark.panel, mark]));
+    if (state || microns || cost || tread != null) all.set(sel, next);
+    else all.delete(sel);
+    setMarks(PANELS.flatMap(([id]) => all.get(id) ?? []));
   };
   const toggle = (value: string) => {
-    const items = value === NONE ? [] : conditions.includes(value)
-      ? conditions.filter(state => state !== value) : [...conditions, value];
+    const faults = conditions.filter(state => state !== CLEAR);
+    const items = value === NONE ? (mechanical && !conditions.includes(CLEAR) ? [CLEAR] : []) :
+      faults.includes(value) ? faults.filter(state => state !== value) : [...faults, value];
     set(items, value === NONE ? undefined : cur?.recon_zar);
   };
   const step = (delta: number) => {
-    const ids = Object.keys(layout[view]);
+    const ids = wheel ? WHEELS : mechanical ? Object.keys(MECHANICAL) : Object.keys(layout[view]);
     const i = sel ? ids.indexOf(sel) : delta > 0 ? -1 : 0;
     select(ids[(i + delta + ids.length) % ids.length]);
   };
@@ -322,7 +381,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     {!inSheet || !desk ? <ViewSwitcher view={view} change={change} /> : null}
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
-        {listing ? <View style={s.parts}>{PANELS.filter(([key]) => (view === "panels") === (viewFor(key) === "panels"))
+        {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
           .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
             onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, (hovered || focused) && { borderColor: C.green }]}>
             <Badge marks={marks} panel={key} />
@@ -330,12 +389,12 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </Pressable>)}</View> :
           <InteractivePanelDiagram view={view} openDash={() => change("dashboard")} marks={marks}
             selected={sel} onSelect={select} photoPanels={photoPanels} centered={stacked} fill />}
-        <Btn small kind="graphite" label={listing ? "Back to map" : "View parts list"}
-          onPress={() => setListing(!listing)} testID="toggle-parts" />
+        {!wheel && !mechanical ? <Btn small kind="graphite" label={listing ? "Back to map" : "View parts list"}
+          onPress={() => setListing(!listing)} testID="toggle-parts" /> : null}
       </View>
       <View style={[s.ed, !stacked && s.wide]}>
         <View style={s.section}>
-          {sel ? <Badge marks={marks} panel={sel} /> : null}
+          {sel && !wheel && !mechanical ? <Badge marks={marks} panel={sel} /> : null}
           <Text style={[s.title, { flex: 1 }]} accessibilityRole="header" accessibilityLiveRegion="polite">
             {name || (view === "panels" ? "Select a panel" : "Select a part")}
           </Text>
@@ -353,25 +412,38 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
         </View>
         {!sel ? <Text style={s.hint}>{prompt}</Text> : !stacked || !collapsed ? <>
           <View style={s.section}>
-            <Text style={s.label}>{sel.endsWith("light") ? "Light" : sel.includes("seat") ? "Seat" : sel === "steering_wheel" ? "Steering wheel" : view === "panels" ? "Panel" : "Part"} condition</Text>
+            <Text style={s.label}>{conditionLabel}</Text>
             <Text style={s.hint}>Select all that apply</Text>
           </View>
-          <Choice label={NONE} checked={!conditions.length && !cur?.recon_zar} press={() => toggle(NONE)} />
-          {Array.from({ length: Math.ceil(choices.length / 2) }, (_, i) => choices.slice(i * 2, i * 2 + 2)).map(pair => <View key={pair[0]} style={s.pair}>
-            {pair.map(label => <Choice key={label} label={label} checked={conditions.includes(label)} press={() => toggle(label)} />)}
+          {Array.from({ length: Math.ceil(options.length / 2) }, (_, i) => options.slice(i * 2, i * 2 + 2)).map(pair => <View key={pair[0]} style={s.pair}>
+            {pair.map(label => <Choice key={label} label={label} mechanical={mechanical}
+              checked={label === NONE ? defaultChecked : conditions.includes(label)}
+              press={() => toggle(label)} />)}
           </View>)}
+          {conditions.includes("Other") ? <>
+            <Text style={s.label}>{mechanical ? "Describe other issue" : "Describe other damage"}</Text>
+            <Field value={cur?.other ?? ""} maxLength={OTHER_MAX} testID="panel-other" accessibilityLabel="Other description"
+              placeholder="Required" bad={!cur?.other?.trim()}
+              onChangeText={text => set(conditions, cur?.recon_zar, cur?.microns, text)} />
+          </> : null}
           <View style={s.cost}>
-            <Text style={s.label}>Recon cost <Text style={s.hint}>(optional)</Text></Text>
-            <Field prefix="R" value={cur?.recon_zar ? rand(cur.recon_zar).slice(2) : ""} keyboardType="number-pad"
-              placeholder="0" accessibilityLabel="Panel recon cost in rand" testID="panel-cost"
-              onChangeText={value => {
-                const raw = value.trim().replace(/^R/i, "").replace(/\s/g, "");
-                if (!/^\d*$/.test(raw) || Number(raw) > 10_000_000) {
-                  setCostError(sel);
-                  return;
-                }
-                set(conditions, Number(raw));
-              }} />
+            <View style={s.pair}>
+              {tyre ? <TreadField key={sel} value={cur?.tread_mm}
+                change={v => set(conditions, cur?.recon_zar, cur?.microns, cur?.other, v)} /> : null}
+              <View style={[s.half, { gap: 6 }]}>
+                <Text style={s.label}>Recon cost <Text style={s.hint}>(optional)</Text></Text>
+                <Field prefix="R" value={cur?.recon_zar ? rand(cur.recon_zar).slice(2) : ""} keyboardType="number-pad"
+                  placeholder="0" accessibilityLabel="Panel recon cost in rand" testID="panel-cost"
+                  onChangeText={value => {
+                    const raw = value.trim().replace(/^R/i, "").replace(/\s/g, "");
+                    if (!/^\d*$/.test(raw) || Number(raw) > 10_000_000) {
+                      setCostError(sel);
+                      return;
+                    }
+                    set(conditions, Number(raw));
+                  }} />
+              </View>
+            </View>
             {costError === sel ? <Text accessibilityRole="alert" style={s.hint}>Amount unchanged. Enter whole rand up to R 10 000 000.</Text>
               : <Text style={s.hint}>Included in the recon estimate automatically.</Text>}
             {cur?.microns ? <View style={s.section}>
@@ -382,6 +454,12 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : attachment ?
             <Text style={s.hint}>Mark damage or enter a recon cost to add photos.</Text> : null}
         </> : null}
+        {position ? <View style={[s.section, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+          <Text style={s.hint}>Tyre {rand(amount("tyre"))}</Text>
+          <Text style={s.hint}>Rim {rand(amount("rim"))}</Text>
+          <Text style={s.label}>Wheel total {rand(amount("tyre") + amount("rim"))}</Text>
+        </View> : mechanical ? <Text style={s.label}>Mechanical subtotal {rand(panelCostTotal(marks.filter(m => viewFor(m.panel) === "mechanical")))}</Text> : null}
+        {invalid ? <Text accessibilityRole="alert" style={[s.hint, { color: C.red }]}>{invalid}</Text> : null}
         <PanelReadings marks={marks} selected={sel} onSelect={select} />
       </View>
     </View>
@@ -390,10 +468,10 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
 
 const s = StyleSheet.create({
   outer: { gap: 12 },
-  switchers: { flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
-  tabs: { flexDirection: "row", gap: 2, padding: 2, borderRadius: 10, borderWidth: 1, borderColor: C.fog },
-  tab: { minWidth: 100, minHeight: 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: "transparent", paddingHorizontal: 12 },
+  switchers: { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
+  tabs: { flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", justifyContent: "center", gap: 2, padding: 2, borderRadius: 10, borderWidth: 1, borderColor: C.fog },
+  tab: { flexGrow: 1, minWidth: 84, minHeight: 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: "transparent", paddingHorizontal: 8 },
   activeTab: { backgroundColor: C.green + "25", borderColor: C.green },
   tabText: { ...body(700), fontSize: 14, color: C.white },
   openDash: { position: "absolute", top: "6%", left: "28%", width: "44%", height: "19%",

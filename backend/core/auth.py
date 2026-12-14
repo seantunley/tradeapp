@@ -12,7 +12,7 @@ import bcrypt
 import governance
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core import jwt_keys, session_family
+from core import jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
@@ -410,7 +410,18 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if expected_family and expected_family != session[1].get("fid"):
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
+    _request_budget(session[0], request)
     return session
+
+
+def _request_budget(user: dict, request: Request) -> None:
+    """Several dependencies may resolve the same authenticated request. Admit it once."""
+    if request.scope.get("_budget_charged"):
+        return
+    wait = read_budget.work_budgets.charge(user, request.method, request.url.path, time.monotonic())
+    if wait:
+        raise HTTPException(429, "Too many requests. Please try again in a minute.", headers={"Retry-After": str(wait)})
+    request.scope["_budget_charged"] = True
 
 
 async def _billing_hold(user: dict, request: Request) -> None:
@@ -454,6 +465,7 @@ async def get_user_flexible(
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
+    _request_budget(user, request)
     return user
 
 

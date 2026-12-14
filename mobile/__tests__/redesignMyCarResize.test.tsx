@@ -144,9 +144,31 @@ it("refreshes the open trading desk and invalidates a manager's review of the ol
 });
 
 async function chooseOutcome(id: "record-sale" | "no-deal") {
-  if (mockDesk) await fireEvent.press(screen.getByTestId("record-outcome"));
   await fireEvent.press(screen.getAllByTestId(id)[0]);
 }
+
+it.each([
+  { button: "record-sale", sheet: "sale-sheet", offers: covers },
+  { button: "record-sale", sheet: "sale-sheet", offers: [] },
+  { button: "no-deal", sheet: "nodeal-sheet", offers: covers },
+  { button: "no-deal", sheet: "nodeal-sheet", offers: [] },
+])("opens $sheet directly from the desktop footer without saving (case $#)", async ({ button, sheet, offers }) => {
+  await render(<VehicleRedesign view={view({ covers: offers })} />);
+  const footer = within(screen.getByTestId("vehicle-outcome"));
+  expect(footer.getByRole("button", { name: "Deal Done" })).toBeEnabled();
+  expect(footer.getByRole("button", { name: "No Deal Done" })).toBeEnabled();
+  await fireEvent.press(footer.getByTestId(button));
+  expect(screen.getByTestId(sheet)).toBeTruthy();
+  expect(patches()).toHaveLength(0);
+});
+
+it("hides both desktop actions while the vehicle is awaiting pricing", async () => {
+  const v = view({ covers: [] });
+  v.sub.status = "pending";
+  await render(<VehicleRedesign view={v} />);
+  expect(screen.queryByTestId("record-sale")).toBeNull();
+  expect(screen.queryByTestId("no-deal")).toBeNull();
+});
 
 it("keeps the customer offer separate from the highest open cover and displays real changes", async () => {
   const v = view({ deal: { dealer_offer_zar: 180000 }, covers: [
@@ -166,6 +188,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByText("−R 2 000")).toBeTruthy();
   await fireEvent.press(screen.getByTestId("covers-sort-amount"));
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
+  expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Change offer");
   await fireEvent.press(screen.getByTestId("edit-my-offer"));
   await fireEvent.changeText(screen.getByTestId("my-offer"), "200000");
   await fireEvent.press(screen.getByText("Cancel"));
@@ -183,7 +206,9 @@ it("does not position a cover against a missing reference or a closed deal", asy
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("—");
   await result.rerender(<VehicleRedesign view={view({ deal: { done: false } })} />);
   expect(screen.queryByTestId("cover-gauge")).toBeNull();
-  expect(screen.queryByTestId("record-outcome")).toBeNull();
+  expect(screen.queryByTestId("record-sale")).toBeNull();
+  expect(screen.queryByTestId("no-deal")).toBeNull();
+  expect(screen.getByTestId("change-outcome")).toBeEnabled();
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
@@ -262,10 +287,19 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 
   it("leaves My Offer empty when only the purchase price is recorded", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, purchase_price_zar: 180000 } })} />);
-    if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
-    else expect(screen.getByTestId("my-offer").props.value).toBe("");
+    if (desk) {
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent("—");
+      expect(screen.getByTestId("edit-my-offer")).toHaveTextContent("Place offer"); // #1028
+    } else expect(screen.getByTestId("my-offer").props.value).toBe("");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
+
+  if (desk) it.each([[0, "R 0", "Change offer"], [180000, "R 180 000", "Change offer"], [null, "—", "Place offer"]])(
+    "an offer of %s reads %s and its button says %s", async (amount, shown, label) => { // a saved R0 is an offer (#1030 review)
+      await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: amount } })} />);
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent(shown);
+      expect(screen.getByRole("button", { name: label })).toBe(screen.getByTestId("edit-my-offer"));
+    });
 
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
@@ -279,7 +313,7 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.queryByTestId("sell-to-a")).toBeNull();
     expect(screen.queryByTestId("decline-cover-a")).toBeNull();
     expect(screen.queryByTestId("record-sale")).toBeNull();
-    expect(screen.queryByTestId("record-outcome")).toBeNull();
+    expect(screen.queryByTestId("no-deal")).toBeNull();
     expect(screen.queryByTestId("edit-my-offer")).toBeNull();
     if (!desk) expect(screen.getByTestId("my-offer").props.editable).toBe(false);
   });

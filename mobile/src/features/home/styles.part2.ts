@@ -289,11 +289,6 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean, windowWidth: n
       paddingVertical: isWide ? spacing.md : spacing.sm,
       marginBottom: spacing.lg,
     },
-    tuGuideWordmark: {
-      width: 90,
-      height: 28,
-      tintColor: "#F5F5F5" as any,
-    },
     tuGuideCopyBlock: {
       flex: 1,
       minWidth: 0,

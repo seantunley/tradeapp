@@ -9,6 +9,7 @@ from models.submission import VehicleSubmission
 from core.config import logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
+from core.photo_store import UPLOAD_PREFIX
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
 
@@ -148,8 +149,8 @@ async def _build_submission_doc(
                 )
                 if url:
                     uploaded_photos.append(url)
-            elif isinstance(ph, str) and ph.startswith("http"):
-                uploaded_photos.append(ph)
+            elif isinstance(ph, str) and ph.startswith(("http", UPLOAD_PREFIX)):
+                uploaded_photos.append(ph)  # an upload's reference is checked and replaced by _prepared_media (#1029)
 
         clean["photos"] = uploaded_photos
         # Keep legacy `photo` field pointing at the first image so any

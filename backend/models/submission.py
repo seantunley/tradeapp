@@ -37,6 +37,31 @@ PART_STATES = {
     "left_headlight": LIGHT, "right_headlight": LIGHT, "left_taillight": LIGHT, "right_taillight": LIGHT,
     "left_mirror": MIRROR, "right_mirror": MIRROR, **INTERIOR,
 }
+MAP_PARTS = tuple(PART_STATES)
+WHEEL_PARTS = {
+    f"{position}_{kind}": states
+    for position in ("left_front", "right_front", "left_rear", "right_rear", "spare")
+    for kind, states in (
+        ("tyre", ("Uneven wear", "Puncture", "Sidewall damage", "Needs replacing")),
+        ("rim", ("Kerb rash", "Bent", "Cracked", "Needs replacing")),
+    )
+}
+MECHANICAL = {
+    "suspension": ("Knocking", "Leaking shock", "Worn bushes", "Uneven ride height"),
+    "gearbox": ("Slipping", "Rough changes", "Fluid leak", "Delayed engagement"),
+    "drivetrain": ("CV joints", "Differential noise", "Vibration", "Shaft wear"),
+    "engine": ("Smoke", "Misfire", "Oil leak", "Overheating"),
+    "electrical": ("Warning lights", "Battery", "Alternator", "Wiring fault"),
+    "brakes": ("Worn pads", "Worn discs", "Vibration", "Brake noise"),
+}
+PART_STATES.update(WHEEL_PARTS)
+PART_STATES.update({k: (*v, "Requires diagnosis") for k, v in MECHANICAL.items()})
+PART_STATES = {k: (*v, "Other") for k, v in PART_STATES.items()}
+# An untouched system is uninspected. An explicit all-clear is separate from a fault.
+for system in MECHANICAL:
+    PART_STATES[system] += ("No issues found",)
+OTHER_MAX = 120
+TREAD_MAX = 50
 PANELS = tuple(PART_STATES)
 PANEL_STATES = tuple(dict.fromkeys(state for states in PART_STATES.values() for state in states))
 PANEL_RECON_MAX = 10_000_000
@@ -68,7 +93,7 @@ def clean_extras_other(value) -> Optional[str]:
     return value.strip().replace("<", "‹").replace(">", "›") or None
 
 
-def clean_panels(value) -> list[dict]:
+def clean_panels(value, *, draft=False) -> list[dict]:
     """Normalise old and new clients into one ordered record per panel. Readings remain separate from rand."""
     if value is None:
         return []
@@ -92,13 +117,33 @@ def clean_panels(value) -> list[dict]:
         choices = [item for item in allowed if item == state or item in additional]
         state = choices[0] if choices else None
         additional = choices[1:]
+        other = p.get("other")
+        if other is not None and (not isinstance(other, str) or len(other) > OTHER_MAX or not other.isprintable()):
+            raise ValueError(f"Describe other damage in one line of up to {OTHER_MAX} characters")
+        other = (other or "").strip().replace("<", "‹").replace(">", "›")
+        if "Other" in choices and not other and not draft:
+            raise ValueError(f"{panel_name(p['panel'])} needs a description for Other")
+        if other and "Other" not in choices:
+            raise ValueError("Select Other before adding a description")
+        tread = p.get("tread_mm")
+        if tread is not None and (not p["panel"].endswith("_tyre") or type(tread) not in (float, int)
+                                  or not 0 <= tread <= TREAD_MAX or round(tread, 1) != tread):
+            raise ValueError(f"Tyre tread must be 0 to {TREAD_MAX} mm with at most one decimal place")
+        if microns is not None and p["panel"] not in MAP_PARTS:
+            raise ValueError("Paint readings are not accepted for wheel or mechanical parts")
         cost = p.get("recon_zar")
+        if "No issues found" in choices and (len(choices) > 1 or cost):
+            raise ValueError("An all-clear cannot be combined with faults or a repair cost")
         if cost is not None and (type(cost) is not int or not 0 <= cost <= PANEL_RECON_MAX):
             raise ValueError(f"marked panel {i + 1}: recon must be whole rand between R0 and R10,000,000")
         if microns is not None and (isinstance(microns, bool) or not isinstance(microns, int) or not 1 <= microns <= MICRONS_MAX):
             raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
-        if state or microns or cost:
+        if state or microns or cost or tread is not None:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+            if other:
+                seen[p["panel"]]["other"] = other
+            if tread is not None:
+                seen[p["panel"]]["tread_mm"] = tread
             if cost:
                 seen[p["panel"]]["recon_zar"] = cost
             if additional:
@@ -119,8 +164,14 @@ def panel_recon_lines(marks):
                 and 0 < mark["recon_zar"] <= PANEL_RECON_MAX):
             key = mark["panel"]
             category = "Interior / Trim" if key in INTERIOR else "Windscreen" if key == "windscreen" else "Bodywork"
+            area = "Interior" if key in INTERIOR else "Panel"
+            if key in WHEEL_PARTS:
+                category = "Tyres" if key.endswith("_tyre") else "Rims"
+                area = "Wheel"
+            elif key in MECHANICAL:
+                category = area = "Mechanical"
             yield {"body_panel": key, "category": category, "label": category,
-                   "area": f"{'Interior' if key in INTERIOR else 'Panel'} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
+                   "area": f"{area} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
 
 
 def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
@@ -140,6 +191,18 @@ def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
         ):
             raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
     return value
+
+
+# How the app names an uploaded photo on a recon line (#1029): `upload://<id>`, not a car photo's `upload:<id>`. A server
+# from before recon uploads refuses the whole form for it (422, "not a link") before saving anything, and the app then
+# sends the photos themselves; `upload:<id>` there would be dropped without a word (#1032 review). Never change one alone.
+_RECON_UPLOAD = re.compile(r"upload://([0-9a-f]{32})")
+
+
+def _recon_photo(value):
+    """A recon line's photo; an uploaded one by its usual reference, as the car's photos (core/photo_store.uploaded)."""
+    m = _RECON_UPLOAD.fullmatch(value) if isinstance(value, str) else None
+    return f"upload:{m.group(1)}" if m else value
 
 
 class VehicleSubmission(BaseModel):
@@ -347,6 +410,8 @@ class VehicleSubmission(BaseModel):
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
             from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
+                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
             pics = item.get("photos") if isinstance(item.get("photos"), list) else []
             if len(pics) > MAX_RECON_PHOTOS:
                 raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")

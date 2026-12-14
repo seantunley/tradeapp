@@ -161,6 +161,7 @@ function RootNavigation() {
       inAuth: segments[0] === "(auth)",
       inApp: segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin"),
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
+      canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;

@@ -70,19 +70,22 @@ PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB el
 sequenceDiagram
  participant C as Signed-in home
  participant A as Ads list
+ participant W as Edge
  participant I as Image route
  participant D as Current slot and auth
  C->>A: GET active light
  A-->>C: Image URL with scoped grant
- C->>I: GET image with optional If-None-Match
+ C->>W: GET image with optional If-None-Match
+ W->>I: Forward without shared caching
  I->>D: Authenticate and find current authorized reference
  alt No current active ref
-   I-->>C: 404
+   I-->>W: 404
  else ETag matches
-   I-->>C: 304
+   I-->>W: 304
  else Authorized image
-   I-->>C: WebP bytes
+   I-->>W: WebP bytes
  end
+ W-->>C: Private revalidation if eligible, otherwise no-store
 ```
 
 Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
@@ -99,10 +102,15 @@ Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day ca
 
 The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) uses the brief dealership list when targeting an advert. It needs names and identifiers. This avoids fetching payment details or counting valuation history for every dealership when the screen opens.
 
+## Ad image validators and browser reuse (#609, in review)
+
+[The ad route](../../backend/routes/ads.py) already uses stable path grants for signed-in viewers. A conditional GET checks the current session and matching slot before comparing individual validators, including weak validators. A malformed partial match returns the image on an authorized request. An expired slot or a revoked session cannot get a 304. The [edge policy](../../infrastructure/cloudflare/worker.mjs) preserves private revalidation only on the exact 40-character lowercase hex image path and with the matching origin headers. Lists and rejected requests stay uncached.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 1.2 | Ad image validators and browser reuse in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
 | 2026-12-13 | 1.1 | Added what the admin sees after saving or clearing a slot (#725). Only that sentence was checked. |
 | 2026-12-13 | 1.2 | Documented the brief dealership selector (#745). |
