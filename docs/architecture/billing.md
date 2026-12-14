@@ -128,7 +128,7 @@ While billing is enabled, the [receiver](../../backend/billing/webhooks.py) mark
 
 ## Operations view of billing (#1066)
 
-The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent Operations route while billing is off. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent, read-only Operations status route while billing is off. When an active group and an older standalone record overlap, the group takes precedence for the recurring fee. Missing groups and overlapping payers are flagged for inspection. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
 ## Revision history
 

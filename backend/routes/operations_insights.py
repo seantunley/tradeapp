@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import importlib.util
 import hmac
+import logging
 import math
 import os
 import re
@@ -27,6 +28,7 @@ from core.auth import require_admin
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/operations", tags=["operations"])
 _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
 
@@ -47,8 +49,9 @@ async def billing_wall(response: Response, months_ago: int = Query(0, ge=0, le=1
     try:
         async with asyncio.timeout(5.5):
             return await snapshot(db, months_ago, details)
-    except Exception:  # silent-ok: the wall reports an unavailable reading and stops polling on a 503
-        # No provider errors, SQL, invoice data or false zeroes in an error response.
+    except Exception as exc:
+        # No SQL, customer details, provider error messages or traceback in the warning.
+        logger.warning("Billing wall unavailable (%s)", type(exc).__name__)
         return JSONResponse({"detail": "Billing readings unavailable or beyond the display limit."},
                             status_code=503, headers={"Cache-Control": "private, no-store"})
 

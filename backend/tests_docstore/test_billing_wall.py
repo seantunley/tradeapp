@@ -38,12 +38,55 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["debt"]["at_risk"], 0)
         self.assertEqual(result["debt"]["total"], 75)
 
-    def test_duplicate_payers_cannot_inflate_monthly_fees(self):
-        client = dict(id="dlr-a", active=True, started=None, stopped=None, fee=1000, synced=["dlr-a"])
-        data = dict(clients=[client, dict(client, id="grp-g", mode="dealership")],
-                    groups={"grp-g": ["a"]}, plan=0)
-        with self.assertRaisesRegex(ValueError, "Ambiguous billing client"):
-            summarise(data, date(2026, 12, 14), date(2026, 12, 1), False)
+    def test_group_join_uses_group_fee_once_in_either_row_order(self):
+        client = dict(id="dlr-a", active=True, started=None, stopped=None, fee=1000, pending=False, synced=["dlr-a"])
+        group = dict(client, id="grp-g", mode="dealership", fee=2500, synced=["dlr-a", "dlr-b"])
+        data = dict(groups={"grp-g": ["a", "b"]}, plan=0, holds=[], invoices=[], history=[], receipts=[],
+                    charges=[], mix=[], mail={}, hooks={}, backlog={}, names={"dlr-a": "Private payer"})
+        days = date(2026, 12, 14), date(2026, 12, 1)
+        for order in ([client, group], [group, client]):
+            data["clients"] = order
+            summary = summarise(data, *days, False)
+            self.assertEqual(summary["anomalies"], 1)
+            self.assertEqual(summary["plans"]["active"], 2)
+            self.assertEqual(summary["plans"]["mrr"], 5000)
+            self.assertNotIn("dlr-a", str(summary))
+            self.assertNotIn("Private payer", str(summary))
+            people = summarise(data, *days, True)["register"]["people"]
+            self.assertEqual([(p["id"], p["fee"]) for p in people], [("dlr-a", 2500), ("dlr-b", 2500)])
+            self.assertEqual(people[0]["conflicts"], ["duplicate_payer"])
+            self.assertNotIn("conflicts", people[1])
+        group.update(mode="group", synced=["grp-g"])
+        result = summarise(data, *days, True)
+        self.assertEqual(result["plans"]["mrr"], 2500)
+        self.assertEqual(result["plans"]["active"], 1)
+        self.assertEqual(result["register"]["people"][0]["conflicts"], ["duplicate_payer"])
+
+    def test_missing_group_or_hold_preserves_known_fees_balances_and_trigger(self):
+        client = dict(id="grp-lost", active=True, fee=2000, pending=False, started=None, stopped=None, synced=[])
+        hold = dict(id="grp-lost", invoice="old", since="2026-10-21")
+        old = dict(id="old", payer="grp-lost", state="open", selected=False, due="2026-10-07",
+                   net=10000, vat=1500, total=11500, paid=500, number="A", issued="2026-10-01", pdf="sealed", lines=[])
+        data = dict(clients=[client, dict(client, id="dlr-b", fee=3000)], groups={}, plan=0,
+                    holds=[hold, dict(hold, id="grp-old")], invoices=[old], history=[], receipts=[],
+                    charges=[], mix=[], mail={}, hooks={}, backlog={}, names={})
+        days = date(2026, 12, 14), date(2026, 12, 1)
+        summary = summarise(data, *days, False)
+        self.assertEqual(summary["anomalies"], 2)  # Count affected payer IDs once each.
+        self.assertEqual(summary["plans"]["mrr"], 3000)
+        self.assertEqual(summary["debt"]["held_due"], 11000)
+        self.assertEqual(summary["debt"]["held"], 2)
+        self.assertEqual(summary["debt"]["sites"], 0)
+        self.assertNotIn("grp-", str(summary))
+        detail = summarise(data, *days, True)["register"]
+        self.assertTrue(detail["invoices"][0]["trigger"])
+        people = {p["id"]: p for p in detail["people"]}
+        self.assertEqual(people["grp-lost"]["conflicts"], ["missing_group", "missing_held_group"])
+        self.assertEqual(people["grp-old"]["conflicts"], ["missing_held_group"])
+        self.assertNotIn("fee", people["grp-lost"])
+        data["holds"] = []
+        people = summarise(data, *days, True)["register"]["people"]
+        self.assertEqual(people[-1]["conflicts"], ["missing_group"])
 
     def test_two_payment_sources_previous_debt_and_group_holds(self):
         base = dict(number="A", id="i", payer="grp-a", due="2026-12-07", issued="2026-12-01",
@@ -85,7 +128,7 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
             summarise(data, *days, False)
 
 
-def test_admin_route_on_real_store(monkeypatch):
+def test_admin_route_on_real_store(monkeypatch, caplog):
     import docstore
     import test_api_core
     from test_threat import as_dealer, strong, with_governance
@@ -121,15 +164,38 @@ def test_admin_route_on_real_store(monkeypatch):
         assert body["mix"][0]["code"] == "trust_report"
         assert "register" not in body and "NOC-1" not in res.text and "A Motors" not in res.text
         assert body["hooks"]["available"] is False
+        assert body["anomalies"] == 0
+        await db.billing_clients.insert_one({"id": "grp-gone", "active": True, "payer_mode": "group"})
+        await db.dealer_groups.insert_one({"id": "g", "name": "Test group", "dealership_ids": ["DA"]})
+        await db.billing_clients.insert_one({"id": "dlr-DA", "active": True, "overrides": {"subscription": 500}})
+        await db.billing_clients.insert_one({"id": "grp-g", "active": True, "payer_mode": "dealership",
+                                             "overrides": {"subscription": 900}})
+        aggregate = await api.get(path, headers=strong())
+        assert aggregate.json()["anomalies"] == 2 and aggregate.json()["plans"]["mrr"] == 900
+        assert "grp-gone" not in aggregate.text and "dlr-DA" not in aggregate.text
         await db.billing_webhook_deliveries.insert_one({"id": "h", "type": "invoice.created",
                                                         "at": datetime.now(SAST).astimezone(timezone.utc).isoformat()})
         detail = await api.get(path + "?details=true", headers=strong())
         assert detail.json()["hooks"]["created"] == 1
-        assert detail.json()["register"]["people"][0]["name"] == "A Motors"
+        people = detail.json()["register"]["people"]
+        assert people[0]["name"] == "A Motors" and people[0]["conflicts"] == ["duplicate_payer"]
+        assert people[1]["id"] == "grp-gone" and people[1]["conflicts"] == ["missing_group"]
         assert "private-" not in detail.text
         from core import billing_wall_store
         monkeypatch.setattr(billing_wall_store, "CAP", 0)
         limited = await api.get(path, headers=strong())
         assert limited.status_code == 503 and "no-store" in limited.headers["cache-control"]
+        assert "Billing wall unavailable (LimitReached)" in caplog.messages
+
+        async def failed_read(*args):
+            raise ValueError("private-client-details")
+
+        caplog.clear()
+        monkeypatch.setattr(billing_wall_store, "read", failed_read)
+        failed = await api.get(path, headers=strong())
+        assert failed.status_code == 503 and failed.json() == limited.json()
+        warnings = [r for r in caplog.records if r.name == "routes.operations_insights" and r.levelname == "WARNING"]
+        assert [r.getMessage() for r in warnings] == ["Billing wall unavailable (ValueError)"]
+        assert not warnings[0].exc_info and "private-client-details" not in caplog.text
 
     with_governance(monkeypatch, scenario)

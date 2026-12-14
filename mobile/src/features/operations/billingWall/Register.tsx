@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Icon } from "../wall/Icon";
-import { type Invoice, type Register, type Select, bands, count, csv, dateLabel, exact, filterInvoices,
+import { type Invoice, type Register, type Select, bands, conflictText, count, csv, dateLabel, exact, filterInvoices,
   labels, stamp, stateName } from "./model";
 
 export const needsRegister = (key: string) => ["list", "item", "age", "held", "risk", "balances", "active",
-  "person", "invoice", "day", "receipts"].includes(key.split("/")[0]);
+  "person", "invoice", "day", "receipts", "conflicts"].includes(key.split("/")[0]);
 
 function download(name: string, content: string) {
   const uri = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
@@ -58,17 +58,23 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
   if (kind === "person" && payer) return <>
     <div className="amount"><small>{payer.name}</small><strong className={payer.held ? "rose" : "text"}>{exact(payer.balance)}</strong>
       <small>Outstanding · {payer.id.startsWith("grp-") ? "Group" : "Dealership"} payer</small></div>
-    <div className="line"><span>Monthly fee · excl. VAT</span><b>{payer.fee == null ? "Inactive" : exact(payer.fee)}</b></div>
+    {!!payer.conflicts?.length && <div className="block"><h3 className="rose">Billing client conflict</h3>
+      <div className="line"><span>Payer ID</span><b>{payer.id}</b></div>
+      <p className="hold-info">{conflictText(payer)}</p>
+    </div>}
+    <div className="line"><span>Monthly fee · excl. VAT</span>
+      <b>{payer.fee != null ? exact(payer.fee) : payer.conflicts?.length ? "Excluded" : "Inactive"}</b></div>
     <div className="line"><span>Access</span><b>{payer.held ? "Held since " + stamp(payer.since) : "No billing hold"}</b></div>
     {payer.held && <p className="hint gold">Check the hold and any other overdue invoices before taking action in Billing.</p>}
     <h3>Selected cycle and open invoices</h3>
     {invoices.map((inv, i) => inv.payer === payer.id && <InvoiceButton key={i} row={inv} index={i}
       name={inv.trigger ? "Hold trigger" : inv.selected ? "Cycle invoice" : "Other balance"}
       open={open} value={inv.balance || inv.total} />)}
-    <h3>Linked dealerships · {payer.sites.length}</h3>
+    <h3>Linked dealerships · {payer.conflicts?.some(c => c !== "duplicate_payer") ? "Unknown" : payer.sites.length}</h3>
     {payer.sites.map((site, i) => <div className="line" key={i}><span>{site}</span></div>)}
   </>;
-  const accounts = ["active", "held", "risk", "balances"].includes(kind);
+  const conflicts = kind === "conflicts";
+  const accounts = conflicts || ["active", "held", "risk", "balances"].includes(kind);
   const cash = kind === "day" || kind === "receipts";
   const amount = kind === "item" ? "Item excl. VAT" : kind === "active" ? "Monthly fee" :
     kind === "risk" ? "Past due" : cash || key === "paid" ? "Received" : key === "all" ? "Invoiced" : "Outstanding";
@@ -77,11 +83,16 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
   let columns: string[];
   if (accounts) {
     columns = ["Payer", "Sites", "On hold", "Outstanding ZAR", "Past due at risk ZAR", "Monthly fee excl VAT ZAR"];
+    if (conflicts) columns.push("Payer ID", "Conflict");
     people.forEach((p, index) => {
-      if (!(kind === "active" ? p.fee != null : kind === "held" ? p.held : kind === "risk" ? p.risk : p.balance)) return;
-      rows.push({ name: p.name, search: p.name, date: p.since || "", index,
-        value: kind === "risk" ? p.risk : kind === "active" ? p.fee || 0 : p.balance,
-        cells: [p.name, p.sites.length, p.held ? "Yes" : "No", money(p.balance), money(p.risk), p.fee == null ? "" : money(p.fee)] });
+      const include = conflicts ? p.conflicts?.length : kind === "active" ? p.fee != null :
+        kind === "held" ? p.held : kind === "risk" ? p.risk : p.balance;
+      if (!include) return;
+      const sites = p.conflicts?.some(c => c !== "duplicate_payer") ? "Unknown" : p.sites.length;
+      const cells = [p.name, sites, p.held ? "Yes" : "No", money(p.balance), money(p.risk), p.fee == null ? "" : money(p.fee)];
+      if (conflicts) cells.push(p.id, conflictText(p));
+      rows.push({ name: p.name, search: p.name + " " + p.id, date: p.since || "", index, cells,
+        value: kind === "risk" ? p.risk : kind === "active" ? p.fee || 0 : p.balance });
     });
   } else if (cash) {
     columns = ["Payer", "Invoice", "Paid on", "Amount ZAR"];
@@ -126,7 +137,10 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
       if (!accounts && !cash) return <InvoiceButton key={index} name={name} row={invoices[index]} open={open} index={index} value={value} />;
       const r = receipts[index], p = people[index];
       return <button key={index} className="entry inv" onClick={() => open("person/" + (cash ? person(r.payer).i : index))}>
-        <span><b>{name}</b><small>{cash ? r.number + " · " + dateLabel(r.day) : p.sites.length + (p.sites.length === 1 ? " dealership" : " dealerships")}</small></span>
+        <span><b>{name}</b><small>{cash ? r.number + " · " + dateLabel(r.day) :
+          conflicts || p.conflicts?.length ? conflictText(p) :
+          p.sites.length + (p.sites.length === 1 ? " dealership" : " dealerships")}</small>
+          {conflicts && name !== p.id && <small>{p.id}</small>}</span>
         <span><strong>{exact(value)}</strong><small>{cash ? "Receipt" : p.held ? "On hold" : p.risk ? "Overdue" : "View payer"}</small></span>
         <Icon name="ChevronLeft" /></button>;
     })}

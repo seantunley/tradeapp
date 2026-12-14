@@ -9,12 +9,13 @@ export type Invoice = {
   state: "partial" | "paid" | "unpaid"; age: string; hold_on: string | null; pdf: string;
   lines: [string, number, number][];
 };
-export type Payer = { id: string; name: string; sites: string[]; held: boolean; since: string | null;
+export type Conflict = "missing_group" | "duplicate_payer" | "missing_held_group";
+export type Payer = { conflicts?: Conflict[]; id: string; name: string; sites: string[]; held: boolean; since: string | null;
   risk: number; balance: number; fee?: number; custom?: boolean; synced?: boolean };
 export type Receipt = { day: string; number: string; amount: number; payer: string };
 export type Register = { people: Payer[]; invoices: Invoice[]; receipts: Receipt[] };
 export type Reading = {
-  enabled: true; today: string; cycle: string; invoices: Counts; history: Cycle[]; plans: Counts;
+  enabled: true; anomalies: number; today: string; cycle: string; invoices: Counts; history: Cycle[]; plans: Counts;
   debt: { total: number; payers: number; open: number; held: number; sites: number; held_due: number;
     at_risk: number; risk_due: number; next_check: string | null; buckets: Record<string, { count: number; amount: number }> };
   daily: Counts; payments: Counts; mix: { code: string; units: number; amount: number }[];
@@ -61,6 +62,12 @@ export const bands: [string, string, Tone][] = [
   ["current", "Not past due", "mint"], ["week", "1–7 days", "sky"], ["month", "8–30 days", "aqua"],
   ["two_months", "31–60 days", "gold"], ["older", "61+ days", "rose"], ["unknown", "Due unknown", "dim"],
 ];
+const reasons: Record<Conflict, string> = {
+  duplicate_payer: "Overlapping billing clients. Duplicate fee excluded.",
+  missing_group: "Billing group missing. Fee excluded.",
+  missing_held_group: "Held group missing. Dealership count unknown.",
+};
+export const conflictText = (payer: Payer) => payer.conflicts?.map(code => reasons[code]).join(" ") || "";
 export const stateName = { paid: "Paid", partial: "Part paid", unpaid: "Unpaid" };
 export const isReport = (key: string) => key !== "subscription" && key !== "other";
 export const units = (d: Reading) => d.mix.filter(r => isReport(r.code)).reduce((n, r) => n + r.units, 0);
@@ -72,11 +79,13 @@ export type AlertRow = [string, Tone, Glyph, string, string, string];
 export function exceptions(d: Reading) {
   const alerts: AlertRow[] = [];
   const { jobs: j, debt: a, backlog: b, pdf, marks, checks } = d;
+  if (d.anomalies) alerts.push(["conflicts", "rose", "CircleAlert", "Billing client conflict",
+    "Review affected payers", count(d.anomalies)]);
   if (j.sync.health === "failed" || j.circuit_open)
     alerts.push(["sync", "rose", "CloudOff", "Lago sync failed", "Review the last completed pass", count(b.pending) + " waiting"]);
   if (j.checks.health === "failed")
     alerts.push(["schedule", "rose", "Clock3", "Billing checks failed", "Review the daily worker", "Inspect"]);
-  if (a.held) alerts.push(["held", "rose", "LockKeyhole", count(a.held) + " on hold", count(a.sites) + (a.sites === 1 ? " dealership affected" : " dealerships affected"), rand(a.held_due)]);
+  if (a.held) alerts.push(["held", "rose", "LockKeyhole", count(a.held) + " on hold", count(a.sites) + (d.anomalies ? " known sites affected" : a.sites === 1 ? " dealership affected" : " dealerships affected"), rand(a.held_due)]);
   if (a.at_risk) alerts.push(["risk", "gold", "BellRing", count(a.at_risk) + " at risk", "Hold date · " + dateLabel(a.next_check), rand(a.risk_due)]);
   if (b.rejected) alerts.push(["rejected", "gold", "TriangleAlert", "Charges refused", count(b.exhausted) + " out of retries", count(b.rejected)]);
   if (b.late_failed || b.late)

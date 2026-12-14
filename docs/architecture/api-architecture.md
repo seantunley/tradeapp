@@ -695,7 +695,7 @@ The [topology builder](../../backend/routes/operations_insights.py) can mark an 
 
 ## Billing wall API (#1066)
 
-The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates. An explicit detail read adds the register. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
 ## Revision history
 

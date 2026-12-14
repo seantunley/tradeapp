@@ -13,7 +13,7 @@ const titles: Record<string, string> = {
   hooks: "Invoice webhooks", recon: "Reconciliation", pdf: "Invoice PDFs", marks: "Settlement sync",
   mail: "Billing emails", schedule: "Billing jobs", pending: "Pending charges", rejected: "Refused charges",
   sent: "Accepted charges", off: "Billing off", held: "Payers on hold", risk: "Upcoming holds", active: "Active payers",
-  balances: "Balances by payer", invoice: "Invoice details", person: "Payer details", receipts: "Manual receipts",
+  conflicts: "Billing client conflicts", balances: "Balances by payer", invoice: "Invoice details", person: "Payer details", receipts: "Manual receipts",
   all: "Cycle invoices", paid: "Paid in full", partial: "Part-paid invoices", unpaid: "Unpaid invoices",
   open: "All open invoices", age: "Invoice ageing",
 };
@@ -76,7 +76,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
       ["Other cycles", exact(a.total - (inv.gross || 0) + (inv.collected || 0))],
       ["Not past due", exact(a.buckets.current.amount), "age/current"], ["Past due", exact(outstanding(d))],
       ["Unknown due date", exact(a.buckets.unknown.amount), "age/unknown"], ["Payers on hold", a.held, "held"],
-      ["Affected dealerships", a.sites], ["Overdue without hold", exact(a.risk_due), "risk"], ["Earliest hold date", dateLabel(a.next_check)]])}
+      ["Known affected dealerships", a.sites], ["Overdue without hold", exact(a.risk_due), "risk"], ["Earliest hold date", dateLabel(a.next_check)]])}
     {note("Hold eligibility starts 14 days after the due date. An active group hold can cover several dealerships.")}
     {link("balances", "Review payer balances")}
   </>;
@@ -87,6 +87,7 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
       ["Average per payer", p.active ? exact(Math.round(p.mrr / p.active)) : "—"],
       ["Price overrides", p.custom], ["Payers awaiting setup", p.pending], ["Client changes waiting", p.changes],
       ["On hold", a.held, "held"]])}
+    {!!d.anomalies && link("conflicts", "Review billing client conflicts · " + count(d.anomalies))}
     {block("Latest client dates in " + monthLabel(d.cycle), [["Started", p.started], ["Stopped", p.stopped]])}
     {note("Current plan prices include overrides. Group billing counts one payer. Actual invoices can include partial months. Only the last start and stop dates are retained, so historical churn is unavailable.")}
   </>;

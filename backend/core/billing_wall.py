@@ -35,12 +35,15 @@ def money(row: dict) -> tuple[int, int]:
     return paid, total - paid
 
 
-def _accounts(data: dict, first: date, end: date) -> tuple[dict, dict]:
+def _accounts(data: dict, first: date, end: date) -> tuple[dict, dict, dict]:
     groups = data["groups"]
     payers = {}
+    conflicts: dict[str, set[str]] = defaultdict(set)
     active_sites = set()
     movements = Counter()
-    for row in data["clients"]:
+    # clients.client_of prefers group membership. A former standalone client can still
+    # be active after joining a group. Never let database row order decide its fee.
+    for row in sorted(data["clients"], key=lambda r: (not r["id"].startswith("grp-"), r["id"])):
         for event in ("started", "stopped"):
             if row[event] and first <= datetime.fromisoformat(row[event]).astimezone(SAST).date() < end:
                 movements[event] += 1
@@ -49,13 +52,18 @@ def _accounts(data: dict, first: date, end: date) -> tuple[dict, dict]:
         key = row["id"]
         group = key.startswith("grp-")
         if group and key not in groups:
-            raise ValueError("Missing group membership")
+            conflicts[key].add("missing_group")
+            continue
         members = groups[key] if group else [key[4:]]
+        if not group and key[4:] in active_sites:
+            conflicts[key].add("duplicate_payer")
+            continue
         active_sites.update(members)
         ids = [key] if group and row["mode"] != "dealership" else ["dlr-" + member for member in members]
         for payer in ids:
             if payer in payers:
-                raise ValueError("Ambiguous billing client")
+                conflicts[payer].add("duplicate_payer")
+                continue
             payers[payer] = {
                 "fee": data["plan"] if row["fee"] is None else row["fee"],
                 "custom": row["fee"] is not None, "synced": payer in row["synced"],
@@ -67,13 +75,13 @@ def _accounts(data: dict, first: date, end: date) -> tuple[dict, dict]:
         "pending": sum(not p["synced"] for p in payers.values()),
         "changes": sum(r["pending"] for r in data["clients"]),
         "started": movements["started"], "stopped": movements["stopped"],
-    }
+    }, conflicts
 
 
 def summarise(data: dict, today: date, first: date, details: bool) -> dict:
     """Invoice cohort and calendar receipts follow the picker. Debt and the operating base are always current."""
     end = month_start(first, 1)
-    accounts, plans = _accounts(data, first, end)
+    accounts, plans, conflicts = _accounts(data, first, end)
     holds = {h["id"]: h for h in data["holds"]}
     groups = data["groups"]
     balances: Counter = Counter()
@@ -117,7 +125,9 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
     affected = set()
     for payer in holds:
         if payer.startswith("grp-") and payer not in groups:
-            raise ValueError("Unknown held group")
+            # The hold and its debt are real. Only its dealership footprint is unknown.
+            conflicts[payer].add("missing_held_group")
+            continue
         affected.update(groups[payer] if payer.startswith("grp-") else [payer[4:]])
     debt = {
         "buckets": buckets, "total": sum(balances.values()), "payers": len(balances),
@@ -141,7 +151,7 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
     mix = data["mix"]
     result = {
         "enabled": True, "today": today.isoformat(), "cycle": first.isoformat()[:7],
-        "history": history, "invoices": status, "debt": debt, "plans": plans,
+        "history": history, "invoices": status, "debt": debt, "plans": plans, "anomalies": len(conflicts),
         "mix": mix, "unallocated": status["net"] - sum(r["amount"] for r in mix),
         "daily": daily, "payments": payments, "pdf": docs, "marks": marks, "checks": checks,
         "charges": charges, "mail": data["mail"], "hooks": data["hooks"], "backlog": data["backlog"],
@@ -149,7 +159,7 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
     if details:
         names = data["names"]
         people = []
-        for key in sorted(accounts.keys() | holds.keys() | balances.keys() |
+        for key in sorted(accounts.keys() | holds.keys() | balances.keys() | conflicts.keys() |
                           {r["payer"] for r in records} | {r["payer"] for r in data["receipts"]}):
             sites = groups.get(key, []) if key.startswith("grp-") else [key[4:]]
             hold = holds.get(key)
@@ -158,6 +168,7 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
                 "held": bool(hold), "since": hold["since"] if hold else None, "risk": risk[key],
                 "sites": [names.get("dlr-" + site) or site for site in sites],
                 **accounts.get(key, {}),
+                **({"conflicts": sorted(conflicts[key])} if key in conflicts else {}),
             })
         result["register"] = {"invoices": records, "people": people, "receipts": data["receipts"]}
     return result

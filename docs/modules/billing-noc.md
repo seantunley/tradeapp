@@ -78,12 +78,13 @@ Projections use one pooled business database connection, a 1.5 second statement 
 
 ## Reliability and failure
 
-Treat an unavailable reading as unknown. Check access, refresh once, inspect the API and database, then reconcile the selected invoice count, total and amount collected against Billing. Missing required tables, ambiguous payers, an invalid open payment or a cycle mismatch prevent display. The first missing webhook register alone leaves the rest visible. A failed read hides the last register. A retained reading is labelled stale after two minutes, or five minutes in manual mode. A deliberately paused view is marked paused.
+Treat an unavailable reading as unknown. Check access, refresh once, inspect the API and database, then reconcile the selected invoice count, total and amount collected against Billing. Missing required tables, an invalid open payment or a cycle mismatch prevent display. On a 503 the server logs a warning with the exception class only. The response stays generic. The first missing webhook register alone leaves the rest visible. A failed read hides the last register. A retained reading is labelled stale after two minutes, or five minutes in manual mode. A deliberately paused view is marked paused.
 
 ## Monitoring and operations
 
 1. Review the SAST reading time, selected cycle and worker status. An off wall needs no incident during a planned pause.
 2. Open **Needs attention** for all flagged groups. Review a hold, open its payer, then inspect the trigger invoice and other open debt. Compare group membership before taking action in Billing.
+   The **Billing client conflict** alert counts distinct affected payers. Only the on-demand register identifies them. Check for duplicate clients, a missing group or a hold whose group has disappeared. An active group takes precedence over an old standalone client. Each duplicate fee is excluded. Missing groups contribute no fee or inferred dealership count. Existing holds, invoice balances and receipts stay visible. The register can search and export the affected payer IDs and reasons. No data is repaired automatically.
 3. Switch between **Usage** and **PDFs**. Compare captures with pending or rejected counts, then review reconciliation and payment confirmation separately. A sealed timestamp records generation only.
 4. Check the webhook and mail panels. Configuration and worker health alone cannot prove that a specific invoice reached a recipient. Recheck the source records before retrying any external activity.
 
@@ -106,3 +107,4 @@ Only the latest client start and stop dates are retained. Historical churn, hist
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 1.0 | Billing wall, calculations, monitoring and recovery for #1066. In review. |
+| 2026-12-14 | 1.1 | Flag stale billing records, preserve known balances and record the 503 exception class (#1068). |
