@@ -201,7 +201,7 @@ function Performance({ title, tabs, onSite }: HeadProps & { onSite: (site: Site)
   const { days, setDays, data, loading, error, load } = useRegionalPerformance();
   const periods = (
     <View role="group" accessibilityLabel="Period">
-      <Chips>{([30, 60, 90] as const).map((n) => <Chip key={n} label={`Last ${n} days`} on={days === n} onPress={() => setDays(n)} testID={`regional-days-${n}`} />)}</Chips>
+      <Chips>{([30, 60, 90] as const).map((n) => <Chip key={n} label={desk ? `Last ${n} days` : `${n} days`} on={days === n} onPress={() => setDays(n)} testID={`regional-days-${n}`} />)}</Chips>
     </View>
   );
   const sub = data ? [count(data.active_dealerships, "dealership"), count(data.active_users, "user"),
