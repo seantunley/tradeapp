@@ -11,6 +11,8 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type 
 import { TextLink } from "../auth/parts";
 import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
+import { Sheet } from "../Sheet";
+import { PolicyArticle } from "./PolicyArticle";
 import { C, radius } from "../tokens";
 import { Btn, Chip, Field } from "../ui";
 import { FAQ, FAQ_TOPICS, GUIDES, matchesFaq, matchesGuide, type FaqTopic } from "./content";
@@ -143,6 +145,12 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
   /** Native: scrolls the enclosing scroll region back to its top when the page changes. */
   toTop?: () => void;
 }) {
+  const [showPolicy, setShowPolicy] = useState(false);
+  const policy = showPolicy ? (
+    <Sheet open title="Privacy policy" width={740} icon="key" onClose={() => setShowPolicy(false)} testID="help-privacy">
+      <PolicyArticle />
+    </Sheet>
+  ) : null;
   const [page, setPage] = useState<Page>({ kind: "home" });
   const [query, setQuery] = useState("");
   const search = useRef<TextInput>(null);
@@ -252,12 +260,14 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
             {FAQ_TOPICS.map(topic => <Chip key={topic} label={topic} on={!searching && topicOf === topic} onPress={() => go({ kind: "topic", topic })}
               testID={navId(topic)} />)}
             <Chip label="Contact support" on={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
+            <Btn small label="Privacy policy" style={{ borderRadius: radius.pill }} onPress={() => setShowPolicy(true)} testID="help-nav-privacy" />
           </View>
         </View>
         <View key="main" style={s.stack}>
           {content}
           <View key="contact">{contactPage}</View>
         </View>
+        {policy}
       </View>
     );
   }
@@ -273,12 +283,15 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
         <View style={s.navRule} />
         <RailItem label="Contact support" icon="chat" selected={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
         <Text style={[s.caption, s.navHours]}>{hours}</Text>
+        <View style={s.navRule} />
+        <RailItem label="Privacy policy" icon="key" selected={false} onPress={() => setShowPolicy(true)} testID="help-nav-privacy" />
       </View>
       <View key="main" style={s.main}>
         {searchBox}
         {content}
         <View key="contact">{contactPage}</View>
       </View>
+      {policy}
     </View>
   );
 }

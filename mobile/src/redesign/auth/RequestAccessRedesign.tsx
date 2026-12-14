@@ -107,7 +107,7 @@ function RequestAccess() {
         <Btn kind="primary" block label={busy ? "Sending…" : "Request access"} onPress={send} disabled={busy || !check.ready} testID="ra-send" />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
           {"By requesting access you agree to the "}
-          <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
+          <TextLink inline label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
         </Text>
       </Panel>
     </View>

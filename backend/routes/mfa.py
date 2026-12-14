@@ -89,7 +89,7 @@ async def _ticket_user(ticket: str, kind: str) -> tuple[dict, dict]:
 
 
 @router.post("/auth/mfa/verify")
-async def verify_code(payload: TicketCode, request: Request):
+async def verify_code(payload: TicketCode, request: Request, startup: bool = False):
     """Step two for an admin or manager: a code from their authenticator app, or a recovery code."""
     user, ticket = await _ticket_user(payload.ticket, "mfa_code")
     limit = await _limit(user, request)
@@ -105,7 +105,7 @@ async def verify_code(payload: TicketCode, request: Request):
         await governance.record("auth.recovery_code_used", "Signed in with a recovery code", entity_type="users",
                                 entity_id=user["id"])
     # As checked when the ticket was issued: the epoch, and the password verified then (a ticket without one: never).
-    return await issue_session(user, kind, epoch_was=ticket["epoch"], pwv=ticket.get("pwv", ""))
+    return await issue_session(user, kind, startup=startup, epoch_was=ticket["epoch"], pwv=ticket.get("pwv", ""))
 
 
 @router.post("/auth/mfa/enrol/start")
@@ -118,7 +118,7 @@ async def forced_enrol_start(payload: Ticket, request: Request):
 
 
 @router.post("/auth/mfa/enrol/confirm")
-async def forced_enrol_confirm(payload: TicketCode, request: Request):
+async def forced_enrol_confirm(payload: TicketCode, request: Request, startup: bool = False):
     user, ticket = await _ticket_user(payload.ticket, "mfa_enrol")
     limit = await _limit(user, request)
     try:
@@ -131,7 +131,7 @@ async def forced_enrol_confirm(payload: TicketCode, request: Request):
         raise HTTPException(401, mfa.EXPIRED)
     await login_guard.done(limit[2])
     # The generation the set-up itself just set (anything ending sessions after it wins) and the ticket's password.
-    return {**await issue_session(user, "totp_enrolment", epoch_was=mark, pwv=ticket.get("pwv", "")),
+    return {**await issue_session(user, "totp_enrolment", startup=startup, epoch_was=mark, pwv=ticket.get("pwv", "")),
             "recovery_codes": codes}
 
 

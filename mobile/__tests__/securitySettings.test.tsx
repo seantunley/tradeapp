@@ -14,6 +14,7 @@ const mockStore = { secureSet: jest.fn<any>(), secureGet: jest.fn<any>(), secure
 jest.mock("@/src/api", () => ({
   apiFetch: (...a: unknown[]) => mockApi(...a), TOKEN_KEY: "app.auth.token",
   keepSession: async (t?: string | null) => {
+    if (t != null && typeof t !== "string") throw new Error("Expected the credential string");
     if (t) await mockStore.secureSet("app.auth.token", t);
     require("@/src/context/authGeneration").bumpAuthGeneration(); // as the real one does, once
   },
@@ -62,6 +63,20 @@ describe("sign-in security settings", () => {
       method: "POST", generation: expect.any(Number), body: JSON.stringify({ password: "Correct-Horse-1" }),
     });
     expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", "fresh");
+  });
+
+  test("confirming an authenticator keeps the new credential string from the response", async () => {
+    const reference = "web:" + "a".repeat(32) + ":" + "b".repeat(32);
+    server({ required: false, totp: false, recovery_codes_left: 0, passkeys: 0 }, {
+      "/api/auth/mfa/totp/setup": () => ({ secret: "ABCDEFGHIJKLMNOP", otpauth_uri: "otpauth://totp/x" }),
+      "/api/auth/mfa/totp/confirm": () => ({ token: reference, recovery_codes: ["example"] }),
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    await fireEvent.press(await screen.findByTestId("totp-setup"));
+    await fireEvent.changeText(await screen.findByTestId("mfa-code-input"), "123456");
+    await fireEvent.press(screen.getByTestId("totp-confirm"));
+    await waitFor(() => expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", reference));
   });
 
   test("with an authenticator app: confirms with a code, removes it and keeps the new session", async () => {
