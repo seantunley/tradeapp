@@ -61,7 +61,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope. |
+| GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`. |
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
 | GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |

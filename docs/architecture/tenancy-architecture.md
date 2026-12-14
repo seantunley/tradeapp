@@ -185,7 +185,7 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
 
-**New dealer** on the directory (#1049) appears for administrators only. [The route](../../backend/routes/admin_dealers.py) behind it, `POST /api/admin/dealerships`, and the one that adds the first user both depend on `require_admin`, so a regional manager or dealer who calls them directly is refused. The new dealership starts with no group and no users.
+**New dealer** on the directory (#1049) appears for administrators only. [The route](../../backend/routes/admin_dealers.py) behind it, `POST /api/admin/dealerships`, and the one that adds the first user both depend on `require_admin`, so a regional manager or dealer who calls them directly is refused. The new dealership starts with no group and no users. The directory then reads it with `dealership_id`. That filter only narrows the caller's scope: it is applied together with the live network check, so an ID outside a regional reader's network returns nothing.
 
 ## Regional invitations and account settings
 

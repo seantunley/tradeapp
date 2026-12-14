@@ -145,16 +145,17 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
 async def dealer_directory(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                            province: str = Query("", max_length=40, pattern=r"^[^\x00]*$"), group_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                            status: Literal["all", "current", "with_archived_users", "active", "suspended", "archived"] = "all",
+                           dealership_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                            after: str = Query("", max_length=2048), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
-    """Read a bounded page of dealerships and counts in the caller's scope."""
+    """Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`."""
     response.headers["Cache-Control"] = "private, no-store"
     if is_regional(current) and status == "with_archived_users":
         raise HTTPException(403, "Administrator access required")
     boundary = current.get("reporting_group_id") if is_regional(current) else None
     if boundary and group_id and group_id != boundary:
         return {"dealerships": [], "next_after": None}
-    return await directory_page(db, await dealership_scope(current), q, province, group_id, status, after, limit, boundary)
+    return await directory_page(db, await dealership_scope(current), q, province, group_id, status, after, limit, boundary, dealership_id)
 
 
 @router.get("/admin/dealer-directory/hierarchy")

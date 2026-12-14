@@ -366,7 +366,7 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ### Adding a dealership (#1049)
 
-**New dealer** is the main action on the Dealer management screen, for administrators only. The existing New Dealership form and then the first user's form open over the directory. Cancelling leaves the directory as it was. Once the dealership is created, the directory clears its filters, returns to the first page and reads that page again when the first user's form opens and when it closes. The older Management tools page no longer creates dealerships, and adding one never reads its full account list.
+**New dealer** is the main action on the Dealer management screen, for administrators only. The existing New Dealership form and then the first user's form open over the directory. Cancelling leaves the directory as it was. Once the dealership is created, the directory shows that dealership on its own, asked for by its ID because it may be pages away in the list, and reads it again when the first user's form opens and when it closes. **Show all dealerships** returns to the full list. The first user's form starts blank every time it opens, so a draft for one dealership never reaches another, and it can't be closed while it is being saved. The older Management tools page no longer creates dealerships, and adding one never reads its full account list.
 
 ## Regional invitations and account settings
 

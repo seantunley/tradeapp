@@ -11,17 +11,23 @@ jest.mock("expo-router", () => ({ useFocusEffect: (run: () => void) => require("
 
 const request = jest.mocked(apiFetch);
 const A = { id: "a", name: "A Motors", users: 1, active_users: 1, archived_users: 0, groups: [] };
-const NEW = { id: "n", name: "New Motors", users: 0, active_users: 0, archived_users: 0, groups: [] };
 const paths = () => request.mock.calls.map(([path]) => String(path));
-let dealerships: object[];
+const site = (id: string, name: string) => ({ ...A, id, name });
+let dealerships: { id: string; name: string }[]; // in the server's order: by name, then ID
 
 beforeEach(() => {
   mockRole = "admin";
   dealerships = [A];
   request.mockReset();
   request.mockImplementation(async (path: string, options?: any) => {
-    if (options?.method === "POST") { dealerships = [A, NEW]; return { dealership: { id: "n", name: "New Motors" } }; }
-    return { dealerships };
+    if (options?.method === "POST") {
+      const made = site(`n${dealerships.length}`, JSON.parse(options.body).name);
+      dealerships = [...dealerships, made];
+      return { dealership: { id: made.id, name: made.name } };
+    }
+    const only = new URLSearchParams(path.split("?")[1]).get("dealership_id");
+    const found = dealerships.filter(d => !only || d.id === only);
+    return { dealerships: found.slice(0, 50), next_after: found.length > 50 ? "page 2" : null };
   });
 });
 
@@ -39,6 +45,49 @@ test("New dealer creates a dealership from the directory, offers its first user 
   expect(await screen.findByText("New Motors")).toBeTruthy();
   // The older page's full account list is never read.
   expect(paths().filter(path => path.startsWith("/api/admin/dealers?"))).toEqual([]);
+});
+
+const create = async (name: string) => {
+  await fireEvent.press(screen.getByTestId("dealers-new-dealership-btn"));
+  await fireEvent.changeText(screen.getByTestId("new-dealership-name"), name);
+  await fireEvent.press(screen.getByTestId("new-dealership-submit"));
+  expect(await screen.findByText(`Add User to ${name}`)).toBeTruthy();
+};
+const dismiss: Record<string, () => Promise<unknown>> = {
+  "the X": async () => fireEvent.press(screen.getAllByLabelText("Close").at(-1)!),
+  Cancel: async () => fireEvent.press(screen.getByTestId("invite-cancel")),
+  "the phone's own back": async () => {
+    let node: any = screen.getByTestId("invite-email");
+    while (node && !node.props.onRequestClose) node = node.parent;
+    return fireEvent(node, "requestClose");
+  },
+};
+
+test.each(Object.keys(dismiss))("a first user's draft never reaches the next dealership: closed with %s", async (how) => {
+  await render(<AdminDealersScreen />);
+  await screen.findByText("A Motors");
+  await create("First Motors");
+  await fireEvent.changeText(screen.getByTestId("invite-email"), "first@example.com");
+  await fireEvent.changeText(screen.getByTestId("invite-password"), "not-a-real-one");
+  await dismiss[how]();
+  await waitFor(() => expect(screen.queryByTestId("invite-email")).toBeNull());
+  await create("Second Motors");
+  for (const key of ["email", "password"]) expect(screen.getByTestId(`invite-${key}`).props.value).toBe("");
+});
+
+test("the new dealership is shown when it is pages away, also among others of the same name", async () => {
+  dealerships = [...Array.from({ length: 50 }, (_, i) => site(`a${i}`, "A Motors")), site("other", "New Motors")];
+  await render(<AdminDealersScreen />);
+  expect((await screen.findAllByText("A Motors")).length).toBeGreaterThan(0);
+  await create("New Motors");
+  await dismiss.Cancel();
+  await waitFor(() => expect(screen.getAllByText("New Motors")).toHaveLength(1));
+  expect(screen.queryByText("A Motors")).toBeNull();
+  const last = new URLSearchParams(paths().at(-1)!.split("?")[1]);
+  expect([last.get("dealership_id"), last.get("limit")]).toEqual(["n51", "50"]);
+  await fireEvent.press(screen.getByTestId("dealers-show-all"));
+  expect((await screen.findAllByText("A Motors")).length).toBeGreaterThan(0);
+  expect(screen.queryByTestId("dealers-show-all")).toBeNull();
 });
 
 test("cancelling New dealer keeps the directory", async () => {

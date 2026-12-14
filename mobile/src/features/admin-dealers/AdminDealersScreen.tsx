@@ -74,7 +74,8 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const [manage, setManage] = useState<{ id?: string; name?: string; archived: boolean } | null>(null);
   const [reload, setReload] = useState(0);
   const request = useRef(0);
-  const filterKey = JSON.stringify([user?.id, tab, search, province, group, status]);
+  const [only, setOnly] = useState(""); // the dealership just added, on its own: it may be pages away in the list
+  const filterKey = JSON.stringify([user?.id, tab, search, province, group, status, only]);
   const [pages, setPages] = useState<{ key: string; cursors: (string | number)[] }>({ key: "", cursors: [] });
   // New dealer opens its forms over this directory (#1049). Not enabled: the older page's full account list is never read.
   const dealer = useDealers(undefined, false, false);
@@ -83,13 +84,12 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const addDealer = () => {
     dealer.setNewDealershipError(null);
     dealer.setNewDealershipForm(emptyDealershipForm());
-    dealer.setInviteError(null);
     dealer.setCreatingDealership(true);
   };
-  const openTab = (to: Tab) => { setRows([]); setPages({ key: "", cursors: [] }); setTab(to); setQuery(""); setSearch(""); setGroup(""); setProvince(""); setStatus("all"); };
+  const openTab = (to: Tab) => { setRows([]); setPages({ key: "", cursors: [] }); setTab(to); setQuery(""); setSearch(""); setGroup(""); setProvince(""); setStatus("all"); setOnly(""); };
   const createDealership = async () => {
     const created = await dealer.submitCreateDealership();
-    if (created) openTab("active"); // unfiltered, so the new dealership is in the list behind the first-user form
+    if (created) { openTab("active"); setOnly(created.id); } // shown behind the first-user form
     return created;
   };
   const cursors = pages.key === filterKey ? pages.cursors : [];
@@ -119,6 +119,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
         else {
           params.set("status", tab === "archivedUsers" ? "with_archived_users" : tab === "archived" ? "archived" : status === "all" ? "current" : status);
           if (group) params.set("group_id", group);
+          if (only) params.set("dealership_id", only);
         }
       }
       const res = await apiFetch(path + "?" + params.toString(), { signal: controller.signal });
@@ -129,7 +130,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
       setNext(res.next_after ?? res.next_offset ?? null);
     } catch (e: any) { if (generation === request.current) setError(e?.message || "Could not load dealer directory"); }
     finally { if (generation === request.current) { setLoading(false); } }
-  }, [admin, regional, tab, search, province, group, status, cursor, filterKey]);
+  }, [admin, regional, tab, search, province, group, status, only, cursor, filterKey]);
   useFocusEffect(useCallback(() => {
     if (manage || team || security || analytics || adding) return;
     void load();
@@ -193,13 +194,16 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
     {admin && <><CreateDealershipModal view={{ ...dealer, submitCreateDealership: createDealership }} /><InviteUserModal view={dealer} /></>}
     {regional && <Badge label="Regional reporting · Read-only" tone="info" />}
     <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { if (v !== tab) openTab(v as Tab); })}</View>
-    <View style={{ gap: 6, marginBottom: 12 }}>
+    {only ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
+      <Text style={{ color: c.textSecondary }}>Showing the dealership you just added.</Text>
+      <Button label="Show all dealerships" size="small" testID="dealers-show-all" onPress={() => openTab("active")} />
+    </View> : <View style={{ gap: 6, marginBottom: 12 }}>
       <TextInput accessibilityLabel="Search dealer directory" placeholder={tab === "hierarchy" ? "Search groups" : tab === "applications" ? "Search applications" : "Search dealership name"} placeholderTextColor={c.textDisabled}
         value={query} onChangeText={setQuery} maxLength={120} style={{ borderWidth: 1, borderColor: c.border, color: c.text, padding: 12, borderRadius: 8 }} />
       {tab !== "hierarchy" && chips([{ id: "", name: "All regions" }, ...PROVINCES.map(p => ({ id: p, name: p }))], province, setProvince)}
       {group && <Button label={"Clear group · " + groupName} size="small" onPress={() => setGroup("")} />}
       {tab === "active" && admin && chips([{ id: "all", name: "All current" }, { id: "active", name: "Active" }, { id: "suspended", name: "Suspended" }], status, v => setStatus(v as typeof status))}
-    </View>
+    </View>}
     {tab === "applications" && <Text style={{ color: c.textSecondary, marginBottom: 8 }}>Pending applications only. Verification and activation remain separate from this directory.</Text>}
     {error ? <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text><Button label="Retry" onPress={() => { void load(); }} /></View> : null}
     {wide && tab !== "applications" && tab !== "hierarchy" && <View style={{ flexDirection: "row", backgroundColor: c.surface, paddingVertical: 12, gap: 12 }}>
