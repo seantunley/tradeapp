@@ -200,6 +200,12 @@ Restore access to the original application audit, threat and finding tables befo
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+## Checking the NOC after API replacement (#1060)
+
+The [provider timestamps](../../backend/core/ops_telemetry.py) and [web route peaks](../../backend/core/ops_inbound.py) live in each API process. Restarting, rolling back or switching replicas can clear or change the displayed history. Restoring a database backup does not recover these readings. There is no replay step.
+
+Check the instance identifier and window completeness before comparing readings. Confirm that an ordinary web request appears on the same instance, then check the next authorised supplier transaction for a new last-success time. Avoid placing a paid report order to populate a quiet row. Verify outstanding CarTrust delivery separately through the callback records. An HTTP success for the order alone cannot establish that the report arrived.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -227,3 +233,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 3.14 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.15 | Last readings and independent recovery checks on the NOC wall (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |
+| 2026-12-14 | 3.17 | Recovery checks for local route and supplier history (#1060). Review limited to this change. |
