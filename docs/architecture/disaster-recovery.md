@@ -94,6 +94,10 @@ flowchart TD
 Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
 
 
+### Market checks after a restart (#982)
+
+The list of active catalogue queries and fifteen minutes of phase timings live only in process memory. Expect both to start empty. Use a synthetic submission in an isolated test and keep external retrieval disabled. Check the link response, refusal for another dealership, and absence of catalogue work on the disabled path. Do not replay searches to rebuild a timing history.
+
 ## R2 recovery dependency
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.
@@ -138,3 +142,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
 | 2026-12-14 | 3.4 | Added recovery checks for #325 and #641. The procedure requires a separate rehearsal. |
 | 2026-12-14 | 3.5 | Added interrupted media recovery and original verification in review for #923 and #925. |
+| 2026-12-14 | #982 | Market checks after a restart. Reviewed the changed contract only. |
