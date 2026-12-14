@@ -38,6 +38,8 @@ export default function AdminNotificationsScreen() {
   const [tab, setTab] = useState<Tab>("channels");
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // A save was refused as made from an old copy (409) and no read has worked since: provider settings can't be saved.
+  const [outdated, setOutdated] = useState(false);
   const [sheet, setSheet] = useState<Provider | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [testing, setTesting] = useState<Provider | null>(null);
@@ -51,6 +53,7 @@ export default function AdminNotificationsScreen() {
       const s = (await apiFetch(`${BASE}/settings`)) as SettingsView;
       if (n !== loads.current) return false;
       setSettings(s);
+      setOutdated(false);
       setLoadError(null);
       return true;
     } catch (e) {
@@ -189,7 +192,8 @@ export default function AdminNotificationsScreen() {
         </View>
       ) : null}
       {tab === "channels" ? <ChannelsTab settings={settings} actions={actions} /> : <DeliveryLogTab />}
-      <ProviderSheet provider={sheet} settings={settings} onClose={() => setSheet(null)} onRemove={remove} onStale={load}
+      <ProviderSheet provider={sheet} settings={settings} onClose={() => setSheet(null)} onRemove={remove} outdated={outdated}
+        onStale={() => { setOutdated(true); return load(); }}
         onSaved={(next, message) => { setSettings(next); setSheet(null); toast.success(message); }} />
       <ActionDialog visible={!!ask} title={ask?.title} message={ask?.message} confirmLabel={ask?.confirmLabel || "Confirm"}
         run={() => (ask ? ask.run() : Promise.resolve())} onClose={() => setAsk(null)} testPrefix="notifications" note={NOTE} />

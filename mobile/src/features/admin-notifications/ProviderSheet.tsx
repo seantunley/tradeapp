@@ -7,7 +7,7 @@
  * Every change needs a recent passkey or authenticator sign-in. When the server asks for one, the panel shows the
  * prompt where "Confirm your identity" stands, then saves again.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { apiFetch } from "@/src/api";
@@ -29,6 +29,8 @@ type Props = {
   onRemove: (provider: Provider) => void;
   /** Reads the settings again after a save was refused as made from an old copy (409). True if the read worked. */
   onStale: () => Promise<boolean>;
+  /** The screen's copy of the settings is known to be out of date (a 409 and no successful read since). */
+  outdated: boolean;
 };
 
 type Factors = { totp: boolean; passkeys: number };
@@ -66,25 +68,31 @@ function Choice({ label, selected, onPress, testID }: { label: string; selected:
  * is saved now, with the typed secret cleared and a note asking the admin to check it. The old draft is never re-sent.
  */
 export function ProviderSheet(props: Props) {
-  const { provider, settings, onClose, onSaved, onStale } = props;
+  const { provider, settings, outdated, onClose, onSaved, onStale } = props;
   const [round, setRound] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  // True after a 409 whose re-read failed: the form is known to be out of date, so it can't save until a re-read works.
-  const [outdated, setOutdated] = useState(false);
+  // This opening's own refresh after a 409 worked: say the form now shows what is saved.
+  const [refreshed, setRefreshed] = useState(false);
+  // Bumped when the panel closes: a refresh that finishes after that belongs to an earlier opening and changes nothing
+  // here (the screen still takes the settings it read).
+  const opening = useRef(0);
   if (!provider || !settings.providers[provider]) return null;
   const stale = async () => {
+    const mine = opening.current;
     const fresh = await onStale();
-    setOutdated(!fresh);
-    setNotice(fresh ? STALE_NOTE : STALE_UNREAD);
-    setRound((r) => r + 1);
+    if (fresh && mine === opening.current) {
+      setRefreshed(true);
+      setRound((r) => r + 1); // a fresh form from the settings just read, even if "outdated" never showed
+    }
     return fresh;
   };
-  const reset = () => { setNotice(null); setOutdated(false); };
+  const closed = () => { opening.current += 1; setRefreshed(false); };
+  // While the screen's copy is known to be out of date, the form can't be edited or saved. When a read succeeds the
+  // key changes, so the form is rebuilt from the settings just read.
   return (
-    <ProviderForm key={`${provider}:${round}`} {...props} provider={provider} notice={notice} outdated={outdated}
-      onStale={stale}
-      onClose={() => { reset(); onClose(); }}
-      onSaved={(next, message) => { reset(); onSaved(next, message); }} />
+    <ProviderForm key={`${provider}:${round}:${outdated ? "outdated" : "current"}`} {...props} provider={provider}
+      notice={outdated ? STALE_UNREAD : refreshed ? STALE_NOTE : null} onStale={stale}
+      onClose={() => { closed(); onClose(); }}
+      onSaved={(next, message) => { closed(); onSaved(next, message); }} />
   );
 }
 
@@ -94,7 +102,7 @@ const STALE_UNREAD = "Another admin changed these settings while you were editin
   + "be read. Load them before saving.";
 
 function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale, notice, outdated }:
-  Props & { provider: Provider; notice: string | null; outdated: boolean }) {
+  Props & { provider: Provider; notice: string | null }) {
   const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
@@ -186,23 +194,23 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
             </Note>
             {email ? (
               <>
-                <Input testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
+                <Input editable={!outdated} testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
                   placeholder="mail.example.co.za" />
                 <View style={{ gap: 5, marginBottom: 12 }}>
                   <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Port and security</Text>
                   <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-                    <Choice testID="notifications-smtp-587" label="587 · STARTTLS" selected={security === "starttls"} onPress={() => setSecurity("starttls")} />
-                    <Choice testID="notifications-smtp-465" label="465 · TLS" selected={security === "tls"} onPress={() => setSecurity("tls")} />
+                    <Choice testID="notifications-smtp-587" label="587 · STARTTLS" selected={security === "starttls"} onPress={() => !outdated && setSecurity("starttls")} />
+                    <Choice testID="notifications-smtp-465" label="465 · TLS" selected={security === "tls"} onPress={() => !outdated && setSecurity("tls")} />
                   </View>
                 </View>
-                <Input testID="notifications-smtp-username" label="Username" mono value={username} onChangeText={setUsername}
+                <Input editable={!outdated} testID="notifications-smtp-username" label="Username" mono value={username} onChangeText={setUsername}
                   placeholder="notifications@example.co.za" />
-                <Input testID="notifications-smtp-password" label="Password" mono value={password} onChangeText={setPassword}
+                <Input editable={!outdated} testID="notifications-smtp-password" label="Password" mono value={password} onChangeText={setPassword}
                   secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Password"}
                   hint={keep ? "Kept only while the server, port and username stay the same." : undefined} />
-                <Input testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
+                <Input editable={!outdated} testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
                   placeholder="TradeAPP <notifications@example.co.za>" />
-                <Input testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
+                <Input editable={!outdated} testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
                   placeholder="bounces@example.co.za"
                   hint="Must be on the from address domain and allowed by your mail server. Only the test email proves it." />
                 <Note style={{ marginBottom: 12 }}>
@@ -211,9 +219,9 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
               </>
             ) : (
               <>
-                <Input testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
+                <Input editable={!outdated} testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
                   placeholder={installed && p.token_id ? `${p.token_id} (enter the full token ID to save)` : "Token ID"} />
-                <Input testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
+                <Input editable={!outdated} testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
                   secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Token secret"}
                   hint={keep ? "Kept only while the token ID stays the same." : undefined} />
               </>
@@ -244,7 +252,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
               {outdated ? (
                 <Button testID="notifications-sheet-reload" variant="primary" label="Load current settings" loading={busy}
-                  onPress={() => { setBusy(true); void onStale(); }} />
+                  onPress={() => { setBusy(true); void onStale().then((ok) => { if (!ok) setBusy(false); }); }} />
               ) : (
                 <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
               )}

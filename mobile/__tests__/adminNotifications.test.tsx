@@ -29,6 +29,7 @@ let mockPutError: unknown = null;
 let mockPutErrorOnce = false;
 let mockSaved: any = null; // what another admin saved meanwhile: the settings view a later GET returns
 let mockGetFailures = 0; // settings re-reads (after the first) that fail before one works
+let mockGetHold: Promise<void> | null = null; // a settings re-read that waits for the test to release it
 let mockPageError: { cursor: string; release: Promise<void> } | null = null;
 let mockRows: object[] | null = null;
 const mockHeld: Record<string, Promise<void> | undefined> = {};
@@ -43,6 +44,11 @@ jest.mock("@/src/api", () => ({
       if (mockGetFailures > 0 && mockCalls.filter((c) => c.path.endsWith("/settings") && c.method === "GET").length > 1) {
         mockGetFailures -= 1;
         throw Object.assign(new Error("Network error"), { status: 503, data: { detail: "Try again shortly." } });
+      }
+      if (mockGetHold) {
+        const hold = mockGetHold;
+        mockGetHold = null;
+        await hold;
       }
       return mockSaved || SETTINGS();
     }
@@ -86,6 +92,7 @@ beforeEach(() => {
   mockPutErrorOnce = false;
   mockSaved = null;
   mockGetFailures = 0;
+  mockGetHold = null;
   mockPageError = null;
   mockRows = null;
   for (const k of Object.keys(mockHeld)) delete mockHeld[k];
@@ -195,6 +202,49 @@ describe("channels and providers", () => {
     await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
     await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(2));
     expect(calls("PUT", "/providers/smtp/credentials").map((c) => c.body.revision)).toEqual([4, 5]);
+  });
+
+  async function staleThenUnreadable() {
+    const saved = SETTINGS();
+    saved.revision = 5;
+    saved.providers.smtp.host = "mail2.tradeapp.example";
+    mockPutError = Object.assign(new Error("stale"), { status: 409, data: { detail: "Changed meanwhile." } });
+    mockPutErrorOnce = true;
+    mockGetFailures = 1;
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    mockSaved = saved;
+    await fireEvent.press(await screen.findByTestId("notifications-sheet-save"));
+    await screen.findByText(/couldn't be read/);
+  }
+
+  test("closing and reopening after a failed re-read still blocks a save from the old copy", async () => {
+    await staleThenUnreadable();
+    await fireEvent.press(screen.getByTestId("notifications-sheet-cancel"));
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    expect(await screen.findByText(/couldn't be read/)).toBeTruthy();
+    expect(screen.queryByTestId("notifications-sheet-save")).toBeNull();
+    expect(screen.getByTestId("notifications-sheet-reload")).toBeTruthy();
+    expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(1);
+  });
+
+  test("a refresh asked for by one panel never resets another panel opened meanwhile", async () => {
+    await staleThenUnreadable();
+    let release: () => void = () => undefined;
+    mockGetHold = new Promise<void>((r) => { release = r; });
+    await fireEvent.press(screen.getByTestId("notifications-sheet-reload")); // held
+    await fireEvent.press(screen.getByTestId("notifications-sheet-cancel"));
+    await fireEvent.press(screen.getByTestId("notifications-bulksms-edit"));
+    // While the copy is out of date the new panel can't be edited or saved.
+    expect(await screen.findByTestId("notifications-sheet-reload")).toBeTruthy();
+    expect(screen.getByTestId("notifications-bulksms-token-id").props.editable).toBe(false);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    // The read worked: BulkSMS is rebuilt from the settings just read, without the other panel's note.
+    expect(await screen.findByTestId("notifications-sheet-save")).toBeTruthy();
+    expect(screen.queryByText(/This shows what is saved now/)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("notifications-bulksms-token-id"), "TOKEN-NEW");
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(screen.getByTestId("notifications-bulksms-token-id").props.value).toBe("TOKEN-NEW");
   });
 
   test("a step-up request shows the identity prompt instead of an error", async () => {
