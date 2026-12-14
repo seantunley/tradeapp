@@ -141,6 +141,10 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 - **Retention.** `notification_delivery_purge` runs daily (job loop, shared schedule) and deletes delivery rows past `purge_at` (180 days) with one indexed range delete.
 - **Due work.** `notify_outbox.next_at` now has a `QUERY_INDEXES` B-tree, so the sweep's sorted due read no longer depends on the GIN index.
 
+## Regional invitation storage at startup
+
+[Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -152,3 +156,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
 | 2026-12-14 | 3.3 | Added the scheduled comparison contract for #641. Only this job was checked. |
 | 2026-12-14 | 3.4 | Added the notification layer's outbox handler and purge job (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |

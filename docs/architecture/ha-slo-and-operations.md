@@ -75,6 +75,10 @@ All four are **provisional** until two consecutive drills meet them.
 | `incident-response.md` | Severity levels, roles, communication, immediate revocation of a compromised key (ADR-HA-7), POPIA breach notification steps and deadlines, and the post-incident review. |
 | `object-storage-recovery.md` | Storage versioning and replication status, restore of deleted objects, and **reconciliation between database references and stored objects**: every referenced photo or PDF exists, and orphans are listed. A database backup alone does not restore files. |
 
+### Regional invitation readiness
+
+[Startup](../../backend/core/startup.py) prepares password_resets alongside the other tables used by transactions. This keeps an invitation request from borrowing another database connection for table creation while it already holds a transaction connection. Check startup logs and pool wait metrics if invitation traffic stalls.
+
 ## 5. Cost and budget
 
 Each infrastructure phase states its monthly cost before approval: replicas, the standby provider, backups,

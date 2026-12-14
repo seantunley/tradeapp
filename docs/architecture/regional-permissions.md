@@ -41,4 +41,30 @@ flowchart LR
 ```
 
 ## Dealer management centre
-Directory pages use name and ID cursors, 50 rows per request (max 100), server-side name/province/group/status filters and page-local user counts computed by PostgreSQL. Name searches use literal substrings, with optional trigram indexes when pg_trgm is already available. Archived users and archived dealerships have separate tabs. The group picker uses the paginated searchable hierarchy. Applications are an admin-only separate projection of pending access requests (never draft tokens or encrypted fields). Approval remains the separately reviewed workflow (#724); no automatic activation. Admins can open the established management tools and individual dealership write modals; the per-dealership drill-down limits account reads to the selected dealership while preserving lifetime submission counts for removal decisions. The global legacy tool remains available for continuity, with its existing caps. No regional user ever mounts write modals. Native and web share the new directory; regional login routing follows in the next PR.
+Directory pages use name and ID cursors, 50 rows per request (max 100), server-side name/province/group/status filters and page-local user counts computed by PostgreSQL. Name searches use literal substrings, with optional trigram indexes when pg_trgm is already available. Archived users and archived dealerships have separate tabs. The group picker uses the paginated searchable hierarchy. Applications are an admin-only separate projection of pending access requests (never draft tokens or encrypted fields). Approval remains the separately reviewed workflow (#724); no automatic activation. Admins can open the established management tools and individual dealership write modals; the per-dealership drill-down limits account reads to the selected dealership while preserving lifetime submission counts for removal decisions. The global legacy tool remains available for continuity, with its existing caps. No regional user ever mounts write modals. Native and web share the new directory; regional sign-in opens a dedicated workspace.
+
+
+## Dedicated regional workspace and provisioning
+Open Users & permissions, choose a dealer group, then Add user and Invite regional manager. Use Edit access on a row to update an existing account. After recent strong authentication, the administrator invites a dedicated account by email. The one-time link expires after 30 minutes and uses the existing password setup page. Email delivery failure leaves an account with no assigned dealerships. Password recovery can issue a new link. First sign-in requires MFA. Administrators preview the distinct live dealership count before replacing assignments. Membership can change between preview and confirmation.
+
+The regional workspace offers a scoped team list, password change, passkey and authenticator settings and a command to end all sessions. It skips push registration. Former staff remain visible with their names, job titles and archived status. Team records exclude group identifiers, contact details and identity numbers. A regional session cannot open the admin cockpit or dealer write tools.
+
+## Users and permissions by dealership
+
+[Dealers and users](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own users, or an individual branch to include active external reporting readers. Find any user searches dealer and regional accounts by name or email without requiring a group selection. It shows missing and deleted homes without offering a write to a missing dealership. A live home links to its organisation. Platform admins have a separate tab with protected security operator controls. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
+
+The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews live branches and all reasons for each. Leaving the editor warns about unsaved changes. Saving compares the version and any edited home permissions, writes both changes in one transaction and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile in the dealer layout. A first reporting grant for a standard dealer explains two-factor sign-in and the 30-minute idle limit. The existing operational group manager capability remains separate.
+
+```mermaid
+flowchart LR
+  A[Users and permissions] --> B[Platform admins]
+  A --> C[Dealer network]
+  C --> D[Group office]
+  C --> E[Home dealership]
+  D --> F[Read-only reporting within group]
+  E --> G[Manager and Give Cover]
+  E -->|Group member| F
+  F --> H[Preview live dealerships]
+  H --> I[Confirm and verify]
+  G --> I
+```

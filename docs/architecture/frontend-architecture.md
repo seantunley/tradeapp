@@ -363,6 +363,12 @@ The management screen retains the first-user form after creation. Empty dealersh
 
 The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
 
+## Regional invitations and account settings
+
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory and team pages use the dealer navigation. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+
+The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+
 ## Recon photos in vehicle details (#609, in review)
 
 [Vehicle detail](../../mobile/src/features/vehicle/hooks/useVehicleData.ts) and the [admin record reader](../../mobile/src/features/admin-dashboard/hooks/adminVehicleRequests.ts) request recon links explicitly. [The URI helper](../../mobile/src/utils/vehicle-detail.ts) resolves the current car’s signed paths against the API origin before rendering the line or opening its gallery. It supports both single and multiple photos and preserves inline images from older servers. The form for editing and re-submitting continues to read originals separately.
@@ -459,3 +465,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
 | 2026-12-13 | 3.47 | Added group removal confirmation (#742). |
 | 2026-12-13 | 3.48 | Dealer management centre (#745). |
+| 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |

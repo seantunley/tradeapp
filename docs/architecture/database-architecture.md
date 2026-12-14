@@ -477,6 +477,12 @@ The directory materialises page counts once. Composite name and date indexes sup
 
 Directory filters and account totals run in PostgreSQL. Name search escapes wildcard characters and can use optional pg_trgm indexes. [Lifetime submission counts](../../backend/routes/admin_dealers.py) group by submitting user across every dealership so the removal decision includes work done for another branch.
 
+## Regional invitations and account settings
+
+The people query joins dealership and group names for filtering and sorts before paging. It transfers up to 100 display records per call and counts matches in the same query. Assignment labels are loaded for one selected manager. Suspension removes unused links from password_resets in the same transaction as revocation.
+
+The [password setup flow](../../backend/routes/auth.py) uses the existing password_resets collection. [Startup](../../backend/core/startup.py) prepares that table before any invitation transaction can hold a pooled connection. The service records a one-time invitation in the transaction that provisions the user. Delivery happens after commit. A failed send leaves no assigned access and permits recovery through the existing password reset flow.
+
 ## Atomic cover cancellation (#873)
 
 The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
@@ -514,3 +520,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 2.16 | Regional access and directory reads (#742). |
 | 2026-12-13 | 2.17 | Dealer management centre (#745). |
+| 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |

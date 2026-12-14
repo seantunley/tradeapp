@@ -275,6 +275,12 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 
 [Assignment changes](../../backend/routes/regional_managers.py) require an administrator with recent strong authentication. The transaction checks the account under lock, compares scope versions and records the change with session revocation. Only a regional account or a dealer with a home in the selected group can receive access. Legacy assignments without a group grant nothing. The request records the authenticated actor before checking regional permissions. Session status, renewal and sign-out use the same family checks and idle window as other privileged sessions.
 
+## Regional invitations and account settings
+
+Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
+
+The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
+
 ## Signed media revalidation (#609, in review)
 
 [The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.
@@ -311,3 +317,4 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-14 | 3.14 | Added “Recon photo references” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.15 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |

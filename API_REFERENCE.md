@@ -2,13 +2,19 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-293 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+301 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/access-requests` | no session |  |
+
+## admin/access-network
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/access-network` | admin | Search organisations by their own name or any branch. Fetch branches only on selection. |
 
 ## admin/ads
 
@@ -58,6 +64,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope. |
 | GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
+| GET | `/api/admin/dealer-directory/team` | admin or regional manager (scoped) | Read the minimal team directory for one authorised dealership. |
 
 ## admin/dealer-groups
 
@@ -146,6 +153,12 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/partner-clients/{client_id}/rotate-key` | admin |  |
 | GET | `/api/admin/partner-clients/{client_id}/usage` | admin | Monthly usage summary for a specific partner client — feeds the admin's invoicing workflow. |
 
+## admin/people
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/people` | admin | One admin-only directory. Return display fields for a page, never password or factor data. |
+
 ## admin/public-submissions
 
 | Method | Path | Access | Summary |
@@ -163,6 +176,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/regional-managers` | admin | List regional assignments (admin only). |
+| POST | `/api/admin/regional-managers` | admin | Create a dedicated regional account with no dealership reach until assigned. |
+| POST | `/api/admin/regional-managers/preview` | admin | Count distinct live dealerships and optionally explain access to a page of them. |
+| GET | `/api/admin/regional-managers/{user_id}` | admin | Load assignment labels only for the regional account being edited. |
+| PUT | `/api/admin/regional-managers/{user_id}/status` | admin | Suspend or restore a dedicated regional account and revoke existing sessions. |
 
 ## admin/report-orders
 
@@ -294,6 +311,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/passkeys/register/options` | signed in, recent step-up | Starts adding a passkey. Needs a recent step-up (428). |
 | POST | `/api/auth/passkeys/register/verify` | signed in |  |
 | DELETE | `/api/auth/passkeys/{passkey_id}` | signed in, recent step-up | Ends every session of the account; this device gets a new one (`token`). Needs a recent step-up (428). |
+| POST | `/api/auth/regional-sign-out` | signed in | End all sessions for the signed-in regional manager. |
 | POST | `/api/auth/register` | no session | Public self-registration is closed: always refused (403). |
 | POST | `/api/auth/renew` | signed in | A new token for this session, for someone who is still working (owner, 9 Dec 2026: a busy person must never be signed out; an idle one is). It continues the ses |
 | POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |

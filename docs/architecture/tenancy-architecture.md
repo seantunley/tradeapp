@@ -185,6 +185,12 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
 
+## Regional invitations and account settings
+
+The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
+
+[Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -201,3 +207,4 @@ The admin drill-down narrows team records to one dealership. [The directory](../
 | 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
 | 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.8 | Dealer management centre (#745). |
+| 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
