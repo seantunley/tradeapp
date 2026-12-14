@@ -24,7 +24,8 @@ export type ConditionPatch = Partial<Pick<ConditionSnapshot, "overall_condition"
   panel_photos?: Record<string, string>;
   reconditioning_items?: (Pick<ReconLine, "category" | "area" | "amount_zar"> & { index?: number })[];
 };
-export type ConditionOwner = { id: string; admin?: boolean; setSub: (update: (previous: any) => any) => void };
+type Confirmation = { changed: boolean; count: number; token: string; patch: ConditionPatch };
+export type ConditionOwner = { id: string; admin?: boolean; onCancelled?: (ids: string[]) => void; setSub: (update: (previous: any) => any) => void };
 
 export function useConditionEdit(owner: ConditionOwner) {
   const { id, setSub } = owner;
@@ -32,6 +33,7 @@ export function useConditionEdit(owner: ConditionOwner) {
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const writing = useRef(false);
   const [generation] = useState(authGeneration);
   const path = `/api/submissions/${encodeURIComponent(id)}/condition`;
@@ -45,17 +47,19 @@ export function useConditionEdit(owner: ConditionOwner) {
     return () => read.abort();
   }, [path, generation]);
 
-  async function save(patch: ConditionPatch) {
-    if (!initial || writing.current || stale) return false;
+  async function save(patch: ConditionPatch, token?: string) {
+    if (!initial || writing.current || stale || generation !== authGeneration()) return false;
     writing.current = true;
     setSaving(true);
     setError("");
     try {
       const send = (photos?: Record<string, string>) => apiFetch(path, {
         method: "PATCH", generation,
-        body: JSON.stringify({ ...patch, panel_photos: photos, revision: initial.revision }),
+        body: JSON.stringify({ ...patch, panel_photos: photos, revision: initial.revision, confirm_covers: token }),
       });
-      const { revision, recon_sources, ...data }: ConditionSnapshot & { recon_sources: (number | null)[] } =
+      const { revision, recon_sources, cancelled_covers, ...data }: ConditionSnapshot & {
+        recon_sources: (number | null)[]; cancelled_covers?: string[];
+      } =
         patch.panel_photos ? await sendWithUploads(patch.panel_photos, generation, send) : await send();
       if (generation !== authGeneration()) return false;
       setSub((previous: any) => {
@@ -68,8 +72,16 @@ export function useConditionEdit(owner: ConditionOwner) {
         });
         return { ...previous, ...data, condition_revision: revision, reconditioning_items: recon };
       });
+      if (cancelled_covers?.length) owner.onCancelled?.(cancelled_covers);
+      setConfirmation(null);
       return true;
     } catch (err: any) {
+      const detail = err?.data?.detail;
+      if (err?.status === 409 && detail?.code === "confirm_cover_cancellation" && detail.count > 0 && detail.token) {
+        setConfirmation({ patch, changed: !!token, count: detail.count, token: detail.token });
+        return false;
+      }
+      setConfirmation(null);
       setError(err?.message || "Couldn’t save these details.");
       setStale(err?.status === 409);
       return false;
@@ -79,5 +91,5 @@ export function useConditionEdit(owner: ConditionOwner) {
     }
   }
 
-  return { initial, error, stale, saving, save, generation };
+  return { initial, error, stale, saving, save, generation, confirmation, cancel: () => setConfirmation(null) };
 }

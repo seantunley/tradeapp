@@ -151,15 +151,16 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - **Covers are not blind to the car's owner** (5 Dec 2026). The dealer who loaded the car sees each cover's agent name, phone and dealership, with Call and WhatsApp. Only other covering agents can't see each other's covers. Copy that calls covers blind must match this.
 - **Any cover can be accepted** (6 Dec 2026). Every open cover gets its own "Sell to" action. "Highest" may be marked or sorted first but is never the only choice. The outcome lets the dealer pick any covering dealer, "sold elsewhere", or stock.
 - **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills. Let the dealer choose the buyer. The desktop covers panel may show the highest cover with a needle comparing it with trade (owner, 12 Dec 2026, #884; this replaces the earlier ban on that needle).
-- On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses: active, accepted, closed.
+- On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses include active, declined, accepted, closed and cancelled.
 
 ### Cover window (7 Dec 2026, #454)
 - Days 1 to 14, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts a fresh 14 days.
 - After day 14: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
 - Covers have no timer. Covers given during the 14 days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
-- Covers end only when the outcome is recorded: the chosen cover is accepted and the others close.
+- Recording an outcome accepts the chosen cover and closes the others.
+- **Condition changes (#873, 14 Dec 2026).** Confirm a material change to condition, inspection findings or recon before cancelling all active covers. Cancel leaves the record untouched. On confirmation, log each cancellation with its reason, notify the covering dealers and restart the live feed for 14 days from `cover_relisted_at`. Keep the original submission date. Changes limited to mileage, photo evidence or private detailer instructions leave covers alone.
 - No "cover expires" countdowns or sweeps. The 14 days belong to the car's place in the feed: "In the live feed until...".
-- The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
+- Archive after 30 days (`ARCHIVE_AFTER_DAYS`) or at the end of the fresh feed window, whichever is later. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 
 ### Dealer buy-in (11 Dec 2026, PR #819)

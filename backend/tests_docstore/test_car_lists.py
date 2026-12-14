@@ -345,6 +345,25 @@ def test_sql_candidates_are_a_superset_of_what_compute_bucket_lists(monkeypatch)
     assert plain_fresh_archived and not plain_fresh_archived & found  # these are still left out by SQL
 
 
+def test_relisting_updates_the_list_deadline_without_bypassing_retraction(monkeypatch):
+    from core import deals
+    from docstore.query import derived_fresh
+
+    async def scenario(api, tokens, db):
+        old = {"id": "relisted", "status": "priced", "created_at": _ago(40)}
+        await db.submissions.insert_one(old)
+        query = {"$and": [{"id": old["id"]}, deals.listed_now()]}
+        assert await db.submissions.count_documents(query) == 0
+        update = {"cover_relisted_at": _ago(1)}
+        assert not derived_fresh({**old, **update, "list_until": deals.list_until(old)}, "list_until", deals.LIST_DEPENDS)
+        await db.submissions.update_one({"id": old["id"]}, {"$set": update})
+        assert await db.submissions.count_documents(query) == 1
+        await db.submissions.update_one({"id": old["id"]}, {"$set": {"retracted": True}})
+        assert await db.submissions.count_documents(query) == 0
+
+    run(monkeypatch, scenario)
+
+
 def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):
     """Values are stamped with the rule and ARCHIVE_AFTER_DAYS. After a change (30 to 45 days here), a car loaded 40
     days ago, stored as archived under 30 days, is judged by its dates and shows; the backfill works every value out
@@ -358,17 +377,17 @@ def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):
         before = {s["id"] for s in (await ids()).json()["submissions"]}
         old = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
         monkeypatch.setattr(deals, "ARCHIVE_AFTER_DAYS", 45)
-        monkeypatch.setattr(deals, "LIST_RULE", "r1.45|")
-        monkeypatch.setattr(deals, "_RULE_END", "r1.45}")
+        monkeypatch.setattr(deals, "LIST_RULE", "r2.45.14|")
+        monkeypatch.setattr(deals, "_RULE_END", "r2.45.14}")
         shown = {s["id"] for s in (await ids()).json()["submissions"]}
         done = await deals.backfill_list_until()
         new = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
         return before, old, shown, done, new, {s["id"] for s in (await ids()).json()["submissions"]}
 
     before, old, shown, done, new, after = run(monkeypatch, scenario)
-    assert before == set() and old.startswith("r1.30|")
+    assert before == set() and old.startswith("r2.30.14|")
     assert shown == {"c40"}  # another setting's value: unknown, judged by its dates under 45 days
-    assert done >= 2 and new.startswith("r1.45|") and new[6:] > _ago(0)  # every car, the fixture's too
+    assert done >= 2 and new.startswith("r2.45.14|") and new.split("|", 1)[1] > _ago(0)  # every car, the fixture's too
     assert after == {"c40"}
 
 

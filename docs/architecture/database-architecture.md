@@ -448,7 +448,9 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
-## Vehicle condition storage (#965, #1012)
+## Vehicle condition storage (#965, #1012, #1033)
+
+Detailing uses the existing submission document and condition revision. Each service has a stable key in `marked_panels`. The server rebuilds one `body_panel` row per positive service amount under the existing Valet supplier category. The area identifies the service. Existing manual Valet rows keep their original attachment and supplier references. No schema migration is needed.
 
 The wheel and mechanical extension adds ten position-specific wheel parts and six systems. The array can hold 52 unique parts. `tread_mm` is numeric, including zero. `other` holds the trimmed description only when the selected states include Other. These optional fields use the same JSON records and revision lock as the original marks.
 
@@ -476,6 +478,16 @@ The [password setup flow](../../backend/routes/auth.py) uses the existing passwo
 
 [Network reporting](../../backend/core/regional.py) aggregates adjacent submission periods using PostgreSQL grouping sets. Small scopes use indexed dealership ID lookups. Larger scopes use a membership filter to avoid repeated scans. The effective date uses created_at with submitted_at as a fallback. Naive dates are interpreted as UTC. Two additional indexes trade write and storage cost for period lookups with or without a dealership. The query unpacks each candidate once with jsonb_to_record and filters membership before aggregation. A worker runs one report at a time and cancels abandoned work. Measure full-network comparisons under concurrent load and verify the expression indexes before rollout.
 
+## Atomic cover cancellation (#873)
+
+The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
+and the submission row lock, in that order. It compares the submitted revision and a fingerprint
+of active cover IDs, agents, prices and timestamps before changing any records. The condition,
+cover status updates, per-cover audit events and notification outbox rows commit together.
+The existing submission ID lookup supplies the active set. Agent addresses use one batched read.
+The [transaction tests](../../backend/tests_docstore/test_submission_condition.py) exercise a lost
+audit write and a price change between preview and approval.
+
 ## Recon photo uploads (#1029)
 
 A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
@@ -498,7 +510,9 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
 | 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |
-| 2026-12-13 | 2.13 | Regional access and directory reads (#742). |
-| 2026-12-13 | 2.14 | Dealer management centre (#745). |
-| 2026-12-13 | 2.15 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 2.16 | Regional network performance (#751). |
+| 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
+| 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-13 | 2.15 | Regional access and directory reads (#742). |
+| 2026-12-13 | 2.16 | Dealer management centre (#745). |
+| 2026-12-13 | 2.17 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 2.18 | Regional network performance (#751). |

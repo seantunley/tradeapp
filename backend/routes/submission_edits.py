@@ -80,7 +80,7 @@ def cover_state_lock(sub_id: str) -> str:
 
 async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE))  # the deal, its state and the push (#555)
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar"))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Valuation not found")
     prev = sub.get("deal") or {}
@@ -99,6 +99,15 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     # captures the amount, the timestamp, and the user who saved it.
     if "dealer_offer_zar" in payload:
         val = _sanitise_deal_int(payload.get("dealer_offer_zar"), "dealer_offer_zar")
+        if payload.get("offer_if_absent") is True:
+            # The Trust Report can add a missing offer. Recheck under the deal lock, including older records.
+            recorded = prev.get("dealer_offer_zar")
+            if recorded is None:
+                recorded = sub.get("dealer_offer_zar")
+            if recorded is not None:
+                raise HTTPException(409, "An offer was already recorded. Refresh the vehicle to see it.")
+            if val is None or val <= 0:
+                raise HTTPException(400, "Enter an offer above R 0.")
         old_val = prev.get("dealer_offer_zar")
         deal["dealer_offer_zar"] = val
         if val is not None and not prev.get("dealer_offer_at"):
@@ -192,8 +201,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     # Save only if nobody else saved in between (the read above is the base for this update); otherwise
     # one person's change would silently overwrite another's, including the offer history (DEAL-13..20).
+    changes = {"$set": {"deal": deal}}
+    if "dealer_offer_zar" in payload and "dealer_offer_zar" in sub:
+        # Once explicitly changed or cleared, the legacy price must never reappear.
+        changes["$unset"] = {"dealer_offer_zar": ""}
     res = await db.submissions.update_one(
-        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, {"$set": {"deal": deal}}
+        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, changes
     )
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")

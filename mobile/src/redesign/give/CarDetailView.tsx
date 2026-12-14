@@ -64,7 +64,8 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
   const title = car ? carName(yearOf(car), car.make_name, car.model_name, car.derivative_name) : "";
   const closes = car ? timeLeft(car, now) : "";
   const declined = d.mine?.status === "declined"; // the owner declined this dealer's cover (#442)
-  const label = declined ? `Give another price · ${rand(d.val)}`
+  const cancelled = d.mine?.status === "cancelled";
+  const label = declined || cancelled ? `Give another price · ${rand(d.val)}`
     : d.mine ? `Update cover · ${rand(d.val)}` : d.val ? `Give cover · ${rand(d.val)}` : "Give cover";
   const index = car ? cars.findIndex((c) => c.id === car.id) : -1;
   // A give or decline in flight: no stepping, closing or second write until it answers, so its result lands on its car.
@@ -91,13 +92,13 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
     : !d.canPlace && sub ? ( // out of the live feed or concluded (#454): no cover is given or changed
       <View testID="detail-off-feed" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
+          {cancelled ? "Your cover was cancelled when the vehicle condition changed." : d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
         </Text>
       </View>
-    ) : declined ? (
+    ) : declined || cancelled ? (
       <View testID="detail-declined" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
+          {cancelled ? "Your cover was cancelled. Check the updated condition before giving a new price." : `The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
         </Text>
       </View>
     ) : null;

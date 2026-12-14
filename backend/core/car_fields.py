@@ -7,7 +7,7 @@ from __future__ import annotations
 # What the access checks read: core.tenancy.owns / in_scope and core.dealerships._can_access_submission.
 ACCESS = ("id", "dealership_id", "dealer_id")
 # What core.deals.deal_open, open_for_cover, feed_until and compute_bucket read.
-DEAL = ("status", "deal", "retracted", "resubmit_in_progress", "created_at", "submitted_at", "priced_at", "declined_at")
+DEAL = ("cover_relisted_at", "status", "deal", "retracted", "resubmit_in_progress", "created_at", "submitted_at", "priced_at", "declined_at")
 # The car's name in a message (routes.cover._car_title, the cover pushes).
 TITLE = ("reference", "year", "make_name", "model_name")
 

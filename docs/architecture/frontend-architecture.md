@@ -269,7 +269,7 @@ Pointer hover, keyboard focus and the open sheet pause rotation. Only linked veh
 
 `VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
 
-Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
+Only users with My Offer edit permission can add a missing offer here. Saving sends `dealer_offer_zar` and `offer_if_absent` to the deal handler. Change an existing offer on the vehicle page. A saved R0 is read-only and cannot be included in a report until the amount is positive. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
 
 Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
@@ -285,7 +285,7 @@ the received-cover batch. Worklist and Since use those details.
 Desktop pairs Get Cover and Give Cover with My Valuations and My Covers. The right column
 shows Receiving cover, Giving cover and Deals done. Each cover summary opens filtered lists
 from the loaded data, including vehicles leaving the feed within 24 hours. The TransUnion
-lookup and counters share a row with the monthly deal ring and legend. Phones retain their
+lookup and counters share a row with the deal ring and legend. Phones retain their
 two rows of counters, three action cards and separate shortcuts for cover agents.
 On wide desktop screens (at least 1230 px), vertical spacing follows the window height.
 The action rows stay in place when Analytics opens. The activity ticker remains in the
@@ -314,7 +314,9 @@ The three columns share one collapsible panel at 1230 px and above and stack on 
 screens. The dealer's open list supplies offer gaps and waits.
 The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
 the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
-outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
+outcomes even when Analytics is collapsed. The [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx)
+defaults to **Last 30 days**. The ring, legend and vehicle lists use the same filtered rows.
+Choosing **This month** reuses the loaded summary. Both choices keep Monthly performance on the current month. Toggling the panel makes no request. Home remembers the setting
 for each user and acting dealership. A warm visit reuses the same day and month when the dealer
 version matches. Another dealership's queue activity does not refresh the summary. Scope changes remount the view. Only a matching day and month can populate the chart.
 The ring falls back to explicitly partial local results while historical outcomes are unavailable.
@@ -333,13 +335,17 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
 
-## Vehicle condition editor (#965, #1012)
+## Vehicle condition editor (#965, #1012, #1027, #1033)
+
+[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid. The [edit sheet](../design/vehicle-condition/README.md) keeps the marked count beside Total recon in the phone footer. On desktop the count sits beside the title and all five tabs stay visible below it while the inspection scrolls. Standalone read-only diagrams include the existing manual Valet in the Detailing subtotal.
+
+Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and three rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
 
 [ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view. The same [editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) detects changes to just the tread or description and adds manual rows to the live total once.
 
 The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
 
-After Photos, use Exterior, Interior, Tyres & Rims or Mechanical. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The four tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
+After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
 ## Dealer sign-in panel (#398)
 
@@ -391,6 +397,14 @@ Do not add a separate outline to a component; this rule wins.
 ## Car names (#1020)
 
 [carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. It picks one model from a list only when the derivative says that model's whole name ("Z4 M40i" is "Z4"; "A3 35 TFSI" doesn't say whether it is the Sportback or the sedan, so the list stays). A generation on its own is never the model: "7 1.4 TSI" under that Golf list is "GOLF 7 1.4 TSI". `modelLabel` is unchanged and is what the listing searches use.
+
+## Cover confirmation in both condition editors (#873)
+
+The vehicle and recon sheets share [one save handler](../../mobile/src/redesign/vehicle/useConditionEdit.ts).
+A confirmation response opens a second sheet with the active count and **Change and cancel covers**. The history and Give cover views label these covers cancelled. Dismissing it preserves the
+draft. A changed count or price prompts again. On success, the buyer picker drops the closed
+prices immediately and reloads the cover list. Give cover retains the old amount in history and
+starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
 
 ## Recon photos while loading a car (#1029)
 
@@ -446,7 +460,14 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.38 | The offer button's text (#1028). Only that row was checked. |
 | 2026-12-14 | 3.39 | Added “Recon photos while loading a car” (#1029). Only this section was checked. |
-| 2026-12-13 | 3.40 | Added group removal confirmation (#742). |
-| 2026-12-13 | 3.41 | Dealer management centre (#745). |
-| 2026-12-13 | 3.42 | Regional invitations and account settings (#748). |
-| 2026-12-13 | 3.43 | Regional network performance (#751). |
+| 2026-12-14 | 3.40 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.41 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.42 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
+| 2026-12-14 | 3.43 | Updated condition confirmation and history wording (#873). Checked this section only. |
+| 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
+| 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
+| 2026-12-13 | 3.47 | Added group removal confirmation (#742). |
+| 2026-12-13 | 3.48 | Dealer management centre (#745). |
+| 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.50 | Regional network performance (#751). |
