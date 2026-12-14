@@ -45,7 +45,8 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. |
 | `TRADEAPP_ORIGIN_MODE` | Review classification | Private | off | See source and feature-specific reference. |
-| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. Not supported yet: the server refuses to start with it on (#714). |
+| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | Enables per-credential HttpOnly web sessions for marked requests. Requires same-site HTTPS, the exact allowed app origin and forwarding of both session headers and every Set-Cookie response. Enable the API first. |
+| `EXPO_PUBLIC_WEB_SESSION_COOKIE` | Web build | Public | Blank | Only literal true selects cookies. A disabled API replies 409 to the cookie build. Use the [pairing and rollback checks](../deployment/web-session-cookie.md) before changing the build. |
 | `MIN_APP_VERSION` | Review classification | Private | 0.0.0 | See source and feature-specific reference. |
 | `IOS_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `ANDROID_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -210,3 +211,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
+| 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |

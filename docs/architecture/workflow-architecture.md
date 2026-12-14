@@ -64,6 +64,12 @@ An idle sign-out during a valuation sends nothing to the server and creates no r
 person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
 sign-in the server has seen live, so an ended one gets no updates.
 
+The web [session keeper](../../mobile/src/features/session/SessionKeeper.tsx) now applies the same idle warning and active
+renewal to cookie sessions. An in-flight valuation save still defers the local idle cutoff. Signing out removes the
+selected reference immediately, so a late renewal cannot restart the workflow. Reads returning 401 after sign-out stay
+quiet. Expiry of a current session still explains the return to sign-in. Verify this with two tabs, including a sign-in
+to another account before the old request completes.
+
 | Action | Source | Integrity concern |
 | --- | --- | --- |
 | Save/delete draft | routes/drafts.py | Owner/context, media lifetime |
@@ -344,3 +350,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |

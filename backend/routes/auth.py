@@ -612,11 +612,9 @@ async def renew_session(request: Request, response: Response, session: tuple = D
     family; a signed-out family doesn't renew. The same methods, the same step-up time (a renewal doesn't make a session
     look freshly confirmed), the same password and session generation: a sign-out everywhere, a password change or a
     suspension since ends it like any other token (401). A token with no family (signed in before families) is NOT
-    renewed: the person signs in again (owner's decision). The browser cookie transport (off today) is not supported
-    yet: renewals there would race the Set-Cookie of a newer sign-in."""
+    renewed: the person signs in again (owner's decision). The browser uses this same rotation. SessionCookieMiddleware
+    gives the answer its own cookie name so a late response cannot replace a newer credential."""
     response.headers.update(NO_STORE)
-    if request.headers.get("x-session-transport") == "cookie":
-        raise HTTPException(409, "Renewing a cookie session is not supported yet.")
     user, claims = session
     fid, sid = claims.get("fid"), claims.get("sid")
     if not fid or not sid:

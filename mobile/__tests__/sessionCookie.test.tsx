@@ -1,47 +1,155 @@
-/**
- * SEC-11 (#71): how a request carries the session. Web in cookie mode: the browser sends the HttpOnly cookie
- * (credentials) with the header that proves the request came from the app, and no token is attached because none is
- * stored. Phones (and the web with the switch off): the stored bearer token, no cookie.
- */
+/** #71, #320. The browser can install a cookie before a callback runs. Only a checked, accepted
+ * reference selects a session, and only a 401 for the selected session can end it. */
 import { afterEach, describe, expect, jest, test } from "@jest/globals";
 
-function load(os: "web" | "ios", cookie: boolean, stored: string) {
+const first = `web:${"a".repeat(32)}:${"1".repeat(32)}`;
+const rotated = `web:${"a".repeat(32)}:${"2".repeat(32)}`;
+const other = `web:${"b".repeat(32)}:${"3".repeat(32)}`;
+const key = "app.auth.token";
+const pending = "app.auth.pendingLogout";
+const originalFetch = globalThis.fetch;
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const session = (ref: string) => ({ token: null, session: "cookie", session_ref: ref });
+const answer = (status: number, body = {}) => ({ status, ok: status < 400, text: async () => JSON.stringify(body) });
+
+function load(stored = "", os: "web" | "ios" = "web", cookie = true) {
   process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE = cookie ? "true" : "";
   jest.resetModules();
+  const store = new Map<string, string>([[key, stored]]);
   jest.doMock("react-native", () => ({ Platform: { OS: os, select: (o: any) => o[os] ?? o.default } }));
   jest.doMock("@/src/utils/storage", () => ({
-    storage: { secureGet: async () => stored, secureSet: jest.fn(async () => true), secureRemove: jest.fn(async () => true) },
+    storage: {
+      secureGet: async (k: string) => store.get(k) || "",
+      secureSet: async (k: string, value: string) => { store.set(k, value); return true; },
+      secureRemove: async (k: string) => { store.delete(k); return true; },
+    },
   }));
   jest.doMock("expo-file-system/legacy", () => ({}));
   jest.doMock("expo-sharing", () => ({}));
+  const send = jest.fn(async (_url: string, _init: any): Promise<any> => answer(200));
+  (globalThis as any).fetch = send;
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require("@/src/api");
+  const api = require("@/src/api");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { authGeneration } = require("@/src/context/authGeneration");
+  return { api, authGeneration, store, send };
 }
 
-describe("the session on each request", () => {
-  afterEach(() => { delete process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE; });
+afterEach(() => {
+  delete process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE;
+  globalThis.fetch = originalFetch;
+});
 
-  test("web, cookie mode: credentials and the app header, never a token", async () => {
-    const api = load("web", true, "");
-    const init = await api.withSession({ method: "POST" });
-    expect(api.COOKIE_SESSION).toBe(true);
-    expect(init.credentials).toBe("include");
-    expect(init.headers["X-Session-Transport"]).toBe("cookie");
-    expect(init.headers.Authorization).toBeUndefined();
+describe("credentials on each request", () => {
+  test("native and legacy web clients keep the bearer transport", async () => {
+    for (const [os, enabled] of [["ios", true], ["web", false]] as const) {
+      const { api } = load("native", os, enabled);
+      const init = await api.withSession();
+      expect(api.COOKIE_SESSION).toBe(false);
+      expect(init.headers.Authorization).toBe("Bearer native");
+      expect(init.credentials).toBeUndefined();
+    }
   });
 
-  test("phones keep the bearer token and never use the cookie, even with the switch on", async () => {
-    const api = load("ios", true, "abc");
+  test("cookie builds discard a legacy bearer and never save an unexpected bearer response", async () => {
+    const { api, send, store } = load("legacy");
     const init = await api.withSession();
-    expect(api.COOKIE_SESSION).toBe(false);
-    expect(init.headers.Authorization).toBe("Bearer abc");
-    expect(init.credentials).toBeUndefined();
+    expect(init.credentials).toBe("include");
+    expect(init.headers).toEqual({ "X-Session-Transport": "cookie" });
+    await flush();
+    expect(send.mock.calls[0][0]).toMatch(/auth\/logout$/);
+    expect(send.mock.calls[0][1].credentials).toBe("omit");
+    send.mockResolvedValueOnce(answer(200, { token: "legacy-answer" }));
+    await expect(api.apiFetch("/api/auth/login", { method: "POST" })).rejects.toThrow("Web sign-in is unavailable");
+    await expect(api.keepSession(null)).rejects.toMatchObject({ cancelled: true });
+    await expect(api.keepSession(first)).rejects.toMatchObject({ cancelled: true });
+    expect(store.has(key)).toBe(false);
+    expect(store.has(pending)).toBe(false);
   });
 
-  test("nothing is stored when an answer carries no token (the server set the cookie)", async () => {
-    const api = load("web", true, "");
-    const { storage } = require("@/src/utils/storage");  // eslint-disable-line @typescript-eslint/no-require-imports
-    await api.keepSession(null);
-    expect(storage.secureSet).not.toHaveBeenCalled();
+  test("issue, renew without changing generation, send the family, and leave grants alone", async () => {
+    const { api, send, store, authGeneration } = load();
+    send.mockResolvedValueOnce(answer(200, session(first)));
+    const data = await api.apiFetch("/api/auth/login?startup=1", { method: "POST" });
+    expect(await api.storedToken()).toBe("");
+    await api.keepSession(data.token);
+    const gen = authGeneration();
+    expect(store.get(key)).toBe(first);
+    api.setSessionFamily("family");
+    send.mockResolvedValueOnce(answer(200, session(rotated)));
+    const next = await api.apiFetch("/api/auth/renew", { method: "POST", generation: gen });
+    const headers = send.mock.calls[1][1].headers;
+    expect(headers).toMatchObject({ "X-Session-Reference": first, "X-Session-Family": "family", "X-Session-Transport": "cookie" });
+    expect(headers.Authorization).toBeUndefined();
+    expect(await api.renewSession(next.token, gen, first)).toBe(true);
+    expect(authGeneration()).toBe(gen);
+    expect(store.get(key)).toBe(rotated);
+    send.mockResolvedValueOnce(answer(200, { token: "grant" }));
+    expect((await api.apiFetch("/api/auth/download-grant", { method: "POST" })).token).toBe("grant");
+    expect(send.mock.calls[2][1].headers["X-Session-Reference"]).toBe(rotated);
+  });
+
+  test("a late renewal or logout cannot replace another tab's new sign-in", async () => {
+    const { api, store, send, authGeneration } = load(first);
+    const gen = authGeneration();
+    send.mockResolvedValueOnce(answer(200, session(rotated)));
+    const response = await api.apiFetch("/api/auth/renew", { method: "POST" });
+    store.set(key, other);
+    expect(await api.renewSession(response.token, gen, first)).toBe(false);
+    await api.endSession();
+    await flush();
+    expect(send.mock.calls[1][1].headers["X-Session-Reference"]).toBe(first);
+    expect(store.get(key)).toBe(other);
+  });
+
+  test("a delayed sign-in callback cannot restore a signed-out session", async () => {
+    const { api, send, store } = load();
+    send.mockResolvedValueOnce(answer(200, session(first)));
+    const data = await api.apiFetch("/api/auth/login", { method: "POST" });
+    await api.endSession();
+    await expect(api.keepSession(data.token)).rejects.toMatchObject({ cancelled: true });
+    expect(store.get(key)).toBeUndefined();
+  });
+
+  test("an unconfirmed cookie logout retries its reference without signing the page back in", async () => {
+    const { api, send, store } = load(first);
+    send.mockResolvedValueOnce(answer(503));
+    await api.endSession();
+    await flush();
+    expect(JSON.parse(store.get(pending)!)).toEqual([first]);
+    expect(store.get(key)).toBeUndefined();
+    await api.apiFetch("/api/app-config");
+    await flush();
+    expect(send.mock.calls[1][1].headers["X-Session-Reference"]).toBeUndefined();
+    expect(send.mock.calls[2][1].headers["X-Session-Reference"]).toBe(first);
+    expect(store.has(pending)).toBe(false);
+  });
+});
+
+describe("cookie mode sign-out notices", () => {
+  test("an in-flight 401 from before sign-out and a signed-out read are both quiet", async () => {
+    const { api, send } = load(first);
+    const ended = jest.fn();
+    api.setUnauthorizedHandler(ended);
+    let release!: (response: unknown) => void;
+    send.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const late = api.apiFetch("/api/cars").catch((e: any) => e);
+    await flush();
+    await api.endSession();
+    await flush();
+    release(answer(401));
+    expect(await late).toMatchObject({ status: 401, cancelled: true });
+    send.mockResolvedValueOnce(answer(401));
+    await expect(api.apiFetch("/api/cars")).rejects.toMatchObject({ status: 401, cancelled: true });
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  test("a genuine expiry still signs out with the server's reason", async () => {
+    const { api, send } = load(first);
+    const ended = jest.fn();
+    api.setUnauthorizedHandler(ended);
+    send.mockResolvedValueOnce(answer(401, { detail: "Sign in again." }));
+    await expect(api.apiFetch("/api/cars")).rejects.toMatchObject({ status: 401 });
+    expect(ended).toHaveBeenCalledWith("Sign in again.");
   });
 });

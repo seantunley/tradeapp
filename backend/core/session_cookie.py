@@ -1,30 +1,24 @@
-"""SEC-11 (#71): the web app's session in a cookie scripts can't read, instead of a token in browser storage.
-
-Off unless WEB_SESSION_COOKIE is on. It needs the web app and the API on the same site (app.tradeapp.co.za and
-api.tradeapp.co.za): browsers drop cookies between unrelated sites. Phones keep bearer tokens; nothing changes for them.
-
-For a request that says `X-Session-Transport: cookie` (the web app in cookie mode):
-- **Issuing.** A session token in an /api/auth/* JSON answer moves into `__Host-tradeapp_session` (Secure, HttpOnly,
-  SameSite=Strict, Path=/, host-only, lasting as long as the token) and the body says `"token": null,
-  "session": "cookie"`. The download grant (a short, path-bound link token) is left in the body.
-- **Using.** With no Authorization header, the cookie becomes one, so every existing check (sessions, step-up,
-  operators, audit attribution) works unchanged. A header always wins over the cookie.
-- **CSRF.** A change (POST, PUT, PATCH, DELETE) authenticated by the cookie needs the custom header (which forces a
-  CORS preflight) and an Origin on the CORS allowlist. SameSite=Strict already keeps the cookie off other sites.
-- **Signing out** (POST /api/auth/logout) expires the cookie."""
+"""Web sessions (#71). A browser applies Set-Cookie before JavaScript can reject a late response.
+Each credential therefore has a separate HttpOnly cookie. Only a reference accepted by the app can
+select one. No reference, no cookie authentication, even on same-origin requests. Native and legacy
+clients continue to use their explicit bearer header.
+"""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import time
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 
-import jwt
+from core import jwt_keys
 
-COOKIE = "__Host-tradeapp_session"
+COOKIE = "__Host-tradeapp_session_"
 TRANSPORT = b"x-session-transport"
-ISSUING = "/api/auth/"
-NOT_A_SESSION = {"/api/auth/download-grant"}
+REFERENCE = b"x-session-reference"
+REF_PATTERN = re.compile(r"web:([0-9a-f]{32}):([0-9a-f]{32})")
+ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Strict"
 SAFE = {"GET", "HEAD", "OPTIONS"}
 
 
@@ -32,65 +26,94 @@ def enabled() -> bool:
     return os.environ.get("WEB_SESSION_COOKIE", "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def set_cookie(token: str) -> bytes:
-    try:
-        exp = int(jwt.decode(token, options={"verify_signature": False}).get("exp", 0))
-    except jwt.PyJWTError:
-        exp = 0
-    age = max(0, exp - int(time.time()))
-    return f"{COOKIE}={token}; Max-Age={age}; Path=/; Secure; HttpOnly; SameSite=Strict".encode()
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:32]
 
 
-def clear_cookie() -> bytes:
-    return f"{COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Strict".encode()
+def _issue(token: str, previous: str) -> tuple[str, bytes]:
+    """Only called on successful session responses. The reference has no authority without the matching cookie."""
+    claims = jwt_keys.decode(token)
+    family, key = _digest(claims["fid"]), _digest(claims["sid"])
+    age = max(0, int(claims["exp"]) - int(time.time()))
+    # Keep the predecessor while this answer is unconfirmed. When the app next rotates *this* credential it is
+    # safe to retire that predecessor. A lost response can still retry within the family's normal grace period.
+    cookie = f"{COOKIE}{family}{key}={previous}:{token}; Max-Age={age}; {ATTRIBUTES}"
+    return f"web:{family}:{key}", cookie.encode()
 
 
-async def _refuse(send, detail: str):
+def _clear(key: str) -> tuple[bytes, bytes]:
+    return b"set-cookie", f"{COOKIE}{key}=; Max-Age=0; {ATTRIBUTES}".encode()
+
+
+def _select(headers: dict, key: str) -> tuple[str, str]:
+    if key:
+        try:
+            jar = SimpleCookie(headers.get(b"cookie", b"").decode("latin-1"))
+            item = jar.get(COOKIE + key)
+            if item:
+                previous, _, token = item.value.partition(":")
+                if re.fullmatch(r"(?:[0-9a-f]{64})?", previous) and re.fullmatch(r"[A-Za-z0-9_.-]+", token):
+                    return previous, token
+        except CookieError:
+            pass  # Malformed cookies confer no authority.
+    return "", ""
+
+
+async def _refuse(send, detail: str, status: int = 403):
     from core import edge_refusals
-    edge_refusals.note("session_cookie", 403)  # outside the audit layer: counted, so it isn't silent (#280)
+    edge_refusals.note("session_cookie", status)
     body = json.dumps({"detail": detail}).encode()
-    await send({"type": "http.response.start", "status": 403,
+    await send({"type": "http.response.start", "status": status,
                 "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
     await send({"type": "http.response.body", "body": body})
 
 
 class SessionCookieMiddleware:
     def __init__(self, app, origins: list[str]):
-        self.app, self.origins = app, set(origins)  # the same allowlist CORS uses
+        self.app, self.origins = app, set(origins) - {"*", "null"}
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not enabled() or not scope["path"].startswith("/api/"):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
             return await self.app(scope, receive, send)
         headers = dict(scope["headers"])
-        cookie_mode = headers.get(TRANSPORT, b"").decode().lower() == "cookie"
-        jar = SimpleCookie(headers.get(b"cookie", b"").decode("latin-1"))
-        token = jar[COOKIE].value if COOKIE in jar else ""
-
-        if token and b"authorization" not in headers:
-            if scope["method"] not in SAFE:
-                origin = headers.get(b"origin", b"").decode()
-                if not cookie_mode or origin not in self.origins:
-                    return await _refuse(send, "This request didn't come from the TradeAPP web app. Reload and try again.")
+        if headers.get(TRANSPORT, b"").lower() != b"cookie":
+            return await self.app(scope, receive, send)
+        if not enabled() or b"authorization" in headers:
+            # A mismatched build must never fall back to a script-readable token.
+            return await _refuse(send, "Web sign-in is unavailable. Reload and try again.", 409)
+        origin = headers.get(b"origin", b"").decode("latin-1")
+        if (scope["method"] not in SAFE or origin) and origin not in self.origins:
+            # Includes initial sign-in and logout, even when the cookie jar is empty.
+            return await _refuse(send, "This request didn't come from the TradeAPP web app. Reload and try again.")
+        reference = headers.get(REFERENCE, b"").decode("latin-1")
+        selected = REF_PATTERN.fullmatch(reference)
+        if reference and not selected:
+            return await _refuse(send, "Invalid session reference.")
+        key = "".join(selected.groups()) if selected else ""
+        previous, token = _select(headers, key)
+        if token:
+            # All normal signature, expiry, family, generation and step-up checks still run in the application.
             scope = {**scope, "headers": [*scope["headers"], (b"authorization", f"Bearer {token}".encode())]}
-
         path = scope["path"]
         if path == "/api/auth/logout":
-            return await self.app(scope, receive, _with_cookie(send, clear_cookie()))
-        if cookie_mode and path.startswith(ISSUING) and path not in NOT_A_SESSION:
-            return await self.app(scope, receive, _moving_token(send))
+            return await self.app(scope, receive, _after_logout(send, key, previous))
+        if path.startswith("/api/auth/") and path != "/api/auth/download-grant":
+            return await self.app(scope, receive, _moving_token(send, key if token else "", previous))
         return await self.app(scope, receive, send)
 
 
-def _with_cookie(send, cookie: bytes):
+def _after_logout(send, key: str, previous: str):
     async def wrapped(message):
-        if message["type"] == "http.response.start":
-            message = {**message, "headers": [*message["headers"], (b"set-cookie", cookie)]}
+        if message["type"] == "http.response.start" and 200 <= message["status"] < 300:
+            # A failed revocation needs the original cookie for retry. A late success can clear only this sign-in.
+            cookies = [_clear(k) for k in (key, previous) if k]
+            message = {**message, "headers": [*message["headers"], *cookies]}
         await send(message)
     return wrapped
 
 
-def _moving_token(send):
-    """Buffers one /api/auth/* answer; a 2xx JSON body with a session token gives the token to the cookie instead."""
+def _moving_token(send, key: str, previous: str):
+    """Buffer a single auth response, excluding download grants. Replace the JWT before sending any bytes."""
     start: dict = {}
     chunks: list[bytes] = []
 
@@ -106,13 +129,13 @@ def _moving_token(send):
         body, headers = b"".join(chunks), list(start.get("headers", []))
         ctype = dict(headers).get(b"content-type", b"")
         if 200 <= start.get("status", 500) < 300 and ctype.startswith(b"application/json"):
-            try:
-                data = json.loads(body or b"null")
-            except ValueError:
-                data = None
+            data = json.loads(body or b"null")
             if isinstance(data, dict) and isinstance(data.get("token"), str) and data["token"]:
-                headers.append((b"set-cookie", set_cookie(data["token"])))
-                data = {**data, "token": None, "session": "cookie"}
+                reference, cookie = _issue(data["token"], key)
+                headers.append((b"set-cookie", cookie))
+                if previous:
+                    headers.append(_clear(previous))
+                data = {**data, "token": None, "session": "cookie", "session_ref": reference}
                 body = json.dumps(data).encode()
                 headers = [(k, v) for k, v in headers if k != b"content-length"]
                 headers.append((b"content-length", str(len(body)).encode()))

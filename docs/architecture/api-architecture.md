@@ -192,7 +192,7 @@ sequenceDiagram
    C->>A: MFA verification or enrolment
    A->>D: Check ticket and factor
  end
- A-->>C: Session bearer or cookie
+ A-->>C: Bearer or HttpOnly cookie with selector
  C->>A: Protected API request
  A->>D: Reload account and session epoch
  A-->>C: Authorized response or refusal
@@ -202,7 +202,14 @@ JWT signature and expiry validated in core.jwt_keys. _session_from_token resolve
 
 ### Cookie transport (optional, not verified active)
 
-Backend WEB_SESSION_COOKIE and client EXPO_PUBLIC_WEB_SESSION_COOKIE=true both needed for web mode; native uses bearer. __Host-tradeapp_session is Secure, HttpOnly, SameSite=Strict, Path=/, host-only, Max-Age derived from JWT expiry. When a valid session token appears in a successful /api/auth/* JSON response, middleware moves it to the cookie and returns token:null and session:cookie. /api/auth/download-grant excluded. An explicit Authorization header takes precedence. Cookie-authenticated non-safe requests need X-Session-Transport: cookie and a configured Origin; otherwise 403. Logout expires the cookie. Verify same-site/host deployment and cross-origin CORS before enabling. Never paste tokens into docs. Source [session_cookie.py](../../backend/core/session_cookie.py).
+[SessionCookieMiddleware](../../backend/core/session_cookie.py) handles requests marked `X-Session-Transport: cookie` when
+`WEB_SESSION_COOKIE` is enabled. Both a disabled server and a mixed bearer/cookie request return 409. The client build uses
+`EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Initial sign-in and all other cookie-mode writes require an allowed Origin (403 on refusal).
+The host-only `__Host-tradeapp_session_*` cookies use Secure, HttpOnly, SameSite=Strict, Path=/ and a lifetime derived from JWT expiry.
+Successful session responses carry `token: null`, `session: cookie` and a non-authorizing `session_ref`. A download grant remains a link token.
+The API authenticates a selected cookie only with its matching request headers. Renewal issues a new name, allowing late
+responses to arrive without displacing the selected session. A successful logout clears just that cookie and its predecessor.
+See the [release and rollback checks](../deployment/web-session-cookie.md).
 
 ### Download and photo grants
 
@@ -226,7 +233,7 @@ flowchart TD
 
 ## 6. Client transport and session-safe concurrency
 
-[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
+[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession attaches either the stored bearer or a cookie reference with credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
 A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
 has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
@@ -239,6 +246,7 @@ replaces is still there. A sign-out the server has not confirmed is kept and sen
 | --- | --- | --- |
 | Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
 | X-Session-Transport | cookie | Only optional web session flow |
+| X-Session-Reference | Session and rotation selector | Requires the matching HttpOnly cookie and transport header |
 | X-Dealership-Id | Acting dealer scope | Validated by server |
 | Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
 | Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
@@ -495,3 +503,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |

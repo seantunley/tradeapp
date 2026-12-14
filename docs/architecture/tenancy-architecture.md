@@ -83,6 +83,12 @@ The session family is checked before any dealership scope is worked out (#714). 
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
+In cookie mode [the middleware](../../backend/core/session_cookie.py) selects exactly the cookie named by the browser
+request before normal identity checks. The selector has no dealership authority. [api.ts](../../mobile/src/api.ts) sends
+the family and acting dealership for this transport as it does for a bearer. A dealership switch changes the local
+generation. Responses begun before that switch cannot commit their replacement selector or deliver old-account data
+to the newly selected scope.
+
 ## 3. Authoritative access evaluation and database locking
 
 The inspected baseline does not contain the later proposed regional manager hierarchy; do not treat a proposed role or pending PR as deployed. Core tenancy currently works on role=admin or dealer, dealership_id, dealer_group_id and request-derived scope. Cover agent is a separate blind-read/offer rule. See [core/tenancy.py](../../backend/core/tenancy.py), [core/auth.py](../../backend/core/auth.py) and [core/dealerships.py](../../backend/core/dealerships.py).
@@ -151,3 +157,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
+| 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |

@@ -101,6 +101,13 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 
 ## 5. Session and platform storage architecture
 
+In a cookie-enabled web build, [api.ts](../../mobile/src/api.ts) stores a reference in the shared credential slot. It
+selects one HttpOnly cookie for the API. The credential stays outside script access. A successful auth response supplies
+an in-memory receipt bound to the request generation and previous selection. The storage lock rechecks both before
+committing it. A quiet renewal preserves the generation. The [session keeper](../../mobile/src/features/session/SessionKeeper.tsx)
+applies the same activity and warning rules on both transports. Signed-out reads and stale 401 responses are quiet,
+while expiry of the selected session still returns the user to sign-in with a reason.
+
 **Web security check (#895, #929).** [securityCheck.tsx](../../mobile/src/redesign/auth/securityCheck.tsx) runs the check on sign in, request access and forgot password. It runs every time and the submit button waits for its token, but its box is drawn only when a click is needed, as wide as the fields and dark, and goes away again once the check answers, expires or fails. A check slower than 1.5 seconds says so in a line of text, including the one that follows an expired token. The phone app has no check.
 
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
@@ -114,7 +121,7 @@ flowchart TD
  G -->|Authenticated| T[App tabs / admin operations]
  T --> F[Feature screen]
  F --> H[Scoped load and view state]
- H --> API[apiFetch session and acting dealer]
+ H --> API[apiFetch selected session and acting dealer]
  API --> B[Backend authorization]
 ```
 
@@ -317,3 +324,4 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
 | 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
+| 2026-12-14 | 3.24.1 | Covered browser selection and sign-out notices (#71, #320). Source review limited to session handling. |
