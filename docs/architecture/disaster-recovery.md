@@ -182,6 +182,12 @@ Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY
 
 A recon photo added but not yet submitted exists as a `photo_uploads` row and its stored copies. Restoring to a point before the upload loses that row. The server then refuses the submission with a message to add the photo again, and the app sends the photo itself once. Nothing is saved with a missing photo. After submission the manifest names the copies, as for any recon photo.
 
+## Rebuilding the Operations view (#1043)
+
+After failover, expect a new process identity, partial chart windows and no comparison until enough complete minutes accumulate. Workflow and file storage counters, console transfer estimates and the Worker response cache live only in memory. They need no restore. Recover the independent operations store through its existing procedure and reconcile incident acknowledgements there before retiring a stopped server.
+
+A configured backup reporting address only proves that a setting exists. Confirm a successful restore separately. If the Worker panel is blank after a recovery, verify its three backend settings against the target account. Missing analytics must never block readiness, logins, storage reads or the incident collector.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -205,3 +211,4 @@ A recon photo added but not yet submitted exists as a `photo_uploads` row and it
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.12 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.13 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from core import ops_telemetry
+from core import ops_telemetry, ops_workflows
 from core.auth import require_admin
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
@@ -37,13 +37,15 @@ def _no_store(response: Response) -> None:
 @router.get("/endpoints")
 async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
                     key: str | None = Query(None, max_length=300), _admin: dict = Depends(require_admin),
-                    market_timings: bool = False):
+                    market_timings: bool = False, series_only: bool = False):
     """Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`,
     that route's per-minute series for the drill-down."""
     _no_store(response)
     result = {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "minutes": minutes,
-              "rows": ops_telemetry.endpoints.summary(minutes),
+              "rows": [] if series_only and key else ops_telemetry.endpoints.summary(minutes),
               "series": ops_telemetry.endpoints.series(key)}
+    from core.operations_store import IDENTITY
+    result["instance"] = IDENTITY["id"]
     if market_timings and _admin.get("security_operator"):
         from services import live_listings
         result["market_timings"] = live_listings.stages.summary(minutes)
@@ -55,18 +57,29 @@ async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemet
                 _admin: dict = Depends(require_admin), sign_in_timings: bool = False):
     """Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called."""
     _no_store(response)
-    api = ops_telemetry.endpoints.summary(minutes)
-    total = sum(r["requests"] for r in api)
+    now = time.time()
+    outbound = ops_telemetry.traffic_rows(minutes, now)
     timings = {}
     if sign_in_timings and _admin.get("security_operator"):
         from routes import auth
         timings["sign_in_timings"] = auth.sign_in_timings.summary(minutes)
-    return {**timings, "scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
-            "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
-                        "server_errors": sum(r["server_errors"] for r in api)},
-            "outbound": ops_telemetry.outbound.summary(minutes),
-            "series": {"api": ops_telemetry.endpoints.series(), "providers": {
-                r["key"]: ops_telemetry.outbound.series(r["key"]) for r in ops_telemetry.outbound.summary(minutes)}}}
+    return {**timings, **traffic(now, minutes, outbound), "outbound": outbound}
+
+
+def traffic(now: float, minutes: int, outbound: list[dict], *, series_minutes: int = ops_telemetry.WINDOW):
+    """Use the same clock for every trace. The original flows route keeps its 15-minute chart."""
+    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+            "minutes": minutes, "inbound": ops_telemetry.endpoints.combined(minutes, now),
+            "series": {"api": ops_telemetry.endpoints.series(now=now, minutes=series_minutes), "providers": {
+                r["key"]: ops_telemetry.traffic_series(r["key"], now, series_minutes) for r in outbound}}}
+
+
+@router.get("/edge")
+async def edge(response: Response, _admin: dict = Depends(require_admin)):
+    """Read aggregate Worker measurements for the configured account and script only."""
+    _no_store(response)
+    from core.ops_edge import worker_metrics
+    return await worker_metrics()
 
 
 @router.get("/topology")
@@ -74,24 +87,34 @@ async def topology(response: Response, _admin: dict = Depends(require_admin)):
     """Every declared service (core.operations_catalogue) with its live or planned status, the edges between them,
     and the measured traffic on the API's outbound flows."""
     _no_store(response)
-    from core.operations_catalogue import topology as build
     from routes.operations import collect
     from routes.operations_thresholds import effective
     snap = await collect()
-    flows = ops_telemetry.outbound.summary(5)
     th, _ = await effective()
-    graph = build(measured_statuses(snap, flows, th))
-    graph["flows"] = flows
+    return topology_reading(snap, th, 5, detail=False)
+
+
+def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool) -> dict:
+    from core.operations_catalogue import topology as build
+    now = time.time()
+    outbound = ops_telemetry.traffic_rows(minutes, now)
+    for r in outbound:
+        r["status"] = ops_workflows.severity(r, th)
+    graph = build(measured_statuses(snap, outbound, th, minutes=minutes, now=now))
+    graph.update(flows=outbound, instance=snap["instance"]["id"], observed_at=snap["observed_at"],
+                 database_ms=snap["database"].get("latency_ms"), minutes=minutes)
+    if detail:
+        graph["traffic"] = traffic(now, minutes, outbound, series_minutes=minutes)
     return graph
 
 
 _RANK = {"failed": 3, "degraded": 2, "healthy": 1, "unknown": 0}
 
 
-def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict]:
+def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int = 5, now: float | None = None) -> dict[str, dict]:
     """Each service's status and what it rests on. The API from its last complete minute of requests; the database
     from its most recent actual probe; a service with providers (operations_catalogue `measured_by`) from their measured calls
-    over the last 5 minutes against the provider thresholds. A configured health probe counts too: the worse of the
+    over the selected window against the provider thresholds. A configured health probe counts too: the worse of the
     two wins. No calls is said as such, never shown as healthy or as "not monitored"."""
     from core.operations_catalogue import CATALOGUE
     from routes.operations import database_probe_source
@@ -105,13 +128,18 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
         if api.get("requests") else "no app requests in the last complete minute (the console's own are not counted)")}
     out["database"] = {**out.get("database", {}), "source":
                        database_probe_source(db, bool((snap.get("economy") or {}).get("enabled")))}
-    warn_rate, crit_rate = th["provider_error_rate"]["warn"], th["provider_error_rate"]["crit"]
     warn_ms, crit_ms = th["provider_p95_ms"]["warn"], th["provider_p95_ms"]["crit"]
-
-    def one(r: dict) -> str:
-        """One provider on its own (404 "no data" is an answer; failures are server errors, no answer, refusals)."""
-        rate, p95 = r.get("failures", 0) / r["requests"], r["p95_ms"] or 0
-        return ("failed" if rate >= crit_rate else "degraded" if rate >= warn_rate or p95 > warn_ms else "healthy")
+    auth = ops_telemetry.endpoints.combined(minutes, now or time.time(), ops_workflows.SIGN_IN)
+    auth_state = ops_workflows.severity(auth, th, "api")
+    sign_ins = (f"{auth['requests']} sign-in requests in {minutes} min, {auth['server_errors']} server errors, "
+                f"p95 {auth['p95_ms']:g} ms" if auth["requests"] else f"no sign-ins in the last {minutes} minutes")
+    if not auth["complete"]:
+        sign_ins += " (partial window)"
+    probe = out.get("authentication", {})
+    if probe.get("source") == "configured HTTPS probe":
+        auth_state = max((auth_state, probe["status"]), key=lambda s: _RANK.get(s, 0))
+        sign_ins += "; health probe " + probe["status"]
+    out["authentication"] = {"status": auth_state, "source": sign_ins}
 
     for service in CATALOGUE:
         names = service.get("measured_by")
@@ -119,18 +147,22 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict) -> dict[str, dict
             continue
         rows = [r for r in flows if r["key"] in names and r["requests"]]
         if not rows:
-            measured = {"status": "unknown", "source": "no calls in the last 5 minutes"}
+            measured = {"status": "unknown", "source": f"no calls in the last {minutes} minutes"}
         else:
             # The card takes its worst provider's status: one busy healthy provider can't hide another that is down.
-            states = {r["key"]: one(r) for r in rows}
+            states = {r["key"]: ops_workflows.severity(r, th) for r in rows}
             status = max(states.values(), key=lambda s: _RANK[s])
             who = ", ".join(f"{r['key']} {r.get('failures', 0)} of {r['requests']} failed ({states[r['key']]})" for r in rows)
             worst_ms = max((r["p95_ms"] or 0) for r in rows)
-            measured = {"status": status, "source": f"measured in 5 min: {who}; worst provider's slowest 5% "
+            measured = {"status": status, "source": f"measured in {minutes} min: {who}; worst provider's slowest 5% "
                                                     f"{worst_ms:g} ms (warning {warn_ms:g}, critical {crit_ms:g})"}
+        if service["id"] == "deployment" and not rows:
+            configured = bool(os.getenv("OPS_VERCEL_TOKEN") and os.getenv("OPS_VERCEL_PROJECT_ID"))
+            measured = ({"status": "unknown", "source": "No inventory read in this window. Open Infrastructure for releases."}
+                        if configured else {"status": "not_configured", "source": "Web release history is not configured."})
         probe = out.get(service["id"])
         if probe and probe.get("source") == "configured HTTPS probe":
-            worse = probe if _RANK.get(probe["status"], 0) > _RANK[measured["status"]] else measured
+            worse = probe if _RANK.get(probe["status"], 0) > _RANK.get(measured["status"], 0) else measured
             measured = {**worse, "source": measured["source"] + "; health probe " + probe["status"]}
         unset = [name for name, keys in (service.get("setup") or {}).items() if not all(os.environ.get(k) for k in keys)]
         if unset:

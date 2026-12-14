@@ -294,6 +294,8 @@ async def snapshot(
     response: Response,
     _admin: dict = Depends(require_admin),
     database_timings: bool = False,
+    topology_minutes: Annotated[Optional[int], Query(ge=1, le=ops_telemetry.WINDOW)] = None,
+    workflows: bool = False,
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
@@ -309,8 +311,31 @@ async def snapshot(
     except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         result["shared"] = None
         result["shared_status"] = "failed"
-    result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}
+    can_ack = bool(_admin.get("security_operator") and result["shared_status"] == "available")
+    result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only",
+                          "can_acknowledge": can_ack}
+    # Attach only the visible panel to this reading. No second collect(), paid calls or extra primary probes.
+    if topology_minutes or workflows:
+        from routes.operations_thresholds import effective
+        th, _ = await effective()
+        if topology_minutes:
+            from routes.operations_insights import topology_reading
+            result["topology"] = topology_reading(result, th, topology_minutes, detail=True)
+        if workflows:
+            from core.ops_workflows import workflows as read_workflows
+            samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
+            result["workflows"] = read_workflows(th, client=samples)
     if _admin.get("security_operator"):
+        from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
+        from billing.config import enabled as billing_enabled
+        result["readiness_checks"] = {
+            "stage": APP_STAGE if IS_PRODUCTION else "local",
+            "mfa_exception": MFA_TEST_OFF,
+            "billing": "configured" if billing_enabled() else (
+                "incomplete" if os.getenv("BILLING_ENABLED", "").strip().lower() == "true" else "disabled"),
+            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip()),
+            "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
+        }
         result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
         if database_timings:
             result["database_timings"] = ops_telemetry.database.summary()

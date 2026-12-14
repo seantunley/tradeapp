@@ -170,7 +170,7 @@ export function issueTitle(service: string, message: string): string {
   return message;
 }
 
-function fromStored(i: StoredIncident): Issue {
+export function fromStored(i: StoredIncident): Issue {
   return {
     key: i.id,
     service: i.service,
@@ -224,6 +224,14 @@ export function currentIssues(data: Snapshot | null): Issue[] {
   return issues.sort(
     (a, b) => a.severity.localeCompare(b.severity) || (b.openedAt ?? Infinity) - (a.openedAt ?? Infinity),
   );
+}
+
+/** Stored totals may be larger than the capped snapshot. Live observations are
+ * shown separately when there is no way to match them to a missing row. */
+export function issueCount(data: Snapshot | null, issues: Issue[]): number {
+  const total = data?.shared?.open_total ?? 0;
+  const stored = issues.filter(i => i.incidentId).length;
+  return total > stored ? total : issues.length;
 }
 
 export function resolvedIncidents(data: Snapshot | null): StoredIncident[] {
@@ -358,7 +366,7 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
     return {
       level: "down",
       title: "Can't reach the server",
-      detail: "The server did not answer. This page keeps retrying every few seconds.",
+      detail: "The server did not answer. Use Refresh to check again.",
     };
   }
   if (!data) return { level: "none", title: "Checking systems", detail: "Waiting for the first reading." };
@@ -367,16 +375,33 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
     monitored.length +
     (monitored.length === 1 ? " service checked" : " services checked") +
     (unmonitored.length ? ", " + unmonitored.length + " not monitored" : "");
-  if (issues.length) {
+  const count = issueCount(data, issues);
+  if (phase === "stale") return { level: "warn", title: "Current status unknown",
+    detail: "Last reading " + formatClock(parseTime(data.observed_at), true) + " SAST · " + count + " problems last seen." };
+  if (count) {
     const open = issues.filter((i) => !i.acknowledged).length;
     return {
       level: issues.some((i) => i.severity <= "P1") ? "down" : "warn",
-      title: issues.length === 1 ? "1 problem needs attention" : issues.length + " problems need attention",
-      detail: open === 0 ? "All acknowledged. " + coverage + "." : coverage + ".",
+      title: count === 1 ? "1 problem needs attention" : count + " problems need attention",
+      detail: open === 0 && count === issues.length ? "All acknowledged. " + coverage + "." : coverage + ".",
     };
   }
   if (data.database.tls?.status === "fail") return { level: "down", title: "Database TLS verification failed", detail: data.database.tls.detail };
   if (data.database.tls?.status === "not_measured") return { level: "warn", title: "Database TLS not verified", detail: coverage + ". Client transport is unknown." };
+  if (["failed", "schema_outdated"].includes(data.shared_status)) {
+    return { level: "warn", title: "Incident history unavailable", detail: "Only this server's current observations are available." };
+  }
+  const affected = data.workflows?.rows.filter(r => ["failed", "degraded"].includes(r.status)) ?? [];
+  if (affected.length === 1) {
+    const r = affected[0];
+    const names:Record<string,string> = {sign_in:"Sign-in",home:"Home",get_cover:"Get Cover",photos:"Photo upload",trust_report:"Trust Report",give_cover:"Give Cover"};
+    return {level:r.status==="failed"?"down":"warn", title:(names[r.key] ?? "Dealer workflow")+" needs attention",
+      detail:r.server_errors+" of "+r.requests+" samples failed on this server. "+
+        (r.p95_ms == null ? "Too few samples for p95." : "p95 "+formatMs(r.p95_ms)+(r.previous_ms!=null?" · previously "+formatMs(r.previous_ms):"")+".")};
+  }
+  if (affected.length) return { level: "warn", title: affected.length+" dealer workflows need attention",
+    detail: "Review the failures and response times below. These are measurements from this server." };
+  if (!monitored.length) return { level: "none", title: "No measurements yet", detail: coverage + "." };
   return { level: "ok", title: "Everything checked is working", detail: coverage + "." };
 }
 

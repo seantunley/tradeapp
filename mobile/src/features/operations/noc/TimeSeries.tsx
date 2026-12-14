@@ -19,6 +19,7 @@ export function TimeSeries({
   format,
   limits,
   height = 150,
+  latestLabel = "Now",
   gapMs = 150000,
   testID,
 }: {
@@ -28,6 +29,7 @@ export function TimeSeries({
   format: (v: number) => string;
   limits?: { warn: number; crit: number };
   height?: number;
+  latestLabel?: string;
   gapMs?: number;
   testID?: string;
 }) {
@@ -51,7 +53,7 @@ export function TimeSeries({
   return (
     <View testID={testID} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, marginBottom: 8 }}>
-        <Text style={[s.meta, s.number]}>{cursor != null ? formatClock(cursor) : "Now"}</Text>
+        <Text style={[s.meta, s.number]}>{cursor != null ? formatClock(cursor) : latestLabel}</Text>
         {readout.map((r) => (
           <View key={r.label} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <View style={{ width: 10, height: r.previous ? 2 : 3, backgroundColor: r.color, opacity: r.previous ? 0.5 : 1 }} />

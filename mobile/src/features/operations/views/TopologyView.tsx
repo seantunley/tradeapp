@@ -1,112 +1,133 @@
-import React from "react";
+import React, { useState } from "react";
 import { Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { levelOf, type Level } from "../model";
-import { fmt, pointsOf, span, useThresholds } from "../noc/shared";
-import { levelFor } from "../noc/thresholds";
-import { TimeSeries } from "../noc/TimeSeries";
+import { formatClock, formatNumber, parseTime, levelOf, type Level } from "../model";
+import type { OperationsData } from "../useOperationsData";
 import type { Flows, Topology, TopologyNode } from "../noc/types";
 import { useInsight } from "../noc/useInsight";
-import { Card, Empty, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
-
-const LANES: [TopologyNode["group"], string][] = [["clients", "Clients"], ["edge", "Edge"], ["app", "Application"],
-  ["data", "Data"], ["providers", "Outside providers"]];
+import { Button, Card, Empty, useOpsStyles } from "../ui";
+import { FlowBoard } from "./FlowBoard";
 
 export function nodeLevel(n: TopologyNode): Level {
   return n.status === "planned" ? "none" : levelOf(n.status);
 }
 
-function Node({ n, dependsOn }: { n: TopologyNode; dependsOn: string[] }) {
+export function TopologyView({
+  ops,
+  minutes,
+  setMinutes,
+}: {
+  ops: OperationsData;
+  minutes: number;
+  setMinutes: (v: number) => void;
+}) {
+  // During a rolling deployment older servers do not attach the graph to a snapshot.
   const { s, c } = useOpsStyles();
-  const level = nodeLevel(n);
-  const planned = n.status === "planned";
-  const tone = useTone()(level);
-  const color = planned ? c.info : tone.color;
-  const bg = planned ? tint(c.info, 0.06) : tone.bg;
+  const legacy = !!ops.data && ops.data.controls?.can_acknowledge === undefined;
+  const old = useInsight<Topology>(legacy ? "/api/operations/topology" : null, 15000);
+  const spare = useInsight<Flows>(legacy ? "/api/operations/flows?minutes=5" : null, 15000);
+  const graph = legacy ? old.data : ops.data?.topology;
+  const stale = ops.phase === "stale" || ops.phase === "unreachable" || old.failing || spare.failing;
+  if (!graph) {
+    return (
+      <Card>
+        <Empty
+          icon="git-network-outline"
+          title={stale ? "Topology unavailable. Use Refresh to retry." : "Loading topology"}
+        />
+      </Card>
+    );
+  }
+  const flows = graph.traffic ? { ...graph.traffic, outbound: graph.flows } : (spare.data ?? undefined);
   return (
-    <View testID={`topology-${n.id}`} accessibilityLabel={`${n.name}: ${planned ? "planned" : n.status}`}
-      style={[s.card, { padding: 10, gap: 4, borderLeftWidth: 5, borderLeftColor: color, backgroundColor: bg,
-        borderColor: level === "none" && !planned ? c.border : tint(color, 0.45) }, planned && { borderStyle: "dashed" }]}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-        <StatusMark level={level} size={9} />
-        <Text style={[s.bodyStrong, { flex: 1, fontSize: 13 }]} numberOfLines={2}>{n.name}</Text>
-      </View>
-      <View style={{ alignSelf: "flex-start", backgroundColor: tint(color, 0.18), borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
-        <Text style={[s.meta, { color, fontWeight: "800", textTransform: "uppercase", fontSize: 10, letterSpacing: 0.5 }]}>
-          {planned ? "Planned" : n.status === "unknown" ? "No data" : n.status}
+    <View style={{ gap: 14 }}>
+      {!legacy && graph.minutes !== minutes && (
+        <Text style={[s.meta, { color: c.warning }]}>
+          {stale ? "Window unavailable. Use Refresh to retry." : "Loading the " + minutes + " minute window…"}
         </Text>
-      </View>
-      <Text style={s.meta} numberOfLines={3}>{planned ? `Needs: ${n.needs}` : n.source}</Text>
-      {dependsOn.length ? <Text style={[s.meta, { fontSize: 11 }]} numberOfLines={2}>{`→ ${dependsOn.join(", ")}`}</Text> : null}
+      )}
+      <FlowBoard
+        graph={graph}
+        flows={flows}
+        stale={stale}
+        minutes={legacy ? 5 : (graph.minutes ?? minutes)}
+        legacy={legacy}
+        setMinutes={setMinutes}
+      />
+      {!legacy && <EdgeReading />}
     </View>
   );
 }
 
-/** Every service in the catalogue, by layer, with live or planned status; and the measured data flows. */
-export function TopologyView() {
-  const { s, c } = useOpsStyles();
-  const { wide } = useLayout();
-  const { th } = useThresholds();
-  const topo = useInsight<Topology>("/api/operations/topology", 15000);
-  const flows = useInsight<Flows>("/api/operations/flows?minutes=5", 10000);
-  const t = topo.data;
-  if (!t) return <Card><Empty icon="git-network-outline" title={topo.failing ? "Topology unavailable. Retrying." : "Loading topology"} /></Card>;
-  const name = Object.fromEntries(t.nodes.map((n) => [n.id, n.name]));
-  const deps = (id: string) => t.edges.filter((e) => e.from === id).map((e) => name[e.to] ?? e.to);
-  const f = flows.data;
-  const [start, end] = span(f?.series.api);
-  const palette = [c.primary, c.warning, c.success, c.accent, c.danger, c.neon];
+type Edge = {
+  status: string;
+  start?: string;
+  end?: string;
+  requests?: number;
+  errors?: number;
+  subrequests?: number;
+  cpu_p99_ms?: number | null;
+};
 
+function EdgeReading() {
+  const [shown, show] = useState(false);
+  const { s, c } = useOpsStyles();
+  const read = useInsight<Edge>(shown ? "/api/operations/edge" : null, 60000);
+  const d = read.data;
+  const states: Record<string, string> = {
+    not_configured: "Worker analytics are not connected. Configure the read-only integration on the server.",
+    invalid_configuration: "Check the account and Worker settings.",
+    no_data: "No measurements returned for this window.",
+    unavailable: "Worker analytics unavailable. Check analytics access and retry.",
+  };
   return (
-    <View style={{ gap: 16 }}>
-      <Card title="Topology" hint={"Each service in its layer, coloured by its live status. A dashed card is planned: it shows what it still needs."
-        + (topo.failing ? " Not updating: showing the last reading." : "")}>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: 10, alignItems: "stretch" }}>
-          {LANES.map(([group, label], i) => (
-            <React.Fragment key={group}>
-              <View style={{ flex: 1, gap: 8, minWidth: 0 }}>
-                <Text style={[s.meta, { fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.6, color: c.info }]}>{label}</Text>
-                {t.nodes.filter((n) => n.group === group).map((n) => <Node key={n.id} n={n} dependsOn={deps(n.id)} />)}
-              </View>
-              {i < LANES.length - 1 ? (
-                <View style={{ justifyContent: "center", alignItems: "center" }}>
-                  <Ionicons name={wide ? "arrow-forward" : "arrow-down"} size={18} color={c.textSecondary} />
-                </View>
-              ) : null}
-            </React.Fragment>
-          ))}
-        </View>
-      </Card>
-      <Card title="Data flows" hint={f ? `Last 5 minutes. ${f.scope}. ${f.accuracy}.${f.outbound_scope ? ` Outbound: ${f.outbound_scope}.` : ""}` : "Loading"}>
-        {f ? (
-          <View style={{ gap: 14 }}>
-            <Text style={s.body}>
-              {`Clients → API: ${fmt.count(f.inbound.per_minute)} requests/min, ${f.inbound.server_errors} server errors.`}
+    <Card
+      title="Cloudflare Worker"
+      hint="Separate 15-minute window across the configured Worker. API requests are counted independently."
+      right={<Button label={shown ? "Close" : "View"} onPress={() => show(!shown)} />}
+    >
+      {shown && (
+        <View style={{ gap: 8 }}>
+          {read.failing && (
+            <Text style={[s.bodyStrong, { color: c.warning }]}>
+              Edge readings unavailable. Any figures below are from the last read.
             </Text>
-            {f.outbound.length ? (
-              <>
-                {f.outbound.map((r) => {
-                  const lv = [levelFor(th, "provider_error_rate", r.error_rate), levelFor(th, "provider_p95_ms", r.p95_ms)];
-                  const level: Level = lv.includes("down") ? "down" : lv.includes("warn") ? "warn" : "ok";
-                  return (
-                    <View key={r.key} testID={`flow-${r.key}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6,
-                      borderBottomWidth: 1, borderColor: c.borderLight }}>
-                      <StatusMark level={level} size={9} />
-                      <Text style={[s.bodyStrong, { flex: 1 }]}>{`API → ${r.key}`}</Text>
-                      <Text style={[s.meta, s.number, { width: 110, textAlign: "right" }]}>{`${fmt.count(r.per_minute)}/min`}</Text>
-                      <Text style={[s.meta, s.number, { width: 110, textAlign: "right", color: r.server_errors ? c.danger : c.textSecondary }]}>
-                        {`${fmt.rate(r.error_rate)} failed`}</Text>
-                      <Text style={[s.meta, s.number, { width: 90, textAlign: "right" }]}>{r.p95_ms == null ? "-" : fmt.ms(r.p95_ms)}</Text>
-                    </View>
-                  );
-                })}
-                <TimeSeries testID="flows-chart" startMs={start} endMs={end} format={fmt.count}
-                  series={Object.entries(f.series.providers).map(([k, pts], i) => ({ label: k, color: palette[i % palette.length], points: pointsOf(pts, "requests") }))} />
-              </>
-            ) : <Empty icon="swap-horizontal-outline" title="No calls to outside providers in the last 5 minutes" />}
-          </View>
-        ) : <Empty icon="swap-horizontal-outline" title={flows.failing ? "Data flows unavailable. Retrying." : "Loading data flows"} />}
-      </Card>
-    </View>
+          )}
+          {d?.end && (
+            <Text style={s.meta}>
+              {formatClock(parseTime(d.start))} – {formatClock(parseTime(d.end))} SAST
+            </Text>
+          )}
+          {d?.status === "available" ? (
+            <>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18 }}>
+                {[
+                  ["Worker requests", formatNumber(d.requests)],
+                  ["Worker errors", formatNumber(d.errors)],
+                  ["Subrequests", formatNumber(d.subrequests)],
+                  ["CPU p99", d.cpu_p99_ms == null ? "—" : formatNumber(d.cpu_p99_ms, 2) + " ms"],
+                ].map(([label, value]) => (
+                  <View key={label} style={{ minWidth: 112 }}>
+                    <Text style={s.meta}>{label}</Text>
+                    <Text style={[s.bodyStrong, s.number, { fontSize: 19 }]}>{value}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={s.hint}>
+                CPU excludes time spent waiting for the origin. A successful Worker invocation can still return an
+                application error.
+              </Text>
+            </>
+          ) : (
+            <Text style={s.hint}>
+              {d
+                ? (states[d.status] ?? "Unknown reading")
+                : read.failing
+                  ? "Use Refresh to retry."
+                  : "Reading analytics…"}
+            </Text>
+          )}
+        </View>
+      )}
+    </Card>
   );
 }

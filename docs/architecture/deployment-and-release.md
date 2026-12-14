@@ -235,6 +235,12 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 - **Hosting.** Email through the owner's mail server needs outbound SMTP. Railway's docs (14 December 2026) allow it on the Pro plan and above, after a redeploy. "Check connection" proves the route.
 - **Rollback.** An older build has no `notify.v1` sender, so it would retry any queued test message as a failure until it is dead. Pause dispatch, or let pending test messages finish, before rolling back. Delivery rows and sealed settings are left untouched and are read again by the next build.
 
+## Operations console rollout (#1043)
+
+Deploy the API first. Check that an administrator can request a five-minute enriched snapshot, a dealer cannot, and the Worker panel says it is disconnected without server settings. The new UI recognises a legacy snapshot by the absence of `controls.can_acknowledge` and uses the standalone topology reads. No store migration, new service or background schedule is required.
+
+If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -265,3 +271,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
+| 2026-12-14 | 3.22 | Operations rollout and optional analytics rollback (#1043). Only this change was reviewed. |

@@ -74,9 +74,68 @@ describe("operations NOC views", () => {
   test("topology: HA is shown as planned with what it needs; the failing provider flow is listed", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    await fireEvent.press(await screen.findByText("Services (4)"));
     await waitFor(() => expect(screen.getByTestId("topology-replication")).toBeTruthy());
     expect(screen.getByText("Needs: A streaming replica and failover")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("API → Kredo")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Traffic"));
+    expect(await screen.findByTestId("flow-Kredo")).toBeTruthy();
+  });
+
+  test("one attached graph, optional Worker data and no extra topology or traffic probes", async () => {
+    const o:any = ops();
+    o.data.controls = {can_acknowledge:false};
+    o.data.topology = {...RESPONSES["/api/operations/topology"], minutes:5, instance:"sample", observed_at:o.data.observed_at,
+      flows:RESPONSES["/api/operations/flows"].outbound,traffic:RESPONSES["/api/operations/flows"]};
+    mockApiFetch.mockImplementation(async (path:string)=> path.endsWith("/edge") ?
+      {status:"available", requests:68, errors:0, subrequests:68, cpu_p99_ms:2.915} : respond(path));
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    expect(screen.getByTestId("map-api")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("View"));
+    expect(await screen.findByText("Worker requests")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.map(([p])=>p)).toEqual(["/api/operations/edge"]);
+    await fireEvent.press(screen.getByText("Traffic"));
+    await fireEvent.press(screen.getByTestId("flow-Kredo"));
+    await fireEvent.press(screen.getByRole("tab", {name:"Failures"}));
+    expect(screen.getByTestId("flows-chart")).toBeTruthy();
+  });
+
+  test("workflow to route and back keeps the original interval and selected workflow", async () => {
+    const o:any = ops();
+    o.data.instance={id:"server-A"};
+    o.data.workflows={minutes:15,end:1796100000,rows:[{key:"get_cover",route:"POST /api/submissions",
+      requests:50,server_errors:1,client_errors:0,complete:true,p95_ms:421,previous_ms:320,status:"degraded",series:[]}]};
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("workflow-get_cover"));
+    await fireEvent.press(screen.getByText("View endpoint"));
+    expect(screen.getByText("Get Cover · Investigation")).toBeTruthy();
+    await waitFor(()=>expect(mockApiFetch.mock.calls.some(([p])=>p.includes("minutes=15&key=POST%20%2Fapi%2Fsubmissions&series_only=true"))).toBe(true));
+    await fireEvent.press(screen.getByText("Back to dealer workflows"));
+    expect(screen.getByTestId("workflow-get_cover").props.accessibilityState.selected).toBe(true);
+  });
+
+  test("105 open incidents stay counted and resolved history remains reachable", async () => {
+    const o:any = ops();
+    o.data.shared_status = "available";
+    const incident = {id:"i1",service:"database",message:"Database probe failed",severity:"P1",acknowledged_at:null,resolved_at:null};
+    o.data.shared={instances:[],incidents:[incident],open_total:105};
+    o.data.controls={can_acknowledge:false};
+    mockApiFetch.mockImplementation(async (path:string)=> path.includes("state=resolved") ?
+      {incidents:[{...incident,id:"resolved",resolved_at:"2026-12-01T10:00:00Z"}],next:null}
+      : path.includes("before_id=") ? {incidents:[{...incident,id:"i105"}],next:null}
+      : {incidents:[incident], next:{last_seen:"2026-11-30T12:00:00Z",id:"i/100"}});
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    expect(screen.getByText("105 problems need attention")).toBeTruthy();
+    expect(screen.queryByTestId("ops-ack-i1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("ops-nav-incidents"));
+    await screen.findByTestId("ops-issue-i1");
+    await fireEvent.press(screen.getByText("Next"));
+    expect(await screen.findByTestId("ops-issue-i105")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.some(([p])=>p.endsWith("before_id=i%2F100"))).toBe(true);
+    await fireEvent.press(screen.getByText("Resolved"));
+    expect(await screen.findByText("Resolved incidents")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.some(([p])=>p.endsWith("state=resolved"))).toBe(true);
   });
 
   test("database, encryption and backups show what was measured, and backups say planned, not healthy", async () => {

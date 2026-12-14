@@ -2,10 +2,12 @@ import React from "react";
 import { Text, View } from "react-native";
 import { type as typeScale } from "@/src/theme";
 import { LatencyChart, Sparkline } from "../LatencyChart";
-import { formatClock, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
+import { formatClock, issueCount, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
 import type { OperationsData } from "../useOperationsData";
 import { Button, Card, Row, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
 import { IssueRow } from "./IssueRow";
+import { WorkflowBoard, type WorkflowSelection } from "./WorkflowBoard";
+import { manualMonitoring } from "../economy";
 
 const SHOWN_ISSUES = 4;
 
@@ -53,7 +55,8 @@ export function OverviewView({
   vitals,
   onOpenIncidents,
   onOpenView,
-}: {
+  ...selection
+}: WorkflowSelection & {
   ops: OperationsData;
   head: Headline;
   issues: Issue[];
@@ -67,6 +70,7 @@ export function OverviewView({
   const nowMs = parseTime(data?.observed_at);
   const { monitored, unmonitored } = serviceGroups(data);
   const tone = useTone()(head.level);
+  const count = issueCount(data, issues);
 
   return (
     <View style={{ gap: 16 }}>
@@ -90,10 +94,11 @@ export function OverviewView({
         </View>
       </View>
 
-      {data ? (
+      {ops.notice && <Text accessibilityRole="alert" style={[s.bodyStrong,{color:ops.notice.tone==="ok"?c.success:c.danger}]}>{ops.notice.text}</Text>}
+      {data && data.database.tls?.status !== "ok" ? (
         <Card title="Database transport">
-          <StatusLabel level={data.database.tls?.status === "ok" ? "ok" : data.database.tls?.status === "fail" ? "down" : "none"}
-            label={data.database.tls?.status === "ok" ? "Verified client TLS" : data.database.tls?.status === "fail" ? "TLS verification failed" : data.database.tls?.status === "not_required" ? "TLS not required by policy" : "TLS not measured"} />
+          <StatusLabel level={data.database.tls?.status === "fail" ? "down" : "none"}
+            label={data.database.tls?.status === "fail" ? "TLS verification failed" : data.database.tls?.status === "not_required" ? "TLS not required by policy" : "TLS not measured"} />
           <Text style={s.meta}>{data.database.tls?.detail ?? "No current client transport reading"}</Text>
           <Button label="Encryption details" onPress={() => onOpenView("protection")} />
         </Card>
@@ -113,7 +118,7 @@ export function OverviewView({
 
       {(() => {
         const box = data?.shared?.outbox;
-        const late = box && ((box.oldest_seconds ?? 0) > 120 || box.dead > 0);
+        const late = box && (box.oldest_seconds ?? 0) > 120;
         return late ? (
           <View style={[s.card, { borderColor: c.danger, borderLeftWidth: 6, backgroundColor: tint(c.danger, 0.12), padding: 14, gap: 2 }]}>
             <Text style={[s.bodyStrong, { color: c.danger }]}>Alerts are not getting through</Text>
@@ -124,7 +129,7 @@ export function OverviewView({
               Check the alert webhook (OPS_ALERT_WEBHOOK_URL) and the receiving service.
             </Text>
           </View>
-        ) : null;
+        ) : box?.dead ? <Text style={[s.hint,{color:c.warning}]}>{box.dead} past alert deliveries failed. Check their history and confirm receipt before replaying.</Text> : null;
       })()}
       {data?.alerting?.preview ? (
         <Text style={[s.meta, { color: c.info }]}>
@@ -136,8 +141,7 @@ export function OverviewView({
         <View style={[s.card, { borderColor: c.danger, padding: 14, gap: 2 }]}>
           <Text style={[s.bodyStrong, { color: c.danger }]}>This page has stopped updating</Text>
           <Text style={s.hint}>
-            The server is not answering. What you see is the last reading, from {formatClock(ops.receivedAt, true)}.
-            Retrying every few seconds.
+            Last received at {formatClock(ops.receivedAt, true)} SAST. {manualMonitoring() ? "Use Refresh to check again." : "Automatic refresh is enabled."}
           </Text>
         </View>
       ) : null}
@@ -157,9 +161,9 @@ export function OverviewView({
                 onOpenView={onOpenView}
               />
             ))}
-            {issues.length > SHOWN_ISSUES ? (
+            {count > SHOWN_ISSUES ? (
               <Row>
-                <Button label={"View all " + issues.length + " problems"} onPress={onOpenIncidents} />
+                <Button label={"View all " + count + " problems"} onPress={onOpenIncidents} />
               </Row>
             ) : null}
           </View>
@@ -168,12 +172,18 @@ export function OverviewView({
 
       {data ? (
         <>
+          <WorkflowBoard {...selection} data={data} stale={ops.phase==="stale"} onOpenView={onOpenView}/>
+          {data.database.tls?.status==="ok" && <View style={{flexDirection:"row",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+            <StatusLabel level={ops.phase === "stale" ? "none" : "ok"} label="Verified client TLS"/>
+            <Button label="Encryption details" onPress={()=>onOpenView("protection")}/>
+          </View>}
           <View style={[s.card, { flexDirection: "row", flexWrap: "wrap" }]}>
             {vitals.map((v, i) => (
               <VitalCell key={v.key} vital={v} index={i} columns={compact ? 2 : 4} />
             ))}
           </View>
 
+          {ops.historyAt && !ops.historyFailed && <Text style={s.meta}>History received at {formatClock(ops.historyAt, true)} SAST</Text>}
           <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
             <View style={wide ? { flex: 5, minWidth: 0 } : { alignSelf: "stretch" }}>
               <LatencyChart history={ops.history} endMs={nowMs} storeOn={data.shared_status === "available"} />
@@ -188,8 +198,8 @@ export function OverviewView({
                         <Text style={s.meta}>{svc.detail}</Text>
                       </View>
                       <StatusLabel
-                        level={svc.level}
-                        label={svc.level === "ok" ? "Working" : svc.level === "warn" ? "Slow" : "Down"}
+                        level={ops.phase==="stale" ? "none" : svc.level}
+                        label={ops.phase==="stale" ? "Last known" : svc.level === "ok" ? "Working" : svc.level === "warn" ? "Slow" : "Down"}
                       />
                     </Row>
                   ))}

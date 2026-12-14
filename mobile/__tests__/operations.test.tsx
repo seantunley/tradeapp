@@ -167,6 +167,18 @@ describe("operations screen", () => {
     expect(act).toHaveBeenCalledWith("acknowledge", "i1", "Sam is restarting the worker");
   });
 
+  test("an unsuccessful save keeps the operator's draft and displays the response", async () => {
+    const data = snapshot({shared_status:"available", shared:{instances:[], incidents:[{id:"i1", ...SLOW_DB,
+      acknowledged_at:null, resolved_at:null}]},controls:{can_acknowledge:true}});
+    const act = jest.fn(async () => false);
+    await render(<OperationsScreen ops={ops({data,act,notice:{tone:"error",text:"Save failed"}})} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("ops-ack-i1"));
+    await fireEvent.changeText(screen.getByTestId("ops-ack-note-i1"), "Checking storage");
+    await fireEvent.press(screen.getByTestId("ops-ack-confirm-i1"));
+    expect(screen.getByText("Save failed")).toBeTruthy();
+    expect(screen.getByTestId("ops-ack-note-i1").props.value).toBe("Checking storage");
+  });
+
   test("an acknowledged problem says who acknowledged it and why", async () => {
     const data = snapshot({
       incidents: [SLOW_DB],
@@ -186,7 +198,8 @@ describe("operations screen", () => {
   test("when the server stops answering, the last reading stays on screen and is marked as old", async () => {
     await render(<OperationsScreen ops={ops({ phase: "stale" })} onBack={jest.fn()} />);
     expect(screen.getByText("This page has stopped updating")).toBeTruthy();
-    expect(screen.getByText("Everything checked is working")).toBeTruthy();
+    expect(screen.getByText("Current status unknown")).toBeTruthy();
+    expect(screen.queryByText("Everything checked is working")).toBeNull();
   });
 
   test("with no reading at all it says the server cannot be reached", async () => {

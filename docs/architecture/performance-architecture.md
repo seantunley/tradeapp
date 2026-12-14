@@ -86,6 +86,14 @@ Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligi
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
+## Console overhead (#1043)
+
+Regular route and provider histories remain 15 one-minute buckets. In addition, only six fixed workflow families can contribute to 31 buckets of merged counts and latency histograms. The current partial minute is excluded from the comparison. Unknown or low-volume minutes leave chart gaps. No raw URL, session, user or payload is copied into these aggregates. API request recording incurs one key lookup and, for matched traffic, an additional histogram update.
+
+Normal overview reads reuse completed workflow charts within a server minute when the responding process and sampling permission match. The detail chart asks for `series_only` to avoid a second route table. Opening Topology asks the snapshot for the selected window, without an additional database probe. The optional Worker query is single-flight and cached for a minute per process. It is excluded from the measured provider stream to avoid measuring itself.
+
+For a reproducible comparison, enable Console traffic in Infrastructure, refresh each view, then return to Infrastructure. Compare like windows and view durations. These are local read counts, mean elapsed times including failures, and estimated JSON sizes before compression. They cannot establish provider egress or billing. Measurement is off by default.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -99,3 +107,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |
 | 2026-12-14 | 3.3 | Overlapping Home work (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Initial and deferred web assets (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |

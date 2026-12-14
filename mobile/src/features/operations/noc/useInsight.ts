@@ -1,4 +1,5 @@
-import { manualMonitoring, monitoringTimeout, OperationsRefresh } from "../economy";
+import { trackRead, type MeterScope } from "../readMeter";
+import { manualMonitoring, monitoringTimeout, OperationsRefresh, ReadScope } from "../economy";
 import { useCallback, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
@@ -8,7 +9,8 @@ const TIMEOUT_MS = 8000;
 const HIDDEN_RECHECK_MS = 2000;
 
 /** The browser tab or the app is in the background: polls wait (they resume within 2 s of coming back). */
-export const hidden = () => AppState.currentState === "background";
+export const hidden = () => AppState.currentState === "background" || AppState.currentState === "inactive"
+  || (typeof document !== "undefined" && document.visibilityState === "hidden");
 
 export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number | null; reload: () => void };
 
@@ -18,8 +20,10 @@ export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number 
  * failing, so a view never goes blank when the server stops answering. `path` null: not polling. A reading belongs
  * to the signed-in user and the path it answers: after signing in as someone else nothing of the last user shows.
  */
-export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> {
+export function useInsight<T>(path: string | null, everyMs = 15000, meter?: MeterScope): Insight<T> {
   const { user } = useAuth();
+  const inherited = useContext(ReadScope);
+  const scope = meter ?? inherited;
   const { revision } = useContext(OperationsRefresh);
   const key = path && user?.id ? user.id + " " + path : null;
   const [nonce, setNonce] = useState(0);
@@ -39,7 +43,8 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(TIMEOUT_MS));
       try {
-        const data = (await apiFetch(path!, { signal: controller.signal })) as T;
+        const signal = controller.signal;
+        const data = (await trackRead(scope, () => apiFetch(path!, { signal }))) as T;
         if (!stopped) setState({ key, data, failing: false, receivedAt: Date.now() });
       } catch {
         if (!stopped) setState((s) => (s.key === key ? { ...s, failing: true } : { key, data: null, failing: true, receivedAt: null }));
@@ -54,6 +59,6 @@ export function useInsight<T>(path: string | null, everyMs = 15000): Insight<T> 
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [key, path, everyMs, nonce, revision]);
+  }, [key, path, everyMs, nonce, revision, scope]);
   return state.key === key ? { ...state, reload } : { data: null, failing: false, receivedAt: null, reload };
 }

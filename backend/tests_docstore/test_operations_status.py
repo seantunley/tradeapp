@@ -158,6 +158,12 @@ def test_incidents_page_past_one_hundred(monkeypatch):
             nxt = first["next"]
             second = (await api.get("/api/operations/incidents", headers=admin,
                                     params={"before_seen": nxt["last_seen"], "before_id": nxt["id"]})).json()
+            final_id = second["incidents"][-1]["id"]
+            assert await store.acknowledge(final_id, "adm", "ops@example.com", "Checking the last page")
+            reread = (await api.get("/api/operations/incidents", headers=admin,
+                                   params={"before_seen": nxt["last_seen"], "before_id": nxt["id"]})).json()
+            assert reread["incidents"][-1]["acknowledged_note"] == "Checking the last page"
+            assert reread["incidents"][-1]["acknowledged_by"] == "ops@example.com"
             half = await api.get("/api/operations/incidents", headers=admin, params={"before_id": "x"})
             console = await store.read()
             return first, second, half, console

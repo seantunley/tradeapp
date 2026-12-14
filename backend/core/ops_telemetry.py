@@ -17,10 +17,13 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+from core.ops_workflows import GROUPS, PERIOD
+
 RATIO = 1.04  # bucket width
 ACCURACY = "percentiles within 2% (log buckets); counts exact"
-OUTBOUND_SCOPE = ("calls made with httpx.AsyncClient (every provider client in this app); timed to the response "
-                  "headers, so a streamed body's transfer is not included; server errors, no answer and refusals (401, 403, "
+OUTBOUND_SCOPE = ("HTTP client timings include the response body unless streaming. "
+                  "File storage SDK timings cover whole operations including retries. "
+                  "Server errors, no answer and refusals (401, 403, "
                   "429) count as failures, other 4xx such as 404 \"no data\" as answers")
 WINDOW = 15  # minutes kept
 MAX_KEYS = 400
@@ -48,7 +51,10 @@ def provider(host: str | None) -> str:
 
 
 class Meter:
-    def __init__(self, client_errors_fail: bool = False) -> None:
+    def __init__(self, client_errors_fail: bool = False, *, track_workflows=False, window=WINDOW) -> None:
+        self.window = window
+        # Only six fixed names get longer retention. No additional route keys or individual samples.
+        self.trends = Meter(window=2 * PERIOD + 1) if track_workflows else None
         self.minutes: dict[int, dict[str, list]] = {}
         self.since = int(time.time() // 60)  # the minute this process started counting
         # outbound: a refusal from a provider (401, 403, 429) is our failure; any other 4xx, such as 404 "no data for
@@ -56,11 +62,14 @@ class Meter:
         self.client_errors_fail = client_errors_fail
 
     def add(self, key: str, status: int, ms: float, now: float | None = None) -> None:
+        if self.trends is not None and key in GROUPS:
+            now = time.time() if now is None else now
+            self.trends.add(GROUPS[key], status, ms, now)
         minute = int((now or time.time()) // 60)
         bucket = self.minutes.get(minute)
         if bucket is None:
             bucket = self.minutes[minute] = {}
-            for old in [m for m in self.minutes if m <= minute - WINDOW]:
+            for old in [m for m in self.minutes if m <= minute - self.window]:
                 del self.minutes[old]
         row = bucket.get(key)
         if row is None:
@@ -114,12 +123,33 @@ class Meter:
         return {"requests": sum(r[0] for r in rows), "client_errors": sum(r[1] for r in rows),
                 "errors": sum(r[2] for r in rows), "hist": hist}
 
-    def series(self, key: str | None = None, now: float | None = None) -> list[dict]:
+    def combined(self, minutes: int, now: float, keys: tuple[str, ...] | None = None) -> dict:
+        """Merge histogram buckets, never percentiles. Keys are fixed server-side sets.
+        A partial window is still useful for counts but must not be used as a baseline."""
+        end = int(now // 60)
+        hist: dict = {}
+        n = errors = rejected = 0
+        complete = end - minutes >= self.since
+        for minute in range(end - minutes + 1, end + 1):
+            bucket = self.minutes.get(minute, {})
+            rows = bucket.values() if keys is None else (bucket[k] for k in keys if k in bucket)
+            for r in rows:
+                n += r[0]
+                errors += r[2]
+                rejected += r[1]
+                _merge(hist, r[3])
+            if "(other)" in bucket and keys is not None:
+                complete = False
+        return {"requests": n, "server_errors": errors, "client_errors": rejected,
+                "per_minute": round(n / minutes, 1), "p95_ms": _pct(hist, 95) if hist else None,
+                "complete": complete}
+
+    def series(self, key: str | None = None, now: float | None = None, *, minutes: int = WINDOW) -> list[dict]:
         """Per-minute requests, server errors and p95 for one key (or all keys), oldest first. A minute with no
         traffic is zero; one before this process started is None (unknown)."""
         end = int((now or time.time()) // 60)
         points = []
-        for minute in range(end - WINDOW + 1, end + 1):
+        for minute in range(end - minutes + 1, end + 1):
             known = minute > self.since  # the minute it started in is partial
             rows = [r for k, r in self.minutes.get(minute, {}).items() if key is None or k == key]
             hist: dict = {}
@@ -128,7 +158,9 @@ class Meter:
             points.append({"at": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
                            "requests": sum(r[0] for r in rows) if known else None,
                            "server_errors": sum(r[2] for r in rows) if known else None,
-                           "p95_ms": _pct(hist, 95) if hist else None})
+                           **({"failures": sum(r[2] + r[5] + r[6] for r in rows) if known else None}
+                              if self.client_errors_fail else {}),
+                           "p95_ms": _pct(hist, 95) if known and hist else None})
         return points
 
 
@@ -282,9 +314,22 @@ async def probe_connection(pool, *, timeout):
         await pool.release(conn)
 
 
-endpoints = Meter()
+endpoints = Meter(track_workflows=True)
 modules = Meter()
 outbound = Meter(client_errors_fail=True)
+# SDK timings are for diagnostics only. Keep the alert collector's provider inputs unchanged.
+STORAGE_KEY = "File storage SDK"
+storage = Meter(client_errors_fail=True)
+
+
+def traffic_rows(minutes: int, now: float):
+    rows = outbound.summary(minutes, now) + storage.summary(minutes, now)
+    return sorted(rows, key=lambda r: -r["requests"])
+
+
+def traffic_series(key: str, now: float, minutes: int):
+    meter = storage if key == STORAGE_KEY else outbound
+    return meter.series(key, now, minutes=minutes)
 
 
 def install_outbound() -> None:
@@ -295,6 +340,8 @@ def install_outbound() -> None:
         return
 
     async def send(self, request, *args, **kwargs):
+        if getattr(request, "extensions", {}).get("ops_analytics"):
+            return await original(self, request, *args, **kwargs)
         start, status = time.monotonic(), 599  # 599: no response (timeout, refused, TLS failure)
         try:
             response = await original(self, request, *args, **kwargs)
