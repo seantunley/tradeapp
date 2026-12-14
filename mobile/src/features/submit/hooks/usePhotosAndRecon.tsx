@@ -109,7 +109,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     variantYearRange,
     setVariantYearRange,
     setError,
-    setLoadedDraftId,
+    clearDraft,
     setResubmitFromId,
     setResubmitFromRef,
     manualEntry,
@@ -257,7 +257,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
-    setLoadedDraftId(null);
+    clearDraft();
     setResubmitFromId(null); setResubmitFromRef(null);
     setManualEntry(false);
   };

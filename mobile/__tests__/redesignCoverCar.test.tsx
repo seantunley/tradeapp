@@ -113,6 +113,21 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts().length).toBe(1); // given straight from the page
   });
 
+  it("keeps native navigation apart from Skip and waits for an explicit price confirmation", async () => {
+    mockDesk = false;
+    await open();
+    expect(screen.queryByTestId("skip-car")).toBeNull();
+    expect(screen.getByTestId("cover-next")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("vehicle-actions"));
+    await fireEvent.press(screen.getByTestId("skip-car"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");
+    expect(posts()).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "270000");
+    await fireEvent.press(screen.getByTestId("cover-give"));
+    expect(screen.getByTestId("confirm-cover")).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+
   it("shows the car, the TransUnion values and the cover form, and none of the owner's actions", async () => {
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, derivative_name: "GTI DSG" } });

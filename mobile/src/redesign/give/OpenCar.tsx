@@ -149,8 +149,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft }: {
-  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean;
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app }: {
+  d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean; app?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
 }) {
@@ -190,7 +190,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
           : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
-        <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
+        <CoverBox app={app} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
   }
@@ -199,7 +199,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
       {action}
       {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <ReferenceValues sub={sub} /> : null}
       <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
-        amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
+        amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} />
     </>
   );
 }

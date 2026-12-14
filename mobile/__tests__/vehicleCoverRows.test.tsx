@@ -9,7 +9,8 @@ jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
 
 const { DealerCell, StatusCell } = require("@/src/redesign/vehicle/parts");
-const { CoverItem } = require("@/src/redesign/vehicle/VehicleMobile");
+const { CoverItem } = require("@/src/redesign/vehicle/VehicleMobile.native");
+const { CoverItem: BrowserItem } = require("@/src/redesign/vehicle/VehicleMobile.tsx");
 const { bestCoverId, coverResult } = require("@/src/redesign/vehicle/model");
 
 const covers = [
@@ -34,12 +35,12 @@ const desktop = (deal: any) => render(<>{covers.map((c) => (
     <StatusCell c={c} deal={deal} />
   </React.Fragment>
 ))}</>);
-const phone = (deal: any) => render(<>{covers.map((c) => (
-  <CoverItem key={c.id} c={c} best={c.id === bestCoverId(covers, deal)} deal={deal} valuation={330000} now={Date.now()}
+const rows = (Item: typeof CoverItem) => (deal: any) => render(<>{covers.map((c) => (
+  <Item key={c.id} c={c} best={c.id === bestCoverId(covers, deal)} deal={deal} valuation={330000} now={Date.now()}
     can={deal?.done == null && coverResult(c, deal) == null} onSell={() => {}} onDecline={() => {}} />
 ))}</>);
 
-describe.each([["desktop", desktop], ["phone", phone]])("%s cover rows on a closed deal", (_layout, show) => {
+describe.each([["desktop", desktop], ["phone browser", rows(BrowserItem)], ["installed app", rows(CoverItem)]])("%s cover rows on a closed deal", (_layout, show) => {
   it.each(deals)("%s: each cover says what became of it, and none is Highest", async (_name, deal, texts) => {
     await show(deal);
     for (const [id, text] of Object.entries(texts)) expect(screen.getByTestId(`cover-result-${id}`).props.children).toBe(text);
