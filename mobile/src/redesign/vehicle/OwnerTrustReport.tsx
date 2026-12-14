@@ -80,12 +80,13 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
   const highest = x.covers.find(cover => cover.id === best)?.price_zar;
   const coverIssue = x.v.coversLoadedAt === null ? "Couldn’t check covers. Refresh the vehicle to try again."
     : count > 0 ? undefined : x.v.coversLoadedAt ? "No covers have been received for this vehicle yet." : "Checking for covers…";
-  const offerIssue = hasOffer ? undefined : x.canEdit ? "Use Add offer to record My Offer and include it."
+  const offerIssue = hasOffer ? undefined : offer != null ? "Only offers above R 0 can appear in the report."
+    : x.canEdit ? "Use Add offer to record My Offer and include it."
     : "Ask a dealership manager to record My Offer on this vehicle.";
   const saving = x.outcome.saving;
   // If a refresh removes a selected extra, require an explicit choice before generating again.
   const missing = (includeOffer && !hasOffer) || (includeCovers && !!coverIssue);
-  const canAdd = x.canEdit && !hasOffer;
+  const canAdd = x.canEdit && offer == null;
   const editing = draft !== null && canAdd;
   const amount = parseRand(draft ?? "");
   const valid = amount != null && amount > 0 && amount <= 1e12 && /^(?:\d+|\d{1,3}(?:[ ,]\d{3})+)$/.test(draft?.trim() ?? "");
@@ -119,7 +120,7 @@ export function OwnerTrustReport({ screen: x }: { screen: VehicleScreen }) {
     </View>
     <Readiness screen={x} />
     <View style={s.panel}>
-      <Option name="Purchase Offer" detail={hasOffer ? rand(offer) : "No offer recorded"} reason={offerIssue}
+      <Option name="Purchase Offer" detail={offer != null ? rand(offer) : "No offer recorded"} reason={offerIssue}
         testID="trust-report-offer" checked={includeOffer && hasOffer} saving={saving || editing}
         toggle={() => setIncludeOffer(!includeOffer)} />
       {editing ? <View style={s.editor}>
