@@ -22,6 +22,7 @@ from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
@@ -407,6 +408,8 @@ def _warn_if_capped(rows: list, cap: int, what: str) -> None:
 
 # My submissions reads at most this many newest records and says `truncated` when there were more.
 MY_CAP = 1000
+HISTORY_CAP = 4000
+_FACET_FIELDS = {**_BUCKET_FIELDS, "deal.done": 1}
 
 
 async def my_submissions_scope(current: dict) -> dict:
@@ -424,6 +427,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
                              offset: int = Query(0, ge=0, le=10000),
+                             worklist: bool = False,
+                             outcome: Outcome = "all",
                              accept: Optional[str] = Header(None)):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
@@ -435,17 +440,26 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
     # decides (a car whose list_until can't be used is judged by its dates), then reads the list fields for those cars;
     # the recon items only for the total's fallback.
-    dates = await db.submissions.find({"$and": [query, listed_now()]}, _BUCKET_FIELDS).to_list(None)
-    shown = [d["id"] for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
+    candidates = db.submissions.find({"$and": [query, listed_now()]}, _FACET_FIELDS if worklist else _BUCKET_FIELDS)
+    if worklist:
+        candidates = candidates.sort([("created_at", -1), ("id", 1)])
+    dates = await candidates.to_list(None)
+    listed = [d for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
     page_size = limit if limit is not None else MY_CAP
+    page = {}
+    if worklist:
+        shown, page = worklist_page(listed, MY_CAP, outcome, offset)
+        page_size = WORKLIST_SIZE
+    else:
+        shown = [d["id"] for d in listed]
     # docstore.to_list(n) only slices the already buffered results. Set a cursor limit to bound the SQL read.
     subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
                                      {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1,
                                       **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}).sort(
-        [("created_at", -1), ("id", 1)]).skip(offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
+        [("created_at", -1), ("id", 1)]).skip(0 if worklist else offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
-    if limit is None:
+    if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
@@ -497,6 +511,8 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible, activity=cover_activity)
     reuse_thumbnails(visible, "front_photo", accept, current["id"])
+    if worklist:
+        return {"submissions": visible, "change_version": version, **page}
     return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
@@ -665,6 +681,11 @@ async def submission_history(
     status: Optional[Literal["all", "pending", "priced", "declined"]] = "all",
     since: Optional[datetime] = None,
     current: dict = Depends(get_current_user),
+    worklist: bool = False,
+    outcome: Outcome = "all",
+    offset: int = Query(0, ge=0, le=4000),
+    omit_images: bool = False,
+    accept: Optional[str] = Header(None),
 ):
     """Full submission history including archived records.
 
@@ -701,8 +722,19 @@ async def submission_history(
         ids = [d["id"] for d, w in dates if d.get("id") and (w is None or w >= at)]
         query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None  # still the scope; none: nothing to read
 
-    subs = await db.submissions.find(query, _LIST_FIELDS).sort("created_at", -1).to_list(4000) if query is not None else []
-    _warn_if_capped(subs, 4000, "History")
+    page = {}
+    fields = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS
+    order = [("created_at", -1), ("id", 1)]
+    if worklist:
+        if q or since:
+            raise HTTPException(422, "Choose all time without a search to page history.")
+        dates = await db.submissions.find(query, _FACET_FIELDS).sort(order).limit(HISTORY_CAP + 1).to_list(HISTORY_CAP + 1)
+        ids, page = worklist_page(dates, HISTORY_CAP, outcome, offset)
+        query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None
+    size = WORKLIST_SIZE if worklist else HISTORY_CAP
+    subs = await db.submissions.find(query, fields).sort(order).limit(size).to_list(size) if query is not None else []
+    if not worklist:
+        _warn_if_capped(subs, HISTORY_CAP, "History")
 
     results = []
     for s in subs:
@@ -731,7 +763,9 @@ async def submission_history(
             s["company_name"] = co.get("company_name") or ""
 
     await _enrich_submissions_with_covers(results)
-    return {"submissions": results, "total": len(results), "change_version": version, **({"oldest": oldest} if since else {})}
+    reuse_thumbnails(results, "front_photo", accept, current["id"])
+    return {"submissions": results, "total": len(results), "change_version": version,
+            **({"oldest": oldest} if since else {}), **page}
 
 
 # The heavy parts of a car (#513): its photos, licence disc photo and the submitter's pictures. The record never carries

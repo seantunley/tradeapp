@@ -40,7 +40,7 @@ function LoadError({ board }: { board: Board }) {
 function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void }) {
   if (board.loading) return <Empty text="Loading your valuations…" />;
   if (!board.hasData) return null;
-  if (!board.cards.length) return <Empty text="No valuations yet." />;
+  if (!(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
   return <Empty text="No valuations match this view.">
     <Btn small kind="graphite" label="Clear filters" onPress={clear} testID="subs-clear" />
   </Empty>;
@@ -57,13 +57,12 @@ function FeedStatus({ car, now, showFeedLabel }: { car: Card; now: number; showF
   );
 }
 
-function Desktop({ board, f, setF }: BoardView) {
+function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSort; setSort: React.Dispatch<React.SetStateAction<TableSort>> }) {
   const { cards, q, setQ } = board;
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
   const compact = width < 1400;
-  const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
   // Bound the vehicle preview and share spare width across the six data columns.
@@ -114,7 +113,7 @@ function Desktop({ board, f, setF }: BoardView) {
         {board.error ? <LoadError board={board} /> : null}
       </PageControls>
       {grid ? (
-        <VehicleBlocks label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
+        <VehicleBlocks onEnd={board.onEnd} label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
@@ -132,16 +131,17 @@ function Desktop({ board, f, setF }: BoardView) {
           );
         }} />
       ) : (
-        <DTable vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
+        <DTable onEnd={board.onEnd} vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
+      {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
     </Page>
   );
 }
 
 function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
   const { cards, cut, hasData } = board;
-  const n = useMemo(() => counts(cards), [cards]);
+  const n = useMemo(() => board.facets ?? counts(cards), [board.facets, cards]);
   const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
@@ -168,7 +168,7 @@ function Phone({ board, f, setF }: BoardView) {
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   return (
-    <Page testID="subs-page">
+    <Page onEnd={board.onEnd} testID="subs-page">
       <PageHead title="My Valuations" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
         label={searchOpen ? "Close search" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
         expanded={searchOpen} testID="subs-toggle-search"
@@ -186,18 +186,20 @@ function Phone({ board, f, setF }: BoardView) {
           </VehicleListCard>
         ))}
         {!shown.length ? <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} /> : null}
+        {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
       </View>
     </Page>
   );
 }
 
 export function SubmissionsRedesign() {
-  const b = useBoard();
-  useScreenPerformance("submissions", b.hasData, !!b.error);
   const desk = useDesk();
   const [f, setF] = useState<Filter>("all");
+  const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
+  const b = useBoard(f, desk && (sort.key !== "submitted" || sort.dir !== -1));
+  useScreenPerformance("submissions", b.hasData, !!b.error);
   return desk
-    ? <Desktop board={b} f={f} setF={setF} />
+    ? <Desktop board={b} f={f} setF={setF} sort={sort} setSort={setSort} />
     : <Phone board={b} f={f} setF={setF} />;
 }
 
