@@ -16,6 +16,7 @@ import ReportResultBody from "@/src/components/vehicle/ReportResultBody";
 import { SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import type { CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import { body, heading, mono, TYPE } from "../fonts";
+import { PhotoName } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Row, Rows } from "../ui";
@@ -37,8 +38,7 @@ export function PhotosSheet({ open, title, photos, onClose }: { open: boolean; t
         <View style={s.pgrid}>
           {photos.map((p, i) => (
             <View key={`${p.uri}-${i}`} style={[s.fig, { width: "48%" }]}>
-              <View style={s.pic}><Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={p.label} /></View>
-              <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{p.label}</Text>
+              <View style={s.pic}><Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel={p.label} />{p.label ? <PhotoName name={p.label} /> : null}</View>
             </View>
           ))}
         </View>

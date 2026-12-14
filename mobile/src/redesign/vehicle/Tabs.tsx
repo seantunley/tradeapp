@@ -14,6 +14,7 @@ import { dayMonthTime, rand, reconRand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { PhotoName } from "../PhotoStage";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
 import { BodyPanels } from "./BodyPanels";
@@ -127,7 +128,7 @@ export function PhotosTab({ photos, onOpen }: { photos: Record<string, string> |
         return (
           <Pressable key={p.key} onPress={() => uri && onOpen(uri)} disabled={!uri} accessibilityRole="button" accessibilityLabel={`Photo: ${p.label}`} style={s.photo}>
             {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
-            {!uri ? <Text style={[TYPE.textXs, { color: C.sand }]}>{p.label}</Text> : null}
+            {uri ? <PhotoName name={p.label} /> : <Text style={[TYPE.textXs, { color: C.sand }]}>{p.label}</Text>}
           </Pressable>
         );
       })}

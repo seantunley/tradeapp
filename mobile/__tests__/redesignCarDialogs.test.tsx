@@ -61,7 +61,8 @@ describe("the owner's car page dialogs are Car Feed sheets (#621)", () => {
     expect(screen.getByLabelText("Enlarge Rear photo")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Previous photo"));               // arrows on the photo, no thumbnails (#874)
     expect(screen.getByLabelText("Enlarge Front photo")).toBeTruthy();
-    expect(screen.getByText("Front · 2 / 3")).toBeTruthy();
+    expect(screen.getByText("2 / 3")).toBeTruthy();
+    expect(screen.getByTestId("photo-name")).toHaveTextContent("Front"); // the view, on the photo (#1036)
   });
 
   it("a single photo shows its name, with no count and no arrows (#874)", async () => {

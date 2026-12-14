@@ -33,9 +33,16 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
   </View>;
 }
 
-export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", onLoad, onState, testID }: {
+/** Which view the photo shows, bottom right on the photo itself (#1036). */
+export function PhotoName({ name }: { name: string }) {
+  return <Text numberOfLines={1} pointerEvents="none" style={s.name} testID="photo-name">{name}</Text>;
+}
+
+export function PhotoStage({ photos, photo, next, label, name, resizeMode = "cover", onLoad, onState, testID }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; label?: string;
+  /** The view shown (Front, Rear...), drawn on the photo. */
+  name?: string;
   resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string) => void; onState?: (state: StageState) => void; testID?: string;
 }) {
   const [asked, setAsked] = useState<string[]>([]);
@@ -43,7 +50,7 @@ export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", o
   const [failed, setFailed] = useState<string[]>([]);
   const [tries, setTries] = useState<Record<string, number>>({}); // a new try is a new image, so it is asked for again
   const [chosen, setChosen] = useState(photo);
-  const [last, setLast] = useState<{ uri: string; label?: string } | null>(null); // the last one shown, with its own name
+  const [last, setLast] = useState<{ uri: string; label?: string; name?: string } | null>(null); // the last one shown, with its own name
 
   const retry = (uri: string) => {
     setFailed(known => without(known, uri));
@@ -55,11 +62,12 @@ export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", o
     setChosen(photo);
     if (photo && failed.includes(photo)) retry(photo); // it failed while fetched ahead, or on an earlier visit
   }
-  if (photo && loaded.includes(photo) && (last?.uri !== photo || last.label !== label)) setLast({ uri: photo, label });
+  if (photo && loaded.includes(photo) && (last?.uri !== photo || last.label !== label || last.name !== name)) setLast({ uri: photo, label, name });
 
   const broken = !!photo && failed.includes(photo);
   const standIn = photo && !broken && !loaded.includes(photo) && last && last.uri !== photo && photos.includes(last.uri) ? last : null;
   const shown = standIn?.uri ?? photo;
+  const shownName = standIn ? standIn.name : name;
   const state: StageState = broken ? "failed" : standIn ? "loading" : "ready";
   useLayoutEffect(() => { onState?.(state); }, [state, onState]); // before paint: the caption never names the wrong photo
 
@@ -71,10 +79,13 @@ export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", o
         onError={() => setFailed(known => including(known, uri))}
         {...(uri === shown ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}
+    {shown && !broken && shownName ? <PhotoName name={shownName} /> : null}
     {broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
   </>;
 }
 
 const s = StyleSheet.create({
   failed: { alignItems: "center", justifyContent: "center", gap: 8 },
+  name: { ...TYPE.textXs, position: "absolute", right: 10, bottom: 10, maxWidth: "70%", color: "#FFFFFF", backgroundColor: "rgba(10,10,10,0.65)",
+    paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6, overflow: "hidden" },
 });

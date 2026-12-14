@@ -24,7 +24,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
   const uris = photos.map(p => p.uri);
-  const stage = { photos: uris, photo: current?.uri, next: photoAhead(uris, index, ahead), label: current?.label };
+  const stage = { photos: uris, photo: current?.uri, next: photoAhead(uris, index, ahead), label: current?.label, name: current?.label };
   const move = (step: number) => { setAhead(step); if (photos.length) setSelectedKey(photos[(index + step + photos.length) % photos.length].key); };
   return <>
     <View style={s.gallery} testID="vehicle-gallery">
@@ -40,7 +40,7 @@ export function DesktopGallery({ sub }: { sub: any }) {
           <Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onHoverIn={() => setAhead(-1)} onPress={() => move(-1)} style={[s.arrow, { left: 10 }]}><ChevronLeft size={26} color={D.text} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Next photo" onHoverIn={() => setAhead(1)} onPress={() => move(1)} style={[s.arrow, { right: 10 }]}><ChevronRight size={26} color={D.text} /></Pressable>
         </> : null}
-        <View style={s.count} pointerEvents="none"><Text style={s.countText}>{hero === "loading" ? `Loading ${current.label}…` : photos.length > 1 ? `${current.label} · ${index + 1} / ${photos.length}` : current.label}</Text></View>
+        {hero === "loading" || photos.length > 1 ? <View style={s.count} pointerEvents="none"><Text style={s.countText}>{hero === "loading" ? `Loading ${current.label}…` : `${index + 1} / ${photos.length}`}</Text></View> : null}
       </View> : <View style={[s.hero, s.empty]}><ImageOff size={28} color={D.muted} /><Text style={ds.text}>No vehicle photos yet</Text></View>}
     </View>
     <Sheet open={expanded} onClose={() => setExpanded(false)} title={!current ? "Vehicle photo" : large === "loading" ? `Loading ${current.label}…` : current.label} width={1000} testID="photos-sheet" actions={<><Btn small label="Previous photo" disabled={photos.length < 2} onPress={() => move(-1)} /><Btn small label="Next photo" disabled={photos.length < 2} onPress={() => move(1)} /><Btn small label="Close" onPress={() => setExpanded(false)} /></>}>

@@ -14,7 +14,8 @@ from .theme import (
 from .context import PdfContext
 from .images import as_rlimage
 
-PHOTO_KEYS = ["front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"]
+PHOTO_NAMES = {"front_quarter": "Front Quarter", "front": "Front", "driver_side": "Driver's Side",
+               "passenger_side": "Passenger Side", "rear": "Rear", "interior": "Interior"}  # as the app names them
 PHOTOS_PER_ROW = 3
 PHOTO_GAP_MM = 3.0
 
@@ -25,10 +26,11 @@ async def add_photos(ctx: PdfContext) -> None:
     w = (CONTENT_W_MM - PHOTO_GAP_MM * (PHOTOS_PER_ROW - 1)) / PHOTOS_PER_ROW
     h = w * 2 / 3
     tiles = []
-    for key in PHOTO_KEYS:
+    for key, name in PHOTO_NAMES.items():
         raw = await ctx.images.fetch(photos.get(key))
         img = as_rlimage(raw, w, h, fill=True) if raw else None
         if img:
+            img.name = name
             tiles.append(img)
     if not tiles:
         return

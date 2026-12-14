@@ -74,8 +74,8 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const nav = (d: number) => { setAhead(d); setI((at + d + list.length) % list.length); };
   const uris = list.map(p => p.uri);
-  const stage = { photos: uris, photo: cur.uri, next: photoAhead(uris, at, ahead), label: `${title}, ${cur.label}` };
-  const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
+  const stage = { photos: uris, photo: cur.uri, next: photoAhead(uris, at, ahead), label: `${title}, ${cur.label}`, name: PHOTO_ORDER.some(p => p.label === cur.label) ? cur.label : undefined };
+  const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
     <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
       <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />

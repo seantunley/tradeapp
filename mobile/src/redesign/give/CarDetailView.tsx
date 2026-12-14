@@ -34,7 +34,7 @@ function Photos({ sub }: { sub: any }) {
   const round = [s.round, { borderColor: C.mist, backgroundColor: C.overPhoto }];
   return (
     <View style={[{ height: 220 }, s.main]}>
-      <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} onState={setStage} />
+      <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} name={cur.label} onState={setStage} />
       {stage === "loading" ? <Text style={[TYPE.textXs, s.loading, { color: t.text, backgroundColor: C.overPhoto }]}>{`Loading ${cur.label}…`}</Text> : null}
       {!cur.uri ? <Hatch /> : null}
       {!cur.uri ? <Label size={12} style={{ color: t.muted }}>{cur.label}</Label> : null}

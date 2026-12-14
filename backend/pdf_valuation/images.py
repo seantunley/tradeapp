@@ -7,6 +7,7 @@ from typing import Optional
 
 from PIL import Image as PILImage, ImageOps
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import Image as RLImage
 
 from core.config import logger
@@ -42,6 +43,27 @@ class PdfImages:
         return None
 
 
+class NamedPhoto(RLImage):
+    """A photo with the view it shows (Front, Rear...) at its bottom right (#1036): drawn on the page, so the stored
+    photo stays as it was taken and the name follows the photo's place."""
+    name = ""
+
+    def draw(self):
+        super().draw()
+        if not self.name:
+            return
+        c, size, pad, inset = self.canv, 7, 4, 4
+        w, h = stringWidth(self.name, "Helvetica-Bold", size) + 2 * pad, size + 5
+        x = self.drawWidth - inset - w
+        c.saveState()
+        c.setFillColorRGB(0.04, 0.04, 0.04, alpha=0.7)
+        c.roundRect(x, inset, w, h, 2.5, stroke=0, fill=1)
+        c.setFillColorRGB(1, 1, 1, alpha=1)
+        c.setFont("Helvetica-Bold", size)
+        c.drawString(x + pad, inset + 3.6, self.name)
+        c.restoreState()
+
+
 def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False):
     """Down-scale + JPEG-encode to keep the PDF light, then wrap in an
     RLImage sized to fit inside (max_w_mm × max_h_mm) in millimetres. `fill` crops to exactly that shape instead
@@ -66,7 +88,7 @@ def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False)
         max_h_pt = float(max_h_mm) * mm
         # Preserve aspect ratio.
         ratio = min(max_w_pt / iw, max_h_pt / ih)
-        return RLImage(buf, width=iw * ratio, height=ih * ratio)
+        return NamedPhoto(buf, width=iw * ratio, height=ih * ratio)
     except Exception as e:
         logger.warning("PDF image render failed: %s", e)
         return None
