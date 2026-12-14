@@ -185,6 +185,8 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
 
+**New dealer** on the directory (#1049) appears for administrators only. [The route](../../backend/routes/admin_dealers.py) behind it, `POST /api/admin/dealerships`, and the one that adds the first user both depend on `require_admin`, so a regional manager or dealer who calls them directly is refused. The new dealership starts with no group and no users.
+
 ## Regional invitations and account settings
 
 The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
@@ -213,3 +215,4 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 | 2026-12-13 | 3.8 | Dealer management centre (#745). |
 | 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.10 | Regional network performance (#751). |
+| 2026-12-14 | 3.11 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
