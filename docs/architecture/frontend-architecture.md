@@ -236,7 +236,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866), see [notifications-architecture](notifications-architecture.md) |
 | admin-overview | [feature](../../mobile/src/features/admin-overview/) |
 | admin-rating | [feature](../../mobile/src/features/admin-rating/) |
-| admin-shell | [feature](../../mobile/src/features/admin-shell/): the expanded cockpit menu scrolls when the window is too short for it; collapsed it stays a plain column so its hover labels are not clipped |
+| admin-shell | [feature](../../mobile/src/features/admin-shell/): the cockpit menu scrolls when the window is too short for it, open or collapsed; collapsed, the hovered icon's label is drawn at the sidebar root, outside the scroll area, so it is not clipped |
 | admin-users | [feature](../../mobile/src/features/admin-users/) |
 | auth | [feature](../../mobile/src/features/auth/) |
 | dealers | [feature](../../mobile/src/features/dealers/) |

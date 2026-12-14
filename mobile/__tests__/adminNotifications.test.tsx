@@ -6,7 +6,7 @@
  * delivery log reads one page, filters on the server and opens one row's history. Backend mocked.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AdminNotificationsScreen from "@/src/features/admin-notifications/AdminNotificationsScreen";
 import { errorText, parseFrom } from "@/src/features/admin-notifications/api";
 
@@ -26,6 +26,8 @@ const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", p
   status: "uncertain", reason: "no_final_reply", attempts: 1, created_at: "2026-12-14T07:40:37Z" };
 
 let mockPutError: unknown = null;
+let mockRows: object[] | null = null;
+const mockHeld: Record<string, Promise<void>> = {};
 const mockCalls: { path: string; method: string; body?: any }[] = [];
 jest.mock("@/src/api", () => ({
   apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
@@ -40,9 +42,13 @@ jest.mock("@/src/api", () => ({
       return { ...SETTINGS(), revision: 5 };
     }
     if (p === "/providers/smtp/test") return { delivery_id: "admin_test:email:x" };
-    if (p.startsWith("/deliveries?") || p === "/deliveries") return { deliveries: [ROW], next_cursor: null };
+    if (p.startsWith("/deliveries?") || p === "/deliveries") return { deliveries: mockRows || [ROW], next_cursor: null };
     if (p.startsWith("/deliveries/")) {
-      return { ...ROW, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" }, { at: "2026-12-14T07:40:38Z", status: "sending" },
+      const id = decodeURIComponent(p.slice("/deliveries/".length));
+      if (mockHeld[id]) await mockHeld[id];
+      const row: any = (mockRows || [ROW]).find((r: any) => r.id === id) || ROW;
+      if (row.status === "dead") return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "dead", reason: row.reason }] };
+      return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" }, { at: "2026-12-14T07:40:38Z", status: "sending" },
         { at: "2026-12-14T07:41:07Z", status: "uncertain", reason: "no_final_reply" }] };
     }
     if (p === "/api/auth/mfa" || path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
@@ -57,6 +63,8 @@ const calls = (method: string, part: string) => mockCalls.filter((c) => c.method
 beforeEach(() => {
   mockCalls.length = 0;
   mockPutError = null;
+  mockRows = null;
+  for (const k of Object.keys(mockHeld)) delete mockHeld[k];
 });
 
 async function open() {
@@ -165,5 +173,23 @@ describe("delivery log", () => {
     await fireEvent.press(await screen.findByTestId(`notifications-row-${ROW.id}`));
     expect(await screen.findByTestId("notifications-detail-uncertain")).toBeTruthy();
     expect(screen.getByText("Outcome unknown: no reply after the message was handed over")).toBeTruthy();
+  });
+
+  test("a slow answer for an earlier row never replaces the row opened last", async () => {
+    const dead = { ...ROW, id: "admin_test:email:2", status: "dead", reason: "rejected" };
+    mockRows = [ROW, dead];
+    let releaseA: () => void = () => undefined;
+    let releaseB: () => void = () => undefined;
+    mockHeld[ROW.id] = new Promise<void>((r) => { releaseA = r; });
+    mockHeld[dead.id] = new Promise<void>((r) => { releaseB = r; });
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-tab-log"));
+    await fireEvent.press(await screen.findByTestId(`notifications-row-${ROW.id}`)); // A
+    await fireEvent.press(screen.getByTestId(`notifications-row-${dead.id}`)); // then B, the one wanted
+    await act(async () => { releaseA(); await new Promise((r) => setTimeout(r, 0)); }); // A's answer lands first
+    expect(screen.queryByTestId("notifications-detail-uncertain")).toBeNull();
+    await act(async () => { releaseB(); await new Promise((r) => setTimeout(r, 0)); });
+    expect(await screen.findByTestId("notifications-detail-dead")).toBeTruthy();
+    expect(screen.queryByTestId("notifications-detail-uncertain")).toBeNull();
   });
 });

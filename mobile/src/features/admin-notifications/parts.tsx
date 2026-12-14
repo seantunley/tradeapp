@@ -16,7 +16,7 @@ export function Toggle({ value, onChange, disabled, label, testID }: {
       style={{ width: 36, height: 20, borderRadius: 999, backgroundColor: value ? c.ok : c.border, opacity: disabled ? 0.45 : 1,
         justifyContent: "center", flexShrink: 0 }}>
       <View style={{ position: "absolute", top: 3, left: value ? 19 : 3, width: 14, height: 14, borderRadius: 7,
-        backgroundColor: value ? "#111111" : c.textSecondary }} />
+        backgroundColor: value ? c.bg : c.textSecondary }} />
     </Pressable>
   );
 }
@@ -42,7 +42,7 @@ export function Note({ tone = "info", children, action, testID, style }: {
   const { c } = useAdminUi();
   const look: ViewStyle = tone === "dashed"
     ? { borderWidth: 1, borderStyle: "dashed", borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10 }
-    : { backgroundColor: tone === "warn" ? "rgba(251,191,36,0.08)" : "rgba(96,165,250,0.08)", paddingHorizontal: 12,
+    : { backgroundColor: tone === "warn" ? c.warnBg : c.infoBg, paddingHorizontal: 12,
       paddingVertical: 10, borderRadius: 8 };
   return (
     <View testID={testID} style={[{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }, look, style]}>

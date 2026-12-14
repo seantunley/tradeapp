@@ -8,6 +8,11 @@ Each image shows the [admin mockup](../notifications-mockups/admin-notifications
 | Mail server settings panel | [image](install-key-1440x900.webp) | [image](install-key-1280x720.webp) | [image](install-key-1024x768.webp) |
 | Delivery log with one message open | [image](delivery-log-1440x900.webp) | [image](delivery-log-1280x720.webp) | [image](delivery-log-1024x768.webp) |
 
+Two app-only views (the mockup draws neither):
+
+- [Day mode with sending paused, 1440 × 900](day-paused-1440x900.webp). Every colour on the screen comes from the cockpit's Day and Night palette, so the paused banner, notes, switches and panel backdrop read in both modes.
+- [Collapsed menu, scrolled, with a label on hover, 1280 × 720](menu-collapsed-1280x720.webp).
+
 The cockpit runs only on wide web screens, 1024 pixels and up, like every other cockpit screen. Narrower windows and phones get the phone admin app instead. So 1024 × 768 is the narrowest cockpit size, and it takes the place of the mockup's 390-pixel phone views.
 
 ## Differences from the mockup
@@ -26,4 +31,4 @@ Each difference is deliberate. It comes from what the stage 1 server offers.
   - The detail panel opens when you choose a row. No row is chosen at first, so opening the tab reads no record.
   - There is no retry for dead messages, because there is no retry route yet.
 - **No "NEW" pill in the menu.** The cockpit menu has no such pill.
-- **Menu at 720 pixels tall.** The cockpit menu now scrolls when the window is too short for it. Before this change, at 1280 × 720 the last items, Notifications among them, sat under the footer.
+- **Menu at 720 pixels tall.** The cockpit menu now scrolls when the window is too short for it, open or collapsed to icons. Before this change, at 1280 × 720 the last items, Notifications among them, sat under the footer. Collapsed, the label beside a hovered icon is drawn outside the scrolling menu, so it isn't cut off.

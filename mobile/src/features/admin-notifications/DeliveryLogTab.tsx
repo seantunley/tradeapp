@@ -154,18 +154,21 @@ export function DeliveryLogTab() {
     }
   };
 
+  // Only the message opened last may fill the panel: an earlier answer that lands late is dropped.
+  const wanted = useRef<string | null>(null);
   const open = async (id: string) => {
+    wanted.current = id;
     setSelected(id);
     setDetail(null);
     setDetailError(null);
     setDetailLoading(true);
     try {
       const d = (await apiFetch(`${BASE}/deliveries/${encodeURIComponent(id)}`)) as Delivery;
-      setDetail((cur) => (cur && cur.id !== id ? cur : d));
+      if (wanted.current === id) setDetail(d);
     } catch (e) {
-      setDetailError(errorText(e));
+      if (wanted.current === id) setDetailError(errorText(e));
     } finally {
-      setDetailLoading(false);
+      if (wanted.current === id) setDetailLoading(false);
     }
   };
 
@@ -211,7 +214,7 @@ export function DeliveryLogTab() {
         {rows.map((d) => (
           <Pressable key={d.id} testID={`notifications-row-${d.id}`} accessibilityRole="button" accessibilityState={{ selected: selected === d.id }}
             onPress={() => void open(d.id)}
-            style={{ borderWidth: 1, borderColor: selected === d.id ? "#938269" : c.border, backgroundColor: selected === d.id ? c.cardElev : c.card,
+            style={{ borderWidth: 1, borderColor: selected === d.id ? c.text : c.border, backgroundColor: selected === d.id ? c.cardElev : c.card,
               borderRadius: 10, padding: 12, gap: 5 }}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
               <Text style={{ color: c.text, fontSize: 13, fontWeight: "600", flex: 1 }}>{eventName(d.event)}</Text>

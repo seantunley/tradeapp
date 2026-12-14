@@ -76,8 +76,13 @@ export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }
   const [stepUp, setStepUp] = useState<Factors | null>(null);
 
   // Each opening starts from what is installed now (never a secret: the server doesn't send one).
+  // Closing (Cancel or a save) clears any typed secret, so it is held only while the panel is open.
   useEffect(() => {
-    if (!provider || !p) return;
+    if (!provider || !p) {
+      setPassword("");
+      setTokenId("");
+      return;
+    }
     const mine = p.source === "cockpit";
     setHost(mine ? p.host || "" : "");
     setSecurity(mine && p.security === "tls" ? "tls" : "starttls");
@@ -143,7 +148,7 @@ export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }
   const narrow = width < 700;
   return (
     <PopupModal visible transparent onRequestClose={onClose}>
-      <Pressable onPress={onClose} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)",
+      <Pressable onPress={onClose} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
         flexDirection: "row", justifyContent: "flex-end" }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
           accessibilityLabel={p ? (email ? "Outgoing mail server" : "BulkSMS") : undefined}
@@ -186,7 +191,7 @@ export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }
             ) : (
               <>
                 <Input testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
-                  placeholder={installed && p.token_id ? `${p.token_id} (enter it again to change)` : "Token ID"} />
+                  placeholder={installed && p.token_id ? `${p.token_id} (enter the full token ID to save)` : "Token ID"} />
                 <Input testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
                   secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Token secret"}
                   hint={keep ? "Kept only while the token ID stays the same." : undefined} />

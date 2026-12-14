@@ -171,7 +171,7 @@ export default function AdminNotificationsScreen() {
       ]} />
       {settings.dispatch_paused ? (
         <View testID="notifications-paused-banner" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10,
-          paddingHorizontal: 16, paddingVertical: 14, backgroundColor: "#2a261b", borderWidth: 1, borderColor: "#68512b",
+          paddingHorizontal: 16, paddingVertical: 14, backgroundColor: c.warnBg, borderWidth: 1, borderColor: c.warn,
           borderRadius: 10, marginBottom: 16 }}>
           <Text style={{ color: c.warn, fontSize: 14, fontWeight: "700" }}>Sending is paused</Text>
           <Text style={{ color: c.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>No email or SMS goes out until an admin resumes it.</Text>
