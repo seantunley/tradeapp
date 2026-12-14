@@ -1,6 +1,6 @@
 /** Support (#211 step 8, review #242): Send feedback is single-flight, so a double press sends one message. */
 import { describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 import { HelpCentre } from "@/src/redesign/support/HelpCentre";
@@ -27,6 +27,22 @@ jest.mock("react-native-safe-area-context", () => {
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+
+describe("Privacy in Help & support", () => {
+  it.each([true, false])("opens the policy in place and restores the feedback draft (embedded %s)", async embedded => {
+    await render(<SupportContent embedded={embedded} />);
+    await fireEvent.press(screen.getByTestId("help-nav-contact"));
+    expect(screen.queryByText("Why TradeAPP")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("feedback-text"), "My feedback");
+    await fireEvent.press(screen.getByTestId("help-nav-privacy"));
+    const policy = within(screen.getByTestId("help-privacy"));
+    expect(policy.getByText("Who we are")).toBeTruthy();
+    expect(policy.getByText("Changes to this policy")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-privacy-x"));
+    expect(screen.queryByTestId("help-privacy")).toBeNull();
+    expect(screen.getByTestId("feedback-text").props.value).toBe("My feedback");
+  });
+});
 
 describe("Support feedback", () => {
   it("sends once however fast Send is pressed", async () => {

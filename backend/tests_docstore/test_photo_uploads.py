@@ -24,7 +24,8 @@ async def _ready(db):
                                                      "company_info": {"company_name": "A Motors"}}})
 
 
-def test_upload_then_submit_by_reference(monkeypatch):
+def test_upload_then_submit_by_reference(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="server")
     async def scenario(api, tokens, db):
         from core import photo_store
         a, b = auth(tokens["a"]), auth(tokens["b"])
@@ -57,6 +58,12 @@ def test_upload_then_submit_by_reference(monkeypatch):
     assert b"secret" not in raw and not dict(Image.open(io.BytesIO(raw)).getexif())  # re-encoded without metadata
     assert {d["slot"]: (d["w"], d["h"]) for d in media["photo_details"]} == {"front": (1000, 750), "rear": (750, 1000)}
     assert left == 0  # used uploads are gone; the manifest names their bytes
+    metrics = [record.getMessage() for record in caplog.records if record.getMessage().startswith("submission saved ")]
+    assert len(metrics) == 1
+    assert "manual=True uploads=2 blobs=0 blob_bytes=0" in metrics[0]
+    assert front["ref"] not in metrics[0] and record["id"] not in metrics[0]
+    assert all(field in metrics[0] for field in ("valuation_ms=", "prepare_ms=", "write_ms=",
+                                                 "sweep_wait_ms=", "sweep_hold_ms=", "store_ms="))
 
 
 def test_an_upload_is_used_once_and_never_after_it_expires(monkeypatch):
@@ -96,6 +103,34 @@ def test_an_upload_is_used_once_and_never_after_it_expires(monkeypatch):
     assert sorted(type(r).__name__ for r in twice) == ["NoneType", "UploadRefused"] and sorted(stored) == [0, 1]
     assert isinstance(swept[0], UploadRefused) and isinstance(old[0], UploadRefused) and left == [0, 0]
     assert big == 413
+
+
+def test_a_failed_media_batch_rolls_back_the_claim_and_manifest(monkeypatch):
+    from core import photo_store
+    import pytest
+
+    async def scenario(api, tokens, db):
+        ref = (await photo_store.accept_upload(_jpeg(), "ua", "DA"))["ref"]
+        media = {"photos": {"front": ref, "rear": "A" * 400}}
+        prepared = await photo_store.prepare(media, await photo_store.uploaded(media, "ua", "DA"))
+        before = await photo_store.BLOBS.keys()
+        put = photo_store.BLOBS.put_many
+
+        async def fail(blobs):
+            await put(blobs)
+            raise OSError("storage unavailable")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(photo_store.BLOBS, "put_many", fail)
+            with pytest.raises(OSError):
+                await photo_store.put("car", prepared)
+        assert not await db.submission_media.find_one({"id": "car"})
+        assert await photo_store.BLOBS.keys() == before  # database writes shared the transaction
+        assert ref in await photo_store.uploaded(media, "ua", "DA")
+        await photo_store.put("car", prepared)
+        assert (await photo_store.originals("car"))["photos"]["rear"] == "A" * 400
+
+    run(monkeypatch, scenario)
 
 
 def test_in_the_compatible_phase_the_record_holds_the_uploaded_photo_itself(monkeypatch):

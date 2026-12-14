@@ -42,6 +42,7 @@ Keep screen layout and visual design consistent with existing TradeAPP identity;
 | Part | Source | Behaviour |
 | --- | --- | --- |
 | Sidebar | [DealerSidebar.tsx](../../mobile/src/redesign/DealerSidebar.tsx), [nav.ts](../../mobile/src/redesign/nav.ts) | 200 px wide. The logo comes first, then "Signed in as" with the person's name and dealership, which opens Profile, then the group switcher and the menu. Cover agents see My Covers below My Valuations throughout the desktop app. Every page, Home included, lists the same links. Trading desk and Rewards follow existing access rules. The daily joke sits above Help & support and Settings, with a red Sign out icon beside Settings. VIN reports opens from Settings. |
+| Privacy | [HelpCentre.tsx](../../mobile/src/redesign/support/HelpCentre.tsx), [PolicyArticle.tsx](../../mobile/src/redesign/support/PolicyArticle.tsx) | Help & support opens the policy in a scrollable dialog. Closing it preserves the current topic and feedback draft. The public `/privacy` page uses the same article. Why TradeAPP stays on signed-out pages. |
 | Shared rows | [CoverList.tsx](../../mobile/src/redesign/CoverList.tsx), [Table.tsx](../../mobile/src/redesign/Table.tsx) | The five vehicle lists opt into `DTable vehicleRows`. Each sortable heading is a full-cell button. Paired chevrons mark available sorts and a single arrow shows the active direction. The whole row opens with a click, Enter or Space. `CoverVehicle` groups the name, derivative, mileage and reference beside a 126 × 73 or compact 96 × 64 thumbnail. Screens supply the plate separately. Active deadlines are amber. Times are SAST and earlier years stay visible on submissions. |
 | My Valuations, Home worklist and History’s My cars | [Submissions](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx), [Home](../../mobile/src/redesign/home/HomeRedesign.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) | Sort controls retain TA number, plate and mileage alongside the sortable column headings. The screens keep their own status, amount and routing rules. Home retains its default priority order and saved layout. |
 | Phone lists | [VehicleListCard](../../mobile/src/redesign/CoverList.tsx), [GiveMobile.tsx](../../mobile/src/redesign/give/GiveMobile.tsx) | Phone cards label the live feed countdown. The cover remains open after the car leaves the feed. My Valuations labels the sale price when present on a completed deal and the highest cover otherwise. History’s My cars always labels the highest cover. Waiting keeps the swipe feed and Get cover opens the scanner. [Layout checks](../design/dealer-vehicle-lists/README.md) use synthetic records. |
@@ -62,6 +63,10 @@ flowchart TD
  H --> F[Feature screen]
  F --> S[Scoped load or mutation]
  S --> API[api.ts]
+ S -->|Dealer vehicle list or Receiving| T[Offer current image keys]
+ T --> API
+ F -->|Scroll or Load more| N[Check first response and next offset]
+ N --> T
 ```
 returnTo accepts only /scan?link with 32 hex ID; TTL 30 min, clears on signout/when signed-in app shows. Do not turn it into arbitrary return URL. Root owns redirect; sign-in screens do not independently navigate. Server still checks scan-link owner.
 
@@ -69,7 +74,17 @@ authGeneration increases on login, logout, 401 and acting dealership changes. Re
 
 Home, My Valuations, Current covers and History start empty lists immediately. Their responses carry the [version from before the list read](performance-architecture.md). Within five minutes the same version allows a warm visit or first watcher notification to reuse the completed result. A changed or missing version, an expired result or a manual retry requires a new read. A watcher notification during a read is compared when it finishes. The shared vehicle reader retains no completed payload.
 
+On web and mobile, [the shared vehicle reader](../../mobile/src/redesign/submissions/readMyVehicles.ts) and [Trading desk Receiving](../../mobile/src/redesign/trading-desk/useDeskFeed.ts) use [a bounded image map](../../mobile/src/redesign/submissions/listThumbnails.ts). It retains up to 96 images and 4 MiB of base64 text in memory. Each request keeps references to the entries it offered so a concurrent page cannot evict an image it needs. The client restores bytes only for a matching key and vehicle on a fresh response. The map clears on an authentication generation change and rejects late results. Older responses still work with inline images. [Tests](../../mobile/__tests__/readMyVehicles.test.ts) exercise eviction, overlap, photo removal and dealership changes.
+
+[My Valuations](../../mobile/src/redesign/submissions/useBoard.ts), [All time History](../../mobile/src/redesign/history/useHistory.ts) and the [admin queue](../../mobile/src/features/admin-dashboard/hooks/useAdminDashboardData.tsx) request pages of 40. [Page state](../../mobile/src/redesign/submissions/useListPages.ts) is tied to the first response. Replacing that response cancels unfinished pages. Scroll events within 320 px of the bottom and an accessible Load more button share one pending read. A duplicate ID or changed version restarts the list. A failed continuation leaves a retry button. Access refusals clear displayed rows.
+
+Vehicle searches and alternative global sorts use the full bounded window so a match on a later page is still visible. Search text stays on the device. Exports request missing rows without images. A complete read can satisfy the board, and only complete reads can satisfy Home and Current covers. Clients reading an older dealer response use local counts and filters. [Continuation tests](../../mobile/__tests__/worklistPages.test.ts) cover races and denial.
+
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
+
+### Trading Desk access on foreground (#990)
+
+The provider associates the access decision with both the current user and dealership and the session generation. While the same request is pending, another active event can reuse it. Leaving the foreground cancels that request. A new login, retry or change of scope starts a fresh request. A delayed reply from the previous session cannot replace the new decision.
 
 ## 4. Design and configuration
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
@@ -93,13 +108,20 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 | Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
-| Record outcome | Offers Deal done or No deal, then opens the same windows as before. No buyer is chosen in advance, and any open cover can be chosen |
+| Deal Done and No Deal Done | Managers can open either form directly below Covers received once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
 | My offer to customer | Changes `dealer_offer_zar` only |
 | View identifiers | Opens the remaining vehicle details and the valuation timeline |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
 
 ## 5. Session and platform storage architecture
+
+In a cookie-enabled web build, [api.ts](../../mobile/src/api.ts) stores a reference in the shared credential slot. It
+selects one HttpOnly cookie for the API. The credential stays outside script access. A successful auth response supplies
+an in-memory receipt bound to the request generation and previous selection. The storage lock rechecks both before
+committing it. A quiet renewal preserves the generation. The [session keeper](../../mobile/src/features/session/SessionKeeper.tsx)
+applies the same activity and warning rules on both transports. Signed-out reads and stale 401 responses are quiet,
+while expiry of the selected session still returns the user to sign-in with a reason.
 
 **Web security check (#895, #929).** [securityCheck.tsx](../../mobile/src/redesign/auth/securityCheck.tsx) runs the check on sign in, request access and forgot password. It runs every time and the submit button waits for its token, but its box is drawn only when a click is needed, as wide as the fields and dark, and goes away again once the check answers, expires or fails. A check slower than 1.5 seconds says so in a line of text, including the one that follows an expired token. The phone app has no check.
 
@@ -114,7 +136,7 @@ flowchart TD
  G -->|Authenticated| T[App tabs / admin operations]
  T --> F[Feature screen]
  F --> H[Scoped load and view state]
- H --> API[apiFetch session and acting dealer]
+ H --> API[apiFetch selected session and acting dealer]
  API --> B[Backend authorization]
 ```
 
@@ -137,6 +159,10 @@ Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN
 | Identifiers | Plate, VIN and engine number are hidden until the dealer chooses View identifiers |
 
 Test: redesignCoverCar.
+
+### Initial dealership state (#962)
+
+The shared request client adds the startup flag only on the four POSTs that can complete sign-in. The authentication provider can use the returned user immediately. New valuation reads the home province and group managers can switch before any reload. No second profile request runs during sign-in. The phone profile for administrators still receives original pictures.
 
 ## 6. Source route and feature inventory
 
@@ -289,10 +315,29 @@ The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a singl
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
+## Keyboard focus ring (#1003)
+
+One rule in [`public/index.html`](../../mobile/public/index.html) (`web-polish`) draws the ring for every web screen:
+white, 2 px, with a 2 px black edge inside it, so it shows on dark, light and mint. It appears for the keyboard only,
+except in text fields, where the browser also shows it after a click.
+
+- The ring is drawn inside the item, never outside it, so the next item or a scrolling panel cannot hide part of it.
+- `::after` draws it above the item's own photo or gradient. Text fields have no `::after` and use the outline.
+- An item without its own corner radius gets 8 px.
+- A text link or a row with no side padding spreads `FOCUS_ROOM` ([`redesign/ui.tsx`](../../mobile/src/redesign/ui.tsx)); its ring stands 6 px clear of the words.
+- A link inside a sentence is a `TextLink` with `inline`: it stays on one line and its ring is the height of that line, so it is whole and clear of the line above.
+- Tab or an arrow key to a chip or tab that its sideways strip cuts off moves the strip until all of it shows. One handler in [`WebTooltips.tsx`](../../mobile/src/components/feedback/WebTooltips.tsx) does it for every strip on the web. A tap or click never moves one.
+- A price field carries the ring on its frame, so the R is inside it ([`redesign/fonts.ts`](../../mobile/src/redesign/fonts.ts)).
+- A dialog title that takes focus for screen readers shows no ring.
+
+Do not add a separate outline to a component; this rule wins.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.24.1 | Documented in-memory image reuse on dealer list refreshes (#586). |
+| 2026-12-14 | 3.24.2 | Added list pagination, full-window controls and continuation failures (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
@@ -320,5 +365,10 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
 | 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
+| 2026-12-14 | 3.24.1 | Covered browser selection and sign-out notices (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
+| 2026-12-14 | 3.27 | Initial dealership state (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
+| 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
+| 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |

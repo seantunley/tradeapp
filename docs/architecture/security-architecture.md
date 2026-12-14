@@ -55,6 +55,10 @@ sequenceDiagram
 
 Planned JWT rotation: overlap old verification key for valid token lifetime, then remove. Compromise: remove compromised key without overlap. Field-key rotation must preserve old decrypt keys until data and restore points are verified.
 
+## Account data returned to the client (#962)
+
+The locked account used to mint a session can contain credentials. The response builder selects public account fields, calculates role flags and includes a restricted dealership view. Password hashes, session internals, arbitrary account fields and dealership bank details stay out of both sign-in and restore. The startup parameter changes picture loading only. Factor requirements and server-side authorization apply to both views.
+
 ## Dealer list access and response minimisation (#914)
 
 In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
@@ -80,6 +84,12 @@ SA ID and dealership bank numbers use field encryption; masked bank last four ca
 ### Offline file verification (#277, 14 December 2026)
 
 `core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
+
+### Report and media integrity (#923 and #925, in review)
+
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+
+Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
 ## 4. Assurance and incident response
 Authentication, tenant/field authorization, input and upload validation, login guards, audit seals, incident logs and dependency review are separate layers. Audit chaining is tamper evidence, not an independent immutable archive. If compromise suspected, contain access, preserve redacted evidence, rotate relevant credentials, revoke affected sessions, validate restores and investigate audit records. Do not destroy needed decrypt keys. See [audit](audit-and-logging.md), [operations](operations-control-centre.md) and [privacy](../privacy-policy.md).
@@ -116,7 +126,7 @@ sequenceDiagram
  U->>A: Verify factor or enroll
  A->>D: Consume challenge and validate epoch
  end
- A-->>U: Session via bearer or cookie
+ A-->>U: Bearer or HttpOnly cookie with reference
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
@@ -125,8 +135,16 @@ sequenceDiagram
 `POST /api/auth/renew` gives a new token for the same sign-in. It keeps the sign-in methods and the original step-up time, and
 needs the family's current token. The one before it still works for 120 s, so a second tab can recover. Anything older is
 treated as a replay and ends the family. A token with no family is refused wherever `APP_ENV` is production, so everyone signs
-in once more when this is deployed. The server refuses to start with `WEB_SESSION_COOKIE` on, because cookie sessions can't be
-renewed yet.
+in once more when this is deployed. In cookie mode [the middleware](../../backend/core/session_cookie.py) issues a separate
+Secure, HttpOnly, host-only cookie per family and rotation. A response includes a non-authorizing selector. The browser
+app commits it only when the generation and prior credential still match. A late response therefore cannot overwrite
+a newer selection. The server requires the matching cookie and both custom headers before granting access. All unsafe
+cookie-mode requests including initial sign-in require an exact allowed Origin. Mixed bearer and cookie mode is refused.
+An unrelated malformed cookie cannot hide a selected credential. The server rejects duplicate selected names, including
+duplicates across Cookie fields, and withholds malformed JSON from a successful authentication response.
+After a successful revocation the API expires the selected cookie and its predecessor. Failed revocations leave proof
+available for retry until cookie expiry. This limits token theft through browser storage. A compromised active page can
+still issue requests, so the script policy and origin allowlist remain important.
 
 The app decides when an open screen ends ([keeperRules.ts](../../mobile/src/features/session/keeperRules.ts)): one idle window
 after the person's last work, with a warning `SESSION_WARN_SECONDS` (300 s) before. A renewal that fails or arrives late does
@@ -198,7 +216,7 @@ For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/retur
 
 ## Dealer sign-in feedback (#398)
 
-The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the session notice from `useAuth` above the fields. A failed sign-in or missing credentials takes priority and replaces the notice with an alert. Neither message grants access.
+The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the session notice from `useAuth` above the fields. A failed sign-in or missing credentials takes priority and replaces the notice with an alert. Neither message grants access. The links under the form (Forgot password, Request dealer access, Need help, Why TradeApp) only navigate; the keyboard focus ring round them (#1003) is styling and changes no sign-in step.
 
 On web, `securityCheck.tsx` continues to gate password submission by button and Enter when a site key is configured. The slow-check indicator changes presentation only. A token is reset after each attempt. Password and passkey requests share the in-flight guard. The existing second step handles authenticator setup, codes and recovery.
 
@@ -216,5 +234,10 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
+| 2026-12-14 | 3.5.1 | Updated rotation, origin checks and revocation boundaries (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.5.2 | Clarified exact cookie matching and failure behaviour for incomplete responses in #983. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
-| 2026-12-14 | 3.7 | Documented offline authentication and key access limits (#277). Only this section was checked. |
+| 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
+| 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.9 | Noted that the sign-in links only gained room for the keyboard focus ring (#1003). Only that sentence was checked. |
+| 2026-12-14 | 3.10 | Documented offline authentication and key access limits (#277). Only this section was checked. |

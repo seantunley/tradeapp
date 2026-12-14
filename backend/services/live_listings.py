@@ -26,13 +26,37 @@ import re
 import statistics
 import time
 from collections import Counter, OrderedDict
+from contextlib import contextmanager
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from core.car_name import model_label
+from core.ops_telemetry import Meter
 from services import live_listings_net as net
 from services.live_listings_net import Busy, SiteUnavailable
 
 logger = logging.getLogger(__name__)
+
+# Local, fixed dimensions. Never record a submitted search, user, URL, car or request identifier.
+stages = Meter()
+
+
+@contextmanager
+def timed(stage: str):
+    start = time.monotonic()
+    status = 200
+    try:
+        yield
+    except asyncio.CancelledError:
+        status = 499
+        raise
+    except Exception as exc:
+        status = getattr(exc, "status_code", None) or 500
+        if not isinstance(status, int):
+            status = 500
+        raise
+    finally:
+        stages.add(stage, status, (time.monotonic() - start) * 1000)
+
 
 SOURCES = ("autotrader", "webuycars", "carscoza")
 SITE_NAMES = {"autotrader": "AutoTrader", "webuycars": "WeBuyCars", "carscoza": "Cars.co.za"}
@@ -181,11 +205,17 @@ def names_vehicle(url: str, make: str, model: str) -> bool:
     advert for a make or model with a space in its name was dropped (#867). A WeBuyCars link carries the site's plain make
     and model (/car-for-sale/<make>/<model>/<stock>), so each is compared whole: "Land Cruiser 70 Series" is not
     "Land Cruiser" and "Corolla Cross" is not "Corolla" (#868 review). AutoTrader's model segment can carry a generation
-    (/car-for-sale/suzuki/jimny-gen-3/...), so it and the other sites keep the flattened check."""
+    (/car-for-sale/suzuki/jimny-gen-3/...), so allow its numeric generation suffix on the exact model only."""
     parts = urlsplit(url)
     segs = [unquote(s) for s in parts.path.split("/") if s]  # split first: an encoded "/" stays inside its segment
     if (parts.hostname or "").endswith("webuycars.co.za") and len(segs) >= 3 and segs[0].lower() == "car-for-sale":
         return _slug(segs[1]) == _slug(make) and _slug(segs[2]) == _slug(model)
+    if parts.hostname in {"autotrader.co.za", "www.autotrader.co.za"}:
+        if len(segs) < 3 or segs[0].lower() != "car-for-sale" or _slug(segs[1]) != _slug(make):
+            return False
+        # Generation is a qualifier on the same model. A longer model such as Corolla Cross is a different car.
+        wanted = _slug(model)
+        return bool(wanted and re.fullmatch(re.escape(wanted) + r"(?:-gen(?:eration)?-?[0-9]{1,2})?", _slug(segs[2])))
     path = "-" + re.sub(r"[^a-z0-9]+", "-", unquote(urlsplit(url).path).lower()) + "-"
     return f"-{_slug(make)}-{_slug(model)}-" in path
 
@@ -669,7 +699,8 @@ def _remember(key, fetched: dict) -> None:
 
 
 async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id: Optional[str] = None) -> dict:
-    got = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
+    with timed("source_read"):
+        got = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
     fetched_at = time.time()  # when the site answered: the observation's time, whenever it is stored
     listings, total, exact = got[0], got[1], len(got) > 2 and got[2] is True
     read = listings[:MAX_ROWS]  # the cap applies to the site as a whole, after its pages are put together

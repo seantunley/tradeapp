@@ -43,6 +43,10 @@ core.tenancy resolves admin scope None; ordinary dealer home; group manager scop
 Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/core/dealerships.py), [auth](../../backend/core/auth.py), [groups](../../backend/routes/dealer_groups.py). Update permission matrix and negative tests whenever new roles, endpoints or scope semantics land.
 
 
+### Dealerships available immediately after sign-in (#962)
+
+A new group session resolves the live membership with `attach_group` and starts at home. The switcher receives IDs, names and provinces in home-first order. A suspended member stays out. Restore uses the already validated acting context for the selected dealership, so changing dealership updates the province without changing home membership. The displayed list never grants access on a later request.
+
 ## 2. Detailed authorization semantics
 | Function | Source behavior |
 | --- | --- |
@@ -84,6 +88,12 @@ An admin who grants or removes Manager or Give Cover access sees which access ch
 The session family is checked before any dealership scope is worked out (#714). It proves only that the sign-in is still
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
+
+In cookie mode [the middleware](../../backend/core/session_cookie.py) selects exactly the cookie named by the browser
+request before normal identity checks. The selector has no dealership authority. [api.ts](../../mobile/src/api.ts) sends
+the family and acting dealership for this transport as it does for a bearer. A dealership switch changes the local
+generation. Responses begun before that switch cannot commit their replacement selector or deliver old-account data
+to the newly selected scope.
 
 ## 3. Authoritative access evaluation and database locking
 
@@ -157,5 +167,7 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
+| 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
-| 2026-12-14 | 3.4 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
+| 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
