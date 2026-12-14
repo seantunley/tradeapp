@@ -368,6 +368,12 @@ The final inspection step follows Photos. `PanelMap.tsx` draws the selected view
 
 After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
+### Overall condition and the four areas (#1037)
+
+**Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. The band an area was saved with always keeps its stored number, also after another band was tried, so an area that ends where it started is not sent and Save stays off. A vehicle submitted unseen does not show the areas.
+
+The deal log words these changes as Good, Fair or Poor, and leaves out the weighted number that follows from them.
+
 ## Dealer sign-in panel (#398)
 
 The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
@@ -515,6 +521,7 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
 | 2026-12-14 | 3.55 | Security monitoring surface (#1053). Review limited to this change. |
-| 2026-12-14 | 3.56 | Installed dealer navigation, capture, cover review and outcome screens (#1062). Review limited to this change. |
-| 2026-12-14 | 3.57 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |
-| 2026-12-14 | 3.58 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |
+| 2026-12-14 | 3.56 | Area ratings in the condition editor and the deal log (#1037). Only this section was checked. |
+| 2026-12-14 | 3.57 | Installed dealer navigation, capture, cover review and outcome screens (#1062). Review limited to this change. |
+| 2026-12-14 | 3.58 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |
+| 2026-12-14 | 3.59 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |
