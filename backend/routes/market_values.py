@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -76,8 +77,8 @@ class TUValuesRequest(BaseModel):
 
 
 def _parse_tu_price(raw: Any) -> Optional[float]:
-    """Kredo returns prices as strings. '0' / '0.0' / '' / non-numeric
-    all mean 'unavailable' -> None. Everything else parses to float."""
+    """Kredo returns prices as strings. A finite positive number is a price; '0' / '0.0' / '' / negative / infinite /
+    non-numeric all mean 'unavailable' -> None."""
     if raw is None:
         return None
     s = str(raw).strip()
@@ -87,9 +88,7 @@ def _parse_tu_price(raw: Any) -> Optional[float]:
         v = float(s)
     except (TypeError, ValueError):
         return None
-    if v == 0:
-        return None
-    return v
+    return v if math.isfinite(v) and v > 0 else None
 
 
 def _tu_prices(vv: dict) -> tuple[Optional[float], Optional[float], bool]:
@@ -521,6 +520,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             attempt.update({
                 "tu_values_trade": trade,
                 "tu_values_retail": retail,
+                "tu_values_estimated": estimated,  # with the figures it describes: an answer without a price keeps both
                 "tu_values_list_price": list_price,
                 "tu_values_mm_code": mm_code,
                 "tu_values_raw": data,

@@ -40,11 +40,17 @@ sequenceDiagram
   A->>D: Check idempotency
   A->>V: Resolve valuation
   A->>M: Prepare media
-  A->>D: Persist submission and related changes
+  A->>D: Guard dealership and insert submission
+  A->>M: Claim uploads and store new media under the sweep lock
+  A->>D: Commit manifest, submission and related events
   A-->>U: Authoritative submission result
 ```
 
 POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+### Submission timings (#923, in review)
+
+For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
 ## 3. States, time and exceptions
 
@@ -104,7 +110,7 @@ Paths relative to /api; each route must apply its own authorization.
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
 
-TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
+TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
 
 Resubmit allowed only priced owned record within 14 days of price date, not already retracted, no sold stock. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds next -vN reference; error path releases claim. Don't describe entire external workflow as one transaction. Review crash/recovery for intermediate claim state.
 
@@ -349,3 +355,5 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
 | 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
+| 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
+| 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |

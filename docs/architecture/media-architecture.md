@@ -40,13 +40,21 @@ sequenceDiagram
  participant D as Docstore
  C->>A: Upload bytes
  A->>A: Bound and validate image
- A->>M: Prepare original and display
+ A->>M: Prepare original, display and thumbnail
+ A->>D: Acquire sweep lock
+ A->>M: Write all variants and wait for completion
  A->>D: Store scoped upload claim
  C->>A: Submit with references
- A->>D: Validate claim and current scope
- A->>M: Store blobs under sweep protocol
+ A->>D: Recheck current scope and claim under sweep lock
+ A->>M: Store only new inline objects and drain writes
  A->>D: Persist manifest and submission
 ```
+
+### Upload and submission writes (#923, in review)
+
+[Photo storage](../../backend/core/photo_store.py) sends a batch to the chosen write store. [PostgreSQL](../../backend/core/storage.py) looks up existing keys in one narrow query and writes missing rows serially on its transaction connection. [R2](../../backend/core/r2.py) uses three workers under the existing eight-thread store limit. Each object still receives its own seal and PUT. This trades some simultaneous CPU and memory for a shorter lock hold without adding requests.
+
+Failures and cancellation drain started calls before releasing the sweep lock. A failed claim or write rolls back database changes. External objects without references remain eligible for the normal sweep. [Batch tests](../../backend/tests_docstore/test_r2_storage.py) check concurrency and draining. [Upload tests](../../backend/tests_docstore/test_photo_uploads.py) exercise claim rollback and retry.
 
 ## 3. Configuration and limits
 | Variable / constant | Default or requirement |
@@ -94,3 +102,4 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added “Panel photos” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition photos for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Documented bounded batch writes and failure handling in review for #923. |
