@@ -22,6 +22,7 @@ from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
@@ -81,15 +82,20 @@ async def create_submission(
     if idempotency_key:
         doc["idempotency_key"] = idempotency_key
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
+    valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
+    preparing = time.monotonic()
     media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
+    prepared = time.monotonic()
     import docstore
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
+    timings = {}
+    writing = time.monotonic()
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
-            await photo_store.put(sub_id, media)
+            await photo_store.put(sub_id, media, timings=timings)
             await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
                                        dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
@@ -102,6 +108,15 @@ async def create_submission(
         return {"submission": prior, "id": prior["id"], "duplicate": True}
     except photo_store.UploadRefused as e:  # an upload used or expired since it was checked: nothing was saved
         raise HTTPException(400, str(e)) from None
+    committed = time.monotonic()
+    # Only counts, flags and elapsed times. The sweep lock lasts through the outer write_guard commit.
+    logger.info("submission saved manual=%s uploads=%d blobs=%d blob_bytes=%d panels=%s recon=%s "
+                "valuation_ms=%.1f prepare_ms=%.1f write_ms=%.1f sweep_wait_ms=%.1f sweep_hold_ms=%.1f store_ms=%.1f",
+                bool(payload.manual_entry), len(media.get("uploads") or []), len(media["blobs"]),
+                sum(len(data) for data, _ in media["blobs"].values()), bool(payload.panel_photos),
+                photo_store.RECON in media["set"], (preparing - valuing) * 1000, (prepared - preparing) * 1000,
+                (committed - writing) * 1000, timings.get("wait", 0) * 1000,
+                (committed - timings.get("locked", committed)) * 1000, timings.get("storage", 0) * 1000)
     doc.pop("_id", None)
     notify_outbox.kick()
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
@@ -422,7 +437,8 @@ async def my_submissions_scope(current: dict) -> dict:
 async def get_my_submissions(current: dict = Depends(get_current_user),
                              cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
-                             offset: int = Query(0, ge=0, le=10000)):
+                             offset: int = Query(0, ge=0, le=10000),
+                             accept: Optional[str] = Header(None)):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -494,6 +510,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible, activity=cover_activity)
+    reuse_thumbnails(visible, "front_photo", accept, current["id"])
     return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 

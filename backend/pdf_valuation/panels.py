@@ -15,6 +15,7 @@ from reportlab.lib.textsplit import wordSplit
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.platypus import Flowable, KeepTogether
 
+from core.cover_view import redact_contacts
 from models.submission import MECHANICAL, WHEEL_PARTS, clean_panels, panel_name
 from .theme import CONTENT_W_MM, HEADER_BG, section
 
@@ -55,7 +56,7 @@ def _lines(mark, width):
     states = [mark["state"], *mark.get("additional_states", [])]
     detail = ", ".join(filter(None, states))
     if mark.get("other"):
-        detail += " - " + mark["other"]
+        detail += " - " + redact_contacts(mark["other"])
     if mark["microns"]:
         detail = " · ".join(filter(None, (detail, f'{mark["microns"]} µm')))
     if "tread_mm" in mark:

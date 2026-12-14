@@ -40,11 +40,17 @@ sequenceDiagram
   A->>D: Check idempotency
   A->>V: Resolve valuation
   A->>M: Prepare media
-  A->>D: Persist submission and related changes
+  A->>D: Guard dealership and insert submission
+  A->>M: Claim uploads and store new media under the sweep lock
+  A->>D: Commit manifest, submission and related events
   A-->>U: Authoritative submission result
 ```
 
 POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+### Submission timings (#923, in review)
+
+For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
 ## 3. States, time and exceptions
 
@@ -127,6 +133,23 @@ sequenceDiagram
  end
 ```
 
+### Browsing covers given
+
+Updated on 14 December 2026 for #856. This review covers the paged read and its fallback.
+
+The [agent history route](../../backend/routes/cover.py) pages the signed-in agent's offers before loading cars. Home uses compact activity cards and History uses the full card projection. Missing cars leave gaps in their original pages. Both views preserve the next-page indicator from offers. A matching array of identifiers cannot stand in for a specific car. When this agent has unusual sort values or NULs, the route rechecks lossless records before slicing. That fallback can read a longer history for the affected agent. The ordinary page transfers at most one extra offer and one car per displayed offer.
+
+```mermaid
+flowchart TD
+  A["Signed-in pricing agent"] --> B{"Legacy values in this agent's history?"}
+  B -->|Yes| C["Recheck exact ownership and sort lossless values"]
+  B -->|No| D["Read the requested page in index order"]
+  C --> E["Select offers and determine whether more follow"]
+  D --> E
+  E --> F["Load unique matching cars for this page"]
+  F --> G["Return allowlisted cards in offer order"]
+```
+
 ## 7. Operational configuration and tests
 | Variable | Function |
 | --- | --- |
@@ -140,6 +163,10 @@ sequenceDiagram
 | STORED_DOCUMENTS_ENABLED | Versioned reports switch |
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
+
+### Startup before a trading workflow
+
+With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
 
 ## 4. Source-defined submission and valuation state
 
@@ -199,6 +226,21 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 ### Opening dealer lists (#914)
 
 Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+
+My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
+
+```mermaid
+flowchart TD
+  A["Read scoped rows and current facts"] --> B{"Receiving page?"}
+  B -->|Yes| C["Clean images in bounded workers"]
+  B -->|No| D["Compare eligible image keys"]
+  C --> D
+  D -->|Match| E["Return the key with a null image"]
+  D -->|Other| F["Keep the current image or its absence"]
+  E --> G["Restore confirmed images in the current session"]
+  F --> H["Display current rows"]
+  G --> H
+```
 
 Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
@@ -336,6 +378,7 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
@@ -346,4 +389,6 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
-| 2026-12-14 | 3.8 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
+| 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
+| 2026-12-14 | 3.10 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |

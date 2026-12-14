@@ -396,6 +396,23 @@ def test_report_panel_numbers_follow_layout_even_when_seat_marked_first(no_certi
     assert badges == [1, 1, 2, 2]  # diagram and legend for each part
 
 
+def test_panel_other_redacts_contacts_before_wrapping_and_reuses_layout(no_certificate):
+    from pdf_valuation.panels import _layout
+
+    marks = [
+        {"panel": "bonnet", "state": "Other", "other": "Loose latch test@example.com"},
+        {"panel": "left_front_rim", "state": "Other", "other": "Missing cap 082 123 4567"},
+        {"panel": "engine", "state": "Misfire", "additional_states": ["Other"], "other": "Check loom 0012345678901"},
+    ]
+    _layout.cache_clear()
+    text = _text(asyncio.run(_build({**SUB, "unseen": False, "marked_panels": marks})))
+    assert _layout.cache_info().misses == 1
+    for description in ("Loose latch", "Missing cap", "Check loom"):
+        assert description + " [hidden]" in text
+    assert "test@example.com" not in text and "082 123 4567" not in text and "0012345678901" not in text
+    assert marks[0]["other"] == "Loose latch test@example.com"
+
+
 def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
     sub = {**SUB, "unseen": False, "panel_photos": {"bonnet": "private-capture"},
            "marked_panels": [{"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "recon_zar": 2350, "microns": 180}]}

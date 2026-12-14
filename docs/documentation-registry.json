@@ -105,6 +105,7 @@
         ".github/scripts/pip-audit-gate.test.mjs",
         ".github/scripts/yarn-audit-gate.mjs",
         ".github/scripts/yarn-audit-gate.test.mjs",
+        "backend/core/audit_anchor.py",
         "backend/core/audit_integrity.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
@@ -133,6 +134,7 @@
         "backend/models/submission.py",
         "backend/operations_schema.sql",
         "backend/query_indexes.py",
+        "backend/scripts/database_roles.py",
         "backend/unique_indexes.py"
       ]
     },
@@ -798,6 +800,7 @@
         "backend/core/edge_refusals.py",
         "backend/core/job_loop.py",
         "backend/core/licence_disc_parser.py",
+        "backend/core/list_thumbnails.py",
         "backend/core/live_changes.py",
         "backend/core/ops_jobs.py",
         "backend/core/report_catalog.py",

@@ -71,7 +71,13 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 ## 4. Stored document version and build pipeline
 
-[core/stored_documents.py](../../backend/core/stored_documents.py) stores versioned generated PDFs only when STORED_DOCUMENTS_ENABLED (off default, deployed variable present but value withheld). Not every vendor file is a generated PDF. kind valuation/report:<type>/reconditioning/profit; audience owner or agent:<id> determined by allowed view. Never reuse owner copy for agent, or one agent's for another. Fingerprint hash inputs and builder code; BUILDER_CODE SHA256 first16 of selected builder files/assets. Latest matching version only; verify stored SHA256 when reading. Report source changes require fingerprint input review, including branding/seal identity. When off, build admitted but no stored-path recheck from stored_pdf itself; route-specific auth remains required.
+[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
+
+### Owner report originals (#925 and #439, in review)
+
+[Submission PDFs](../../backend/routes/submission_pdfs.py) use [pdf_inputs](../../backend/core/photo_store.py) after the ownership check. The media-v1 fingerprint identifies each main photo, licence disc, recon photo and applicable submitter picture by its original content key, exact prefix and position. It includes the other report inputs, including the certificate identity, covers, selected offer, expiry and edition. Mixed and older records use the full rebuild with inline values taking priority. Normalising those values preserves the fingerprint across a lossless move or restore. Older versions rebuild on first use.
+
+Owner valuation, profit and reconditioning downloads recheck the current user and fingerprint even when storage is off. The bounded build queue applies in either mode. An unchanged stored owner report needs no original reads on the manifest path. A miss loads the captured originals once and checks their hashes before rendering. Missing or mismatched content stops the build. A covering dealer continues to receive the separate allowlisted view with display copies. The once-per-car capture point stays after successful owner report preparation.
 
 ```mermaid
 sequenceDiagram
@@ -79,11 +85,13 @@ sequenceDiagram
  participant P as Document store
  participant B as Bounded builder
  participant D as Docstore
+ R->>D: Authorize and read owner inputs and manifests
  R->>P: sub_id, kind, audience, fingerprint, build, recheck
  P->>P: Acquire per-key lock
  P->>D: Find latest matching verified copy
  alt No matching copy
-   P->>B: Admit build and render
+   P->>B: Admit build and verify captured originals
+   B-->>P: Rendered document
    P->>D: Transaction: lock parent and recheck scope/data
    P->>D: Recheck matching copy then total lock
    P->>D: Insert version and prune
@@ -134,7 +142,7 @@ The server reads saved values and authorises the request. Dealer Files carry the
 
 ## Vehicle condition in the Trust Report (#965, #1012)
 
-After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. Other descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
+After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. The renderer applies the cover view’s contact filter to Other descriptions before wrapping. Email addresses and long digit runs become `[hidden]` in the PDF. The original description stays on the inspection. Descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
 
 `backend/pdf_valuation/panels.py` groups the numbered map and ordered conditions with their recon costs after vehicle details. Where a historical measurement exists, the conditions line includes it in µm even when the panel has a rand cost. Unseen vehicles and empty inspections skip this section. Invalid legacy panel data omits the map with a log warning so report generation can continue. The reconditioning total sums the ordinary and linked rows once. The renderer caches only static artwork and layout, and the fingerprint includes these assets. Private panel photos stay out of the report.
 
@@ -150,4 +158,5 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 | 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
-| 2026-12-14 | 3.4 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.4 | Updated the owner report pipeline and disabled-storage checks in review for #925 and #439. |
+| 2026-12-14 | 3.5 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |

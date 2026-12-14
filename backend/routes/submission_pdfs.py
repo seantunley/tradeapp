@@ -14,6 +14,7 @@ from billing import capture as billing_capture
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
+from core import photo_store
 from core.auth import get_user_flexible
 from core.config import logger
 from core.db import db
@@ -29,8 +30,8 @@ from pdf_documents.profit import _build_profit_pdf
 router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
 # code changes), so stored copies are rebuilt (#383). The valuation PDF's is core.pdf_support.VALUATION_PDF_VERSION.
-PROFIT_PDF_VERSION = "2026-12-07"
-RECONDITIONING_PDF_VERSION = "2026-12-11"
+PROFIT_PDF_VERSION = "2026-12-14-media-v1"
+RECONDITIONING_PDF_VERSION = "2026-12-14-media-v1"
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 
@@ -41,10 +42,7 @@ async def _readable(sub_id: str, user: dict, allowed=owns) -> dict:
         raise HTTPException(404, "Valuation not found")
     if not await allowed(user, sub):
         raise HTTPException(403, "Not authorized")
-    # The PDFs print the photos as uploaded (core/photo_store), under the record's old field names, so a stored copy's
-    # fingerprint is the same as before they moved.
-    from core import photo_store
-    return await photo_store.with_originals(sub)
+    return sub
 
 
 async def _admin_or_owner(user: dict, sub: dict) -> bool:
@@ -58,7 +56,13 @@ async def _profit(sub_id: str, user: dict) -> tuple:
     deal = sub.get("deal") or {}
     if _compute_deal_profit(deal).get("profit_zar") is None:
         raise HTTPException(400, "Enter the purchase, recon and sale figures first.")
-    return "owner", fingerprint(PROFIT_PDF_VERSION, sub=sub, deal=deal), lambda: _build_profit_pdf(sub, deal), sub
+    inputs, _, originals = await photo_store.pdf_inputs(sub)
+
+    async def build():
+        car, _ = await originals()
+        return await _build_profit_pdf(car, deal)
+
+    return "owner", fingerprint(PROFIT_PDF_VERSION, sub=inputs, deal=deal), build, sub
 
 
 @router.get("/submissions/{sub_id}/profit-analysis.pdf")
@@ -70,7 +74,7 @@ async def download_profit_analysis_pdf(
     aud, fp, build, sub = await _profit(sub_id, current)
     try:  # stored and reused like the valuation (#383)
         pdf_bytes = await stored_pdf(sub_id, "profit", aud, fp, build, requested_by=current,
-                                     recheck=lambda u: _profit(sub_id, u))
+                                     recheck=lambda u: _profit(sub_id, u), check_when_disabled=True)
     except HTTPException:
         raise
     except Exception:
@@ -165,18 +169,21 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     dealership = sub.get("dealership_id") and await db.dealerships.find_one(
         {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
     submitter, dealership = submitter or {}, dealership or {}
-    if submitter:  # the profile picture as uploaded, from the photo store (#585): the same record as before it moved
-        from core import user_photos
-        submitter = {**await user_photos.originals(submitter_id, ("profile_pic",)), **submitter}
-    fp = _compute_valuation_pdf_etag(sub, reports, cover_offers, expired=expired, submitter=submitter, dealership=dealership)
+    inputs, person, originals = await photo_store.pdf_inputs(sub, submitter_id, submitter)
+    fp = _compute_valuation_pdf_etag(inputs, reports, cover_offers, expired=expired, submitter=person, dealership=dealership)
     if edition:
         fp = fingerprint(edition, valuation=fp, **extras)
-    return "owner", fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_offers=cover_offers,
-                                                     submitter=submitter, dealership=dealership, **extras), sub
+
+    async def build():
+        car, requester = await originals()
+        return await _build_valuation_pdf(car, reports, expired=expired, cover_offers=cover_offers,
+                                          submitter=requester, dealership=dealership, **extras)
+
+    return "owner", fp, build, sub
 
 
 async def _cover_valuation(sub_id: str, user: dict) -> tuple:
-    from core import cover_view, photo_store
+    from core import cover_view
     from routes.cover import _plate_for_cover, coverable_car, require_pricing_agent
     from routes.submission_ai import current_ai_results
 
@@ -217,7 +224,7 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     try:
         kind = f"valuation:{edition}" if edition else "valuation"
         pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,
-                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=bool(edition))
+                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=aud == "owner")
     except HTTPException:
         raise
     except Exception:
@@ -273,7 +280,13 @@ async def _reconditioning(sub_id: str, user: dict) -> tuple:
             400,
             "Reconditioning sheet is available only after the deal has been marked as done.",
         )
-    return "owner", fingerprint(RECONDITIONING_PDF_VERSION, sub=sub), lambda: _build_reconditioning_pdf(sub), sub
+    inputs, _, originals = await photo_store.pdf_inputs(sub)
+
+    async def build():
+        car, _ = await originals()
+        return await _build_reconditioning_pdf(car)
+
+    return "owner", fingerprint(RECONDITIONING_PDF_VERSION, sub=inputs), build, sub
 
 
 @router.get("/submissions/{sub_id}/reconditioning.pdf")
@@ -293,7 +306,7 @@ async def download_reconditioning_pdf(sub_id: str, current: dict = Depends(get_u
     aud, fp, build, sub = await _reconditioning(sub_id, current)
     try:  # stored and reused like the valuation (#383)
         pdf_bytes = await stored_pdf(sub_id, "reconditioning", aud, fp, build, requested_by=current,
-                                     recheck=lambda u: _reconditioning(sub_id, u))
+                                     recheck=lambda u: _reconditioning(sub_id, u), check_when_disabled=True)
     except HTTPException:
         raise
     except Exception:

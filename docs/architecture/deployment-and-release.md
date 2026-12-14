@@ -131,6 +131,10 @@ idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, be
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Role and audit rollout
+
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -147,4 +151,5 @@ its session and is signed out one idle window after signing in.
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
-| 2026-12-14 | 3.10 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
+| 2026-12-14 | 3.11 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
