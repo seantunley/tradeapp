@@ -327,7 +327,9 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
-## Vehicle condition editor (#965, #1012)
+## Vehicle condition editor (#965, #1012, #1027)
+
+Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and two rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
 
 [ConditionParts](../../mobile/src/redesign/submit/ConditionParts.tsx) pairs the tyre and rim at each corner and offers separate spare controls. The mechanical grid shows six systems. Only the selected grid mounts images. Selecting Other reveals the required description in every view. The same [editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) detects changes to just the tread or description and adds manual rows to the live total once.
 
@@ -417,3 +419,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.34 | Updated vehicle condition editor for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.35 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.36 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.37 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |

@@ -101,6 +101,7 @@ describe("Body panels", () => {
     expect(screen.getByLabelText("Bonnet: dents")).toBeTruthy();
     expect(screen.getByText("R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 1 marked");
     expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
   });
 
@@ -123,8 +124,14 @@ describe("Body panels", () => {
     await press("panel-steering_wheel");
     await press("pstate-Worn");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "950");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityLabel).toBe("Interior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("condition-Dashboard").props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("5 250");
     await press("panel-row-left_headlight");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByTestId("condition-Dashboard")).toBeNull();
     expect(screen.getByTestId("pstate-Cracked").props.accessibilityState.checked).toBe(true);
     expect(last.markedPanels.map((m: MarkedPanel) => m.panel)).toEqual([
       "left_headlight", "right_taillight", "right_front_seat", "steering_wheel",
@@ -153,6 +160,8 @@ describe("Body panels", () => {
     await type("panel-cost", "850");
     await press("add-panel-photo");
     expect(screen.getByText("Wheel total R 2 500")).toBeTruthy();
+    expect(screen.getByTestId("condition-Tyres & Rims").props.accessibilityLabel).toBe("Tyres & Rims, 2 marked");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical");
     await press("condition-Mechanical");
     for (const key of Object.keys(MECHANICAL)) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
     await press("pstate-No damage");
@@ -161,6 +170,7 @@ describe("Body panels", () => {
     await press("pstate-Other");
     await type("panel-other", "Loose mount");
     await type("panel-cost", "2450");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical, 1 marked");
     await press("add-panel-photo");
     expect(panelError(last.markedPanels)).toBeNull();
     expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("4 950");
@@ -263,6 +273,7 @@ describe("car pages", () => {
 
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
     expect(screen.getByText("Bonnet")).toBeTruthy();
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();

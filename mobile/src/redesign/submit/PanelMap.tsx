@@ -34,26 +34,53 @@ export function viewFor(id?: string | null): ConditionView {
   return id && layout.dashboard[id] ? "dashboard" : id && layout.interior[id] ? "interior" : "panels";
 }
 
-export function ViewSwitcher({ view, change }: { view: ConditionView; change: (next: ConditionView) => void }) {
-  const [compact, setCompact] = useState(false);
-  const interior = view === "interior" || view === "dashboard";
-  const tab = (label: string, next: ConditionView, active: boolean) => (
-    <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} testID={"condition-" + label}
-      onPress={() => change(next)} style={({ hovered, focused }: any) => [s.tab, compact && { flexBasis: "43%" }, active && s.activeTab,
-        (hovered || focused) && { borderColor: C.white }]}>
-      <Text style={[s.tabText, active && { color: C.green }]}>{label}</Text>
+const sections = [
+  { key: "panels", label: "Exterior", icon: "M3 10l2.5-5h13l2.5 5M2 9l2 1h16l2-1M4 10l-1 2v6h18v-6l-1-2M5 18v2m14-2v2M6 13l2 1m10-1-2 1m-6 1h4" },
+  { key: "interior", label: "Interior", icon: "M5 7L4 3q0-1 1-1h3l1 4-4 1ZM5 9l4-1 2 7h8q2 0 2 2v2H9q-2 0-2-2L5 9Zm5 10v3m8-3v3M8 22h12" },
+  { key: "wheels", label: "Tyres & Rims", icon: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM12 5v7l6.6-2.2M12 12l4.1 5.7M12 12l-4.1 5.7M12 12 5.4 9.8" },
+  { key: "mechanical", label: "Mechanical", icon: "M14 3a6 6 0 0 0-3.6 7.4l-7.2 7.2a2.3 2.3 0 0 0 3.2 3.2l7.2-7.2A6 6 0 0 0 21 6l-4 4-3-3 4-4a6 6 0 0 0-4 0Z" },
+] as const;
+
+export function ViewSwitcher({ view, change, marks }: {
+  view: ConditionView; change: (next: ConditionView) => void; marks: MarkedPanel[];
+}) {
+  const [width, setWidth] = useState(0);
+  const compact = width < 552;
+  const tight = width / (compact ? 2 : 4) < 164;
+  const iconSize = tight ? 17 : 20;
+  const current = view === "dashboard" ? "interior" : view;
+  const counts = { panels: 0, interior: 0, wheels: 0, mechanical: 0 };
+  for (const mark of marks) {
+    const section = viewFor(mark.panel);
+    counts[section === "dashboard" ? "interior" : section]++;
+  }
+  const subTab = (label: string, next: "interior" | "dashboard") => (
+    <Pressable accessibilityRole="tab" accessibilityState={{ selected: view === next }} testID={"condition-" + label}
+      onPress={() => change(next)} style={({ pressed }) => [s.subTab, view === next && s.activeSubTab, pressed && s.pressed]}>
+      <Text style={[s.tabText, view === next && { color: C.green }]}>{label}</Text>
     </Pressable>
   );
-  return <View style={s.switchers} onLayout={e => setCompact(e.nativeEvent.layout.width < 442)}>
-    <View style={[s.tabs, { flexGrow: 1 }]} accessibilityRole="tablist">
-      {tab("Exterior", "panels", view === "panels")}
-      {tab("Interior", "interior", interior)}
-      {tab("Tyres & Rims", "wheels", view === "wheels")}
-      {tab("Mechanical", "mechanical", view === "mechanical")}
+  return <View style={s.switchers} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+    <View style={s.tabs} accessibilityRole="tablist" accessibilityLabel="Vehicle condition">
+      {sections.map(({ key, label, icon }) => {
+        const active = current === key;
+        const count = counts[key];
+        return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: active }}
+          accessibilityLabel={count ? label + ", " + count + " marked" : label} testID={"condition-" + label}
+          onPress={() => change(key)} style={({ hovered, pressed }: any) => [s.tab, compact && s.compactTab, tight && s.tightTab,
+            hovered && s.hoverTab, active && s.activeTab, pressed && s.pressed]}>
+          <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24" aria-hidden>
+            <Path d={icon} fill="none" stroke={active ? C.green : C.paper} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+          </Svg>
+          <Text style={[s.tabText, tight && { fontSize: 12 }, active && { color: C.green }]}>{label}</Text>
+          {count > 0 ? <Text style={[s.count, tight && { minWidth: 18, paddingHorizontal: 3 }, active && s.activeCount]}>{count}</Text> : null}
+          {active ? <View style={s.indicator} /> : null}
+        </Pressable>;
+      })}
     </View>
-    {interior ? <View style={[s.tabs, compact && { width: "100%" }]} accessibilityRole="tablist">
-      {tab("Overview", "interior", view === "interior")}
-      {tab("Dashboard", "dashboard", view === "dashboard")}
+    {current === "interior" ? <View style={s.subTabs} accessibilityRole="tablist" accessibilityLabel="Interior views">
+      {subTab("Overview", "interior")}
+      {subTab("Dashboard", "dashboard")}
     </View> : null}
   </View>;
 }
@@ -378,7 +405,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
       <Text style={s.hint}>{marks.length} marked</Text>
     </View> : null}
-    {!inSheet || !desk ? <ViewSwitcher view={view} change={change} /> : null}
+    {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} /> : null}
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
         {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
@@ -468,12 +495,24 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
 
 const s = StyleSheet.create({
   outer: { gap: 12 },
-  switchers: { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" },
-  tabs: { flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", justifyContent: "center", gap: 2, padding: 2, borderRadius: 10, borderWidth: 1, borderColor: C.fog },
-  tab: { flexGrow: 1, minWidth: 84, minHeight: 36, borderRadius: 8, alignItems: "center", justifyContent: "center",
-    borderWidth: 1, borderColor: "transparent", paddingHorizontal: 8 },
-  activeTab: { backgroundColor: C.green + "25", borderColor: C.green },
-  tabText: { ...body(700), fontSize: 14, color: C.white },
+  switchers: { width: "100%", gap: 6 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tab: { flexGrow: 1, flexBasis: 0, minWidth: 0, minHeight: 46, flexDirection: "row", alignItems: "center",
+    justifyContent: "center", gap: 7, borderRadius: 10, borderWidth: 1, borderColor: C.white + "29",
+    backgroundColor: C.slate, paddingHorizontal: 5, paddingVertical: 7 },
+  compactTab: { flexBasis: "45%" },
+  tightTab: { gap: 4, paddingHorizontal: 3 },
+  hoverTab: { borderColor: C.fog, backgroundColor: C.mist },
+  activeTab: { backgroundColor: C.greenTint, borderColor: C.green },
+  pressed: { opacity: 0.75 },
+  indicator: { position: "absolute", bottom: 0, width: 32, height: 3, borderRadius: 2, backgroundColor: C.green },
+  tabText: { ...body(700), fontSize: 13, color: C.white, textAlign: "center", flexShrink: 1 },
+  count: { ...body(700), fontSize: 12, color: C.paper, textAlign: "center", minWidth: 20, lineHeight: 20,
+    paddingHorizontal: 5, borderRadius: 10, overflow: "hidden", backgroundColor: C.washGlyph },
+  activeCount: { color: C.ink, backgroundColor: C.green },
+  subTabs: { flexDirection: "row", alignSelf: "center", maxWidth: "100%", borderBottomWidth: 1, borderColor: C.mist },
+  subTab: { minHeight: 44, flexShrink: 1, paddingHorizontal: 16, justifyContent: "center", borderBottomWidth: 2, borderColor: "transparent" },
+  activeSubTab: { borderColor: C.green },
   openDash: { position: "absolute", top: "6%", left: "28%", width: "44%", height: "19%",
     alignItems: "center", justifyContent: "center" },
   dashLabel: { backgroundColor: C.overPhoto, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8 },

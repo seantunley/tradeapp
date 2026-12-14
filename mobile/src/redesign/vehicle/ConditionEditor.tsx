@@ -115,7 +115,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
   };
   return <Sheet open onClose={() => !editor.saving && onClose()} title="Vehicle condition" width={1040}
     headerControl={desk && editor.initial ? <View style={{ flex: 1.8, alignItems: "flex-start" }}>
-      <ViewSwitcher view={navigation.view} change={navigation.change} /></View> : null}
+      <ViewSwitcher marks={marks} view={navigation.view} change={navigation.change} /></View> : null}
     titleDetail={editor.initial ? marks.length + " marked" : undefined} testID="edit-body-panels"
     actions={editor.initial ? <View style={[s.panelFooter, !desk && { flexDirection: "column" }]}>
       <View style={s.audit}>
