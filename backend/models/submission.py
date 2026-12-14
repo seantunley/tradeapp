@@ -324,7 +324,7 @@ class VehicleSubmission(BaseModel):
     overall_condition: Optional[OverallCondition] = None
     # How many days the car stays in the live feed, the dealer's choice on Submit (#1063). Not sent: the default, or
     # on a re-submit what the original had.
-    feed_days: Optional[int] = Field(default=None, ge=1, le=MAX_FEED_DAYS)
+    feed_days: Optional[int] = Field(default=None, strict=True, ge=1, le=MAX_FEED_DAYS)
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None

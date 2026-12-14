@@ -9,6 +9,7 @@ import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUpl
 import { authGeneration } from "@/src/context/authGeneration";
 import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
 import { feedDaysOf } from "@/src/redesign/carStatus";
+import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -86,6 +87,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
     ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
+  const { feedDays: daysKept } = useFeatures();
   const submitKey = useRef<string | null>(null);
   const performSubmit = async (tuQuoteId: string | null = null) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
@@ -193,7 +195,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
           overall_condition: unseen ? null : overallCondition,
-          feed_days: feedDaysOf(feedDays) ?? undefined, // #1063
+          feed_days: (daysKept && feedDaysOf(feedDays)) || undefined, // only when the dealer was shown the choice (#1063)
           // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,

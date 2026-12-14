@@ -13,13 +13,14 @@ import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
-import { feedDaysOf } from "../carStatus";
+import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
+import { FEED_DAYS, feedDaysOf } from "../carStatus";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
 import { C, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
-import { Bars, Done, FEED_DAYS_ERROR, FeedDays, Next, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { draftStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepRecon } from "./StepRecon";
@@ -79,17 +80,20 @@ export function SubmitRedesign() {
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
   const next = () => { const e = stepError(step); if (e) vm.setError(e); else go((step + 1) as Step); };
   const [checking, setChecking] = useState(false);
+  const { feedDays: daysKept } = useFeatures();
   const submit = async () => {
     if (checking) return;
     for (const n of [1, 2, 3, 4] as Step[]) {
       const e = stepError(n);
       if (e) { go(n); vm.setError(e); return; }
     }
-    if (!feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
+    if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
     setChecking(true);
     try {
       const bad = await cat.check(); // the catalogue selection still holds (#239)
       if (bad) { go(1); vm.setError(bad); return; }
+      // A number other than the usual 14 goes only to a server that says now that it keeps it (#1063 review).
+      if (daysKept && feedDaysOf(vm.feedDays) !== FEED_DAYS && !(await feedDaysConfirmed())) { vm.setError(FEED_DAYS_UNCONFIRMED); return; }
     } finally {
       setChecking(false);
     }
@@ -126,7 +130,7 @@ export function SubmitRedesign() {
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
       {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
-      {step === 4 && !desk ? <><FeedDays vm={vm} /><Next text={nextText} days={feedDaysOf(vm.feedDays)} style={{ marginTop: 22 }} /></> : null}
+      {step === 4 && !desk ? <FeedAndNext vm={vm} text={nextText} /> : null}
       {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>

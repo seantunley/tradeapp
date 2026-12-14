@@ -1,0 +1,66 @@
+/** #1063 review: Submit asks the server again before it sends a number other than 14, so a dealer is never promised days
+ *  the server won't keep. */
+import { beforeEach, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+
+let mockConfirmed = true;
+const mockAsked = jest.fn();
+const mockSend = jest.fn();
+let mockDays = "21";
+jest.mock("expo-router", () => ({ useRouter: () => ({}), useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
+jest.mock("@/src/utils/features", () => ({
+  useFeatures: () => ({ feedDays: true, loaded: true }),
+  feedDaysConfirmed: async () => { mockAsked(); return mockConfirmed; },
+}));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
+  SubmitDealershipPicker: () => null, submitDealershipId: () => "D1", useActingDealership: () => null }));
+jest.mock("@/src/features/submit/useTuQuote", () => ({ useTuQuote: () => ({ state: "ok", id: "q1", trade: 100000 }) }));
+jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({ check: async () => null }) }));
+jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
+jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
+jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
+jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
+jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
+  useSubmitVehicle: () => {
+    const { useState } = jest.requireActual<typeof import("react")>("react");
+    const [error, setError] = useState<string | null>(null);
+    const form: any = { error, setError, feedDays: mockDays, unseen: true, bodyType: "SUV", photos: {}, loadedDraftId: null,
+      validateStep: () => null, handleSubmit: mockSend };
+    return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
+  },
+}));
+// eslint-disable-next-line import/first
+import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
+
+const press = async (id: string) => { await act(async () => { fireEvent.press(screen.getByTestId(id)); }); };
+async function submit() {
+  await render(<SubmitRedesign />);
+  while (screen.queryByTestId("continue")) await press("continue");
+  await press("submit");
+}
+beforeEach(() => { mockConfirmed = true; mockDays = "21"; mockAsked.mockClear(); mockSend.mockClear(); });
+
+it("sends another number once the server confirms it keeps it", async () => {
+  await submit();
+  expect(mockAsked).toHaveBeenCalledTimes(1);
+  expect(mockSend).toHaveBeenCalledWith("q1");
+});
+
+it("sends nothing and says so when the server doesn't confirm it", async () => {
+  mockConfirmed = false;
+  await submit();
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(screen.getByTestId("submit-error").props.children)
+    .toBe("We couldn't confirm the days in the live feed. Check them below and submit again.");
+});
+
+it("asks nothing for the usual 14", async () => {
+  mockConfirmed = false;
+  mockDays = "14";
+  await submit();
+  expect(mockAsked).not.toHaveBeenCalled();
+  expect(mockSend).toHaveBeenCalledTimes(1);
+});

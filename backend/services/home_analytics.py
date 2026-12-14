@@ -13,7 +13,8 @@ from core.util import month_bounds
 
 IDENTITY = ("id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name")
 DATES = ("created_at", "submitted_at", "deal.sold_at", "deal.purchased_at", "deal.updated_at")
-CAR_FIELDS = {"_id": 0, **dict.fromkeys((*IDENTITY, *DATES, "deal.done", "deal.buyer.kind", "deal.auto_expired", "feed_days"), 1)}
+CAR_FIELDS = {"_id": 0, **dict.fromkeys((*IDENTITY, *DATES, "deal.done", "deal.buyer.kind", "deal.auto_expired", "feed_days",
+                                               "cover_relisted_at"), 1)}
 ELIGIBLE = {"retracted": {"$ne": True}, "status": {"$ne": "draft"}}
 CAR_LIMIT = 5000
 COVER_LIMIT = 25000
@@ -29,6 +30,11 @@ def _window(start, stop):
 
 def _listed(car):
     return in_sast(car.get("created_at") or car.get("submitted_at"))
+
+
+def _fed(car):
+    """When the car's time in the live feed began: its relist, else its loading (core.deals.feed_until)."""
+    return in_sast(cover_time(car.get("cover_relisted_at"))) or _listed(car)
 
 
 def _identity(car):
@@ -143,6 +149,7 @@ async def dashboard_summary(db, scope, now, offset):
     candidates = [{field: window} for field in DATES]
     # The follow-up always means today, even with a historical month selected.
     earliest = today - timedelta(days=MAX_FEED_DAYS)
+    candidates.append({"cover_relisted_at": _window(earliest, now)})
     if prior[0] > earliest or offset:
         candidates.extend({field: _window(earliest, now)} for field in DATES[:2])
     cars = await db.submissions.find({"$and": [scope, ELIGIBLE, {"$or": candidates}]},
@@ -165,7 +172,7 @@ async def dashboard_summary(db, scope, now, offset):
                 placements[row["submission_id"]].append(at)
 
     revisions, incomplete = [], False
-    recent = [key for key, car in by_id.items() if (at := _listed(car)) and today - timedelta(days=feed_days(car)) <= at <= now]
+    recent = [key for key, car in by_id.items() if (at := _fed(car)) and today - timedelta(days=feed_days(car)) <= at <= now]
     if recent:
         rows = await db.cover_offers.find({"submission_id": {"$in": recent}, "updated_at": _window(today, now)},
             {**PROJECTION, "submission_id": 1}).limit(COVER_LIMIT + 1).to_list(COVER_LIMIT + 1)

@@ -475,7 +475,7 @@ flowchart TD
   G --> O[Off the feed, covers stay open until the outcome]
 ```
 
-[core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days.
+[core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days. Home lists today's price changes on a car for as long as it is in the feed, including one put back in it.
 
 ## Revision history
 

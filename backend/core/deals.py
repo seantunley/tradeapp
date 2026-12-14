@@ -182,32 +182,30 @@ def listed_now() -> dict:
                     *_unknown()]}
 
 
-# When the car's time in the live feed ends (feed_until as iso_us), stored by the same writes as list_until so Give
-# cover's lists can filter on each car's own days in Postgres (#1063). None on a car with no readable date, and on one
-# written before this until the backfill reaches it: those are judged by their dates with the default days.
-FEED_ENDS = "feed_ends_at"
-
-
-def _feed_ends(doc: dict) -> Optional[str]:
-    try:
-        until = feed_until(doc)
-        return iso_us(datetime.fromisoformat(until)) if until else None
-    except OverflowError:  # a date at the end of the calendar
-        return None
+def _by_days(clause) -> list:
+    """`clause(cutoff)` for every number of days a car can have (feed_days), each with its own cutoff: that many days
+    ago. Worked out from the car's own fields as they are now, never from a stored end, so a car written by another
+    release or not yet backfilled is judged like any other (#1063 review)."""
+    now = datetime.now(timezone.utc)
+    def on(days):  # noqa: E306
+        return clause((now - timedelta(days=days)).isoformat())
+    chosen = [d for d in range(1, MAX_FEED_DAYS + 1) if d != COVER_FEED_DAYS]
+    return [{"feed_days": {"$nin": chosen}, **on(COVER_FEED_DAYS)},
+            # $ne first: one test settles the default, which most cars have, instead of one per number
+            {"feed_days": {"$ne": COVER_FEED_DAYS, "$gte": 1}, "$or": [{"feed_days": d, **on(d)} for d in chosen]}]
 
 
 def in_feed_now() -> dict:
-    """The filter for cars whose time in the live feed isn't over. Rows read are checked with open_for_cover too."""
-    now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(days=COVER_FEED_DAYS)).isoformat()
-    return {"$or": [{FEED_ENDS: {"$gt": iso_us(now)}},
-                    *({FEED_ENDS: None, **made} for made in (
-                        {"cover_relisted_at": {"$gt": cutoff}}, {"created_at": {"$gt": cutoff}},
-                        {"created_at": None, "submitted_at": {"$gt": cutoff}}))]}
+    """feed_until as a filter: the cars whose own days in the live feed aren't over."""
+    def after(cutoff):
+        return {"$or": [{"cover_relisted_at": {"$gt": cutoff}}, {"created_at": {"$gt": cutoff}},
+                        {"created_at": None, "submitted_at": {"$gt": cutoff}}]}
+    longest = (datetime.now(timezone.utc) - timedelta(days=MAX_FEED_DAYS)).isoformat()
+    return {"$and": [after(longest), {"$or": _by_days(after)}]}  # the first test spares older cars the rest
 
 
 def _derive_list_until(doc: dict) -> dict:
-    return {LIST_UNTIL: list_until(doc), FEED_ENDS: _feed_ends(doc)}
+    return {LIST_UNTIL: list_until(doc)}
 
 
 async def backfill_list_until(batch: int = 200) -> int:
@@ -262,11 +260,8 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
     query: dict = {
         "status": "priced",
         "created_at": {"$lt": cutoff_iso},
-        # A relisted car waits for its own days in the feed. The stored end is used only while it matches the car
-        # (an older release may have relisted it since); otherwise the car waits the longest a feed can be.
-        "$and": [{"$or": [{"cover_relisted_at": None}, {**_fresh(True), FEED_ENDS: {"$lt": iso_us(datetime.now(timezone.utc))}},
-                          {"cover_relisted_at": {
-                              "$lt": (datetime.now(timezone.utc) - timedelta(days=MAX_FEED_DAYS)).isoformat()}}]}],
+        # A relisted car waits for its own days in the feed.
+        "$and": [{"$or": [{"cover_relisted_at": None}, *_by_days(lambda cutoff: {"cover_relisted_at": {"$lt": cutoff}})]}],
         # Skip retracted (Edit & Re-submit) originals — their `-vN`
         # replacement is what carries the outcome now.
         "retracted": {"$ne": True},

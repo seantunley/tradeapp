@@ -503,7 +503,7 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 
 ## Days in the live feed (#1063)
 
-No table or index changes. Each car row gains two small values: `feed_days`, and `feed_ends_at` written by the same hook as `list_until`. `list_until` moves to rule `r3`, so the existing start-up backfill rewrites each car once, 200 at a time. Until it reaches a car, lists judge that car by its dates. An older release that relists a car leaves `feed_ends_at` behind. Rows read are therefore checked again in Python, and the automatic no deal uses the stored end only while its digest matches.
+No table or index changes. Each car row gains one small value, `feed_days`. The end of a car's time in the feed is not stored. The Give cover query and the automatic no deal work it out from the car's own dates and `feed_days` as they are now, so a write by an older release can't leave a wrong end behind. `list_until` moves to rule `r3`, so the existing start-up backfill rewrites each car once, 200 at a time. Until it reaches a car, lists judge that car by its dates.
 
 ## Revision history
 
@@ -531,4 +531,4 @@ No table or index changes. Each car row gains two small values: `feed_days`, and
 | 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
 | 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
-| 2026-12-14 | 2.21 | Stored feed end and the list_until r3 backfill (#1063). Only this change was reviewed. |
+| 2026-12-14 | 2.21 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |

@@ -9,6 +9,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { extrasText, panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { FEED_DAYS, feedDaysOf, MAX_FEED_DAYS } from "../carStatus";
+import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
@@ -138,13 +139,13 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
           </View>
         ))}
       </View>
-      <FeedDays vm={vm} />
-      <Next text={next} days={feedDaysOf(vm.feedDays)} style={{ marginTop: 22 }} />
+      <FeedAndNext vm={vm} text={next} />
     </View>
   );
 }
 
 const DAYS = [7, FEED_DAYS, 21].map(String);
+export const FEED_DAYS_UNCONFIRMED = "We couldn't confirm the days in the live feed. Check them below and submit again.";
 export const FEED_DAYS_ERROR = `Enter how many days the car stays in the live feed, from 1 to ${MAX_FEED_DAYS}.`;
 
 /** How long the car stays in the live feed (#1063): 7, 14 or 21 days, or another number the dealer types. */
@@ -169,6 +170,18 @@ export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
         {`In the live feed until ${dayMonthYear(new Date(now + days * 86_400_000).toISOString())}.`}
       </Text> : null}
     </View>
+  );
+}
+
+/** The days choice and "What happens next". A server that doesn't keep a car's own days gives every car 14, so there
+ *  the choice isn't shown and the text says 14, whatever a draft holds (#1063). */
+export function FeedAndNext({ vm, text }: { vm: SubmitVehicleVM; text: string }) {
+  const choice = useFeatures().feedDays;
+  return (
+    <>
+      {choice ? <FeedDays vm={vm} /> : null}
+      <Next text={text} days={choice ? feedDaysOf(vm.feedDays) : FEED_DAYS} style={{ marginTop: 22 }} />
+    </>
   );
 }
 
