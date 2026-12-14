@@ -116,6 +116,12 @@ stateDiagram-v2
  Residual --> Expired: Separate retention and sweep
 ```
 
+### Validation before restore (14 December 2026, #358 and #364)
+
+`trash.restore` locks the entry and prepares its records before inserting anything. Identity numbers and financial account numbers are sealed under their original record and dealership. Report callbacks are reduced to the accepted metadata and protected content. An unreadable value cancels the transaction and keeps the entire original bundle for investigation. An authorised restore preserves identifiers, relationships, contact details, vehicle data and file references. The protected bytes can change.
+
+Audit copies redact sealed envelopes and encrypted fields, including queued credential revocations. Existing audit history is left intact. A successful database verification gives no evidence about historical exports, logs or retained backups. These copies need a separate inventory, recovery test and owner-approved retention decision. This change does not schedule deletion or alter retention periods.
+
 ## 4. Retention and deletion register
 
 | Data | Source policy/default | Evidence or gap |

@@ -11,9 +11,11 @@
 flowchart TD
   U[Untrusted client] -->|HTTPS| E[Cloudflare edge]
   E --> W[Vercel web shell]
-  E --> G[Railway origin guard]
+  E -->|API| Q[Coarse address limits except health reads]
+  Q --> G[Railway origin guard]
   G --> A[Authentication]
-  A --> T[Tenant and record authorization]
+  A --> B[Verified dealer work budgets]
+  B --> T[Tenant and record authorization]
   T --> S[Business services]
   S -->|TLS| D[(PostgreSQL)]
   S -->|TLS and sealed objects| R[(Private R2)]
@@ -23,6 +25,21 @@ flowchart TD
 ```
 
 Origin guard is optional and configuration-dependent; it is not a network firewall or user authentication. Exact GET/HEAD live and ready routes are exceptions in enforce mode. Hosted topology is a dated record, not current live validation.
+
+### Limiter failure boundary (14 December 2026, #361)
+
+The [Worker](../../infrastructure/cloudflare/worker.mjs) checks the general,
+authentication and sensitive limiter interfaces on every non-health API request.
+The relevant checks must each return a boolean success. A denial returns 429.
+Missing or malformed bindings emit `rate_limiter_misconfigured`, unexpected
+results emit `rate_limiter_invalid_response` and exceptions emit
+`rate_limiter_unavailable`. All three failures return a generic 503 before any
+origin work. No diagnostic contains the address, path or exception text.
+
+An office still shares its coarse address cap. [Backend limits](bot-protection.md)
+use authenticated identities to bound work independently across addresses.
+No read path bypasses a failed limiter. Test the separate controls before tuning
+either policy.
 
 ## 2. Identity and sessions
 
@@ -180,7 +197,7 @@ JWT claims are not proof of current role or membership: reload the account, home
 | --- | --- | --- |
 | JWT_SECRET / JWT_PREVIOUS_SECRETS | Signing and verification | Planned overlap until valid old tokens expire; compromised key removed without overlap |
 | FIELD_ENCRYPTION_KEY | AES-256-GCM field and object sealing | Current key first, older keys retained for decrypt; protect backup key versions |
-| MFA_ENCRYPTION_KEY | Fernet for TOTP secrets | Separate from JWT; losing key affects enrolled factors |
+| MFA_ENCRYPTION_KEY | Fernet for TOTP secrets | First key writes, all read. Include pending enrolments when verifying a rotation. |
 | AI_TOKEN_ENCRYPTION_KEY | Provider-token encryption | Key ring, first encrypts; reconnect if credentials unrecoverable |
 | AUDIT_SEAL_KEY / AUDIT_SEAL_KEY_PREVIOUS | HMAC seals | Preserve verification keys; no key may mean plain digest |
 | PUBLIC_PDF_SECRET / SECRET_KEY | Signed public links | Rotate invalidates old links |
@@ -190,6 +207,16 @@ JWT claims are not proof of current role or membership: reload the account, home
 | TURNSTILE_SECRET | Anti-bot verification | Pair with allowed hostnames and frontend site key. On web sign in, request access and forgot password the check runs every time and the server refuses a form without its token; its box is drawn only when a click is needed (#929) |
 
 AES-GCM uses random 12-byte nonce, authenticated context field/object name, version and key identifier; see core/field_crypto.py for encoding. A stolen DB/bucket credential is different from application-server compromise, which may include keys. Do not claim every DB field or historical row is encrypted; verify migrations and backup copies. Never commit a key or secret hash as a substitute for escrow.
+
+### Database key rotation (14 December 2026, #362 and #363)
+
+New records use the legacy encrypted format until an operator opts in. Existing version two values remain version two on edits, enrolment replacement and recovery. Bank replacements compare against the previously read ciphertext when compatibility mode is in effect. Authenticator setup serialises competing starts and checks the active and pending formats. The startup check still protects imported plaintext in either mode.
+
+`core/field_crypto.py` authenticates a canonical JSON sequence of format, collection, record id, dealership id and field using AES-GCM for identity and bank values. A dealership is its own tenant. Older values authenticate only the field. The version selects the reader before authentication. A failed check cannot switch readers. An authenticator secret has a version and key identifier. A legacy secret is tried against the configured keys in order. Neither mechanism logs stored values on failure.
+
+`core/key_rotation.py` scans bounded pages up to each table's initial sequence limit. It selects only relevant subtrees and processes a large report or trash bundle individually. A replacement must authenticate, parse and produce no further changes on a second pass. The writer locks the original row and compares its projected fields, including ownership, before changing any values. It commits a maintenance event with each changed row. If another edit wins, the operator reruns verification. The database scan cannot certify external objects, archives, backups or restored copies.
+
+The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key overlap, rollback and redacted failures. `test_sec03_field_encryption.py` covers a concurrent edit, bounded replay, pending factors, the credential queue and transactional restore. See [release and rollback](deployment-and-release.md) for the operator sequence.
 
 ## 7. Trust-boundary configuration and evidence
 | Variable | Where | Default or dependency |
@@ -224,7 +251,9 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
-## Inspection evidence access (#965)
+## Inspection evidence access (#965, #1012)
+
+Treat Other as report-visible vehicle information. The server limits each description to 120 printable characters and replaces angle brackets. The covering dealer projection applies `_label` with contact redaction and bounds tread depth to 0–50 mm. The Trust Report uses the same `redact_contacts` function before drawing plain text. This masks email addresses and runs of at least nine digits. It cannot detect every form of personal information. Only the authorised evidence endpoint exposes private images.
 
 The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
@@ -267,3 +296,5 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.9 | Noted that the sign-in links only gained room for the keyboard focus ring (#1003). Only that sentence was checked. |
 | 2026-12-14 | 3.10 | Documented offline authentication and key access limits (#277). Only this section was checked. |
 | 2026-12-14 | 3.11 | Signed media revalidation in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.12 | Documented failure handling for missing or invalid limit decisions (#361). Review limited to this section. |
+| 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |

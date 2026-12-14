@@ -94,15 +94,148 @@ def test_id_numbers_are_sealed_at_invite_and_old_plain_values_at_start_up(monkey
 
     invited, created, listed, first, again, ub, dealership = run(monkeypatch, scenario)
     assert invited == 200 and "sa_id_number" not in created and "id_number" not in created["dealer_info"]
-    assert fc.reveal(created["sa_id_number_enc"], "sa_id_number") == VALID_SA_ID
+    assert fc.reveal_record(created["sa_id_number_enc"], "users", created, "sa_id_number") == VALID_SA_ID
     assert not any("sa_id_number_enc" in u or "sa_id_number" in u for u in listed)
     assert (first, again) == (3, 0)  # idempotent
     assert "sa_id_number" not in ub and "id_number" not in ub["dealer_info"]
-    assert fc.reveal(ub["sa_id_number_enc"], "sa_id_number") == VALID_SA_ID
-    assert fc.reveal(ub["dealer_info"]["id_number_enc"], "dealer_info.id_number") == "770101"
+    assert fc.reveal_record(ub["sa_id_number_enc"], "users", ub, "sa_id_number") == VALID_SA_ID
+    assert fc.reveal_record(ub["dealer_info"]["id_number_enc"], "users", ub, "dealer_info.id_number") == "770101"
     assert "bank_account_no" not in dealership and dealership["bank_account_no_last4"] == "5678"
 
 
 def test_production_requires_the_field_key():
     no_key = _production_import("postgresql://u:p@db.example:5432/x?sslmode=verify-full", FIELD_ENCRYPTION_KEY="")
     assert no_key.returncode != 0 and "FIELD_ENCRYPTION_KEY" in no_key.stderr
+
+
+def test_bank_copy_from_another_dealership_does_not_produce_a_partial_document(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    from core import field_crypto as fc
+
+    async def scenario(api, tokens, db):
+        sealed = fc.seal_record(ACCOUNT, "dealerships", {"id": "DB"}, "bank_account_no")
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"bank_account_no_enc": sealed}})
+        response = await api.get("/api/my-dealership/invoice-details.pdf", headers=auth(tokens["a"]))
+        assert response.status_code == 503 and ACCOUNT not in response.text and sealed not in response.text
+
+    run(monkeypatch, scenario)
+
+
+def test_apply_is_bounded_resumable_and_does_not_overwrite_a_concurrent_edit(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    from test_governance import run as run_audited
+    from core import field_crypto as fc, key_rotation as rotation
+
+    async def scenario(db, governance):
+        for key in ("one", "two"):
+            await db.dealerships.insert_one({"id": key, "bank_account_no_enc": fc.seal(ACCOUNT, "bank_account_no")})
+        monkeypatch.setattr(fc, "KEYS", [b"n" * 32, fc.KEYS[0]])
+        preview = await rotation.scan(db)
+        assert preview["field_key_2"] == preview["needs_update"] == 2 and not preview["updated"]
+        first = await rotation.scan(db, apply=True, limit=1)
+        assert first["updated"] == first["partial"] == 1
+        saved = await db.dealerships.find_one({"id": "one"})
+        replace = rotation._replace
+
+        async def raced(db, coll, original, updated):
+            await db.dealerships.update_one({"id": "two"}, {"$set": {"bank_account_no_enc": fc.seal("edit", "bank_account_no")}})
+            return await replace(db, coll, original, updated)
+        monkeypatch.setattr(rotation, "_replace", raced)
+        assert (await rotation.scan(db, apply=True))["conflict"] == 1
+        monkeypatch.setattr(rotation, "_replace", replace)
+        assert (await rotation.scan(db, apply=True))["updated"] == 1
+        monkeypatch.setattr(fc, "KEYS", [fc.KEYS[0]])
+        assert not (await rotation.scan(db, apply=True))["needs_update"]
+        assert saved == await db.dealerships.find_one({"id": "one"})
+        fresh = await db.dealerships.find_one({"id": "two"})
+        assert fc.reveal_record(fresh["bank_account_no_enc"], "dealerships", fresh, "bank_account_no") == "edit"
+        assert await db.audit_events.count_documents({"event": "security.keys_rewrapped"}) == 2
+
+    run_audited(monkeypatch, scenario)
+
+
+def test_rotation_covers_pending_factors_credentials_and_the_revocation_queue(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    from test_governance import run as run_audited
+    from core import key_rotation as rotation, mfa
+    from core.keyrings import FactorKeys
+    from cryptography.fernet import Fernet
+    from services import ai_settings
+
+    async def scenario(db, governance):
+        old, new, a, b = (Fernet.generate_key().decode() for _ in range(4))
+        factor = FactorKeys(old, "")
+        monkeypatch.setattr(mfa, "_KEYS", FactorKeys(new + "," + old, ""))
+        await db.user_mfa.insert_one({"user_id": "one", "totp_secret": factor.seal(b"1" * 20),
+                                      "pending_totp_secret": factor.seal(b"2" * 20), "totp_last_step": 9})
+        monkeypatch.setenv("AI_TOKEN_ENCRYPTION_KEY", a)
+        queue = [{"access": "canary"}]
+        await db.ai_settings.insert_one({"id": "ai", "anthropic": {"api_key_enc": ai_settings.encrypt("canary")},
+                                         "chatgpt": {"token_enc": ai_settings.encrypt({"refresh": "canary"})},
+                                         "chatgpt_login": {"login_token_enc": ai_settings.encrypt({"user_code": "canary"})},
+                                         "revoke_backlog_enc": ai_settings.encrypt(queue)})
+        monkeypatch.setenv("AI_TOKEN_ENCRYPTION_KEY", b + "," + a)
+        totals = await rotation.scan(db, apply=True)
+        assert totals["mfa_key_2"] == 2 and totals["credentials_key_2"] == 4 and totals["updated"] == 2
+        monkeypatch.setattr(mfa, "_KEYS", FactorKeys(new, ""))
+        monkeypatch.setenv("AI_TOKEN_ENCRYPTION_KEY", b)
+        after = await rotation.scan(db)
+        assert not after["invalid"] and not after["needs_update"]
+        item = await db.user_mfa.find_one({"user_id": "one"})
+        assert mfa._open(item["totp_secret"]) == b"1" * 20 and mfa._open(item["pending_totp_secret"]) == b"2" * 20
+        assert item["totp_last_step"] == 9
+        saved = await db.ai_settings.find_one({"id": "ai"})
+        assert ai_settings.decrypt(saved["revoke_backlog_enc"]) == queue
+        assert saved["revoke_backlog_enc"] not in str(await db.audit_events.find({}).to_list(None))
+
+    run_audited(monkeypatch, scenario)
+
+
+def test_trash_upgrades_plain_fields_and_refuses_a_different_tenant_atomically(monkeypatch):
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    import pytest
+    import trash
+    from test_governance import run as run_audited
+    from core import field_crypto as fc
+
+    async def scenario(db, governance):
+        await db.users.insert_one({"id": "one", "dealership_id": "shop", "sa_id_number": VALID_SA_ID})
+        first = await trash.move_to_trash(db, "users", {"id": "one"}, label="user", reason="test")
+        await trash.restore(db, first["id"])
+        restored = await db.users.find_one({"id": "one"})
+        assert "sa_id_number" not in restored
+        assert fc.reveal_record(restored["sa_id_number_enc"], "users", restored, "sa_id_number") == VALID_SA_ID
+        await db.users.update_one({"id": "one"}, {"$set": {"dealership_id": "other"}})
+        last = await trash.move_to_trash(db, "users", {"id": "one"}, label="user", reason="test")
+        with pytest.raises(trash.RestoreConflict):
+            await trash.restore(db, last["id"])
+        assert not await db.users.find_one({"id": "one"})
+        assert await db.trash.find_one({"id": last["id"]})
+
+    run_audited(monkeypatch, scenario)
+
+
+def test_compatibility_writer_cannot_overwrite_a_concurrent_upgrade(monkeypatch):
+    from core import field_crypto as fc
+    monkeypatch.delenv("RECORD_ENCRYPTION_V2", raising=False)
+
+    async def scenario(api, tokens, db):
+        pending = {"bank_account_no": ACCOUNT}
+        match, unset = await fc.bank_change(db, "DA", pending)
+        assert pending["bank_account_no_enc"].startswith("fe1:")
+        monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+        newer = fc.seal_record("latest", "dealerships", {"id": "DA"}, "bank_account_no")
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"bank_account_no_enc": newer}})
+        monkeypatch.delenv("RECORD_ENCRYPTION_V2")
+        stale = await db.dealerships.update_one(match, {"$set": pending, "$unset": unset})
+        assert not stale.matched_count
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        import server
+        manager = auth(server.sign_token("ua", "a@example.com", "dealer", amr=("pwd", "otp")))
+        for path, actor in (("/api/my-dealership", manager), ("/api/admin/dealerships/DA", auth(tokens["admin"]))):
+            assert (await api.patch(path, headers=actor, json={"bank_account_no": ACCOUNT})).status_code == 200
+            doc = await db.dealerships.find_one({"id": "DA"})
+            assert doc["bank_account_no_enc"].startswith("fe2:")
+            assert fc.reveal_record(doc["bank_account_no_enc"], "dealerships", doc, "bank_account_no") == ACCOUNT
+
+    run(monkeypatch, scenario)

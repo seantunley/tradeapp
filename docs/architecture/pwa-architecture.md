@@ -41,6 +41,15 @@ Service worker v2 has separate shell and static caches. Static immutable cache i
 
 Offline shell availability is not offline trading. Server-backed drafts, submissions, valuations, offers and sessions need network access; no verified durable offline transaction queue or conflict-resolution protocol is established by this worker. Online status is browser connectivity, not proof API readiness. Preserve user feedback and prevent duplicate actions when connectivity returns.
 
+### API refusal and revalidation (14 December 2026, #361)
+
+The Worker checks limiter configuration before an API origin fetch. A denial
+or service failure returns a direct uncached 429 or 503 with `Retry-After`.
+Neither path consults the asset cache or the offline page. The JSON client
+retains only bounded in-memory wait deadlines for repeated business operations.
+The service worker caches no refusal or deferred write, and the client sends
+no automatic request when a deadline expires.
+
 ## 3. Sessions, updates and notifications
 
 ```mermaid
@@ -187,3 +196,4 @@ The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing pr
 | 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
 | 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.5 | Explained why rate limit responses never enter the offline cache (#361). Review limited to this section. |

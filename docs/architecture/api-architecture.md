@@ -248,6 +248,16 @@ flowchart TD
 
 [core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
 
+### Authenticated work admission (14 December 2026, #361)
+
+`current_session` and `get_user_flexible` call `_request_budget` after identity
+and scope checks. A request-local flag prevents another charge during session
+revalidation. A refused request stops before its handler and returns 429 with
+an integer `Retry-After` from 1 to 60 seconds. The default observes activity
+without refusing it. `GET /api/operations/security` adds `request_budgets` to
+its admin response with aggregate peaks and limits in account, dealership order.
+The existing `summary` and event pagination contracts stay unchanged.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -301,6 +311,14 @@ FastAPI/Pydantic validation before business handler; custom RequestValidationErr
 | 503 | Busy/admission/DB/temporary dependency; Retry-After where emitted |
 
 Do not assume 2xx means every downstream notification or vendor job completed; inspect response fields and persisted state. Do not blindly retry POST after timeout. Preserve idempotency key where supported and reconcile by domain ID. The client helper has no universal automatic retry contract.
+
+### Verification failures (14 December 2026, #362 and #363)
+
+While compatibility mode is active, a manager changing a bank number reads the current encrypted field to preserve its format. A masked submission needs no extra read. If a concurrent edit or key upgrade changes the stored value before the replacement lands, both manager and administrator updates return HTTP 409. Reload before attempting another change.
+
+The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
+
+`routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.
 
 ## 8. Submission and media request flows
 
@@ -544,7 +562,9 @@ When dealer limits are exceeded, `partial` replaces the period and revision resu
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
-## Vehicle condition inputs (#965)
+## Vehicle condition inputs (#965, #1012)
+
+Each of the 52 part IDs accepts `Other` alone or alongside its presets. Send the `other` description on the same item, one printable line up to 120 characters. Drafts may omit unfinished text. Final submissions and condition edits reject blank descriptions, mismatched fields and invalid measurements with 422. Only tyre IDs accept `tread_mm` from 0 to 50 in tenths. Mechanical `No issues found` is exclusive and cannot have a cost.
 
 Submission, draft and condition writes accept one row per panel. Optional `recon_zar` holds whole rand from 0 to 10,000,000. Zero or omission removes the charge. Historical `microns` remain a separate measurement. The API normalises known `state` and `additional_states` choices into the fixed display order, promoting an extra if an older client clears the primary and removing duplicates. Unknown values and invalid types return 422. Panel costs generate linked recon rows. A condition PATCH that omits `marked_panels` preserves the stored panel prices even if an older editor changes or drops linked rows. Other valid changes still save. A request that sends both `marked_panels` and edits to linked rows returns 422.
 
@@ -602,6 +622,8 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
-| 2026-12-14 | 3.12 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.13 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
-| 2026-12-14 | 3.14 | Checked the conditional first-offer write (#1024). |
+| 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
+| 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.15 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.16 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.17 | Checked the conditional first-offer write (#1024). |

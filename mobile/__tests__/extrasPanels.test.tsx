@@ -19,7 +19,7 @@ jest.mock("@/src/utils/photoUploads", () => ({
 // eslint-disable-next-line import/first
 import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, PANELS, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { extrasText, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
 import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
@@ -59,7 +59,8 @@ describe("Extras fitted", () => {
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
-    expect(Object.keys(PANEL_GEOMETRY)).toEqual(PANELS.map(([id]) => id));
+    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL)]).toEqual(PANELS.map(([id]) => id));
+    for (const [id] of PANELS) expect(statesFor(id)).toContain("Other");
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
       // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
@@ -128,6 +129,49 @@ describe("Body panels", () => {
     expect(last.markedPanels.map((m: MarkedPanel) => m.panel)).toEqual([
       "left_headlight", "right_taillight", "right_front_seat", "steering_wheel",
     ]);
+  });
+
+  it("keeps tyre, rim and mechanical findings separate, with a required description for Other", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    const type = (id: string, text: string) => fireEvent.changeText(screen.getByTestId(id), text);
+    await press("condition-Tyres & Rims");
+    expect(screen.queryByTestId("panel-map-vehicle")).toBeNull();
+    for (const key of WHEELS) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
+    await press("panel-left_front_tyre");
+    await press("pstate-Uneven wear");
+    await press("pstate-Other");
+    await type("panel-other", "   ");
+    expect(panelError(last.markedPanels)).toContain("Left front tyre");
+    await type("panel-other", "Slow valve leak");
+    await type("tyre-tread", "2,5");
+    await type("panel-cost", "1650");
+    await press("add-panel-photo");
+    await press("panel-left_front_rim");
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    await press("pstate-Kerb rash");
+    await type("panel-cost", "850");
+    await press("add-panel-photo");
+    expect(screen.getByText("Wheel total R 2 500")).toBeTruthy();
+    await press("condition-Mechanical");
+    for (const key of Object.keys(MECHANICAL)) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
+    await press("pstate-No damage");
+    expect(last.markedPanels[2].state).toBe("No issues found");
+    await press("pstate-Knocking");
+    await press("pstate-Other");
+    await type("panel-other", "Loose mount");
+    await type("panel-cost", "2450");
+    await press("add-panel-photo");
+    expect(panelError(last.markedPanels)).toBeNull();
+    expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("4 950");
+    expect(last.markedPanels[2]).toMatchObject({ panel: "suspension", state: "Knocking", other: "Loose mount" });
+    expect(Object.keys(last.panelPhotos)).toEqual(["left_front_tyre", "left_front_rim", "suspension"]);
+    await press("panel-row-left_front_tyre");
+    expect(screen.getByTestId("tyre-tread").props.value).toBe("2.5");
+    expect(screen.getByTestId("panel-other").props.value).toBe("Slow valve leak");
+    await press("pstate-Other");
+    expect(last.markedPanels[0].other).toBeUndefined();
+    expect(last.markedPanels[0].tread_mm).toBe(2.5);
   });
 
   it("accepts up to three photos on a part and reuses a removed slot", async () => {
@@ -259,6 +303,25 @@ describe("car pages", () => {
     const bodies = request.mock.calls.slice(1).map(call => JSON.parse(String(call[1]?.body)));
     expect(bodies.map(b => b.confirm_covers)).toEqual([undefined, undefined, "a", "b"]);
     expect(bodies[3].reconditioning_items).toEqual([{ index: 0, amount_zar: 850 }]);
+  });
+
+  it("saves a description-only change on existing exterior damage and blocks a blank description", async () => {
+    const request = jest.mocked(apiFetch);
+    const panels = [{ panel: "bonnet", state: "Other", other: "Loose hinge", microns: null }];
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 2, marked_panels: panels, reconditioning_items: [] })
+      .mockResolvedValueOnce({ revision: 3, reconditioning_items: [], recon_sources: [] });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras="" panels={panels}
+      owner={{ id: "car-1", setSub: () => {} }} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByText("Edit condition"));
+    await fireEvent.changeText(await screen.findByTestId("panel-other"), " ");
+    await fireEvent.press(screen.getByText("Save changes"));
+    expect(request).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByTestId("panel-other"), "Broken latch");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).marked_panels[0].other).toBe("Broken latch");
   });
 
   it("saves new evidence without changing damage or re-uploading the original", async () => {

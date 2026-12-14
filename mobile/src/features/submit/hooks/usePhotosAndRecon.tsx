@@ -6,7 +6,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
-import { type PhotoKey, panelCostTotal, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
@@ -209,6 +209,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     if (unseen) return null;
     if (step === 2) return serviceHistory ? null : "Please choose the service history.";
     if (step === 3) {
+      const issue = panelError(markedPanels);
+      if (issue) return issue;
       // Condition ratings must be explicitly chosen — all four pillars.
       if (!mechanicalRating) return "Please rate the mechanical health.";
       if (!cosmeticRating) return "Please rate the cosmetic appearance.";

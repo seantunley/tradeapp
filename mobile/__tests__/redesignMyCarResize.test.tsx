@@ -155,8 +155,8 @@ it.each([
 ])("opens $sheet directly from the desktop footer without saving (case $#)", async ({ button, sheet, offers }) => {
   await render(<VehicleRedesign view={view({ covers: offers })} />);
   const footer = within(screen.getByTestId("vehicle-outcome"));
-  expect(footer.getByTestId("record-sale")).toBeEnabled();
-  expect(footer.getByTestId("no-deal")).toBeEnabled();
+  expect(footer.getByRole("button", { name: "Deal Done" })).toBeEnabled();
+  expect(footer.getByRole("button", { name: "No Deal Done" })).toBeEnabled();
   await fireEvent.press(footer.getByTestId(button));
   expect(screen.getByTestId(sheet)).toBeTruthy();
   expect(patches()).toHaveLength(0);

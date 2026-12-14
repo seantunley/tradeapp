@@ -57,6 +57,30 @@ sequenceDiagram
 Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
 
 
+### Protected data rollout and rollback (14 December 2026, #362)
+
+1. Deploy the dual reader with the existing keys. The default `RECORD_ENCRYPTION_V2=off` keeps new writes compatible. Confirm every reader, including maintenance processes, is ready. Verify separate key custody and test an isolated restore before enabling the new format.
+2. Explicitly set `RECORD_ENCRYPTION_V2=on` when ready. Format migration and changing keys are independent. To rotate a key, add an independent key last in its list, confirm every replica has both keys and then promote the new key to first position. Retain its predecessors and drain old writers. To roll back, keep the dual reader and put the previous key first with the new one still listed. Switching the flag off preserves upgraded records. An older single-key binary cannot read them.
+3. From `backend`, run `python -m core.key_rotation` in the intended environment. It verifies without writing. Use `--kind field`, `--kind mfa` or `--kind credentials` to narrow scope. Counts are before replacement, by position in each list, starting at one. Missing counters mean zero. Review invalid records privately before making changes.
+4. On an approved maintenance run, add `--apply --limit 250` to cap committed rows. The command refuses writes unless version two is explicitly enabled. Repeat until an unrestricted verification pass is clean. Exit 1 means changes were needed, including a partial batch. Exit 2 indicates invalid records or conflicts. Treat any interrupted run as incomplete. Never reset a factor or blank data to force a clean result.
+5. Require zero old-key counts, zero legacy values and a clean full verification after writers drain. Check separately for older objects, exports, retained backups, queued jobs and other copies. Keep the decryption keys available for all retained copies. Retirement needs an independently verified inventory, owner approval and a tested recovery procedure. This command never withdraws keys.
+
+For suspected compromise, restrict access, preserve incident evidence, involve the security owner and assess exposure of each affected credential. Re-encryption alone cannot revoke a credential or invalidate an existing session. Document replacement and containment decisions privately.
+
+### Limiter preflight and staged rollout (14 December 2026, #361)
+
+Run the [candidate binding check](../../infrastructure/cloudflare/README.md) before
+switching Worker traffic. The ordinary CI fixtures exercise malformed bindings,
+invalid decisions, exceptions, IPv6 and coarse shared-address behavior. Only the
+private candidate check can compare the proposed version's binding metadata with
+the reviewed limits. Treat a configuration failure as a release blocker.
+
+Deploy the backend in observe mode. On staging verify two authenticated accounts
+behind one address, grant downloads, a dealership aggregate and recovery at the
+minute boundary. Review observed peaks before selecting limits. A rollback to
+observe mode leaves the independent edge policy and hourly budgets in place.
+The page for live and ready checks is insufficient evidence of a working limiter.
+
 ## 4. Build artefact and runtime contract
 
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
@@ -138,6 +162,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+## Vehicle condition release (#965, #1012)
+
+Deploy validation for all 52 part IDs and the updated report renderer before distributing the new app. The eight `inspection-*.webp` images ship in the client bundle only. Verify a wheel pair, a mechanical entry and a description-only edit. Keep the compatible server available if rolling the client back.
+
 ### Dealer startup verification (#990)
 
 Deploy the API target list before activating client diagnostics. With sampling off, client requests carry no new reporting traffic. Exercise the Home worklist with a slow queue and a prompt owned list. A real background return, session change or dealership switch must start a fresh Trading Desk access decision, while duplicate active events during one check should share it.
@@ -209,3 +237,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.14 | Mixed-version image rollout in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.15 | Added the edge limiter preflight and staged rollout checks (#361). Review limited to this section. |
+| 2026-12-14 | 3.16 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
