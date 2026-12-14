@@ -72,6 +72,7 @@ tr.sel td{background:var(--elev)}
 .field label{color:var(--text2);font-size:12px;font-weight:500}
 .input{overflow-wrap:anywhere;border:1px solid var(--border);background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--text);min-height:36px}
 .input.area{min-height:120px;white-space:pre-wrap;line-height:1.5}
+.hint{color:var(--text2);font-size:12px;line-height:1.4}
 .var{color:var(--blue)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;color:var(--text2);font-size:12.5px}
 .chip.on{color:var(--text);border-color:var(--text)}
@@ -226,14 +227,14 @@ body:has(.backdrop.on){overflow:hidden}
       <div class="callout"><strong>1 SMS needs review</strong><span>We paused retries while the provider confirms whether it accepted the message.</span><a class="btn sm" href="#log">View record</a></div>
       <div class="grid g4">
         <div class="card stat"><div class="k">Accepted, last 24 h</div><div class="v">1 284</div><div class="s">Email 1 141 · SMS 143</div></div>
-        <div class="card stat"><div class="k">Delivered</div><div class="v">98.6%</div><div class="s">1 266 of 1 284 accepted · 24 h</div></div>
+        <div class="card stat"><div class="k">SMS delivered</div><div class="v">96.5%</div><div class="s">138 of 143 accepted · 24 h · email reports acceptance only</div></div>
         <div class="card stat"><div class="k">Waiting or retrying</div><div class="v">7</div><div class="s">3 due · 4 scheduled for later</div></div>
         <div class="card stat"><div class="k">Estimated SMS cost today</div><div class="v">R 61.20</div><div class="s">153 segments × R 0.40 · SAST</div></div>
       </div>
       <div class="grid g2" style="margin-top:16px">
-        <div class="card"><h3>Email <span class="badge b-ok">Healthy</span></h3><div class="sub">Resend, primary. No second provider yet.</div>
+        <div class="card"><h3>Email <span class="badge b-ok">Healthy</span></h3><div class="sub">Outgoing mail server mail.tradeapp.example. The mail server reports nothing after it accepts a message; bounce notices go to the bounce mailbox.</div>
           <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
-            <tr><td>Delivered</td><td>1 128</td><td>7 902</td></tr><tr><td>Awaiting receipt</td><td>4</td><td>7</td></tr><tr><td>Bounced</td><td>9</td><td>41</td></tr><tr><td>Marked as spam</td><td>0</td><td>1</td></tr><tr><td>Dead after 10 attempts</td><td>1</td><td>2</td></tr></table></div>
+            <tr><td>Accepted by mail server</td><td>1 141</td><td>7 940</td></tr><tr><td>Refused recipient</td><td>8</td><td>39</td></tr><tr><td>Held, outcome unknown</td><td>0</td><td>1</td></tr><tr><td>Dead after 10 attempts</td><td>1</td><td>2</td></tr></table></div>
         <div class="card"><h3>SMS <span class="badge b-warn">Slow</span></h3><div class="sub">BulkSMS, primary. One submission awaits confirmation.</div>
           <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
             <tr><td>Delivered</td><td>138</td><td>911</td></tr><tr><td>Awaiting receipt</td><td>2</td><td>5</td></tr><tr><td>Failed after acceptance</td><td>3</td><td>14</td></tr><tr><td>Opted out (STOP)</td><td>1</td><td>4</td></tr><tr><td>Dead after 10 attempts</td><td>2</td><td>2</td></tr></table></div>
@@ -245,24 +246,24 @@ body:has(.backdrop.on){overflow:hidden}
       <div class="grid g2">
         <div class="card">
           <h3>Email <span class="sw on"></span><span class="badge b-ok">On</span></h3>
-          <div class="sub">New messages go to the first healthy provider. If acceptance is uncertain, the same message stays with its original account.</div>
+          <div class="sub">Messages go through your outgoing mail server. If it is unclear whether the server took a message, it is held for an admin and never sent again on its own.</div>
           <div class="prov">
-            <div class="top"><span class="rank">1</span><b>Resend</b><span class="badge b-ok">Healthy</span><div class="end"><span class="sw on"></span><button class="btn sm" disabled>Test</button><a class="btn sm" href="#install">Replace key</a></div></div>
+            <div class="top"><b>Outgoing mail server</b><span class="badge b-ok">Connected</span><div class="end"><span class="sw on"></span><button class="btn sm">Send test email</button><a class="btn sm" href="#install">Edit settings</a></div></div>
             <div class="kv">
-              <div><span>From</span>TradeAPP &lt;mail@tradeapp.example&gt;</div>
-              <div><span>API key</span><span class="mono" style="color:var(--text)">•••• Q7fA</span></div>
-              <div><span>Installed</span>Cockpit · 14 Dec 2026, 07:12 SAST</div>
-              <div><span>Delivery reports</span><span class="badge b-ok">Signed, receiving</span></div>
+              <div><span>Server</span><span class="mono" style="color:var(--text)">mail.tradeapp.example:587 · STARTTLS</span></div>
+              <div><span>Sign-in</span>notifications@tradeapp.example · password •••• set</div>
+              <div><span>From</span>TradeAPP &lt;notifications@tradeapp.example&gt;</div>
+              <div><span>Last check</span><span class="badge b-ok">TLS and sign-in OK · 07:12 SAST</span></div>
             </div>
           </div>
-          <div class="empty"><span class="rank">2</span>No backup email provider.<button class="btn sm">Add provider</button></div>
+          <div class="empty">One mail account, no automatic backup. If the server refuses the sign-in or the certificate, email pauses and waits here as Needs attention until the settings are fixed and checked. Using the server settings in Railway instead is a separate, confirmed step.</div>
         </div>
 
         <div class="card">
           <h3>SMS <span class="sw on"></span><span class="badge b-ok">On</span></h3>
           <div class="sub">Requires a verified number and consent. Optional messages wait from 20:00 to 07:00 SAST. STOP replies are active.</div>
           <div class="prov">
-            <div class="top"><span class="rank">1</span><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
+            <div class="top"><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
             <div class="kv">
               <div><span>Sender</span>Reply number · ••• 0163</div>
               <div><span>Token</span><span class="mono" style="color:var(--text)">•••• 3B1C</span></div>
@@ -270,7 +271,7 @@ body:has(.backdrop.on){overflow:hidden}
               <div><span>Delivery reports</span><span class="badge b-ok">Receiving</span></div>
             </div>
           </div>
-          <div class="empty"><span class="rank">2</span>No second SMS provider.<button class="btn sm">Add provider</button></div>
+          <div class="empty">One SMS account, no automatic backup. Using the BulkSMS settings in Railway instead is a separate, confirmed step.</div>
         </div>
 
         <div class="card">
@@ -343,12 +344,12 @@ You can sell to any covering dealer from the vehicle page.</div></div>
             <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>To</th><th>Dealership</th><th>Provider</th><th>Status</th><th>Tries</th></tr></thead>
             <tbody>
               <tr class="sel"><td>09:41:07</td><td><button class="detail-link" data-detail="uncertain">New cover</button></td><td>SMS</td><td class="mono">082 ••• 4471</td><td>Northcliff Motors</td><td>BulkSMS</td><td><span class="badge b-warn">Uncertain</span></td><td>1</td></tr>
-              <tr><td>09:41:02</td><td>New cover</td><td>Email</td><td class="mono">d•••@north…</td><td>Northcliff Motors</td><td>Resend</td><td><span class="badge b-ok">Delivered</span></td><td>1</td></tr>
+              <tr><td>09:41:02</td><td>New cover</td><td>Email</td><td class="mono">d•••@north…</td><td>Northcliff Motors</td><td>Mail server</td><td><span class="badge b-info">Accepted</span></td><td>1</td></tr>
               <tr><td>09:40:55</td><td>New cover</td><td>SMS</td><td class="mono">082 ••• 0142</td><td>Northcliff Motors</td><td>—</td><td><span class="badge b-info">Queued</span></td><td>0</td></tr>
-              <tr><td>09:38:12</td><td>Tax invoice</td><td>Email</td><td class="mono">a•••@sand…</td><td>Sandton Auto</td><td>Resend</td><td><span class="badge b-warn">Bounced</span></td><td>1</td></tr>
+              <tr><td>09:38:12</td><td>Tax invoice</td><td>Email</td><td class="mono">a•••@sand…</td><td>Sandton Auto</td><td>Mail server</td><td><span class="badge b-bad">Recipient refused</span></td><td>1</td></tr>
               <tr><td>09:36:40</td><td>Scan link</td><td>SMS</td><td class="mono">071 ••• 9035</td><td>Sandton Auto</td><td>—</td><td><span class="badge b-off">Expired</span></td><td>0</td></tr>
-              <tr><td>09:31:19</td><td>Cover accepted</td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-info">Accepted</span></td><td>1</td></tr>
-              <tr><td>09:30:02</td><td><button class="detail-link" data-detail="dead">Weekly summary</button></td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-bad">Dead</span></td><td>10</td></tr>
+              <tr><td>09:31:19</td><td>Cover accepted</td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Mail server</td><td><span class="badge b-info">Accepted</span></td><td>1</td></tr>
+              <tr><td>09:30:02</td><td><button class="detail-link" data-detail="dead">Weekly summary</button></td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Mail server</td><td><span class="badge b-bad">Dead</span></td><td>10</td></tr>
             </tbody>
           </table>
         </div>
@@ -369,9 +370,9 @@ You can sell to any covering dealer from the vehicle page.</div></div>
             <div class="sub mono">Ref NT-3B87 · 14 Dec 2026</div>
             <ul class="timeline" style="margin-top:16px">
               <li>Queued<span>04:12:30 SAST</span></li>
-              <li class="bad">Ten connection failures before submission<span>Last attempt at 09:30:02 SAST</span></li>
+              <li class="bad">Ten failures before the message was sent (server unreachable)<span>Last attempt at 09:30:02 SAST</span></li>
             </ul>
-            <div class="note">No submission reached the provider. Check the current recipient, deadline and preferences before retrying.</div>
+            <div class="note">The mail server never received this message, so a retry cannot send a second copy. Check the current recipient, deadline and preferences before retrying.</div>
             <div class="field"><label>Reason for retry</label><div class="input">Required</div></div>
             <button class="btn pri" disabled>Confirm identity and retry</button>
           </div>
@@ -384,15 +385,19 @@ You can sell to any covering dealer from the vehicle page.</div></div>
 <!-- INSTALL CREDENTIALS -->
 <div class="backdrop" id="install">
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="key-title">
-    <h2 id="key-title">Replace Resend API key</h2>
-    <div class="sub" style="color:var(--text2)">Email · active key ending Q7fA · installed 14 Dec 2026</div>
-    <div class="note">Keep sending with the current key until the replacement passes its checks. You will only see the last four characters after installation.</div>
-    <div class="field"><label>New API key</label><div class="input mono">•••••••••••••••••••••••</div></div>
-    <div class="field"><label>Delivery report signing secret</label><div class="input mono">•••••••••••••••••••••••</div></div>
-    <div class="field"><label>Delivery report address</label><div class="input mono" style="color:var(--text2)">https://api.tradeapp.example/api/notifications/webhooks/resend</div></div>
+    <h2 id="key-title">Outgoing mail server</h2>
+    <div class="sub" style="color:var(--text2)">Email · installed in the cockpit 14 Dec 2026</div>
+    <div class="note">Mail keeps going through the current settings until the new ones pass "Check connection". The password is encrypted and can't be shown again.</div>
+    <div class="field"><label>Server</label><div class="input mono">mail.tradeapp.example</div></div>
+    <div class="field"><label>Port and security</label><div class="input">587 · STARTTLS (465 · TLS also allowed)</div></div>
+    <div class="field"><label>Username</label><div class="input mono">notifications@tradeapp.example</div></div>
+    <div class="field"><label>Password</label><div class="input mono">•••••••••••••••• (leave blank to keep)</div></div>
+    <div class="field"><label>From name and address</label><div class="input">TradeAPP &lt;notifications@tradeapp.example&gt;</div></div>
+    <div class="field"><label>Bounce mailbox (optional)</label><div class="input mono">bounces@tradeapp.example</div><div class="hint">Must be on the from address domain and allowed by your mail server. Only the test email proves it.</div></div>
+    <div class="note">Publish SPF, DKIM and DMARC for tradeapp.example, or mail may land in spam. Railway must be on the Pro plan for the server to be reachable.</div>
     <div class="field"><label>Confirm your identity</label><div class="input">Use a passkey or authenticator</div></div>
-    <div class="note warn">Removing the installed key pauses this provider. Switching to server settings requires a separate confirmation.</div>
-    <div class="sheet-actions"><button class="btn pri" disabled>Check replacement</button><a class="btn" href="#channels">Cancel</a><button class="btn danger" disabled>Remove key</button></div>
+    <div class="note warn">Removing these settings pauses email. Switching to the Railway settings is a separate, confirmed step.</div>
+    <div class="sheet-actions"><button class="btn pri" disabled>Check connection and save</button><a class="btn" href="#channels">Cancel</a><button class="btn danger" disabled>Remove settings</button></div>
   </div>
 </div>
 

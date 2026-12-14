@@ -140,6 +140,10 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+## Notification providers (#866, stage 1)
+
+The notification layer (`backend/notifications/`) sends email through the owner's outgoing mail server over SMTP, and SMS through BulkSMS. Each channel has one account, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
+
 The Home deal picker reuses the dealer's current summary when switching between the
 last 30 days and this month. The server selects earlier completions from the same scoped
 submission rows, including archived valuations. The extra rows carry vehicle identifiers,
@@ -171,3 +175,4 @@ Recon photos reach private storage when they are added, through the same adapter
 | 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
 | 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
+| 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
