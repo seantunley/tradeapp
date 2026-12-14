@@ -118,6 +118,9 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
   const [bounce, setBounce] = useState(installed ? p.bounce_address || "" : "");
   const [tokenId, setTokenId] = useState("");
   const [busy, setBusy] = useState(false);
+  // The credentials PUT is on its way: the panel can't be closed, so its answer always lands on the panel that sent it.
+  const [sending, setSending] = useState(false);
+  const dismiss = () => { if (!sending) onClose(); };
   const [error, setError] = useState<string | null>(notice);
   const [stepUp, setStepUp] = useState<Factors | null>(null);
   const email = provider === "smtp";
@@ -149,10 +152,13 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
       body = { revision: settings.revision, token_id: tokenId.trim(), token_secret: password || null };
     }
     setBusy(true);
+    setSending(true);
     try {
       const next = (await send(`/providers/${provider}/credentials`, "PUT", body)) as SettingsView;
+      setSending(false);
       onSaved(next, email ? "Mail server checked and saved." : "BulkSMS checked and saved.");
     } catch (e) {
+      setSending(false); // released before any refresh, so the panel can be closed while it reads
       if ((e as { status?: number })?.status === 409) {
         // Saved meanwhile by someone else: drop this draft and its secret, read again, and show a fresh form.
         setPassword("");
@@ -176,8 +182,8 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
 
   const narrow = width < 700;
   return (
-    <PopupModal visible transparent onRequestClose={onClose}>
-      <Pressable onPress={onClose} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
+    <PopupModal visible transparent onRequestClose={dismiss}>
+      <Pressable onPress={dismiss} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
         flexDirection: "row", justifyContent: "flex-end" }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
           accessibilityLabel={email ? "Outgoing mail server" : "BulkSMS"}
@@ -256,7 +262,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
               ) : (
                 <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
               )}
-              <Button testID="notifications-sheet-cancel" label="Cancel" onPress={onClose} />
+              <Button testID="notifications-sheet-cancel" label="Cancel" disabled={sending} onPress={dismiss} />
               <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy || outdated}
                 onPress={() => onRemove(provider)} />
             </View>

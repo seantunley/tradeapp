@@ -207,7 +207,7 @@ export default function AdminNotificationsScreen() {
           borderRadius: 10, marginBottom: 16 }}>
           <Text style={{ color: c.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>{OUT_OF_DATE}</Text>
           <Button testID="notifications-outdated-reload" label="Load current settings" loading={reloading}
-            onPress={() => { setReloading(true); void load().finally(() => setReloading(false)); }} />
+            onPress={() => { setReloading(true); void load().then((ok) => { if (!ok) toast.error("Couldn't load the current settings. Try again."); }).finally(() => setReloading(false)); }} />
         </View>
       ) : null}
       {tab === "channels" ? <ChannelsTab settings={settings} actions={actions} /> : <DeliveryLogTab />}
