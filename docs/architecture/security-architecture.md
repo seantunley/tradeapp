@@ -299,6 +299,10 @@ The aggregate Worker read is admin-only. The backend chooses the account, script
 
 Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
 
+## Source hints and callback counters (#1050)
+
+[Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -330,3 +334,4 @@ Only a security operator receives readiness settings and optional client measure
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
 | 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |

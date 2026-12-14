@@ -1,0 +1,626 @@
+import React, { useEffect, useRef, useState } from "react";
+import { formatBytes, formatClock, formatDateTime, parseTime } from "../model";
+import { tasks } from "../workflowTasks";
+import { colour, count, ms, names, providerLabel, providerName, providerTone, time, type Tone } from "./readings";
+import { Icon, type Glyph } from "./Icon";
+import { glyph } from "./parts";
+import { InboundDetails } from "./InboundDetails";
+import { IncidentDetails } from "./IncidentDetails";
+import { Jump, Links, Note, Readouts, Part, type DetailProps } from "./sections";
+
+function Directory({ id, w, open }: DetailProps) {
+  const [query, search] = useState(""),
+    [tab, setTab] = useState("All");
+  const options =
+    id === "providers"
+      ? w.providers.map((r) => ({
+          id: "flow:" + r.key,
+          name: providerName(r),
+          tone: providerTone(r),
+          detail: providerLabel(r) + " · " + r.requests + " calls · " + ms(r.p95_ms),
+          ic: glyph(r.key),
+        }))
+      : w.nodes.map((n) => ({
+          id: "node:" + n.id,
+          name: n.name,
+          tone: colour(n.status),
+          detail: n.status + " · " + n.source,
+          ic: glyph(n.id),
+        }));
+  const list = options.filter(
+    (r) =>
+      (r.name + " " + r.detail).toLowerCase().includes(query.trim().toLowerCase()) &&
+      (tab === "All" || (tab === "Needs attention" ? ["red", "amber"].includes(r.tone) : r.tone === "grey")),
+  );
+  return (
+    <>
+      <label className="search">
+        <Icon name="Search" />
+        <input
+          type="search"
+          aria-label="Find a service"
+          placeholder="Find a service"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+      </label>
+      <div className="filters">
+        {["All", "Needs attention", "No reading"].map((label) => (
+          <button key={label} onClick={() => setTab(label)} aria-pressed={tab === label}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {list.length ? (
+        <Links>
+          {list.map((r) => (
+            <Jump id={r.id} key={r.id} title={r.name} tone={r.tone} icon={r.ic} open={open} detail={r.detail} />
+          ))}
+        </Links>
+      ) : (
+        <Note>No matching readings in this window.</Note>
+      )}
+      <button className="primary quiet" onClick={() => open(id === "providers" ? "services" : "providers")}>
+        {id === "providers" ? "All services" : "Provider calls"}
+      </button>
+    </>
+  );
+}
+
+function details(props: DetailProps) {
+  const { id, w, open, actions } = props;
+  const { frame: f } = w;
+  const key = id.slice(id.indexOf(":") + 1);
+  const page = (title: string, ic: Glyph, tone: Tone, body: React.ReactNode, label = "Operations") => ({
+    title,
+    ic,
+    tone,
+    body,
+    label,
+  });
+  const wf = (which: string) => {
+    const r = w.rows.find((row) => row.key === which);
+    return (
+      <Jump
+        key={which}
+        id={"wf:" + which}
+        title={names[which]}
+        icon={glyph(which)}
+        tone={colour(r?.status)}
+        detail={
+          r ? r.requests + " samples · " + r.server_errors + " failed · " + ms(r.p95_ms) + " p95" : "No reading"
+        }
+        open={open}
+      />
+    );
+  };
+  if (["issue", "ack", "guide"].includes(id.split(":")[0]) || id === "list") {
+    const issue = f.issues.find((i) => i.key === key);
+    return page(
+      id.startsWith("ack:") ? "Acknowledge incident" : (issue?.title ?? "Incident history"),
+      "BellRing",
+      issue ? "red" : "blue",
+      <IncidentDetails {...props} />,
+      issue
+        ? issue.severity +
+            " · " +
+            (issue.acknowledged ? "Acknowledged" : issue.incidentId ? "Open" : "Observation")
+        : "Incident history",
+    );
+  }
+  if (id === "services" || id === "providers")
+    return page(
+      id === "services" ? "All services · " + w.nodes.length : "External services",
+      "Network",
+      "blue",
+      <Directory key={id} {...props} />,
+      "Service map · 5 min",
+    );
+  if (id === "workflows")
+    return page(
+      "Dealer workflows",
+      "ListChecks",
+      "blue",
+      <>
+        <p>
+          API requests and sampled Home loads during the last 15 completed minutes. The same vehicle can appear in
+          several requests.
+        </p>
+        <Links>{Object.keys(names).map(wf)}</Links>
+        <Note>
+          An asterisk marks a partial window. A dash means there is no reliable reading. Home includes device and
+          network time and uses separate sampling permissions.
+        </Note>
+      </>,
+    );
+  if (id.startsWith("wf:")) {
+    const r = w.rows.find((row) => row.key === key);
+    const [title, about, check] = tasks[key] ?? [key, "Requests", "Check the endpoint."];
+    const delta = r?.previous_ms != null && r.p95_ms != null ? r.p95_ms - r.previous_ms : null;
+    const max = Math.max(1, ...(r?.series.map((p) => p.requests ?? 0) ?? []));
+    return page(
+      title,
+      glyph(key),
+      colour(r?.status),
+      <>
+        <p className="lede">{about} · 15 complete minutes on this server</p>
+        {r ? (
+          <>
+            <Readouts
+              rows={[
+                ["Samples", count(r.requests)],
+                ["Failed", count(r.server_errors)],
+                ["Failure rate", r.requests ? ((100 * r.server_errors) / r.requests).toFixed(1) + "%" : "—"],
+                ["p95", ms(r.p95_ms), colour(r.status)],
+                ["Prior 15 min", ms(r.previous_ms)],
+                ["Change", delta == null ? "—" : (delta > 0 ? "+" : "") + ms(delta)],
+              ]}
+            />
+            {(!r.complete || r.p95_ms == null) && (
+              <Note>
+                {!r.complete ? "Partial window. " : ""}p95 needs 20 samples. Missing values stay unknown.
+              </Note>
+            )}
+            <Part title="Samples by minute">
+              <div className="volbars">
+                {r.series.map((p) => (
+                  <div
+                    key={p.at}
+                    className={colour(r.status)}
+                    style={{ height: p.requests == null ? 0 : Math.max(3, (100 * p.requests) / max) + "%" }}
+                    title={formatClock(p.at * 1000) + " · " + count(p.requests)}
+                  />
+                ))}
+              </div>
+              <div className="spread">
+                <small>{formatClock((f.workflows!.end - 900) * 1000)}</small>
+                <small>SAST</small>
+                <small>{formatClock(f.workflows!.end * 1000)}</small>
+              </div>
+            </Part>
+          </>
+        ) : (
+          <Note>
+            No reading.{" "}
+            {key === "home"
+              ? "Home requires client sampling and a security operator."
+              : "Refresh to get the latest window."}
+          </Note>
+        )}
+        <Part title="What to check">
+          <p>{check}</p>
+          {r?.route && <code>{r.route}</code>}
+        </Part>
+        <Links>
+          {["photos", "trust_report"].includes(key) && (
+            <>
+              <Jump id="node:storage" title="File storage" open={open} icon="HardDrive" />
+              {wf(key === "photos" ? "trust_report" : "photos")}
+            </>
+          )}
+          <Jump id="api" title="API traffic" open={open} />
+          <Jump id="list" title="Incidents" icon="BellRing" open={open} />
+        </Links>
+      </>,
+      "Dealer workflow · " + (r?.status || "No reading"),
+    );
+  }
+  if (id === "api" || id === "node:api" || id === "latency" || id === "errors") {
+    return page(
+      id === "errors" ? "Server errors" : id === "latency" ? "API response time" : "API traffic",
+      "Activity",
+      w.latency,
+      <>
+        <Readouts
+          rows={[
+            ["Requests · 5 min", count(w.n)],
+            ["5xx · 5 min", count(w.e)],
+            ["p95 · 1 min", ms(w.rt), w.latency],
+          ]}
+        />
+        <Note>
+          {w.traffic?.inbound.complete === false ? "The five-minute window is partial. " : ""}The chart includes
+          the current minute. The p95 tile covers the most recent complete minute. The critical limit is{" "}
+          {ms(w.limit)}.
+        </Note>
+        <Links>
+          {Object.entries(w.traffic?.sources ?? {}).map(([source, row]) => (
+            <Jump key={source} id={"node:" + source} open={open} title={w.node(source)?.name || source}
+              detail={count(row.requests) + " requests"} icon={glyph(source)} tone={colour(row.status)} />
+          ))}
+          <Jump id="workflows" open={open} title="Dealer workflows" icon="ListChecks" />
+          <Jump id="list" open={open} title="Incidents" icon="BellRing" />
+        </Links>
+        {w.traffic?.sources && w.n != null && (
+          <p>Other API traffic · {count(w.n - Object.values(w.traffic.sources).reduce((n, s) => n + s.requests, 0))} requests
+            including preflights and clients without a recognised source.</p>
+        )}
+        <Part title="Minute readings · SAST">
+          <table>
+            <thead>
+              <tr>
+                <th>Minute</th>
+                <th>Requests</th>
+                <th>5xx</th>
+                <th>p95</th>
+              </tr>
+            </thead>
+            <tbody>
+              {w.series
+                .slice()
+                .reverse()
+                .map((p) => (
+                  <tr key={p.at}>
+                    <td>{time(p.at)}</td>
+                    <td>{count(p.requests)}</td>
+                    <td>{count(p.server_errors)}</td>
+                    <td className={w.risk("api_p95_ms", p.p95_ms)}>{ms(p.p95_ms)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </Part>
+        <button className="primary quiet" onClick={() => void actions.onExit("endpoints")}>
+          Inspect endpoints
+        </button>
+      </>,
+      f.region || "API server",
+    );
+  }
+  if (id === "database" || id === "node:database") {
+    const s = w.stats;
+    return page(
+      "PostgreSQL",
+      "Database",
+      w.dbTone,
+      <>
+        <p>{w.node("database")?.source || "Database connectivity is measured separately from capacity."}</p>
+        {w.requestDB ? (
+          <>
+            <Note>Development reads database details on demand. Reading them can wake the primary database.</Note>
+            <button className="primary" disabled={w.held} onClick={() => void actions.onInspectDB()}>
+              Read database details
+            </button>
+          </>
+        ) : (
+          <Note tone={w.dbOld ? "amber" : "grey"}>
+            {w.dbOld ? "Last known details. " : s && !s.complete ? "Partial reading. " : ""}
+            {w.db.receivedAt
+              ? "Received " + formatClock(w.db.receivedAt, true) + " SAST · Cached for " + s?.age_seconds + " s"
+              : w.db.failing
+                ? "Database detail unavailable."
+                : "Waiting for the database reading."}
+          </Note>
+        )}
+        <Readouts
+          rows={[
+            ["Round trip", ms(w.dbMs)],
+            ["Connections", w.conn ? w.conn.total + " / " + w.conn.max : "—"],
+            ["Cache hit", w.hit != null ? (100 * w.hit).toFixed(1) + "%" : "—"],
+            ["Size", formatBytes(s?.size.bytes ?? f.db?.size)],
+            ["Waiting locks", count(s?.waiting_locks)],
+            ["Deadlocks", count(s?.deadlocks)],
+          ]}
+        />
+        {w.used != null && (
+          <Part title="Connection headroom">
+            <div className="hbar">
+              <i style={{ width: Math.min(w.used, 100) + "%" }} />
+            </div>
+            <small>
+              Warning at {w.th.db_connections_pct.warn}% · Critical at {w.th.db_connections_pct.crit}%
+            </small>
+          </Part>
+        )}
+        <Links>
+          {["tls", "store", "backup"].map((k) => (
+            <Jump key={k} id={k} title={w.status.find((r) => r.id === k)!.name} icon={glyph(k)} open={open} />
+          ))}
+        </Links>
+        <button className="primary quiet" onClick={() => void actions.onExit("database")}>
+          Open database view
+        </button>
+      </>,
+      "Primary database",
+    );
+  }
+  if (id === "edge") {
+    const r = w.edge.data;
+    return page(
+      "Cloudflare Worker",
+      "Cloud",
+      "blue",
+      <>
+        {w.edgeOld && <Note tone="amber">The analytics reading is stale or unavailable.</Note>}
+        {r?.status === "available" ? (
+          <Readouts
+            rows={[
+              ["Requests", count(r.requests)],
+              ["Errors", count(r.errors)],
+              ["CPU p99", ms(r.cpu_p99_ms)],
+              ["Subrequests", count(r.subrequests)],
+              ["From", time(r.start)],
+              ["Until", time(r.end)],
+            ]}
+          />
+        ) : (
+          <Note>
+            {r?.status === "not_configured"
+              ? "Worker analytics are disconnected."
+              : r?.status === "no_data"
+                ? "No samples in this interval."
+                : r?.status === "invalid_configuration"
+                  ? "Check the Worker and account configuration."
+                  : "No current Worker readings."}
+          </Note>
+        )}
+        <p>
+          Worker requests include frontend traffic and calls to the origin. CPU p99 excludes time waiting for the
+          API. Worker errors and API failures are counted separately.
+        </p>
+        <Links>
+          <Jump id="api" title="API traffic" open={open} />
+          <Jump id="node:edge" title="Edge zone probe" open={open} icon="Cloud" />
+        </Links>
+      </>,
+      "Independent source · Last 15 completed minutes",
+    );
+  }
+  if (id.startsWith("flow:")) {
+    const r = w.flows.find((row) => row.key === key);
+    const parent = w.nodes.find((n) => n.providers?.includes(key));
+    return page(
+      r ? providerName(r) : key,
+      glyph(key),
+      colour(r?.status),
+      <>
+        {r ? (
+          <Readouts
+            rows={[
+              ["Calls", count(r.requests)],
+              ["Failed", count(r.failures)],
+              ["p95", ms(r.p95_ms)],
+            ]}
+          />
+        ) : (
+          <Note>No calls in the latest reading.</Note>
+        )}
+        {w.traffic?.series.providers[key]?.length ? (
+          <Part title="Five-minute call history · SAST">
+            <table>
+              <thead>
+                <tr>
+                  <th>Minute</th>
+                  <th>Calls</th>
+                  <th>Failed</th>
+                  <th>p95</th>
+                </tr>
+              </thead>
+              <tbody>
+                {w.traffic.series.providers[key].map((p) => (
+                  <tr key={p.at}>
+                    <td>{time(p.at)}</td>
+                    <td>{count(p.requests)}</td>
+                    <td>{count(p.failures)}</td>
+                    <td>{ms(p.p95_ms)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Part>
+        ) : null}
+        <p>{w.traffic?.outbound_scope || "Measured outbound calls from this API server."}</p>
+        {parent?.id === "storage" && (
+          <Note>
+            Storage timings include retries. Calls are shared across workflows and cannot be attributed to a
+            specific PDF.
+          </Note>
+        )}
+        <Links>
+          {parent && <Jump id={"node:" + parent.id} title={parent.name} open={open} icon={glyph(parent.id)} />}
+          {parent?.id === "storage" && (
+            <>
+              {wf("trust_report")}
+              {wf("photos")}
+            </>
+          )}
+          <Jump id="providers" title="All external services" icon="Waypoints" open={open} />
+        </Links>
+      </>,
+      "External service · 5 min",
+    );
+  }
+  if (id.startsWith("node:")) {
+    const n = w.node(key),
+      links = w.linked(n);
+    const inbound = w.traffic?.sources?.[key];
+    const grade = inbound && n?.status === "unknown"
+      ? inbound.requests ? "Measured" : inbound.complete ? "No traffic" : "Collecting"
+      : n?.status || "unknown";
+    const pairs = w.t?.edges.filter((e) => e.from === key || e.to === key) ?? [];
+    return page(
+      n?.name || key,
+      glyph(key),
+      colour(n?.status),
+      <>
+        <p className="lede">{n?.source || "No current reading for this node."}</p>
+        {inbound && <InboundDetails source={inbound} billing={w.frame.billing} />}
+        {n?.needs && <Note>{n.needs}</Note>}
+        {links.length > 0 && (
+          <Part title="Measured calls">
+            <Links>
+              {links.map((r) => (
+                <Jump
+                  key={r.key}
+                  open={open}
+                  id={"flow:" + r.key}
+                  title={providerName(r)}
+                  detail={r.requests + " calls · " + ms(r.p95_ms) + " p95"}
+                  icon={glyph(r.key)}
+                  tone={providerTone(r)}
+                />
+              ))}
+            </Links>
+          </Part>
+        )}
+        {key === "storage" && (
+          <Links>
+            {wf("trust_report")}
+            {wf("photos")}
+          </Links>
+        )}
+        {key === "edge" && (
+          <Links>
+            <Jump id="edge" open={open} title="Worker analytics" icon="Cloud" />
+          </Links>
+        )}
+        {pairs.length > 0 && (
+          <Part title="Declared connections">
+            <Links>
+              {pairs.map((e) => {
+                const other = e.from === key ? e.to : e.from;
+                return (
+                  <Jump
+                    key={other}
+                    id={"node:" + other}
+                    icon={glyph(other)}
+                    open={open}
+                    title={w.node(other)?.name || other}
+                    detail={e.from === key ? "Depends on" : "Used by"}
+                  />
+                );
+              })}
+            </Links>
+          </Part>
+        )}
+        <button className="primary quiet" onClick={() => open("services")}>
+          All services
+        </button>
+      </>,
+      "Service map · " + grade,
+    );
+  }
+  const flag = w.status.find((r) => r.id === id);
+  if (flag)
+    return page(
+      flag.name,
+      glyph(id),
+      flag.tone,
+      <>
+        <p className="lede">{flag.detail}</p>
+        {id === "jobs" &&
+          f.jobs.map((j) => (
+            <Part key={j.id} title={j.id}>
+              <p>
+                {j.health || j.status} ·{" "}
+                {j.health_error ||
+                  j.last_error ||
+                  j.error ||
+                  "Last success " + formatDateTime(parseTime(j.last_success))}
+              </p>
+            </Part>
+          ))}
+        <Links>
+          <Jump id="services" open={open} title="Service directory" icon="Network" />
+          <Jump id="list" open={open} title="Incident history" icon="History" />
+        </Links>
+      </>,
+      "Coverage · " + flag.value,
+    );
+  return page(
+    "Data sources & controls",
+    "CircleHelp",
+    "blue",
+    <>
+      <p>
+        F toggles full screen. P pauses live readings or refreshes on demand. Esc closes the current panel or
+        exits the wall. Select a metric, row or node for details.
+      </p>
+      <Part title="Reading the wall">
+        <p>
+          Solid lines show measured activity. Dashed lines show declared routes. A moving dot represents traffic,
+          never an individual request. A grey reading is unknown, off or unmeasured.
+        </p>
+        <p>
+          Workflows cover 15 completed minutes. API and provider counts use five minutes including the current
+          minute. The primary database, Worker and incident store report independently.
+        </p>
+      </Part>
+      <Note tone={w.thresholdsFallback ? "amber" : "blue"}>
+        {w.thresholdsFallback
+          ? "Thresholds are loading or unavailable. The last readings or defaults apply."
+          : "Thresholds received."}{" "}
+        API critical limit · {ms(w.limit)}.
+      </Note>
+      <button className="primary quiet" onClick={() => void actions.onExit("thresholds")}>
+        Review thresholds
+      </button>
+    </>,
+  );
+}
+export function Inspector(props: DetailProps & { onClose: () => void; onBack?(): void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { id, w, onClose, onBack } = props;
+  const page = details(props);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    ref.current!.scrollTop = 0;
+    ref.current?.querySelector<HTMLButtonElement>(".close")?.focus({ preventScroll: true });
+  }, [id]);
+  return (
+    <dialog
+      id="side"
+      ref={ref}
+      aria-labelledby="noc-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current && e.clientX < e.currentTarget.getBoundingClientRect().left) onClose();
+      }}
+    >
+      <div className="insHead">
+        {onBack ? (
+          <button className="back" onClick={onBack}>
+            <Icon name="ChevronLeft" />
+            Back
+          </button>
+        ) : (
+          <span className="eyebrow">TradeApp · Operations</span>
+        )}
+        <button className="close" onClick={onClose} aria-label="Close panel">
+          <Icon name="X" />
+        </button>
+      </div>
+      <div className="inside">
+        <div className="dtitle">
+          <span className={"dsymbol " + (w.live ? page.tone : "grey")}>
+            <Icon name={page.ic} />
+          </span>
+          <div>
+            <div className={"dlabel " + (w.live ? page.tone : "grey")}>{page.label}</div>
+            <h1 id="noc-title">{page.title}</h1>
+          </div>
+        </div>
+        <small className="context">
+          {w.server} · {formatDateTime(parseTime(w.frame.at))} SAST
+        </small>
+        {!w.live && (
+          <Note tone="amber">
+            {w.held
+              ? "Readings paused."
+              : w.stale
+                ? "Current status unknown. Showing the last available readings."
+                : "Waiting for readings."}
+          </Note>
+        )}
+        {page.body}
+      </div>
+    </dialog>
+  );
+}

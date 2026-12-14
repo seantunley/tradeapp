@@ -58,7 +58,7 @@ export function TopologyView({
   );
 }
 
-type Edge = {
+export type Edge = {
   status: string;
   start?: string;
   end?: string;

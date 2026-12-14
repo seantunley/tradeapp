@@ -19,7 +19,27 @@ export type MinutePoint = { at: string; failures?: number | null; requests: numb
 
 export type Endpoints = { instance?: string; scope: string; accuracy: string; minutes: number; rows: MeterRow[]; series: MinutePoint[] };
 
+export type SourceReading = {
+  requests: number;
+  per_minute: number;
+  server_errors: number;
+  client_errors: number;
+  p95_ms: number | null;
+  complete: boolean;
+  status: string;
+  last_at: string | null;
+  duplicates?: number;
+  unverified_4xx?: number;
+};
+
+export type InboundSource = SourceReading & {
+  breakdown?: Record<string, SourceReading>;
+  history: (number | null)[];
+  home?: { samples: number; p95_ms: number | null };
+};
+
 export type Flows = {
+  sources?: Record<string, InboundSource>;
   scope: string;
   accuracy: string;
   /** What outbound counting covers and how a failure is classed. */

@@ -226,11 +226,17 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   return run;
 }
 
+// First-party API diagnostics only. Browsers already send fetch metadata, so no new CORS preflight.
+function tagNativeRequest(headers: Record<string, string>) {
+  if (Platform.OS === "ios" || Platform.OS === "android") headers["X-TradeApp-Platform"] = Platform.OS;
+}
+
 function logoutRequest(token: string, signal?: AbortSignal) {
   const cookie = isReference(token);
   const headers: Record<string, string> = cookie
     ? { "X-Session-Transport": "cookie", [REFERENCE]: token }
     : { Authorization: `Bearer ${token}` };
+  tagNativeRequest(headers);
   return fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: cookie ? "include" : "omit", headers, signal });
 }
 
@@ -457,6 +463,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     });
     if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
     const h = prepared.headers as Record<string, string>;
+    tagNativeRequest(h);
     if (forRequest && !h["X-Dealership-Id"]) h["X-Dealership-Id"] = forRequest;
     // A change names the sign-in this screen belongs to: if the browser's shared token is another one's now, the server
     // refuses it (409) instead of doing it under the new sign-in from a stale screen.

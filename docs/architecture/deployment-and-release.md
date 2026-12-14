@@ -250,6 +250,12 @@ Deploy the API before the UI. Check that an administrator can request a five-min
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
+## NOC wall rollout (#1050)
+
+Deploy the compatible [API read options](api-architecture.md#operations-wall-read-contracts-1050) before releasing the console. Build web and both device bundles with the [Metro asset list](../../mobile/metro.config.js). The [wall](../../mobile/src/features/operations/wall/WallSurface.tsx) includes the existing logo and a local Schibsted Grotesk font with its [licence](../../mobile/assets/fonts/OFL-SchibstedGrotesk.txt). Native builds use the bundled Expo DOM view. No external font host, migration, new provider or new environment setting is required.
+
+In an admin session check wide and narrow layouts, open a service and an incident, then exit to Operations. Confirm a hidden or paused wall stops recurring reads. In manual mode check that opening the wall leaves detailed database diagnostics idle until requested. Test unavailable shared history and unconfigured Worker analytics separately. Roll back the console first if necessary. The API continues to serve callers without the new flags. Release verification on real devices and hosted infrastructure is separate from local bundle checks.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -281,3 +287,4 @@ If analytics are enabled later, compare one completed 15-minute UTC window for t
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
