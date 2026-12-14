@@ -226,6 +226,8 @@ flowchart TD
 
 ### Pricing agent cover history
 
+Scope and pagination reviewed on 14 December 2026 for #856.
+
 The [cover history handler](../../backend/routes/cover.py) serves `GET /api/cover/mine?all=1`. It compares the signed-in agent to the exact string owner. A legacy list containing the agent grants no access. Pages retain the existing zero-based offset, maximum 200 offers, date and ID descending, insertion order for ties and one extra offer for `has_more`. The page can be empty while more follow because a removed car still consumes its offer slot.
 
 The offer read and car lookup share a read-only repeatable-read transaction. Only one exact scalar car ID can identify a card. Ambiguous or missing cars are omitted. With `activity=1` the handler returns only the Home projection, without notes or photographs. Full cards are enriched after the transaction ends. The [synthetic regression](../../backend/tests_docstore/test_cover_history_cost.py) checks agent scope, malformed keys, deletion, ordering and transfer bounds.
@@ -501,4 +503,3 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
-| 2026-12-14 | 3.7 | Checked the current cover history route, scope and paging contract for #856. |

@@ -129,6 +129,8 @@ sequenceDiagram
 
 ### Browsing covers given
 
+Updated on 14 December 2026 for #856. This review covers the paged read and its fallback.
+
 The [agent history route](../../backend/routes/cover.py) pages the signed-in agent's offers before loading cars. Home uses compact activity cards and History uses the full card projection. Missing cars leave gaps in their original pages. Both views preserve the next-page indicator from offers. A matching array of identifiers cannot stand in for a specific car. When this agent has unusual sort values or NULs, the route rechecks lossless records before slicing. That fallback can read a longer history for the affected agent. The ordinary page transfers at most one extra offer and one car per displayed offer.
 
 ```mermaid
@@ -359,4 +361,3 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
-| 2026-12-14 | 3.8 | Documented the paged history and legacy fallback for #856. Only this read was checked. |

@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 import json
 import statistics
 import time
-import warnings
 
 import docstore
 from query_indexes import ensure_query_indexes
@@ -38,7 +37,8 @@ def test_history_page_cost(monkeypatch):
                     "'created_at', to_char(timestamp '2026-12-01' + i * interval '1 minute', 'YYYY-MM-DD HH24:MI:SS')) item "
                     "FROM generate_series(1, 6000) i) fixture")
                 await table.create_index("id", name="uniq_id", unique=True, partialFilterExpression={"id": {"$type": "string"}})
-        await ensure_query_indexes(db, only={"cover_offers", "submissions"})
+        built = await ensure_query_indexes(db, only={"cover_offers", "submissions"})
+        assert {"cover_offers__agent_history", "cover_offers__agent_legacy"} <= set(built)
         pooled, statements = docstore._pooled, []
 
         class Trace:
@@ -84,8 +84,9 @@ def test_history_page_cost(monkeypatch):
                 received += count
         assert {w[0] for w in work} == {"cover_offers", "submissions"}
         assert received <= 401  # 200 covers plus the next-page sentinel, at most 200 cars
-        warnings.warn(f"History fixture #856: median {statistics.median(times[1:]):.2f} ms, "
-                      f"database {milliseconds:.2f} ms, returned {received} SQL rows, plan {work}")
+        # Run this test with pytest -s for the measurements. CI checks bounds independent of runner load.
+        print(f"History fixture #856: median {statistics.median(times[1:]):.2f} ms, "
+              f"database {milliseconds:.2f} ms, returned {received} SQL rows, plan {work}")
 
     run(monkeypatch, scenario)
 
