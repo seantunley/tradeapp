@@ -188,6 +188,12 @@ After failover, expect a new process identity, partial chart windows and no comp
 
 A configured backup reporting address only proves that a setting exists. Confirm a successful restore separately. If the Worker panel is blank after a recovery, verify its three backend settings against the target account. Missing analytics must never block readiness, logins, storage reads or the incident collector.
 
+## Interpreting the wall during recovery (#1050)
+
+Check the timestamp and server identity before using a [wall reading](../../mobile/src/features/operations/wall/readings.ts) as incident evidence. A failed refresh preserves the last reading. Pausing the display stops polling. Both conditions prevent acknowledgement from that display. Resume and obtain a fresh snapshot before acting. A missing operations store means shared incident history and actions are unavailable, even if this API instance is still returning local readings.
+
+Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -213,3 +219,4 @@ A configured backup reporting address only proves that a setting exists. Confirm
 | 2026-12-13 | 3.12 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.13 | Reconciling deliveries with the outbox after a restore (#1038). Only this section was checked. |
 | 2026-12-14 | 3.14 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.15 | Last readings and independent recovery checks on the NOC wall (#1050). Only this change was reviewed. |

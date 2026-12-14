@@ -745,6 +745,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
+    request.state.webhook_verified = not _learn_mode()
     payload = _callback_payload(parsed["obj"] if "obj" in parsed else _strict_json(body))
     # One delivery however it was formatted: its identity is the signed content (canonical, without the unsigned
     # hmac object), not the bytes as sent (#459 review).
@@ -753,6 +754,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.info("cartrust_callback: the same signed callback again; nothing changed")
         # Applied before, matched to its order, with its certificate still pending: fetched now (#471, #472).
         await _retry_certificate(_delivery_key(_canonical(payload), timestamp), payload, _signed_at(timestamp))
+        request.state.webhook_duplicate = True
         return {"ok": True, "duplicate": True}
     try:
         return await _apply_callback(payload, delivery, _signed_at(timestamp))

@@ -25,7 +25,7 @@ CATALOGUE: tuple[dict, ...] = (
      "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Backup job reporting its last good run (SD-4)"},
     {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage", "File storage SDK"]},
     {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
-    {"id": "webhooks", "name": "Vendor webhooks (CarTrust)", "group": "providers", "depends_on": ["api"]},
+    {"id": "webhooks", "name": "Inbound webhooks", "group": "providers", "depends_on": ["api"]},
     {"id": "vehicle_reports", "name": "Vehicle data (Kredo, TransUnion, OEM)", "group": "providers", "depends_on": [],
      "measured_by": ["Kredo", "TransUnion", "CarTrust", "AutoTrader", "Cars.co.za", "OutVIN", "Land Rover OSH", "MB Tools",
                      "VIN Request"],

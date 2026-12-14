@@ -39,7 +39,7 @@ function state(n: TopologyNode) {
   if (n.status === "planned") return "Planned";
   if (n.status === "disabled") return "Off by design";
   if (n.status === "not_configured") return "Setup pending";
-  if (n.status === "unknown" && /^no (calls|sign-ins|app requests)/i.test(n.source)) return "No traffic";
+  if (n.status === "unknown" && /^no (calls|sign-ins|app requests|traffic)/i.test(n.source)) return "No traffic";
   if (n.id === "authentication" && n.status === "unknown") {
     if (n.source?.includes("too few samples")) return "Low volume";
     if (n.source?.includes("partial window")) return "Partial";
@@ -72,7 +72,7 @@ function LinkLines({
                 fill="none"
                 stroke={colour}
                 strokeWidth={selected === i ? 3 : 1.7}
-                strokeDasharray={incoming || !seen[i] ? "5 5" : undefined}
+                strokeDasharray={!seen[i] ? "5 5" : undefined}
               />
               <Path d={`M54 ${b - 4} L62 ${b} L54 ${b + 4}`} stroke={colour} strokeWidth={2} fill="none" />
             </React.Fragment>
@@ -135,7 +135,8 @@ export function FlowBoard({ graph, flows, stale, minutes, setMinutes, legacy }: 
       .filter((e) => (reverse ? e.to : e.from) === id)
       .map((e) => get(reverse ? e.from : e.to)?.name ?? (reverse ? e.from : e.to));
   const source = (n: TopologyNode) => (n.status === "planned" ? "Needs: " + n.needs : n.source);
-  const stats = picked ?? (isHub ? flows?.inbound : undefined);
+  const incoming = active && !provider ? flows?.sources?.[active.id] : undefined;
+  const stats = picked ?? (isHub ? flows?.inbound : incoming);
   const routeLevel = (r: MeterRow): Level => (stale ? "none" : levelOf(r.status));
   const focusLevel = provider ? routeLevel(provider) : active ? level(active) : "none";
   const accent = tone(focusLevel).color;
@@ -144,6 +145,8 @@ export function FlowBoard({ graph, flows, stale, minutes, setMinutes, legacy }: 
   const [start, end] = span(plotted);
   const cut = (n: TopologyNode) => {
     if (n.id === "api" && flows) return formatNumber(flows.inbound.requests) + " requests";
+    const inbound = flows?.sources?.[n.id];
+    if (inbound) return inbound.requests ? formatNumber(inbound.requests) + " requests" : inbound.complete ? "No traffic" : "Collecting";
     if (n.id === "database" && graph.database_ms != null) return ms(graph.database_ms) + " probe";
     const a = reported(n);
     return a.length ? formatNumber(count(a)) + " calls" : caption(n);
@@ -269,7 +272,7 @@ export function FlowBoard({ graph, flows, stale, minutes, setMinutes, legacy }: 
         <View style={ends}>
           {[
             ["Requests", formatNumber(stats.requests)],
-            ["Failures", formatNumber(picked ? failed(picked) : stats.server_errors)],
+            [incoming ? "5xx" : "Failures", formatNumber(picked ? failed(picked) : stats.server_errors)],
             ["p95", ms(stats.p95_ms)],
           ].map(([label, v]) => (
             <View key={label} style={{ gap: 2, flex: 1 }}>
@@ -452,7 +455,8 @@ export function FlowBoard({ graph, flows, stale, minutes, setMinutes, legacy }: 
                     <View style={{ flex: 1, height: 330, justifyContent: "space-around" }}>
                       {input.map((k) => node(k))}
                     </View>
-                    <LinkLines incoming colours={lineColours(input)} selected={input.indexOf(current ?? "")} />
+                    <LinkLines incoming colours={lineColours(input)} selected={input.indexOf(current ?? "")}
+                      seen={input.map((id) => !!flows?.sources?.[id]?.requests)} />
                     <View style={{ flex: 1 }}>{node("api")}</View>
                     <LinkLines
                       incoming={false}
@@ -467,7 +471,8 @@ export function FlowBoard({ graph, flows, stale, minutes, setMinutes, legacy }: 
                 </>
               ) : (
                 <View style={{ gap: 7 }}>
-                  <Text style={[s.meta, small]}>Incoming · {input.map((id) => names[id]).join(", ") || "API"}</Text>
+                  <Text style={[s.meta, small]}>Incoming</Text>
+                  {input.map((k) => node(k, true))}
                   {node("api", true)}
                   <Text style={[s.meta, small, { marginTop: 5 }]}>↓ Dependencies</Text>
                   {output.map((k) => node(k, true))}
