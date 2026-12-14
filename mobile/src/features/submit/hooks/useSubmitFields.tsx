@@ -1,7 +1,7 @@
 import type { WarrantyStatus, DraftRow } from "@/src/features/submit/submitTypes";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useNavigation, useRouter, useLocalSearchParams } from "expo-router";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -119,6 +119,13 @@ export function useSubmitFields() {
   // "Save to Drafts" upserts back into the same document.
   const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string; intent?: string }>();
   const [loadedDraftId, setLoadedDraftId] = useState<string | null>(null);
+  const navigation = useNavigation<{ setParams: (params: { draft: undefined }) => void }>();
+  // The tab survives a save, reset or submission. Clear only this tab's draft link
+  // so opening that same ID again triggers a fresh read, even after switching tabs.
+  const clearDraft = useCallback(() => {
+    setLoadedDraftId(null);
+    if (Platform.OS !== "web" && params.draft) navigation.setParams({ draft: undefined });
+  }, [navigation, params.draft]);
   const [savingDraft, setSavingDraft] = useState(false);
   // Edit & Re-submit — when present, the Submit form is pre-populated
   // from an existing priced submission and, on final submit, POSTs to
@@ -194,8 +201,8 @@ export function useSubmitFields() {
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
     setError(null);
-    setLoadedDraftId(null);
-  }, []);
+    clearDraft();
+  }, [clearDraft]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -341,6 +348,7 @@ export function useSubmitFields() {
     params,
     loadedDraftId,
     setLoadedDraftId,
+    clearDraft,
     savingDraft,
     setSavingDraft,
     resubmitFromId,

@@ -1,0 +1,378 @@
+import { beforeEach, expect, it, jest } from "@jest/globals";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import React from "react";
+import { Platform } from "react-native";
+import { TabBar } from "@/src/redesign/TabBar";
+import More from "@/app/(app)/more";
+import GetCover from "@/app/(app)/get-cover";
+import { SavedDrafts } from "@/src/redesign/getcover/SavedDrafts";
+import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile.native";
+import { useGiveCover } from "@/src/redesign/give/useGiveCover";
+import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile.native";
+import { CoverItem } from "@/src/redesign/vehicle/ReceivedApp";
+
+const mockRouter = { push: jest.fn(), replace: jest.fn(), canGoBack: () => true, back: jest.fn() };
+const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
+const mockReload = jest.fn();
+let mockPath = "/get-cover";
+let mockDealer = "A";
+let mockFocused = true;
+let mockRewards = false;
+let mockCars: any;
+const demo = (id: string) => ({
+  id,
+  make_name: "Toyota",
+  model_name: "Hilux",
+  year_registered: 2022,
+  reference: "TA-" + id,
+  can_place_cover: true,
+  tu_values_trade: 220000,
+  tu_values_retail: 260000,
+  has_trust_report: id === "two",
+  mileage: 65000,
+});
+jest.mock("@/src/api", () => ({ apiFetch: (...args: [string, any]) => mockFetch(...args) }));
+jest.mock("expo-router", () => ({
+  useFocusEffect: () => {},
+  usePathname: () => mockPath,
+  useRouter: () => mockRouter,
+  useIsFocused: () => mockFocused,
+  Link: ({ children }: any) => children,
+  Redirect: ({ href }: any) => {
+    const { Text } = require("react-native");
+    return <Text>{href}</Text>;
+  },
+}));
+jest.mock("@/src/context/AuthContext", () => ({
+  useAuth: () => ({
+    user: { id: "user", role: "dealer", name: "Jamie Daniels", dealership: { name: "Cape Auto" } },
+  }),
+}));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockDealer }));
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: mockRewards }) }));
+jest.mock("@/src/redesign/trading-desk/access", () => ({ useTradingDeskAccess: () => ({ receiving: true }) }));
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
+jest.mock("@/src/redesign/useScopedLoad", () => ({
+  useScopedLoad: (fn: Function) => ({
+    data: fn.name === "loadDrafts" ? [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }] : mockCars,
+    reload: mockReload,
+  }),
+}));
+jest.mock("@/src/redesign/submissions/useBoard", () => ({
+  useBoard: () => ({
+    hasData: true,
+    cards: [
+      { id: "done", status: "done" },
+      {
+        id: "one",
+        status: "progress",
+        title: "Hilux",
+        raw: { open_cover_count: 2 },
+        topValue: 220000,
+        top: "R 220 000",
+      },
+    ],
+  }),
+}));
+jest.mock("@/src/components/feedback/ToastHost", () => ({ ToastHost: () => null }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("@/src/redesign/Sheet", () => ({
+  Sheet: ({ open, children, actions, onClose, testID }: any) => {
+    const { View, Pressable } = require("react-native");
+    return open ? (
+      <View testID={testID}>
+        {children}
+        {actions}
+        <Pressable testID={testID + "-x"} onPress={onClose} />
+      </View>
+    ) : null;
+  },
+}));
+
+beforeEach(() => {
+  mockFocused = true;
+  mockPath = "/get-cover";
+  mockRewards = false;
+  mockDealer = "A";
+  mockRouter.push.mockClear();
+  mockFetch
+    .mockReset()
+    .mockImplementation(async (path) =>
+      path === "/api/cover/submissions/one"
+        ? { submission: demo("one"), cover_revision: 7, can_place_cover: true }
+        : {},
+    );
+  mockCars = {
+    lists: {
+      waiting: [demo("one"), demo("two")],
+      given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
+      declined: [],
+    },
+    saved: ["two", "given"],
+    cut: {},
+    started: 0,
+  };
+});
+function Feed() {
+  const g = useGiveCover();
+  return <GiveMobile g={g} open={jest.fn()} />;
+}
+const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+
+it("uses the two app-only tab sets correctly and leaves narrow browsers unchanged", async () => {
+  const os = Platform.OS;
+  try {
+    for (const device of ["ios", "android", "web"] as const) {
+      Platform.OS = device;
+      mockPath = "/get-cover";
+      const v = await render(<TabBar />);
+      expect(!!screen.queryByTestId("tab-getCover")).toBe(device !== "web");
+      expect(!!screen.queryByTestId("tab-history")).toBe(device === "web");
+      expect(
+        screen.getByTestId(device === "web" ? "tab-more" : "tab-getCover").props.accessibilityState.selected,
+      ).toBe(true);
+      mockPath = "/history";
+      await v.rerender(<TabBar />);
+      expect(
+        screen.getByTestId(device === "web" ? "tab-history" : "tab-more").props.accessibilityState.selected,
+      ).toBe(true);
+      mockPath = "/cover/one";
+      await v.rerender(<TabBar />);
+      expect(!!screen.queryByTestId("tab-home")).toBe(device === "web");
+      await v.unmount();
+    }
+    await render(<GetCover />);
+    expect(screen.getByText("/scan")).toBeTruthy();
+  } finally {
+    Platform.OS = os;
+  }
+});
+it("keeps support on the existing route, gates rewards and moves History alongside dealer tools", async () => {
+  const v = await render(<More />);
+  expect(screen.queryByTestId("more-trading-desk")).toBeNull();
+  expect(screen.queryByTestId("more-rewards")).toBeNull();
+  expect(screen.getByText("Jamie Daniels")).toBeTruthy();
+  expect(screen.getByText("JD")).toBeTruthy();
+  for (const r of ["history", "support", "profile", "suppliers", "vin-reports"]) {
+    await press("more-" + r);
+    expect(mockRouter.push).toHaveBeenLastCalledWith("/" + r);
+  }
+  mockRewards = true;
+  await v.rerender(<More />);
+  expect(screen.getByTestId("more-rewards")).toBeTruthy();
+});
+it("starts each real capture path, resumes the draft and opens only active valuations", async () => {
+  const v = await render(<GetCover />);
+  await press("start-camera");
+  expect(mockRouter.push).toHaveBeenLastCalledWith("/scan");
+  await press("upload-disc");
+  expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/scan", params: { gallery: expect.any(String) } });
+  await press("manual-vehicle");
+  expect(mockRouter.push).toHaveBeenLastCalledWith("/submit");
+  expect(screen.queryByTestId("received-done")).toBeNull();
+  await press("received-one");
+  expect(mockRouter.push).toHaveBeenLastCalledWith("/vehicle/one");
+  await press("saved-drafts-link");
+  expect(mockRouter.push).toHaveBeenLastCalledWith("/saved-drafts");
+  await v.rerender(<SavedDrafts />);
+  await press("resume-draft");
+  expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/submit", params: { draft: "draft" } });
+});
+it("keeps skip out of both directions, is bounded, and never writes while browsing", async () => {
+  expect([
+    swipeDirection(-70, 12, 0),
+    swipeDirection(65, 6, 1),
+    swipeDirection(8, 90, 1),
+    swipeDirection(65, 0, 2),
+    swipeDirection(35, 0, 0),
+  ]).toEqual([1, -1, 0, 0, 0]);
+  const v = await render(<Feed />);
+  expect(screen.queryByText("Skip car")).toBeNull();
+  expect(within(screen.getByTestId("car-pager")).queryByTestId("vehicle-actions")).toBeNull();
+  expect(screen.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(true);
+  await press("vehicle-actions");
+  await press("skip-car");
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  expect(screen.getByTestId("cover-next").props.accessibilityState.disabled).toBe(true);
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("two"), demo("one")] } };
+  await v.rerender(<Feed />);
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  await press("cover-next");
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  await press("cover-prev");
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  expect(mockFetch.mock.calls.filter(([, init]) => init?.method)).toHaveLength(0);
+});
+it("keeps the first visible car when a new listing arrives, and falls back when that car leaves", async () => {
+  const v = await render(<Feed />);
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("new"), demo("one")] } };
+  await v.rerender(<Feed />);
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("new")] } };
+  await v.rerender(<Feed />);
+  expect(screen.getByTestId("card-new")).toBeTruthy();
+  expect(screen.queryByTestId("vehicle-actions")).toBeNull();
+});
+it("keeps the next waiting position and the open car's pager after a middle car leaves", async () => {
+  const waiting = ["a", "b", "c", "one", "two"].map(demo);
+  mockCars.lists.waiting = waiting;
+  const view = await render(<Feed />);
+  for (let i = 0; i < 3; i++) await press("cover-next");
+  await press("details-one");
+  await screen.findByTestId("cover-car");
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.filter(c => c.id !== "one") } };
+  await view.rerender(<Feed />);
+  const car = within(screen.getByTestId("cover-car"));
+  expect(car.getByTestId("vehicle-actions")).toBeTruthy();
+  expect(car.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(false);
+  expect(car.getByTestId("cover-next").props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(car.getByLabelText("Back"));
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.slice(0, 3) } };
+  await view.rerender(<Feed />);
+  expect(screen.getByTestId("card-c")).toBeTruthy();
+});
+it.each([
+  ["details-one", "cover-car"],
+  ["open-filters", "give-filters"],
+])("dismisses %s on blur and keeps the same card on return", async (button, overlay) => {
+  mockCars.lists.waiting = [demo("two"), demo("one")];
+  const view = await render(<Feed />);
+  await press("cover-next");
+  await press(button);
+  await screen.findByTestId(overlay);
+  for (const focused of [false, true]) {
+    mockFocused = focused;
+    await view.rerender(<Feed />);
+    expect(screen.queryByTestId(overlay)).toBeNull();
+  }
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+});
+it("offers Back while the car loads and after a failed read", async () => {
+  let fail!: () => void;
+  mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
+    ? new Promise((_, reject) => { fail = () => reject(new Error("Unavailable")); })
+    : {});
+  await render(<Feed />);
+  await press("details-one");
+  expect(screen.getByTestId("cover-car-loading")).toBeTruthy();
+  expect(screen.getByLabelText("Back")).toBeTruthy();
+  fail();
+  await screen.findByTestId("cover-car-error");
+  await fireEvent.press(screen.getByLabelText("Back"));
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  expect(screen.queryByTestId("cover-car-error")).toBeNull();
+});
+it.each([
+  ["declined", "Declined"],
+  ["expired", "Expired"],
+  ["cancelled", "Cancelled · vehicle condition changed"],
+  ["closed", "Closed"],
+])("labels a %s cover", async (status, label) => {
+  await render(<CoverItem c={{ id: "A", status, price_zar: 100000 }} best={false} deal={undefined} valuation={null} now={0} />);
+  expect(screen.getByText(label)).toBeTruthy();
+});
+it("starts at the first result on Apply and chip removal, but keeps the position on Cancel", async () => {
+  mockCars.lists.waiting = ["a", "b", "c", "d", "e", "f"].map(id => ({
+    ...demo(id), has_trust_report: !["a", "d"].includes(id),
+  }));
+  await render(<Feed />);
+  for (let i = 0; i < 3; i++) await press("cover-next");
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("give-filters-x");
+  expect(screen.getByTestId("card-d")).toBeTruthy();
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("apply-filters");
+  expect(screen.getByTestId("card-b")).toBeTruthy();
+  await press("cover-next");
+  await fireEvent.press(screen.getByLabelText("Remove With Trust Report"));
+  expect(screen.getByTestId("card-a")).toBeTruthy();
+});
+it("previews and cancels filters, applies them together and combines saved vehicles across queues", async () => {
+  await render(<Feed />);
+  await press("open-filters");
+  await press("give-reports-with");
+  expect(screen.getByText("Show 1 car")).toBeTruthy();
+  await press("give-filters-x");
+  expect(screen.getByTestId("card-one")).toBeTruthy();
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("apply-filters");
+  expect(screen.getByTestId("card-two")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Remove With Trust Report"));
+  await press("give-saved");
+  expect(screen.getByTestId("car-two")).toBeTruthy();
+  expect(screen.getByTestId("car-given")).toBeTruthy();
+  expect(screen.queryByTestId("car-one")).toBeNull();
+});
+it("submits the reviewed price and current vehicle revision once, then refreshes the feed", async () => {
+  await render(<Feed />);
+  await press("place-one");
+  const field = await screen.findByTestId("cover-value");
+  await fireEvent.changeText(field, "");
+  expect(screen.getByTestId("cover-give").props.accessibilityState.disabled).toBe(true);
+  await fireEvent.changeText(field, "221000");
+  await fireEvent.press(screen.getByLabelText("Add R 1 000"));
+  await press("cover-give");
+  expect(mockFetch.mock.calls.filter(([, args]) => args?.method === "POST")).toHaveLength(0);
+  mockReload.mockClear();
+  await press("confirm-cover");
+  const writes = mockFetch.mock.calls.filter(([, args]) => args?.method === "POST");
+  expect(writes).toHaveLength(1);
+  expect(writes[0][0]).toBe("/api/submissions/one/covers");
+  expect(JSON.parse(writes[0][1].body)).toEqual({ price_zar: 222000, cover_revision: 7 });
+  expect(mockReload).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("cover-confirmation")).toBeNull();
+});
+
+it("does not post before review and invalidates the confirmation when the car leaves the feed", async () => {
+  const view = await render(<Feed />);
+  await press("place-one");
+  await fireEvent.changeText(await screen.findByTestId("cover-value"), "221000");
+  await press("cover-give");
+  expect(screen.getByTestId("confirm-cover")).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("two")] } };
+  await view.rerender(<Feed />);
+  expect(screen.getByTestId("confirm-off-feed")).toBeTruthy();
+  expect(screen.getByTestId("confirm-cover").props.accessibilityState.disabled).toBe(true);
+  expect(mockFetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  mockDealer = "B";
+  await view.rerender(<Feed />);
+  expect(screen.queryByTestId("cover-confirmation")).toBeNull();
+});
+it("shows only the highest open amount and gates the outcome workflow by editing rights", async () => {
+  const record = jest.fn();
+  const x: any = {
+    sub: { id: "v" },
+    v: { carouselIdx: null },
+    coverActivity: null,
+    stage: "decide",
+    meta: "68 400 km",
+    title: "Toyota Hilux",
+    reference: "TA-123",
+    statusBadge: { label: "In progress" },
+    specs: [],
+    track: [],
+    offer: { saved: 190000, text: "190 000" },
+    tu: {},
+    outcome: { draft: {}, options: [] },
+    sheet: { record },
+    tab: "photos",
+    covers: [
+      { id: "a", agent_name: "Declined", price_zar: 300000, status: "declined" },
+      { id: "b", agent_name: "Jamie", agent_phone: "1234", price_zar: 200000, status: "active" },
+    ],
+  };
+  const view = await render(<VehicleMobile s={x} />);
+  expect(screen.queryByTestId("record-sale")).toBeNull();
+  expect(screen.queryByText("R 300 000")).toBeNull();
+  expect(screen.getByText("1 open cover")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Jamie"));
+  expect(screen.getByLabelText("WhatsApp Jamie")).toBeTruthy();
+  await view.rerender(<VehicleMobile s={{ ...x, canEdit: true }} />);
+  await press("record-sale");
+  expect(record).toHaveBeenCalledTimes(1);
+});

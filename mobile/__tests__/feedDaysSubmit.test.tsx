@@ -8,7 +8,7 @@ let mockConfirmed = true;
 const mockAsked = jest.fn();
 const mockSend = jest.fn();
 let mockDays = "21";
-jest.mock("expo-router", () => ({ useRouter: () => ({}), useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
+jest.mock("expo-router", () => ({ useRouter: () => ({}), useIsFocused: () => true, useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
 jest.mock("@/src/utils/features", () => ({
   useFeatures: () => ({ feedDays: true, loaded: true }),
   feedDaysConfirmed: async () => { mockAsked(); return mockConfirmed; },

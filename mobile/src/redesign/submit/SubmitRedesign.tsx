@@ -5,8 +5,8 @@
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
 import React, { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useRouter } from "expo-router";
+import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useIsFocused, useRouter } from "expo-router";
 
 import { dialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
@@ -18,7 +18,10 @@ import { FEED_DAYS, feedDaysOf } from "../carStatus";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
-import { C, radius, useDesk } from "../tokens";
+import { advanceCapture } from "../nav";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { PhoneHeader, phone } from "../Phone";
+import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { draftStep, provinceFor, type Step, stepsFor } from "./model";
@@ -58,6 +61,7 @@ export function SubmitRedesign() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const desk = useDesk();
+  const app = !desk && nativeApp();
   const steps = stepsFor(desk);
   const last = steps.length as Step;
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
@@ -73,7 +77,8 @@ export function SubmitRedesign() {
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
 
-  const go = (n: Step) => { vm.setError(null); setStep(n); };
+  const { setError } = vm;
+  const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
   // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
   const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
@@ -103,19 +108,34 @@ export function SubmitRedesign() {
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
   const save = async () => {
-    if (await vm.saveAsDraft(desk ? step : undefined)) {
+    if (await vm.saveAsDraft(desk || app ? step : undefined)) {
       setLinked(null);
       setStep(1);
     }
   };
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
-  const busy = vm.submitting || checking;
+  const busy = vm.submitting || checking || (app && vm.savingDraft);
+  const focused = useIsFocused();
+  const previous = React.useCallback(() => {
+    if (busy) return;
+    if (step > 1) go((step - 1) as Step);
+    else if (router.canGoBack()) router.back();
+    else router.replace("/get-cover");
+  }, [busy, step, go, router]);
+  React.useEffect(() => {
+    if (!app || !focused || Platform.OS !== "android" || vm.submittedModalOpen) return;
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      previous();
+      return true;
+    });
+    return () => handler.remove();
+  }, [app, focused, vm.submittedModalOpen, previous]);
   const back = step > 1
     ? <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />
     : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft} testID="save-draft-foot" />;
   const forward = step < last
-    ? <Btn kind="primary" label="Continue" onPress={next} testID="continue" />
+    ? <Btn kind="primary" label="Continue" disabled={app && busy} onPress={next} testID="continue" />
     : <Btn kind="primary" label={busy ? "Submitting…" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
   const nextText = QUOTE_TEXT[quote.state](quote.trade);
 
@@ -139,14 +159,18 @@ export function SubmitRedesign() {
   if (vm.submittedModalOpen && sent) {
     const done = <Done sent={sent} onBack={() => {
       vm.setSubmittedModalOpen(false);
-      router.replace(vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as never : "/submissions");
+      const destination = vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as const : "/submissions";
+      if (app) {
+        setStep(1);
+        advanceCapture(router, destination);
+      } else router.replace(destination);
     }}
       onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const title = (
     <View style={{ flexShrink: 1 }}>
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{steps[step - 1]}</Text>
+      <Text accessibilityRole="header" style={[app ? phone.title : TYPE.displayMd, { color: C.white }]}>{steps[step - 1]}</Text>
       <Text style={[TYPE.textMd, { color: C.sand, marginTop: 2 }]}>{`Step ${step} of ${last}`}</Text>
     </View>
   );
@@ -171,6 +195,26 @@ export function SubmitRedesign() {
           <Summary vm={vm} />
         </View>
       </Page>
+    );
+  }
+  if (app) {
+    return (
+      <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
+        <PhoneHeader title="Get cover" back={previous} right={
+          <Btn kind="link" small label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save}
+            disabled={busy} style={{ minHeight: 44 }} textStyle={{ color: C.green }} testID="save-draft" />
+        } />
+        <ScrollView key={step} testID="submit-phone" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[phone.page, { paddingBottom: 24 }]}>
+          <View><Bars step={step} />{title}</View>
+          {body}
+          <View style={s.foot}>
+            <Btn label="Back" disabled={busy} onPress={previous} testID="back" />
+            {forward}
+          </View>
+          <Btn kind="link" small label="Reset" disabled={busy} onPress={reset} testID="reset" />
+        </ScrollView>
+      </SafeAreaView>
     );
   }
   return (
