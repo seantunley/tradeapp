@@ -116,6 +116,13 @@ VIN, registration, mileage, manufacture year, condition and guide period before 
 The [quote service](../../backend/services/tu_valuation.py) reuses fresh paid answers including
 a definite no-match (MSG039) and a recognised vehicle awaiting prices. An upstream failure
 is retryable. A reused answer without a valid trade value still cannot be accepted as a price.
+
+TransUnion sometimes returns `TradePrice` and `RetailPrice` as 0 and puts the figures in `EstimatedTradePrice` and
+`EstimatedRetailPrice` of the same reply (#1013). The lookup then uses that pair, unadjusted, as the trade and retail,
+before and after submission. The lookup log and the car's latest answer record it as `estimated: true`, and the car keeps
+`tu_values_estimated` beside the figures: set when a quote is accepted and on each priced lookup, and left as it is by an
+answer without a price. A figure that is not a finite positive number counts as no price. A normal price
+is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
 ## Dedicated module contracts
@@ -139,3 +146,4 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
