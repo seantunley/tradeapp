@@ -37,7 +37,8 @@ BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
 Sender = Callable[[object, dict], Awaitable[bool]]
 SENDERS: dict[str, Sender] = {}
 # Told once when a row of that channel is given up on (marked dead), so a channel that keeps its own record of the
-# message (the notification delivery log, #1038) can close it too: `async (row, error) -> None`.
+# message (the notification delivery log, #1038) can close it too: `async (row, error) -> None`. The row carries the
+# count the last try ended on.
 ON_DEAD: dict[str, Callable[[dict, str], Awaitable[None]]] = {}
 _BACKGROUND: set = set()
 _ATTEMPT: contextvars.ContextVar[int] = contextvars.ContextVar("notify_outbox_attempt", default=0)
@@ -154,7 +155,7 @@ async def _deliver(row: dict, token: str) -> bool:
         hook = ON_DEAD.get(row["channel"])
         if hook is not None:
             try:
-                await hook(row, update["last_error"])
+                await hook({**row, "attempts": attempts}, update["last_error"])  # the count this try ended on
             except Exception:  # noqa: BLE001 - the row is already dead; support is told below either way  # silent-ok: logged with its traceback here
                 logger.exception("notify_outbox: closing the channel's record of %s failed", row["id"])
         await _tell_support(row["id"], update["last_error"])

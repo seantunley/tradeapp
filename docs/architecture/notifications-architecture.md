@@ -313,7 +313,7 @@ This diagram describes delivery status. The transitions after `accepted` apply t
 
 ### One attempt count (built, #1038)
 
-The outbox keeps the only attempt count. While a sender runs, `notify_outbox.attempt()` gives that try's number, and the delivery records it when it moves to `sending`. The last-try decision (`dead` after `MAX_ATTEMPTS`) uses the same number. A try that stops before `sending` (the delivery changed meanwhile, or a database error) still counts once in both. When the outbox marks a row `dead` for any reason, its `ON_DEAD` hook closes the delivery: `dead` with `outbox_gave_up` if it was waiting, `uncertain` if it was caught mid-send. A delivery that is already closed is left as it is.
+The outbox keeps the only attempt count. While a sender runs, `notify_outbox.attempt()` gives that try's number, and the delivery records it when it moves to `sending`. The last-try decision (`dead` after `MAX_ATTEMPTS`) uses the same number. A try that stops before `sending` (the delivery changed meanwhile, or a database error) still counts once in both. When the outbox marks a row `dead` for any reason, its `ON_DEAD` hook closes the delivery: `dead` with `outbox_gave_up` if it was waiting, `uncertain` if it was caught mid-send. The hook receives the count the last try ended on, so the closed delivery and the outbox row end on the same number. A delivery that is already closed is left as it is; one that changed meanwhile is logged as not closed, and the support email about the outbox row still goes.
 
 ### Retry decision
 

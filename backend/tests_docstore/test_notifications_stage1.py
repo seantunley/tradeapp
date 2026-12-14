@@ -536,6 +536,7 @@ def test_the_outbox_giving_up_closes_a_waiting_delivery(monkeypatch):
     delivery_id, row, box = with_governance(monkeypatch, scenario)
     assert box["status"] == "dead" and told == [delivery_id]
     assert row["status"] == "dead" and row["reason"] == "outbox_gave_up"
+    assert row["attempts"] == box["attempts"] == notify_outbox.MAX_ATTEMPTS  # both end on the same count
 
 
 @db_only
