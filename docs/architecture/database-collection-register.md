@@ -68,6 +68,10 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 Existing users hold reporting_group_id, reporting_mode, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
 
+## Dealer management centre
+
+The [directory](../../backend/routes/regional_managers.py) reads pending records in access_requests and counts archived users separately from archived dealerships. The index builder adds submission lookups by dealer_id and dealership_id and ledger lookups by user_id. List responses use named fields.
+
 ## Vehicle catalogue rows (#1019)
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
@@ -108,3 +112,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-14 | 3.12 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.13 | Added the notification records (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.14 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.15 | Dealer management centre (#745). |

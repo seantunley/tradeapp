@@ -181,6 +181,10 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 [Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
 
+## Dealer management centre
+
+The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -196,3 +200,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
 | 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.8 | Dealer management centre (#745). |

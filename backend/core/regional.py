@@ -1,6 +1,8 @@
 """Regional read models. Only database-owned identifiers enter SQL, values are bound parameters."""
 from __future__ import annotations
 
+import json
+
 import docstore
 from fastapi import HTTPException
 
@@ -75,6 +77,28 @@ async def scope_size(db, user) -> int:
     return await _network(db, user, count=True)
 
 
+def name_pattern(term: str) -> str:
+    return "%" + term.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
+def read_cursor(value):
+    if not value:
+        return None, None
+    try:
+        pair = json.loads(value)
+        if isinstance(pair, list) and len(pair) == 2 and all(isinstance(k, str) and "\x00" not in k for k in pair):
+            for k in pair:
+                k.encode("utf-8")
+            return pair
+    except (ValueError, RecursionError):
+        pass
+    raise HTTPException(422, "Invalid page. Refresh the list and try again.")
+
+
+def next_cursor(rows, limit):
+    return json.dumps([rows[limit - 1]["sort_key"], rows[limit - 1]["id"]], ensure_ascii=False) if len(rows) > limit else None
+
+
 async def directory_page(db, scope, q, province, group_id, status, after, limit, reporting_group=None):
     """Count only the dealerships on this page. Never transfer individual user records."""
     if scope == frozenset():
@@ -92,15 +116,20 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit,
     if province:
         filters.append(f"""(doc->>'province') COLLATE "C" = {bind(province)}""")
     if q.strip():
-        filters.append(f"strpos(lower(doc->>'name'), lower({bind(q.strip())}::text)) > 0")
+        filters.append(f"lower(doc->>'name') LIKE lower({bind(name_pattern(q))}::text) ESCAPE '!'")
     if group_id:
         filters.append(f"""doc->>'id' IN (
             SELECT jsonb_array_elements_text(doc->'dealership_ids') FROM {db.dealer_groups._tbl}
             WHERE (doc->>'id') COLLATE "C" = {bind(group_id)}
               AND coalesce(doc->>'deleted_at', '') = '' AND coalesce(doc->>'archived_at', '') = '')""")
     if after:
-        filters.append(f"""(doc->>'id') COLLATE "C" > {bind(after)}""")
-    if status == "archived":
+        key, last = read_cursor(after)
+        filters.append(f"""(lower(coalesce(doc->>'name','')), (doc->>'id') COLLATE "C") > ({bind(key)}, {bind(last)})""")
+    if status == "with_archived_users":
+        filters.append(f"""doc->>'id' IN (
+            SELECT doc->>'dealership_id' FROM {db.users._tbl} WHERE doc->>'role' = 'dealer'
+            AND coalesce(doc->>'archived_at', '') <> '' AND coalesce(doc->>'deleted_at', '') = '')""")
+    elif status == "archived":
         filters.append("coalesce(doc->>'archived_at', '') <> ''")
     elif status != "all":
         filters.append("coalesce(doc->>'archived_at', '') = ''")
@@ -111,10 +140,11 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit,
     sql = f"""
         WITH page AS MATERIALIZED (
             SELECT (doc->>'id') COLLATE "C" AS id, doc->>'name' AS name, doc->>'province' AS province,
+                   lower(coalesce(doc->>'name','')) AS sort_key,
                    doc->>'archived_at' AS archived_at, doc->'active' IS DISTINCT FROM 'false'::jsonb AS active
             FROM {db.dealerships._tbl} WHERE {' AND '.join(filters)}
-            ORDER BY id LIMIT {bind(limit + 1)}
-        ), counts AS (
+            ORDER BY sort_key, id LIMIT {bind(limit + 1)}
+        ), counts AS MATERIALIZED (
             SELECT (doc->>'dealership_id') COLLATE "C" AS id, count(*) AS users,
                    count(*) FILTER (WHERE coalesce(doc->>'archived_at', '') = ''
                        AND doc->'active' IS DISTINCT FROM 'false'::jsonb) AS active_users,
@@ -126,11 +156,13 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit,
         )
         SELECT p.*, coalesce(c.users,0) AS users, coalesce(c.active_users,0) AS active_users,
                coalesce(c.archived_users,0) AS archived_users
-        FROM page p LEFT JOIN counts c USING (id) ORDER BY p.id
+        FROM page p LEFT JOIN counts c USING (id) ORDER BY p.sort_key, p.id
     """
     async with docstore._acquire(await db.dealerships._conn_pool()) as conn:
         rows = await conn.fetch(sql, *args)
     page = {r["id"]: {**dict(r), "groups": []} for r in rows[:limit]}
+    for entry in page.values():
+        entry.pop("sort_key")
     if page:
         fields = {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1}
         async for group in db.dealer_groups.find(
@@ -139,4 +171,4 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit,
             for key in group.get("dealership_ids") or []:
                 if key in page:
                     page[key]["groups"].append({"id": group["id"], "name": group["name"]})
-    return {"dealerships": list(page.values()), "next_after": rows[limit - 1]["id"] if len(rows) > limit else None}
+    return {"dealerships": list(page.values()), "next_after": next_cursor(rows, limit)}

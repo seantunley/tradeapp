@@ -9,7 +9,6 @@ import type { DealersVM } from "@/src/features/dealers/useDealers";
 export function DealerList({ view }: { view: DealersVM }) {
   const {
     styles,
-    dealers,
     showArchived,
     colors,
     loading,
@@ -32,7 +31,7 @@ export function DealerList({ view }: { view: DealersVM }) {
         <View style={styles.center}>
           <TradeAppLoading color={colors.primary} />
         </View>
-      ) : dealers.length === 0 ? (
+      ) : groups.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="people-outline" size={64} color={colors.textDisabled} />
           <Text style={styles.emptyTitle}>

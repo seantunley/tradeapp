@@ -582,6 +582,12 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 
 GET /api/admin/dealer-groups/{group_id}/reporting-impact previews membership removal using repeated removed parameters. Omit them for group deletion. The response contains an affected count and a fingerprint for the confirmation query parameter on PATCH or DELETE. A stale fingerprint or missing confirmation when reporting is affected returns 409.
 
+## Dealer management centre
+
+Applications omit emails that already have accounts and page newest first. The directory orders by case-insensitive name and ID. Treat next_after as opaque. Invalid cursors and searches containing null characters return 422.
+
+[Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
+
 ## Opt-in recon photos (#609, in review)
 
 `GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
@@ -663,3 +669,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.23 | Documented note-only PATCH behaviour (#1033). Reviewed vehicle condition inputs only. |
 | 2026-12-14 | 3.24 | Added the notification cockpit routes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.25 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.26 | Dealer management centre (#745). |
