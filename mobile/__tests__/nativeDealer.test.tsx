@@ -267,6 +267,24 @@ it.each([
   await render(<CoverItem c={{ id: "A", status, price_zar: 100000 }} best={false} deal={undefined} valuation={null} now={0} />);
   expect(screen.getByText(label)).toBeTruthy();
 });
+it("starts at the first result on Apply and chip removal, but keeps the position on Cancel", async () => {
+  mockCars.lists.waiting = ["a", "b", "c", "d", "e", "f"].map(id => ({
+    ...demo(id), has_trust_report: !["a", "d"].includes(id),
+  }));
+  await render(<Feed />);
+  for (let i = 0; i < 3; i++) await press("cover-next");
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("give-filters-x");
+  expect(screen.getByTestId("card-d")).toBeTruthy();
+  await press("open-filters");
+  await press("give-reports-with");
+  await press("apply-filters");
+  expect(screen.getByTestId("card-b")).toBeTruthy();
+  await press("cover-next");
+  await fireEvent.press(screen.getByLabelText("Remove With Trust Report"));
+  expect(screen.getByTestId("card-a")).toBeTruthy();
+});
 it("previews and cancels filters, applies them together and combines saved vehicles across queues", async () => {
   await render(<Feed />);
   await press("open-filters");

@@ -40,7 +40,9 @@ function labels(f: Filters) {
   return all;
 }
 
-export function AppliedFilters({ g }: { g: Give }) {
+type FilterProps = { g: Give; apply: (filters: Filters) => void };
+
+export function AppliedFilters({ g, apply }: FilterProps) {
   if (!g.on) return null;
   return (
     <ScrollView
@@ -55,7 +57,7 @@ export function AppliedFilters({ g }: { g: Give }) {
           accessibilityLabel={"Remove " + text}
           key={i}
           style={[p.row, { minHeight: 44 }]}
-          onPress={() => g.set(patch)}
+          onPress={() => apply({ ...g.f, ...patch })}
         >
           <View
             style={[
@@ -79,7 +81,7 @@ export function AppliedFilters({ g }: { g: Give }) {
   );
 }
 
-export function AppFilters({ g, close }: { g: Give; close: () => void }) {
+export function AppFilters({ g, apply, close }: FilterProps & { close: () => void }) {
   const [f, edit] = useState(g.f);
   const set = (patch: Partial<Filters>) => edit((old) => ({ ...old, ...patch }));
   const n = g.cars.reduce(
@@ -120,7 +122,7 @@ export function AppFilters({ g, close }: { g: Give; close: () => void }) {
             kind="primary"
             style={[p.grow, p.btn, p.primary]}
             onPress={() => {
-              g.setAll(f);
+              apply(f);
               close();
             }}
             testID="apply-filters"

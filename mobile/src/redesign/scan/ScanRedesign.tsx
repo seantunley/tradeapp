@@ -55,6 +55,7 @@ import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
 import { takeDiscPhotoRequest, wantsDiscPhoto } from "./galleryRequest";
 import { C, nativeApp, useTokens } from "../tokens";
+import { advanceCapture } from "../nav";
 import { Btn, Tag } from "../ui";
 import { hapticSuccess } from "@/src/utils/haptics";
 import { discCrop } from "./discCrop";
@@ -444,6 +445,7 @@ export function ScanRedesign() {
     }
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
+  const enterWizard = () => nativeApp() ? advanceCapture(router, "/submit") : router.replace("/submit");
   // Defer until focus settles, including StrictMode's setup/cleanup rehearsal. Use the
   // normal scan pipeline so printed VIN review, photo resizing and session checks still apply.
   useEffect(() => {
@@ -483,7 +485,11 @@ export function ScanRedesign() {
     // Written only if this scan is still current when its turn in the storage queue comes (#240).
     try {
       const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
-      if (kept && current()) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+      if (kept && current()) {
+        const target = scanReturnTarget(params);
+        if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
+        else enterWizard();
+      }
     } catch (e: any) {
       if (current()) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
     } finally {
@@ -539,7 +545,7 @@ export function ScanRedesign() {
             </Pressable>
             <Side icon="type" label="Type it" a11y="Enter details manually" testID="scan-manual" onPress={() => {
               endScan(session.current, Date.now() - openedAt.current, "manual");
-              router.replace("/submit" as never);
+              enterWizard();
             }} />
           </View>
           {web ? null : (

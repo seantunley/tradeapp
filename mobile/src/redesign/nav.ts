@@ -1,5 +1,14 @@
 /** Dealer navigation (README §3): the desktop menu, the phone tab bar and the phone "More" list. */
 import type { IconName } from "./NavIcon";
+import type { Href, ImperativeRouter } from "expo-router";
+
+/** Finish a native capture tab without leaving it in Back history. Expo's tab replace
+ * removes an entry by tab index, which can drop the caller instead of Scan or Submit. */
+export function advanceCapture(router: ImperativeRouter, to: Href) {
+  if (router.canGoBack()) router.back();
+  else router.push("/get-cover");
+  router.push(to);
+}
 
 export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };

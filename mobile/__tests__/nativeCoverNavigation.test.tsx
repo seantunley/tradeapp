@@ -4,6 +4,7 @@ import React from "react";
 import { Pressable, Text } from "react-native";
 import { router } from "expo-router";
 import { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
+import { advanceCapture } from "@/src/redesign/nav";
 
 jest.mock("decode-uri-component", () => ({ __esModule: true, default: decodeURIComponent }));
 jest.mock("@/src/context/AuthContext", () => ({
@@ -31,20 +32,45 @@ function Submit() {
 }
 afterEach(() => { jest.useRealTimers(); });
 
-it("returns to Saved drafts and reloads the same draft after saving it", async () => {
-  const page = renderRouter({
+const visit = (action: () => void) => act(async () => {
+  action();
+  await jest.advanceTimersByTimeAsync(50);
+});
+function openDealerTabs() {
+  return renderRouter({
     "(app)/_layout": require("@/app/(app)/_layout").default,
     "(app)/index": Blank,
     "(app)/get-cover": Blank,
     "(app)/saved-drafts": Blank,
     "(app)/submit": Submit,
     "(app)/scan": Blank,
+    "(app)/vehicle/[id]": Blank,
   }, { initialUrl: "/" });
+}
+
+it("skips the camera on Back from the wizard and from the submitted car", async () => {
+  const page = openDealerTabs();
   await page;
-  const visit = (action: () => void) => act(async () => {
-    action();
-    await jest.advanceTimersByTimeAsync(50);
-  });
+  await visit(() => router.push("/get-cover"));
+  for (const submitted of [false, true]) {
+    await visit(() => router.push("/scan"));
+    expect(page.getPathname()).toBe("/scan");
+    await visit(() => advanceCapture(router, "/submit"));
+    expect(page.getPathname()).toBe("/submit");
+    if (submitted) {
+      await visit(() => advanceCapture(router, "/vehicle/car-1"));
+      expect(page.getPathname()).toBe("/vehicle/car-1");
+    }
+    await visit(() => router.back());
+    expect(page.getPathname()).toBe("/get-cover");
+  }
+  await visit(() => router.back());
+  expect(page.getPathname()).toBe("/");
+});
+
+it("returns to Saved drafts and reloads the same draft after saving it", async () => {
+  const page = openDealerTabs();
+  await page;
   const draft = () => router.push({ pathname: "/submit", params: { draft: "X" } });
   await visit(() => router.push("/get-cover"));
   await visit(() => router.push("/scan"));

@@ -16,6 +16,7 @@ import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { TYPE } from "../fonts";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
+import { advanceCapture } from "../nav";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
@@ -152,7 +153,11 @@ export function SubmitRedesign() {
   if (vm.submittedModalOpen && sent) {
     const done = <Done sent={sent} onBack={() => {
       vm.setSubmittedModalOpen(false);
-      router.replace(vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as never : "/submissions");
+      const destination = vm.submittedId ? `/vehicle/${encodeURIComponent(vm.submittedId)}` as const : "/submissions";
+      if (app) {
+        setStep(1);
+        advanceCapture(router, destination);
+      } else router.replace(destination);
     }}
       onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;

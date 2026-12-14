@@ -256,6 +256,8 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 ## Dealer cover flows in the installed apps (#1062)
 
+After a scan from Get cover, Back from the first wizard step returns to Get cover. Opening the submitted valuation also leaves Get cover as the return screen. In Waiting, applying filters or removing a filter chip starts at the first match and scrolls to the top. Cancelling a filter edit keeps the current car.
+
 Dealer tabs follow visit history. In the installed apps the wizard header and Android Back both return to the preceding step, then the previous screen. They wait for a pending save or submission. Saving a draft, resetting the form or submitting successfully clears the Submit tab’s draft parameter so selecting the same draft loads it again.
 
 Waiting follows the selected ID across refreshes. If it leaves the list, the card at its position takes over, or the last remaining card. The open car keeps its original list of IDs for navigation only. The current feed and vehicle still determine whether a price can be confirmed. Leaving Give cover dismisses the car and filters, including during loading or an error. The loading and error header offers Back. Covers received shows outcome descriptions and readable labels for inactive covers.
@@ -515,3 +517,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 3.55 | Security monitoring surface (#1053). Review limited to this change. |
 | 2026-12-14 | 3.56 | Installed dealer navigation, capture, cover review and outcome screens (#1062). Review limited to this change. |
 | 2026-12-14 | 3.57 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |
+| 2026-12-14 | 3.58 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |

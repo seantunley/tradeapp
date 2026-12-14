@@ -179,9 +179,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const listed = detail ? g.listedCar(detail.id) : undefined;
   const tabs = [...TABS, ["saved", "Saved"] as const];
   const notice = <ListStatus g={g} />;
-  const reset = () => {
-    g.setAll(NO_FILTERS);
+  const apply = (next: Give["f"]) => {
+    g.setAll(next);
     pick(null);
+    scroll.current?.scrollTo({ y: 0, animated: false });
   };
   const empty =
     g.loading || (!g.hasData && g.error) ? null : (
@@ -199,7 +200,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
         }
       >
         {g.on ? (
-          <Btn small label="Clear filters" onPress={reset} />
+          <Btn small label="Clear filters" onPress={() => apply(NO_FILTERS)} />
         ) : waiting ? (
           <Btn label="See covers you’ve given" onPress={() => g.setTab("given")} />
         ) : null}
@@ -252,7 +253,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           );
         })}
       </View>
-      <AppliedFilters g={g} />
+      <AppliedFilters g={g} apply={apply} />
       {g.flashText ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={g.unflash}>
           <Text style={p.small}>{g.flashText}</Text>
@@ -296,7 +297,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           )}
         />
       )}
-      {focused && filters ? <AppFilters g={g} close={() => setFilters(false)} /> : null}
+      {focused && filters ? <AppFilters g={g} apply={apply} close={() => setFilters(false)} /> : null}
       {focused && detail ? (
         <Modal
           visible
