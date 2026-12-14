@@ -32,7 +32,7 @@ async def check_covers(sub, confirmation):
     return covers
 
 
-async def cancel_covers(sub, covers, revision, now, actor):
+async def cancel_covers(sub, covers, revision, now):
     from routes.scan_links import base_url
     from routes.submission_edits import OPEN_COVER
 
@@ -53,11 +53,6 @@ async def cancel_covers(sub, covers, revision, now, actor):
     base = base_url()
     for cover in covers:
         cid = cover["id"]
-        await business_events.emit(
-            "cover.cancelled", "Cover cancelled because the vehicle condition changed", "cover_offers", cid,
-            dealership_id=cover.get("agent_dealership_id"), submission_id=sid, price_zar=cover.get("price_zar"),
-            reason="vehicle changed", condition_revision=revision, changed_by=actor,
-        )
         user = users.get(cover.get("agent_user_id"))
         if not user or (cover.get("agent_dealership_id") and user.get("dealership_id") != cover["agent_dealership_id"]):
             continue

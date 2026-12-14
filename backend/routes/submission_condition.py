@@ -227,7 +227,14 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 update["body_panels_edited_at"] = now
             async with business_events.change():
                 if covers:
-                    await condition_covers.cancel_covers(sub, covers, update["condition_revision"], now, current["id"])
+                    await condition_covers.cancel_covers(sub, covers, update["condition_revision"], now)
+                    for cover in covers:
+                        await business_events.emit(
+                            "cover.cancelled", "Cover cancelled because the vehicle condition changed",
+                            "cover_offers", cover["id"], dealership_id=cover.get("agent_dealership_id"),
+                            submission_id=sub_id, price_zar=cover.get("price_zar"), reason="vehicle changed",
+                            condition_revision=update["condition_revision"], changed_by=current["id"],
+                        )
                     update["cover_relisted_at"] = now
                 await db.submissions.update_one({"id": sub_id}, {"$set": update})
                 await business_events.emit(

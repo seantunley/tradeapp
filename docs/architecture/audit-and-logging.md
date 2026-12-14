@@ -354,7 +354,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 ## Deal log entries for condition changes (#873)
 
-The [cancellation handler](../../backend/core/condition_covers.py) records one required
+The [condition route](../../backend/routes/submission_condition.py) records one required
 `cover.cancelled` event per active cover, with its original amount, submission ID, reason,
 editor and inspection revision. The [deal log](../../backend/core/deal_log.py) uses this event for
 one closure line per cover. The named event keeps the price even if the same agent later quotes
