@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Layers from "lucide-react-native/icons/layers";
@@ -13,6 +13,7 @@ import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { Sheet } from "../Sheet";
 import { C, HOME, useDesk } from "../tokens";
+import { TransUnionLogo } from "../TransUnionLogo";
 import { FOCUS_ROOM } from "../ui";
 import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
@@ -296,8 +297,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         <View style={[s.flex, { gap }]}>
           <Card id="dashboard-action-tu" label="TransUnion value lookup" onPress={buttons.tu}
             style={{ ...s.inline, flexGrow: 1, gap: narrow ? 14 : 26, paddingHorizontal: compact ? 16 : 26, minHeight: compact ? 61 : 75 }}>
-            <Image source={require("@/assets/transunion-logo.png")} resizeMode="contain" accessible={false}
-              style={{ width: narrow ? 106 : 155, height: narrow ? 29 : 42 }} />
+            <TransUnionLogo height={narrow ? 28 : 41} color={C.white} />
             <View style={[s.flex, { gap: 3, borderLeftWidth: 1, borderColor: HOME.divider, paddingLeft: narrow ? 14 : 26 }]}>
               <Text style={[s.bold, { fontSize: 18 }]}>Value lookup</Text>
               <Text style={s.muted}>Check trade and retail values.</Text>

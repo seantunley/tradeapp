@@ -68,7 +68,7 @@ Conceptual cardinalities, not SQL foreign keys. Group membership uses dealership
 | partner_api_clients, partner_api_calls, public_submissions | Partner/public flows |
 | audit_events, audit_seals, system_logs, audit_findings, trash | Traceability and recovery |
 | notify_outbox | Durable notification work |
-| vehicle_specs | Reference catalogue |
+| vehicle_specs | Reference catalogue: passenger cars and light commercials of the last 20 model years (#1019) |
 
 ## 3. Consistency, performance and migrations
 
@@ -482,4 +482,5 @@ audit write and a price change between preview and approval.
 | 2026-12-13 | 2.8 | Updated vehicle condition storage for #965. Review limited to this section. |
 | 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 2.11 | Atomic cover cancellation (#873). Checked this change only. |
+| 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
+| 2026-12-14 | 2.12 | Atomic cover cancellation (#873). Checked this change only. |

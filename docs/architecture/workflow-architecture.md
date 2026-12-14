@@ -46,7 +46,7 @@ sequenceDiagram
   A-->>U: Authoritative submission result
 ```
 
-POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
 
 ### Submission timings (#923, in review)
 
@@ -415,6 +415,10 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+## Car names in messages (#1020)
+
+Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
+
 ## Condition changes with active covers (#873)
 
 When the dealer saves a changed inspection, service history, extras, panel or recon line, the
@@ -462,5 +466,7 @@ flowchart TD
 | 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.14 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.15 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
+| 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.16 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.17 | Condition changes with active covers (#873). Checked this change only. |

@@ -7,13 +7,3 @@
 export const WEB_AUTOTRADER_LOGO = require("@/assets/brands/autotrader.png");
 
 export const WEB_WEBUYCARS_LOGO = require("@/assets/brands/webuycars.png");
-
-// Brand mark for the web-desktop dealer "TransUnion Values" card header.
-// Dave-supplied black-on-transparent raster of the TransUnion wordmark
-// (Oct 2026 design handover: TradeApp hero and TransUnion pack).
-// Rendered on the charcoal TU card via `filter: brightness(0) invert(1)`
-// to appear white without a white tile backing — the filter is applied
-// to this logo only, nowhere else. Referenced only inside the
-// Platform === "web" && width >= 1024 && !isAdmin branch — the native
-// tree never evaluates this import.
-export const WEB_TRANSUNION_LOGO = require("@/assets/vendor-logos/transunion-wordmark.png");

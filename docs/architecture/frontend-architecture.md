@@ -327,6 +327,14 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## TransUnion logo (#1025)
+
+[TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
+
+## Vehicle step: a car the list can't complete (#1019)
+
+[useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
+
 ## Vehicle condition editor (#965, #1012, #1027)
 
 Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and two rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
@@ -363,6 +371,10 @@ except in text fields, where the browser also shows it after a click.
 - A dialog title that takes focus for screen readers shows no ring.
 
 Do not add a separate outline to a component; this rule wins.
+
+## Car names (#1020)
+
+[carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. It picks one model from a list only when the derivative says that model's whole name ("Z4 M40i" is "Z4"; "A3 35 TFSI" doesn't say whether it is the Sportback or the sedan, so the list stays). A generation on its own is never the model: "7 1.4 TSI" under that Golf list is "GOLF 7 1.4 TSI". `modelLabel` is unchanged and is what the listing searches use.
 
 ## Cover confirmation in both condition editors (#873)
 
@@ -417,6 +429,9 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.32 | Recon photos in vehicle details in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.33 | Described client handling of busy responses (#361). Review limited to this section. |
 | 2026-12-14 | 3.34 | Updated vehicle condition editor for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.35 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.36 | Cover confirmation in both condition editors (#873). Checked this change only. |
-| 2026-12-14 | 3.37 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
+| 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
+| 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
+| 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.38 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.39 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.40 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |

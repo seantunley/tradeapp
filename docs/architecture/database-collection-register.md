@@ -62,6 +62,10 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
+## Vehicle catalogue rows (#1019)
+
+`vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
+
 ## Condition and cover fields (#873)
 
 In `submissions`, `cover_revision` tracks the last change affecting a cover, and
@@ -84,4 +88,5 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
 | 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.9 | Condition and cover fields (#873). Checked this change only. |
+| 2026-12-14 | 3.9 | Added “Vehicle catalogue rows” (#1019). Only that section was checked. |
+| 2026-12-14 | 3.10 | Condition and cover fields (#873). Checked this change only. |

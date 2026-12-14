@@ -423,6 +423,10 @@ Other integration routes (Kredo, TU, live listings, report suppliers, AI) are li
 
 Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled or link-only result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
 
+### Vehicle dropdown lists (#1019)
+
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
+
 ## 10. Change polling, health and lifecycle
 
 ### Dealer list contract (#914)
@@ -624,6 +628,7 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
-| 2026-12-14 | 3.15 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.16 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
-| 2026-12-14 | 3.17 | Checked the conditional first-offer write (#1024). |
+| 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
+| 2026-12-14 | 3.16 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.17 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.18 | Checked the conditional first-offer write (#1024). |
