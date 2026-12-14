@@ -12,11 +12,11 @@ const history = item("history", "History", "/history");
 
 export const MENU: NavItem[] = [
   home,
+  item("tradingDesk", "Trading desk", "/trading-desk"),
   item("getCover", "Get cover", "/get-cover"),
   giveCover,
   submissions,
   history,
-  item("tradingDesk", "Trading desk", "/trading-desk"),
   item("vinReports", "VIN reports", "/vin-reports"),
   item("rewards", "Rewards", "/rewards"),
 ];
