@@ -69,6 +69,10 @@ Admission wait 30 s, caller build timeout 120 s; build keeps slot until actually
 Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_trust_report_seal, test_trust_report_privacy, test_valuation_pdf_golden, test_report_transunion_values, mobile authedPdf/vinReportPdfGuard. Verify deployed cert validity/trust, R2 coverage, audience isolation and version invalidation after brand change. No real customer PDF downloaded.
 
 
+### Checking recovered documents (#277, 14 December 2026)
+
+`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. It reads non-empty `pdf_key` and `certificate_key` fields in `result_data` on every VIN order, including those in trash, regardless of the report type. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
+
 ## 4. Stored document version and build pipeline
 
 [core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
@@ -148,10 +152,15 @@ After the three illustrated views, numbered text rows list Tyres & Rims and Mech
 
 The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each illustrated block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
 
+## Recon images in exports (#609, in review)
+
+Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
@@ -159,4 +168,5 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
 | 2026-12-14 | 3.4 | Updated the owner report pipeline and disabled-storage checks in review for #925 and #439. |
-| 2026-12-14 | 3.5 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |
+| 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |

@@ -80,6 +80,17 @@ it("serves a post-save reader from a separate request in the same session", asyn
   expect((await original).submissions).toEqual([{ id: "original" }]);
 });
 
+it("allows a board to join a complete read but never gives Home a partial board", async () => {
+  const page = () => readMyVehicles(new AbortController().signal, true, "/api/submissions/my?worklist=1");
+  const firstPage = page(), home = read(), joined = page();
+  expect(mockRequests).toHaveLength(2);
+  mockRequests[0].answer({ submissions: [{ id: "one" }], facets: { all: 41 }, next_offset: 40 });
+  mockRequests[1].answer({ submissions: [{ id: "one" }, { id: "two" }] });
+  expect((await firstPage).next).toBe(40);
+  expect((await home).submissions).toHaveLength(2);
+  expect(await joined).toBe(await home);
+});
+
 it("shares a simultaneous read, delivers large rows, and retains no completed response", async () => {
   const left = read(), right = read();
   expect(mockRequests).toHaveLength(1);

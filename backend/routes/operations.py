@@ -97,7 +97,7 @@ async def database_probe():
         try:
             async with asyncio.timeout(deadline):
                 pool = await client._pool.get()
-                async with pool.acquire(timeout=connection_budget(2)) as conn:
+                async with ops_telemetry.probe_connection(pool, timeout=connection_budget(2)) as conn:
                     await conn.fetchval("SELECT 1", timeout=1)
                     from core.ops_tls import client_tls
                     tls = client_tls(conn)
@@ -290,7 +290,11 @@ async def collector_loop():
 
 
 @router.get("/snapshot")
-async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
+async def snapshot(
+    response: Response,
+    _admin: dict = Depends(require_admin),
+    database_timings: bool = False,
+):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
@@ -308,6 +312,8 @@ async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}
     if _admin.get("security_operator"):
         result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
+        if database_timings:
+            result["database_timings"] = ops_telemetry.database.summary()
     return result
 
 

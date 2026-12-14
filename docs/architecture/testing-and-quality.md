@@ -9,7 +9,8 @@
 
 ```mermaid
 flowchart TD
-  U[Unit and compatibility tests] --> I[DB and API integration]
+  P[Check mobile test paths] --> U[Unit and compatibility tests]
+  U --> I[DB and API integration]
   I --> S[Security and tenant negative cases]
   S --> W[Web and native regression]
   W --> E[End-to-end synthetic flow]
@@ -33,7 +34,21 @@ Required review matrix: database transactions and uniqueness; cross-tenant reads
 | Release | release-please.yml maintains versioning; separate deploy validation |
 Backend tests use throwaway PostgreSQL schema and in-process app, not live customers or paid vendors. test_env_example verifies exact backend env names used versus example; tx_inventory plus test_db_limits protects table preparation. Read CI commands as source of truth; use isolated test settings and never run tests against hosted writer.
 
+## Mobile test discovery and dependency controls
+
+[The Jest configuration](../../mobile/jest.config.cjs) preserves the project preset, module mappings, timeout, setup
+file and test match. It checks the project and current working directories and their canonical paths before test
+discovery. A path containing braces stops the run with a specific error while the test-only 7.x glob dependency
+remains. Use an ordinary checkout path. This applies to the standard local command and the CI command below.
+
+[Dependency regression checks](../../mobile/__tests__/dependencyBoundary.test.ts) exercise that rejection, review the
+lockfile parents of the older glob and selector packages, and cover valid and rejected QR geometry. The
+[server test](../../backend/tests_docstore/test_mfa.py) checks the actual generated SVG against the geometry consumed
+by both setup screens. The lint configuration also restricts dynamic SVG and selector imports. Recheck the held
+parents by 11 January 2027. Passing the tests does not establish that upstream advisory versions have changed.
+
 ## 3. Regression evidence by domain
+
 | Area | Backend test files (under tests_docstore) | Mobile test files (under __tests__) |
 | --- | --- | --- |
 | Auth/MFA | test_mfa_races, test_passkeys_mfa, test_sec05_sessions, test_session_binding | secondStep, sessionCookie, sessionDispatch, securitySettings |
@@ -377,4 +392,5 @@ For visual checks, compare a phone and a desktop with passkeys available. Check 
 | 2026-12-12 | 3.1 | Added “Body panel verification” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Updated vehicle condition checks for #965. Review limited to this section. |
 | 2026-12-13 | 3.3 | Added dealer sign-in regression checks (#398). Only this section was checked. |
-| 2026-12-14 | 3.4 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.4 | Added QR producer, consumer and test discovery checks (#911, #578). Review limited to mobile dependency controls. |
+| 2026-12-14 | 3.5 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |

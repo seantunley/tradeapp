@@ -176,6 +176,19 @@ flowchart TD
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
 
+### Database waits on a request (14 December 2026, #112 and #129)
+
+`server._operations_metrics` sets a task-local workload before admission. Requests to
+`/api/operations/ready` use `readiness`, other operations requests use `operations`, and
+ordinary HTTP requests use `api`. The middleware restores the previous value on exit,
+including failures. These three labels carry no path segments or account identifiers.
+
+`GET /api/operations/snapshot?database_timings=true` includes the optional
+[`database_timings` object](operations-control-centre.md) for a security operator who
+passes `require_admin`. Ordinary admins still get their existing snapshot. Responses
+remain private and uncached. A first table checkout outside a transaction can now
+reach the same retryable 503 as a regular checkout at the pool deadline.
+
 ## 4. Identity and authentication
 
 [core/auth.py](../../backend/core/auth.py), [routes/auth.py](../../backend/routes/auth.py), [MFA routes](../../backend/routes/mfa.py), [passkey routes](../../backend/routes/passkeys.py).
@@ -192,7 +205,7 @@ sequenceDiagram
    C->>A: MFA verification or enrolment
    A->>D: Check ticket and factor
  end
- A-->>C: Session bearer or cookie
+ A-->>C: Bearer or HttpOnly cookie with selector
  C->>A: Protected API request
  A->>D: Reload account and session epoch
  A-->>C: Authorized response or refusal
@@ -202,11 +215,22 @@ JWT signature and expiry validated in core.jwt_keys. _session_from_token resolve
 
 ### Cookie transport (optional, not verified active)
 
-Backend WEB_SESSION_COOKIE and client EXPO_PUBLIC_WEB_SESSION_COOKIE=true both needed for web mode; native uses bearer. __Host-tradeapp_session is Secure, HttpOnly, SameSite=Strict, Path=/, host-only, Max-Age derived from JWT expiry. When a valid session token appears in a successful /api/auth/* JSON response, middleware moves it to the cookie and returns token:null and session:cookie. /api/auth/download-grant excluded. An explicit Authorization header takes precedence. Cookie-authenticated non-safe requests need X-Session-Transport: cookie and a configured Origin; otherwise 403. Logout expires the cookie. Verify same-site/host deployment and cross-origin CORS before enabling. Never paste tokens into docs. Source [session_cookie.py](../../backend/core/session_cookie.py).
+[SessionCookieMiddleware](../../backend/core/session_cookie.py) handles requests marked `X-Session-Transport: cookie` when
+`WEB_SESSION_COOKIE` is enabled. Both a disabled server and a mixed bearer/cookie request return 409. The client build uses
+`EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Initial sign-in and all other cookie-mode writes require an allowed Origin (403 on refusal).
+The host-only `__Host-tradeapp_session_*` cookies use Secure, HttpOnly, SameSite=Strict, Path=/ and a lifetime derived from JWT expiry.
+Successful session responses carry `token: null`, `session: cookie` and a non-authorizing `session_ref`. A download grant remains a link token.
+The API authenticates a selected cookie only with its matching request headers. Renewal issues a new name, allowing late
+responses to arrive without displacing the selected session. A successful logout clears just that cookie and its predecessor.
+See the [release and rollback checks](../deployment/web-session-cookie.md).
 
 ### Download and photo grants
 
 GET binary resources often cannot attach bearer headers (browser image/open-tab). POST /api/auth/download-grant yields a 300-second token bound to exact path. Client appends access_token; general sign-in tokens are refused in URL. Photo grant lifetime PHOTO_GRANT_HOURS default 12, with path and acting scope preserved. get_user_flexible accepts session or appropriate path grant and reloads account/session. Authorization of the object is still necessary on every media request. Access-log grant redaction is implemented in auth.py. Treat all grant-bearing URLs as sensitive; never expose to third-party referrers. Public share link schemes are separate contracts, not ordinary user grants.
+
+## Dealer sign-in response (#962)
+
+The optional `startup=1` query applies to POST /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enrol/confirm and /api/auth/passkey/verify. An unfinished challenge still returns only its next step. On success the user matches GET /api/auth/me?startup=1, with province and available dealerships. The final account check supplies the home dealership without another lookup. Omitting the flag keeps the original pictures and legacy null fields.
 
 ## 5. Authorization and tenant scoping
 
@@ -224,6 +248,16 @@ flowchart TD
 
 [core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
 
+### Authenticated work admission (14 December 2026, #361)
+
+`current_session` and `get_user_flexible` call `_request_budget` after identity
+and scope checks. A request-local flag prevents another charge during session
+revalidation. A refused request stops before its handler and returns 429 with
+an integer `Retry-After` from 1 to 60 seconds. The default observes activity
+without refusing it. `GET /api/operations/security` adds `request_budgets` to
+its admin response with aggregate peaks and limits in account, dealership order.
+The existing `summary` and event pagination contracts stay unchanged.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -234,7 +268,7 @@ The offer read and car lookup share a read-only repeatable-read transaction. Onl
 
 ## 6. Client transport and session-safe concurrency
 
-[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
+[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession attaches either the stored bearer or a cookie reference with credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
 A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
 has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
@@ -247,6 +281,7 @@ replaces is still there. A sign-out the server has not confirmed is kept and sen
 | --- | --- | --- |
 | Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
 | X-Session-Transport | cookie | Only optional web session flow |
+| X-Session-Reference | Session and rotation selector | Requires the matching HttpOnly cookie and transport header |
 | X-Dealership-Id | Acting dealer scope | Validated by server |
 | Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
 | Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
@@ -324,6 +359,10 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflare v12 currently replaces all API Cache-Control with no-store, so do not promise identical browser caching through the edge. ETag can still be transmitted; test effective 304 behaviour on public route. Media encryption and recovery: [media architecture](media-architecture.md), [Cloudflare reference](cloudflare-live-configuration-2026-12-09.md).
 
+### File recovery boundary (#277, 14 December 2026)
+
+The application and the isolated recovery command share the authenticated file reader. Existing download handlers retain their access checks and storage selection. The recovery command exposes no HTTP route and cannot issue a download token. The operator still needs to verify authorised access, refusal across dealerships and the response content type in the isolated application. See [disaster recovery](disaster-recovery.md).
+
 ### Owner PDF downloads (#925 and #439, in review)
 
 [Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
@@ -388,9 +427,23 @@ On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional
 
 The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
 
+### Paged worklists (#586)
+
+| Read | Worklist contract |
+| --- | --- |
+| `GET /api/submissions/my?worklist=1` | Up to 40 of the newest 1,000 listed cars. Existing access, archive and retraction rules apply before the cap. Home and Current covers can still request the complete window. |
+| `GET /api/history?worklist=1` | Up to 40 cars from the newest 4,000 in scope. This mode covers All time. Combining it with `q` or `since` returns 422. Retracted cars remain outside the dealer facets. |
+| `GET /api/admin/submissions` | Admin permission required. The cockpit uses `bucket` with `limit=40` for the queue. The Home preview adds `recent=1` with `bucket=incoming&limit=4` to rank incoming cars by submission time, falling back to creation time. Bucket counts keep their 4,000-car window. |
+
+The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facets` with all, progress, done, nodeal and check counts before the requested `outcome` filter. The filtered count is `total`. Only `next_offset` continues a page. `truncated` indicates a capped source window. The full projections repeat the dealership predicate alongside the chosen IDs. On History and the admin list, `omit_images=1` skips the thumbnail projection for exports. [Integration cases](../../backend/tests_docstore/test_my_submissions_cap.py) check isolation, counts and export behaviour.
+
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
+
+### Dealer request measurements (#990)
+
+The existing opt-in client measurement endpoint accepts four additional fixed targets for Desk access, receiving, giving and Market. The client maps only exact paths after removing any query string. The original body limit, samples, session guard, rate limits and expiry still apply. Unknown routes and arbitrary fields remain excluded.
 
 ## 11. Settings and deployment dependencies
 
@@ -505,11 +558,23 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+## Opt-in recon photos (#609, in review)
+
+`GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
+
+## TransUnion values reply (#1013)
+
+`POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
+prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
+unchanged. See [the lookup route](../../backend/routes/market_values.py).
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
+| 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
+| 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
@@ -521,4 +586,10 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Updated the submission write sequence and owner PDF response contract in review for #923, #925 and #439. |
 | 2026-12-14 | #982 | Market request processing. Reviewed the changed contract only. |
-| 2026-12-14 | 3.8 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
+| 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
+| 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
+| 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |

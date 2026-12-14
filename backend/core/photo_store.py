@@ -35,18 +35,12 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
+from core.media_refs import MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, keys as _keys
 from core.storage import BLOBS, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
 
-MEDIA = "submission_media"
-# Named here so the one sweep knows every holder of photo bytes, whichever PR writes them (#587 review):
-USER_MEDIA = "user_media"     # a person's profile picture and cover photo (core/user_photos, #585)
-UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used yet (#565)
-# Records that name photo bytes in a field of their own row, not in a manifest: a draft's photos (#590) and an
-# advertising slot's image (#592). Named here, in every build, so no build's sweep knows fewer holders than another's.
-ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 PANEL_PHOTOS = "panel_photos"  # private inspection photos, keyed by panel ID in the submission manifest only
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
@@ -156,10 +150,6 @@ async def confirm_cutover(by: str, steps: dict) -> None:
 async def withdraw_cutover() -> None:
     await db.migrations.update_one({"id": CUTOVER}, {"$set": {"confirmed": False}}, upsert=True)
     _CONFIRMED[0] = 0
-
-
-def _key(kind: str, data: bytes) -> str:
-    return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
 
 
 # ----------------------------------------------------------------------------- display copies (pure, run in a thread)
@@ -742,18 +732,49 @@ def _unbound_lines(items, lines: list) -> bool:
                for i, line in enumerate(lines))
 
 
-async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False) -> list:
+def _recon_digest(entry) -> Optional[str]:
+    """Only a decoded, re-encoded WebP can have a recon link. Legacy entries use the old inline display path."""
+    display = entry.get("display") if isinstance(entry, dict) else None
+    if not isinstance(display, dict) or display.get("type") != "image/webp" or not display.get("w") or not display.get("h"):
+        return None
+    key = display.get("key")
+    if isinstance(key, str) and re.fullmatch(r"display/[0-9a-f]{40}", key):
+        return key.split("/", 1)[1]
+    return None
+
+
+async def recon_display_key(sub: dict, digest: str) -> Optional[str]:
+    """The owner may still see this display copy only while a current line names it at the same position."""
+    items = sub.get(RECON)
+    if not isinstance(items, list) or not items:
+        return None
+    doc = await _manifest(sub["id"], (RECON,))
+    lines = ((doc or {}).get(RECON) or {}).get("lines") or []
+    flat = _flat(lines, _bare_lines(items, lines))
+    if any(_recon_digest(entry) == digest for entry in flat.values()):
+        return f"display/{digest}"
+    return None
+
+
+async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False, *, link=None) -> list:
     lines = (field or {}).get("lines") or []
     todo = _bare_lines(items, lines)
     if not todo:
         return items
     flat = _flat(lines, todo)
-    got = await (rebuild_values(flat, strict=strict) if original else display_values(flat))
+    if original:
+        got = await rebuild_values(flat, strict=strict)
+    elif link:
+        got = {k: link(digest) for k, entry in flat.items() if (digest := _recon_digest(entry))}
+        if len(got) != len(flat):
+            got.update(await display_values({k: entry for k, entry in flat.items() if k not in got}))
+    else:
+        got = await display_values(flat)
     return [{**it, **_unflat(lines[i], i, got, drop_empty=not original)} if i in todo else it
             for i, it in enumerate(items)]
 
 
-async def with_recon(sub: dict, original: bool = False, strict: bool = False) -> dict:
+async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None) -> dict:
     """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
     Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
     items = sub.get(RECON)
@@ -763,6 +784,16 @@ async def with_recon(sub: dict, original: bool = False, strict: bool = False) ->
     doc = await _manifest(sub["id"], (RECON,))
     if not doc or not isinstance(doc.get(RECON), dict):
         return sub
+    if sign and not original and refs_on() and off_record():
+        urls = {}
+
+        def link(digest):
+            if digest not in urls:  # the legacy photo and the first list item often share bytes
+                path = photo_path(sub["id"], digest)
+                urls[digest] = f"{path}?access_token={sign(path)}"
+            return urls[digest]
+
+        return {**sub, RECON: await _fold_recon(items, doc[RECON], False, link=link)}
     return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
 
 
@@ -1126,22 +1157,6 @@ def _bundle_keys(entry: dict) -> set:
     from services import cartrust_files
     wanted |= cartrust_files.bundle_keys(entry)  # a trashed car's supplier PDFs (#588)
     return wanted
-
-
-def _keys(doc) -> set:
-    """Every blob key a manifest or upload names, at any depth, in lists too (a recon line's photos, #591): its
-    entries' `original`/`display` keys and an upload's `thumb_key`."""
-    out = set()
-    if isinstance(doc, list):
-        for v in doc:
-            out |= _keys(v)
-    elif isinstance(doc, dict):
-        out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
-        if isinstance(doc.get("thumb_key"), str):
-            out.add(doc["thumb_key"])
-        for v in doc.values():
-            out |= _keys(v)
-    return out
 
 
 async def move_existing(batch: int = MOVE_BATCH) -> int:

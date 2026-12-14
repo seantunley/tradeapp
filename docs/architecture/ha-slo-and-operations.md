@@ -40,6 +40,20 @@ Compare catalogue read counts against wait counts to see how many concurrent req
 **Escalation:** warn notifies the team channel. A page goes to on-call, then to the engineering lead after 15
 minutes without acknowledgement, then to the Client contact after 60 minutes **[CLIENT: names and channels]**.
 
+### Investigating a slow minute (14 December 2026, #112 and #129)
+
+In the [operator diagnostics](operations-control-centre.md), compare acquisition
+timeouts with overlapping physical connection attempts and query p95 on the same
+instance. A spike confined to `readiness` or a scheduled scanner warrants a separate
+check of the `api` workload before attributing an outage to user requests. A cancelled
+connection under a checkout timeout is one incident with two observations. Stale
+events and an empty window provide no availability evidence. Keep these counters out
+of the external availability calculation.
+
+### Sign-in latency (#962)
+
+Separate admission and account reads from password processing, session creation, audit writes and the public profile. Phase timings use the current instance's bounded histograms and exclude time a person spends entering a second factor. Use the endpoint total for overall latency. A slow phase is a diagnostic signal and has no effect on authentication policy.
+
 ## 3. Recovery objectives and how they are measured
 
 | Objective | Initial target (from the brief) | Measured by |
@@ -91,3 +105,4 @@ This runbook addition was checked against the proposed code on 14 December 2026.
 | Date | Change |
 | --- | --- |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
+| 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |

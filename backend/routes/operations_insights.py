@@ -52,12 +52,16 @@ async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_tel
 
 @router.get("/flows")
 async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
-                _admin: dict = Depends(require_admin)):
+                _admin: dict = Depends(require_admin), sign_in_timings: bool = False):
     """Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called."""
     _no_store(response)
     api = ops_telemetry.endpoints.summary(minutes)
     total = sum(r["requests"] for r in api)
-    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+    timings = {}
+    if sign_in_timings and _admin.get("security_operator"):
+        from routes import auth
+        timings["sign_in_timings"] = auth.sign_in_timings.summary(minutes)
+    return {**timings, "scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
                         "server_errors": sum(r["server_errors"] for r in api)},
             "outbound": ops_telemetry.outbound.summary(minutes),
@@ -200,7 +204,7 @@ async def _fill(out: dict) -> None:
     try:
         pool = await client._pool.get()
         out["pool"] = {"size": pool.get_size(), "idle": pool.get_idle_size(), "max": pool.get_max_size()}
-        async with pool.acquire(timeout=min(connection_budget(1.5), left())) as conn:
+        async with ops_telemetry.probe_connection(pool, timeout=min(connection_budget(1.5), left())) as conn:
             async def fetch(sql, one=False):
                 if left() < 0.2:
                     raise TimeoutError
@@ -297,7 +301,7 @@ async def encryption(request: Request, response: Response, _admin: dict = Depend
     try:
         async with asyncio.timeout(diagnostic_budget(3)):
             pool = await client._pool.get()
-            async with pool.acquire(timeout=connection_budget(1.5)) as conn:
+            async with ops_telemetry.probe_connection(pool, timeout=connection_budget(1.5)) as conn:
                 db_tls = client_tls(conn)
                 try:
                     row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()", timeout=1.5)
