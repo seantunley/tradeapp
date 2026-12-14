@@ -126,7 +126,7 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
         {/* On a narrow card these words wrap, so the amount and the button stay on the row. */}
         <Text style={[body(600), { fontSize: 16, color: C.paper, flexShrink: 1 }]}>My offer to customer</Text>
         <Text testID="customer-offer" numberOfLines={1} style={[body(700), { fontSize: 19, color: C.white, flexShrink: 0 }]}>{rand(offer.saved)}</Text>
-        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved ? "Change offer" : "Place offer"}
+        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"}
           testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
       </>}
     </View>

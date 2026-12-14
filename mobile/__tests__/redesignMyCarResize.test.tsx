@@ -294,6 +294,13 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
   });
 
+  if (desk) it.each([[0, "R 0", "Change offer"], [180000, "R 180 000", "Change offer"], [null, "—", "Place offer"]])(
+    "an offer of %s reads %s and its button says %s", async (amount, shown, label) => { // a saved R0 is an offer (#1030 review)
+      await render(<VehicleRedesign view={view({ deal: { dealer_offer_zar: amount } })} />);
+      expect(screen.getByTestId("customer-offer")).toHaveTextContent(shown);
+      expect(screen.getByRole("button", { name: label })).toBe(screen.getByTestId("edit-my-offer"));
+    });
+
   it("off the live feed the open covers can still be chosen in Deal done (covers never expire)", async () => {
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
     await chooseOutcome("record-sale");
