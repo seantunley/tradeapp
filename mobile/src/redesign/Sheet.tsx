@@ -138,7 +138,7 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
     return (
       <Layer onRequestClose={onClose}>
         <View ref={attachBox as never} style={[StyleSheet.absoluteFill, { backgroundColor: C.void }]} role="dialog" accessibilityLabel={title}
-          testID={testID} {...web({ "aria-modal": true, onKeyDown, dataSet: { sheetFocusScope: "true" } })}>
+          testID={testID} {...web({ "aria-modal": true })} {...(Platform.OS === "web" ? { onKeyDown, dataSet: { sheetFocusScope: "true" } } : {})}>
           <View ref={attachHead as never} style={{ flex: 1 }} {...web({ tabIndex: -1 })}>
             <SheetFocusContext.Provider value={yieldFocus}>{children}</SheetFocusContext.Provider>
           </View>
