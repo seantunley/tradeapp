@@ -314,6 +314,7 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
 | DELETE /api/drafts/{draft_id} | Owner check; 404 absent |
 | GET /api/submissions/my | Scoped list, cap MY_CAP=1000. Optional `cover_activity=1` (default off) adds `last_cover_activity` to each car: `first`, `new`, `raised`, `lowered`, `declined`, `updated`, or null with no cover. It also picks the latest cover by instant rather than by timestamp text, and counts a decline at the time of the decline, in `last_cover_at` too. Other callers get the same response as before |
+| GET /api/trading-desk/receiving | Dealer and rollout checks apply to each page. Receiving keeps the existing cursor and uses the same optional image negotiation as My Valuations (#586). |
 | GET /api/cover/submissions | Cars taking cover. Optional `worklist=1` (default off) adds `viewed_before` for this account: for one dealership by stored id, for a group viewed together in one read of this account's own views, filtered by its permitted dealerships and the listed cars. `visit=1` records a visit |
 | GET /api/submissions/{sub_id} | Ownership/cover-agent rules; light parameter compatibility depends on off-record media phase |
 | GET /api/submissions/{sub_id}/media | Authorized display media; original flag; cross-dealership cover-agent allowlist excludes disc |
@@ -382,6 +383,10 @@ Each source still reads the permitted submission fields and checks access. Appro
 `GET /api/auth/me?startup=1` skips dealer profile and cover originals. Omit the flag for ordinary profile reads. Admin startup keeps both images. The routes in `backend/routes/submissions.py` and `backend/routes/cover.py` add a nullable `change_version` to My Valuations, History, Waiting, Given and Declined, including empty pages. Each samples the session before the first list query. A missing field from an earlier release permits display but cannot establish freshness.
 
 `GET /api/cover/mine?all=1&activity=1` selects a compact history page for Home. It keeps the existing agent check, sort order, limit of 200, page and continuation fields. Deleted cars can leave a page empty while `has_more` remains true. Without both flags the original card contract applies. The shared My Valuations request includes `cover_activity=1` for the additional event field supplied by #902. Servers without that extension ignore the query parameter.
+
+On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional `Accept: application/json; thumbs=v1` value may end in up to 96 dot-prefixed, lowercase, 32-digit hex keys. Unknown or malformed values keep the original inline response. [Image selection](../../backend/core/list_thumbnails.py) processes up to 4 MiB of inline image text per page, at most 256 KiB each. Every eligible row carries `thumbnail_key`, the first 128 bits of SHA-256 over the user ID, vehicle ID and outgoing image separated by zero bytes. A matching request key changes only the image field to null (`front_photo` on My Valuations or `thumbnail` on Receiving). Null without a key means there is no image. All other images travel as before.
+
+The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
 
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
@@ -502,6 +507,7 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |

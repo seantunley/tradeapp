@@ -22,6 +22,7 @@ from core.config import logger
 from core.cover_view import without_vendor_report
 from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
+from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
@@ -436,7 +437,8 @@ async def my_submissions_scope(current: dict) -> dict:
 async def get_my_submissions(current: dict = Depends(get_current_user),
                              cover_activity: bool = False,
                              limit: Optional[int] = Query(None, ge=1, le=200),
-                             offset: int = Query(0, ge=0, le=10000)):
+                             offset: int = Query(0, ge=0, le=10000),
+                             accept: Optional[str] = Header(None)):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
@@ -508,6 +510,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     await _enrich_submissions_with_covers(visible, activity=cover_activity)
+    reuse_thumbnails(visible, "front_photo", accept, current["id"])
     return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
