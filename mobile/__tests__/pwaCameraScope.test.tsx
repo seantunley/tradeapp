@@ -85,6 +85,7 @@ test("a recon line's camera button opens the camera on a phone", async () => {
   const h = await pickWhile(() => {}, undefined, true);
   expect(mockCamera).toHaveBeenCalledTimes(1);
   expect(h.setReconItems).toHaveBeenCalledTimes(1);
+  expect(mockUpload).toHaveBeenCalledWith("data:image/jpeg;base64,LATE"); // up at once, as a car photo (#1029)
 });
 
 test("a computer opens the file picker", async () => {

@@ -8,6 +8,7 @@ import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedes
 import { card } from "@/src/redesign/submissions/board";
 
 const mockPush = jest.fn();
+let mockCut = false;
 let mockDesk = false;
 const mockCards = [
   card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
@@ -20,7 +21,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () => {} }));
-jest.mock("@/src/redesign/submissions/useBoard", () => ({ useBoard: () => ({ cards: mockCards, hasData: true, q: "" }) }));
+jest.mock("@/src/redesign/submissions/useBoard", () => ({ useBoard: () => ({ cards: mockCards, hasData: true, q: "", cut: mockCut }) }));
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -30,6 +31,15 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 describe("Dealer vehicle lists", () => {
+  it.each([[true, "Valuation History"], [false, "History"]])("a shortened list names History as its own menu does (desktop: %s)", async (desk, name) => {
+    mockDesk = desk;
+    mockCut = true;
+    try {
+      await render(<SubmissionsRedesign />);
+      expect(screen.getByTestId("subs-cut")).toHaveTextContent(`Only your newest cars are listed. Older ones are in ${name}.`);
+    } finally { mockCut = false; }
+  });
+
   it("keeps the vehicle, source, covers, deadline and status in sortable desktop columns", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);

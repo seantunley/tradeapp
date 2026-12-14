@@ -115,8 +115,15 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     return changed.length ? `${changed[0].label} was filled in from the catalogue. Check it and submit again.` : null;
   };
 
+  /** The field the catalogue has no value for on the chosen car (an electric car without a gearbox, say), or null. The
+   * list can't complete such a car, so the step offers typing it in. */
+  const missing = vm.manualEntry || !vm.derivative ? null : CATALOGUE.find((f, i) => {
+    const l = i > 3 ? (lists[queries[i]] as any) : null;
+    return l?.count > 0 && !l[f.list]?.length;
+  })?.label ?? null;
+
   /** The chosen derivative's M&M code, from the list that offered it. */
   const mmCode = vm.derivative ? (lists[queries[3]] as any)?.derivative_mm_codes?.[vm.derivative] ?? null : null;
 
-  return { values, setters, options, pick, invalidate, check, mmCode: mmCode as string | null };
+  return { values, setters, options, pick, invalidate, check, missing, mmCode: mmCode as string | null };
 }

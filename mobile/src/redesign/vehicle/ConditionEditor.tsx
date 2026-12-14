@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { authGeneration } from "@/src/context/authGeneration";
 import { pickImage } from "@/src/features/submit/hooks/usePhotosAndRecon";
-import { uploadInBackground } from "@/src/utils/photoUploads";
-import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
+import { uploadInBackground, useHeldUploads } from "@/src/utils/photoUploads";
+import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
@@ -50,6 +50,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
   const marks = draft ?? initial;
   const navigation = useConditionNavigation(marks, initial[0]?.panel);
   const [staged, setStaged] = useState<Record<string, string>>({});
+  useHeldUploads(useMemo(() => Object.values(staged), [staged]));
   const [picking, setPicking] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const mounted = useRef(true);
@@ -79,13 +80,17 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
     delete next[slot];
     return next;
   });
+  const incomplete = panelError(marks);
+  const total = panelCostTotal(marks) + (editor.initial?.reconditioning_items ?? [])
+    .reduce((sum, row) => sum + (row.body_panel ? 0 : row.amount_zar ?? 0), 0);
   const dirty = hasPhotos || !!draft && (marks.length !== initial.length || marks.some((mark, i) => {
     const old = initial[i];
     return mark.panel !== old.panel || mark.microns !== old.microns || mark.recon_zar !== old.recon_zar
+      || mark.other !== old.other || mark.tread_mm !== old.tread_mm
       || panelConditions(mark).join() !== panelConditions(old).join();
   }));
   const save = async () => {
-    if (await editor.save({ marked_panels: marks, ...(hasPhotos ? { panel_photos: additions } : {}) })) onClose();
+    if (!incomplete && await editor.save({ marked_panels: marks, ...(hasPhotos ? { panel_photos: additions } : {}) })) onClose();
   };
   return <Sheet open onClose={() => !editor.saving && onClose()} title="Vehicle condition" width={1040}
     headerControl={desk && editor.initial ? <View style={{ flex: 1.8, alignItems: "flex-start" }}>
@@ -96,10 +101,11 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
         <NavIcon name="clock" color={C.paper} size={15} />
         <Text style={[s.note, { flexShrink: 1 }]}>Changes are recorded in the audit trail</Text>
       </View>
+      <Text style={[TYPE.textSm, { color: C.white }]}>Total recon  <Text style={[TYPE.textMd, { color: C.green }]}>{reconRand(total)}</Text></Text>
       <View style={s.panelButtons}>
         <Btn small={!desk} kind="graphite" label="Cancel" disabled={editor.saving} onPress={onClose} />
         <Btn small={!desk} kind="success" label={editor.saving ? "Saving…" : "Save changes"} icon="check"
-          disabled={!dirty || editor.saving || editor.stale || picking} onPress={() => void save()} />
+          disabled={!dirty || !!incomplete || editor.saving || editor.stale || picking} onPress={() => void save()} />
       </View>
     </View> : undefined}>
     {editor.initial ? <>

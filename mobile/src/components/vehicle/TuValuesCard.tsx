@@ -37,7 +37,6 @@ import {
   View,
   Text,
   Pressable,
-  Image,
   StyleSheet,
   Platform,
 } from "react-native";
@@ -45,8 +44,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { Ionicons } from "@expo/vector-icons";
 import { previousLine, type TuPrevious } from "@/src/features/vehicle/tuAnswer";
 import { parseTime, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
-
-const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
+import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
 
 const MONO = Platform.select({
   ios: "Menlo",
@@ -210,22 +208,10 @@ export function TuValuesCard({
 
   return (
     <View style={styles.card} testID={`${prefix}-card`}>
-      {/* Header: TU wordmark + "Vehicle values" subtitle + Refresh.
-          Web and native share the SAME wordmark asset but paint it
-          white via two different mechanisms: web uses the CSS filter
-          `brightness(0) invert(1)` on the Image (pixel-perfect, no
-          backing tile), native uses RN Image `tintColor` (same visual
-          result, cross-platform safe). This matches the Phase 1 web
-          desktop treatment Dave approved — black-transparent PNG
-          rendered as a white wordmark directly on the charcoal card. */}
+      {/* Header: the TransUnion logo, "Vehicle values" and Refresh. */}
       <View style={styles.header}>
         <View style={styles.titleBlock}>
-          <Image
-            source={TU_WORDMARK}
-            style={styles.wordmark}
-            resizeMode="contain"
-            accessibilityLabel="TransUnion"
-          />
+          <TransUnionLogo height={38} color="#FFFFFF" />
           <Text style={styles.subtitle}>Vehicle values</Text>
         </View>
         {!locked && state !== "vin_required" ? (
@@ -320,21 +306,6 @@ const styles = StyleSheet.create({
     gap: 6,
     minWidth: 0,
     flexShrink: 1,
-  },
-  // Wordmark asset is black-on-transparent. Repaint it white directly
-  // onto the charcoal card — no backing tile. Two different mechanisms
-  // for two different runtime targets, same visual result:
-  //   • Web: `filter: brightness(0) invert(1)` on this Image only. RN
-  //     typings reject the property so we cast; it must never live on
-  //     a parent that also contains dealer photos or coloured icons.
-  //   • Native: RN Image `tintColor` to the same effect, which is a
-  //     first-class Image style property on both iOS and Android.
-  wordmark: {
-    width: 150,
-    height: 50,
-    ...(Platform.OS === "web"
-      ? ({ filter: "brightness(0) invert(1)" } as any)
-      : ({ tintColor: "#FFFFFF" } as any)),
   },
   subtitle: {
     color: "#B5B8BE",

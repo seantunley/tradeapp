@@ -1,8 +1,9 @@
 import { Pressable } from "@/src/components/HapticButtons";
-import { View, Text, StyleSheet, Image } from "react-native";
+import { View, Text, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import type { HomeScreenVM } from "@/src/features/home/useHomeScreen";
+import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
 
 /** Feature tiles and the deal-outcome figures (phone). */
 export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
@@ -42,12 +43,7 @@ export function HomeTilesAndDeals({ view }: { view: HomeScreenVM }) {
             accessibilityRole="button"
             accessibilityLabel="Open TransUnion Values Guide"
           >
-            <Image
-              source={require("@/assets/vendor-logos/transunion-wordmark.png")}
-              style={styles.tuGuideWordmark}
-              resizeMode="contain"
-              accessibilityLabel="TransUnion"
-            />
+            <TransUnionLogo height={22} color="#F5F5F5" />
             <Text
               style={[
                 styles.tuGuideTitle,

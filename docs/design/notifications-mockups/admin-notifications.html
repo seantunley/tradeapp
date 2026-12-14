@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mockup: Admin cockpit, Notifications</title>
+<style>
+:root{--bg:#151515;--paper:#111;--card:#202020;--elev:#242424;--border:#3E3E3E;--text:#F6F6F4;--text2:#B9B9B9;--dim:#8A8A8A;--green:#4ADE80;--blue:#60A5FA;--amber:#FBBF24;--red:#F87171}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.shell{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+.side{background:var(--paper);border-right:1px solid var(--border);padding:18px 12px}
+.side .brand{font-weight:800;font-size:17px;letter-spacing:-.3px;padding:4px 10px 18px}
+.side .brand span{color:var(--green)}
+.side h6{font-size:11px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;padding:14px 10px 6px}
+.side a{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;color:var(--text2);text-decoration:none}
+.side a i{width:16px;height:16px;border:1.75px solid currentColor;border-radius:4px;opacity:.8}
+.side a.on{background:var(--elev);color:var(--text);font-weight:600}
+.side a .new{margin-left:auto;font-size:10px;font-weight:700;color:#111;background:var(--green);border-radius:999px;padding:0 6px}
+.main{padding:24px 32px 48px;min-width:0}
+.head{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font-size:24px;font-weight:700;letter-spacing:-.3px}
+.head p{color:var(--text2);margin-top:4px}
+.head .act{margin-left:auto;display:flex;gap:8px}
+.btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font:600 13px system-ui,sans-serif;white-space:nowrap}
+.btn.sm{min-height:30px;padding:0 10px}
+.btn.pri{background:var(--text);color:#111;border-color:var(--text)}
+.btn.danger{color:var(--red);border-color:rgba(248,113,113,.5)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:18px}
+.tabs a{white-space:nowrap;padding:10px 12px;color:var(--text2);text-decoration:none;border-bottom:2px solid transparent;font-weight:600}
+.tabs a.on{color:var(--text);border-color:var(--text)}
+.tabs a .n{font-size:11px;background:var(--elev);border-radius:999px;padding:1px 7px;margin-left:6px;color:var(--text2)}
+.view{display:none}
+.view.on{display:block}
+.grid{display:grid;gap:16px}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:minmax(0,1.1fr) minmax(0,1.9fr)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card h3{font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
+.card .sub{color:var(--text2);font-size:13px;margin-top:2px}
+.stat .k{color:var(--text2);font-size:12px;font-weight:500}
+.stat .v{font-size:28px;font-weight:700;letter-spacing:-.5px;margin-top:4px}
+.stat .s{color:var(--dim);font-size:12px}
+.badge{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.badge::before{content:"";width:6px;height:6px;border-radius:3px;background:currentColor}
+.b-ok{color:var(--green);background:rgba(74,222,128,.12)}
+.b-info{color:var(--blue);background:rgba(96,165,250,.12)}
+.b-warn{color:var(--amber);background:rgba(251,191,36,.12)}
+.b-bad{color:var(--red);background:rgba(248,113,113,.12)}
+.b-off{color:var(--dim);background:rgba(138,138,138,.14)}
+.sw{position:relative;display:inline-block;width:36px;height:20px;border-radius:999px;background:var(--border);vertical-align:middle}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--text2)}
+.sw.on{background:var(--green)}
+.sw.on::after{left:19px;background:#111}
+.prov{border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-top:12px;background:var(--elev)}
+.prov .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.prov .top b{font-size:14px}
+.prov .top .end{margin-left:auto;display:flex;gap:8px;align-items:center}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;margin-top:12px}
+.kv div span{display:block;color:var(--dim);font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.rank{width:22px;height:22px;border-radius:6px;background:var(--card);border:1px solid var(--border);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--text2)}
+.empty{border:1px dashed var(--border);border-radius:10px;padding:12px 14px;margin-top:12px;color:var(--text2);display:flex;align-items:center;gap:12px}
+.empty .btn{margin-left:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;font-weight:600;color:var(--text2);padding:8px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{font-size:13px;padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+tr.sel td{background:var(--elev)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field label{color:var(--text2);font-size:12px;font-weight:500}
+.input{overflow-wrap:anywhere;border:1px solid var(--border);background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--text);min-height:36px}
+.input.area{min-height:120px;white-space:pre-wrap;line-height:1.5}
+.var{color:var(--blue)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;color:var(--text2);font-size:12.5px}
+.chip.on{color:var(--text);border-color:var(--text)}
+.preview{background:#fff;color:#111;border-radius:10px;padding:18px;font-size:14px}
+.preview h4{font-size:18px;margin-bottom:8px}
+.sms{background:#2b2b2b;border-radius:16px 16px 16px 4px;padding:10px 12px;max-width:320px;font-size:14px}
+.meter{height:6px;border-radius:3px;background:var(--border);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;background:var(--green)}
+.list a{display:flex;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:8px;color:var(--text2);text-decoration:none}
+.list a.on{background:var(--elev);color:var(--text)}
+.backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);align-items:flex-start;justify-content:flex-end}
+.backdrop.on{display:flex}
+.dialog{width:480px;height:100%;background:var(--card);border-left:1px solid var(--border);padding:22px 24px;overflow:auto}
+.dialog h2{font-size:18px;margin-bottom:4px}
+.note{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:rgba(96,165,250,.08);color:var(--text2);font-size:13px;margin:12px 0}
+.note.warn{background:rgba(251,191,36,.08)}
+.timeline{list-style:none;border-left:2px solid var(--border);margin:6px 0 0 6px;padding-left:14px}
+.timeline li{position:relative;padding:0 0 12px}
+.timeline li::before{content:"";position:absolute;left:-20px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--green)}
+.timeline li.bad::before{background:var(--red)}
+.timeline li span{display:block;color:var(--dim);font-size:12px}
+@media (max-width:700px){
+  .shell{grid-template-columns:1fr}
+  .side{display:none}
+  .main{padding:16px}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g2,.g3{grid-template-columns:1fr}
+  .kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .head .act{margin-left:0}
+  .tabs{overflow-x:auto}
+  .dialog{width:100%}
+  .hide-m{display:none}
+}
+[hidden]{display:none!important}
+:root{--dim:#abaeb2}
+.shell{grid-template-columns:232px minmax(0,1fr)}
+h3,.btn,.note,.empty,.prov .top .end,.sheet-actions{flex-wrap:wrap}
+.btn{text-decoration:none;justify-content:center}
+a[href],button[data-detail]{cursor:pointer}
+a[href]:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.btn:disabled{opacity:.65}
+.tabs{overflow-x:auto;scrollbar-width:thin}
+.main,.card,.grid>*,.field,.kv>div,.prov,.dialog,.head>*,.note>span{min-width:0;overflow-wrap:anywhere}
+.sw,.rank{flex-shrink:0}
+.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+.kv div .badge{display:inline-flex;margin-top:3px;white-space:normal;color:var(--green)}
+.kv div .badge.b-info{color:var(--blue)}
+.kv div>span:first-child{margin-bottom:3px}
+.total{font-variant-numeric:tabular-nums}
+.inline-link{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.sheet-actions{display:flex;gap:8px;align-items:center}
+.dialog{max-width:100%;overscroll-behavior:contain}
+body:has(.backdrop.on){overflow:hidden}
+.log-grid{grid-template-columns:minmax(0,2.4fr) minmax(290px,1fr);align-items:start}
+.log-card{padding:0;overflow:auto}
+.log-grid .mono{overflow-wrap:anywhere}
+.log-grid table{font-variant-numeric:tabular-nums}
+.log-grid .detail-link{font:inherit;color:var(--text);background:none;border:0;text-decoration:underline;text-underline-offset:3px;text-align:left}
+.timeline li.pending::before{background:var(--amber)}
+.note>span:last-child{flex:1}
+.callout{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 16px;background:#2a261b;border:1px solid #68512b;border-radius:10px;margin-bottom:16px;color:var(--text2)}
+.callout strong{color:var(--amber)}
+.callout .btn{margin-left:auto}
+@media (max-width:1280px){
+  .log-grid,.g3{grid-template-columns:minmax(0,1fr)}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .prov .top .end{margin-left:0}
+  .log-grid .detail{grid-row:1}
+}
+@media (max-width:1110px){
+  .side{display:none}
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .main{padding:20px}
+}
+@media (max-width:890px){
+  .g2{grid-template-columns:minmax(0,1fr)}
+  .tabs{flex-wrap:wrap}
+  .tabs a{padding:10px 8px;min-height:44px;display:flex;align-items:center}
+}
+@media (max-width:700px){
+  .main{padding:15px}
+  .card{padding:14px}
+  .log-card{padding:0;overflow:visible;background:transparent;border:0}
+  .log-card table,.log-card tbody{display:block}
+  .log-card thead{display:none}
+  .log-card tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 8px;padding:12px;border:1px solid var(--border);background:var(--card);border-radius:10px;margin-bottom:10px}
+  .log-card tr.sel{border-color:#938269;background:var(--elev)}
+  .log-card td{padding:0;border:0;min-width:0;overflow-wrap:anywhere}
+  .log-card td:nth-child(2){grid-area:1/1;font-weight:650}
+  .log-card td:nth-child(1){grid-area:1/2;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(3){grid-area:2/1;color:var(--text2)}
+  .log-card td:nth-child(4){grid-area:3/1}
+  .log-card td:nth-child(6){grid-area:3/2;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(7){grid-area:2/2;text-align:right}
+  .log-card td:nth-child(5){grid-area:4/1;display:block;color:var(--text2)}
+  .log-card td:nth-child(8){grid-area:4/2;display:block;text-align:right;color:var(--text2)}
+  .log-card td:nth-child(8)::before{content:"Attempts · "}
+  .btn,.btn.sm{min-height:44px}
+  .empty .btn{margin-left:0}
+  .dialog{padding:18px}
+  .card .sub{line-height:1.5}
+  .filters .input{min-width:0!important;width:100%}
+  .callout .btn{width:100%;margin:0}
+  .list a{flex-wrap:wrap}
+  .note{gap:6px}
+}
+@media (max-width:440px){
+  .tabs{display:grid;grid-template-columns:1fr 1fr}
+  .tabs a{white-space:normal;padding:8px 2px;font-size:13px}
+  .kv{grid-template-columns:minmax(0,1fr)}
+  .head .act,.sheet-actions{flex-wrap:wrap}
+  .g4{gap:10px}
+  .stat .v{font-size:24px}
+  .prov{padding:12px}
+  .stat{padding:10px}
+  .badge{font-size:11px}
+  .sheet-actions .btn{flex:1}
+  .sheet-actions .btn.danger{flex:1 0 100%}
+}
+@media (max-width:370px){
+  .log-card tr{grid-template-columns:minmax(0,1fr) 105px}
+  .log-card .badge{white-space:normal}
+  .g4{grid-template-columns:minmax(0,1fr)}
+  .tabs .n{display:none}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">Trade<span>APP</span> cockpit</div>
+    <h6>Trade desk</h6><a><i></i>Overview</a><a><i></i>Submissions</a><a><i></i>Dealers</a><a><i></i>Dealer rating (trial)</a>
+    <h6>Money</h6><a><i></i>Billing</a>
+    <h6>Advertising</h6><a><i></i>Advertising</a>
+    <h6>Set-up</h6><a><i></i>Make catalogue</a><a><i></i>Partner API</a><a><i></i>AI</a><a class="on"><i></i>Notifications<span class="new">NEW</span></a><a><i></i>Users &amp; permissions</a><a><i></i>Audit and logs</a><a><i></i>Operations</a>
+  </aside>
+
+  <div class="main">
+    <div class="head">
+      <div><h1>Notifications</h1><p>Track email and SMS delivery, manage providers and review messages that need attention.</p></div>
+      <div class="act"><a class="btn" href="#channels">Manage providers</a><a class="btn pri" href="#log">Review messages</a></div>
+    </div>
+    <nav class="tabs">
+      <a href="#overview" data-v="overview">Overview</a>
+      <a href="#channels" data-v="channels">Channels and providers</a>
+      <a href="#templates" data-v="templates">Templates<span class="n">14</span></a>
+      <a href="#log" data-v="log">Delivery log<span class="n">1 uncertain</span></a>
+    </nav>
+
+    <!-- OVERVIEW -->
+    <section class="view" id="overview">
+      <div class="callout"><strong>1 SMS needs review</strong><span>We paused retries while the provider confirms whether it accepted the message.</span><a class="btn sm" href="#log">View record</a></div>
+      <div class="grid g4">
+        <div class="card stat"><div class="k">Accepted, last 24 h</div><div class="v">1 284</div><div class="s">Email 1 141 · SMS 143</div></div>
+        <div class="card stat"><div class="k">Delivered</div><div class="v">98.6%</div><div class="s">1 266 of 1 284 accepted · 24 h</div></div>
+        <div class="card stat"><div class="k">Waiting or retrying</div><div class="v">7</div><div class="s">3 due · 4 scheduled for later</div></div>
+        <div class="card stat"><div class="k">Estimated SMS cost today</div><div class="v">R 61.20</div><div class="s">153 segments × R 0.40 · SAST</div></div>
+      </div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card"><h3>Email <span class="badge b-ok">Healthy</span></h3><div class="sub">Resend, primary. No second provider yet.</div>
+          <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
+            <tr><td>Delivered</td><td>1 128</td><td>7 902</td></tr><tr><td>Awaiting receipt</td><td>4</td><td>7</td></tr><tr><td>Bounced</td><td>9</td><td>41</td></tr><tr><td>Marked as spam</td><td>0</td><td>1</td></tr><tr><td>Dead after 10 attempts</td><td>1</td><td>2</td></tr></table></div>
+        <div class="card"><h3>SMS <span class="badge b-warn">Slow</span></h3><div class="sub">BulkSMS, primary. One submission awaits confirmation.</div>
+          <table style="margin-top:10px"><tr><th>Status</th><th>24 h</th><th>7 days</th></tr>
+            <tr><td>Delivered</td><td>138</td><td>911</td></tr><tr><td>Awaiting receipt</td><td>2</td><td>5</td></tr><tr><td>Failed after acceptance</td><td>3</td><td>14</td></tr><tr><td>Opted out (STOP)</td><td>1</td><td>4</td></tr><tr><td>Dead after 10 attempts</td><td>2</td><td>2</td></tr></table></div>
+      </div>
+    </section>
+
+    <!-- CHANNELS -->
+    <section class="view" id="channels">
+      <div class="grid g2">
+        <div class="card">
+          <h3>Email <span class="sw on"></span><span class="badge b-ok">On</span></h3>
+          <div class="sub">New messages go to the first healthy provider. If acceptance is uncertain, the same message stays with its original account.</div>
+          <div class="prov">
+            <div class="top"><span class="rank">1</span><b>Resend</b><span class="badge b-ok">Healthy</span><div class="end"><span class="sw on"></span><button class="btn sm" disabled>Test</button><a class="btn sm" href="#install">Replace key</a></div></div>
+            <div class="kv">
+              <div><span>From</span>TradeAPP &lt;mail@tradeapp.example&gt;</div>
+              <div><span>API key</span><span class="mono" style="color:var(--text)">•••• Q7fA</span></div>
+              <div><span>Installed</span>Cockpit · 14 Dec 2026, 07:12 SAST</div>
+              <div><span>Delivery reports</span><span class="badge b-ok">Signed, receiving</span></div>
+            </div>
+          </div>
+          <div class="empty"><span class="rank">2</span>No backup email provider.<button class="btn sm">Add provider</button></div>
+        </div>
+
+        <div class="card">
+          <h3>SMS <span class="sw on"></span><span class="badge b-ok">On</span></h3>
+          <div class="sub">Requires a verified number and consent. Optional messages wait from 20:00 to 07:00 SAST. STOP replies are active.</div>
+          <div class="prov">
+            <div class="top"><span class="rank">1</span><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
+            <div class="kv">
+              <div><span>Sender</span>Reply number · ••• 0163</div>
+              <div><span>Token</span><span class="mono" style="color:var(--text)">•••• 3B1C</span></div>
+              <div><span>Source</span><span class="badge b-info">From server settings</span></div>
+              <div><span>Delivery reports</span><span class="badge b-ok">Receiving</span></div>
+            </div>
+          </div>
+          <div class="empty"><span class="rank">2</span>No second SMS provider.<button class="btn sm">Add provider</button></div>
+        </div>
+
+        <div class="card">
+          <h3>Limits</h3><div class="sub">Messages over budget wait only until their expiry.</div>
+          <table style="margin-top:8px">
+            <tr><td>SMS segments per person or number per day</td><td class="mono">10</td></tr>
+            <tr><td>SMS segments across all dealers per rolling hour</td><td class="mono">200</td></tr>
+            <tr><td>Email per person per hour</td><td class="mono">30</td></tr>
+            <tr><td>SMS unit cost (for the cost summary)</td><td class="mono">R 0.40 per segment</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Later channels</h3><div class="sub">Each channel moves to the shared service after testing.</div>
+          <table style="margin-top:8px">
+            <tr><td>Push (phones and browsers)</td><td><span class="badge b-off">Not moved yet</span></td></tr>
+            <tr><td>WhatsApp</td><td><span class="badge b-off">Not moved yet</span></td></tr>
+            <tr><td>In-app inbox</td><td><span class="badge b-off">Planned</span></td></tr>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEMPLATES -->
+    <section class="view" id="templates">
+      <div class="grid g3">
+        <div class="card list">
+          <div class="filters"><span class="chip on">All</span><span class="chip">Email</span><span class="chip">SMS</span><span class="chip">Drafts 1</span></div>
+          <a class="on"><span>New cover on my vehicle</span><span class="badge b-ok">Live v3</span></a>
+          <a><span>Cover accepted</span><span class="badge b-warn">Draft v2</span></a>
+          <a><span>Vehicle checks complete</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Scan link (SMS)</span><span class="badge b-ok">Live v2</span></a>
+          <a><span>Weekly trading summary</span><span class="badge b-ok">Live v4</span></a>
+          <a><span>Tax invoice issued</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Payment reminder</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Account on hold</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Number verification</span><span class="badge b-ok">Live v1</span></a>
+          <a><span>Access request (to support)</span><span class="badge b-ok">Live v1</span></a>
+        </div>
+        <div class="card">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3>New cover on my vehicle</h3><span class="badge b-ok">Live v3</span><span class="chip on">Email</span><span class="chip">SMS</span><span class="chip">Push</span><div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm">History</button><button class="btn sm">Save draft</button><button class="btn sm pri">Publish v4</button></div></div>
+          <div class="grid g2" style="margin-top:14px">
+            <div>
+              <div class="field"><label>Subject</label><div class="input">New cover on your <span class="var">{{car}}</span></div></div>
+              <div class="field"><label>Message</label><div class="input area">Hi <span class="var">{{first_name}}</span>,
+
+<span class="var">{{covering_dealership}}</span> placed a cover of <span class="var">{{amount}}</span> on your <span class="var">{{car}}</span> at <span class="var">{{time_sast}}</span>.
+
+You can sell to any covering dealer from the vehicle page.</div></div>
+              <div class="field"><label>Variables</label><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">first_name</span><span class="chip">car</span><span class="chip">covering_dealership</span><span class="chip">amount</span><span class="chip">time_sast</span><span class="chip">vehicle_link</span></div></div>
+              <div class="note"><span>✓</span><span>Wording and variables checked. Times use SAST.</span></div>
+            </div>
+            <div>
+              <div class="field"><label>Preview with sample data</label></div>
+              <div class="preview"><h4>New cover on your 2021 Toyota Hilux 2.8 GD-6</h4><p>Hi Dave,</p><p style="margin-top:8px">Sandton Auto placed a cover of R 412 000 on your 2021 Toyota Hilux 2.8 GD-6 at 09:41 SAST on 14 Dec 2026.</p><p style="margin-top:8px">You can sell to any covering dealer from the vehicle page.</p><p style="margin-top:14px;color:#555;font-size:12px">Manage your alerts under Notifications in your profile.</p></div>
+              <div class="field" style="margin-top:14px"><label>SMS version</label></div>
+              <div class="sms">You have new cover on your car. Sign in to TradeAPP to view it. Reply STOP to opt out.</div>
+              <div class="sub" style="margin-top:6px">86 of 160 GSM units · 1 segment</div><div class="meter"><i style="width:54%"></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DELIVERY LOG -->
+    <section class="view" id="log">
+      <div class="filters"><span class="chip on">All channels</span><span class="chip">Email</span><span class="chip">SMS</span><span class="chip on">All statuses</span><span class="chip">Needs review</span><span class="chip">Dead</span><span class="chip">All dealerships</span><span class="chip">Today · SAST</span></div>
+      <div class="grid log-grid">
+        <div class="card log-card">
+          <table aria-label="Delivery log for today in SAST">
+            <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>To</th><th>Dealership</th><th>Provider</th><th>Status</th><th>Tries</th></tr></thead>
+            <tbody>
+              <tr class="sel"><td>09:41:07</td><td><button class="detail-link" data-detail="uncertain">New cover</button></td><td>SMS</td><td class="mono">082 ••• 4471</td><td>Northcliff Motors</td><td>BulkSMS</td><td><span class="badge b-warn">Uncertain</span></td><td>1</td></tr>
+              <tr><td>09:41:02</td><td>New cover</td><td>Email</td><td class="mono">d•••@north…</td><td>Northcliff Motors</td><td>Resend</td><td><span class="badge b-ok">Delivered</span></td><td>1</td></tr>
+              <tr><td>09:40:55</td><td>New cover</td><td>SMS</td><td class="mono">082 ••• 0142</td><td>Northcliff Motors</td><td>—</td><td><span class="badge b-info">Queued</span></td><td>0</td></tr>
+              <tr><td>09:38:12</td><td>Tax invoice</td><td>Email</td><td class="mono">a•••@sand…</td><td>Sandton Auto</td><td>Resend</td><td><span class="badge b-warn">Bounced</span></td><td>1</td></tr>
+              <tr><td>09:36:40</td><td>Scan link</td><td>SMS</td><td class="mono">071 ••• 9035</td><td>Sandton Auto</td><td>—</td><td><span class="badge b-off">Expired</span></td><td>0</td></tr>
+              <tr><td>09:31:19</td><td>Cover accepted</td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-info">Accepted</span></td><td>1</td></tr>
+              <tr><td>09:30:02</td><td><button class="detail-link" data-detail="dead">Weekly summary</button></td><td>Email</td><td class="mono">m•••@men…</td><td>Menlyn Motors</td><td>Resend</td><td><span class="badge b-bad">Dead</span></td><td>10</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <aside aria-live="polite" class="detail">
+          <div class="card" data-state="uncertain">
+            <h3>New cover · SMS <span class="badge b-warn">Uncertain</span></h3>
+            <div class="sub mono">Ref NT-7F2B · 14 Dec 2026</div>
+            <ul class="timeline" style="margin-top:16px">
+              <li>Queued and authorised<span>09:40:37 SAST</span></li>
+              <li>One segment reserved<span>09:40:37 SAST</span></li>
+              <li class="pending">No reply within 30 seconds<span>09:41:07 SAST</span></li>
+            </ul>
+            <div class="note warn"><span>!</span><span>BulkSMS may have accepted this message. Retries and provider changes are paused to avoid a second text and charge.</span></div>
+            <p class="sub">Check the provider record using the reference above. A missing delivery report cannot confirm a failed send.</p>
+          </div>
+          <div class="card" data-state="dead" hidden>
+            <h3>Weekly summary · Email <span class="badge b-bad">Dead</span></h3>
+            <div class="sub mono">Ref NT-3B87 · 14 Dec 2026</div>
+            <ul class="timeline" style="margin-top:16px">
+              <li>Queued<span>04:12:30 SAST</span></li>
+              <li class="bad">Ten connection failures before submission<span>Last attempt at 09:30:02 SAST</span></li>
+            </ul>
+            <div class="note">No submission reached the provider. Check the current recipient, deadline and preferences before retrying.</div>
+            <div class="field"><label>Reason for retry</label><div class="input">Required</div></div>
+            <button class="btn pri" disabled>Confirm identity and retry</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- INSTALL CREDENTIALS -->
+<div class="backdrop" id="install">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="key-title">
+    <h2 id="key-title">Replace Resend API key</h2>
+    <div class="sub" style="color:var(--text2)">Email · active key ending Q7fA · installed 14 Dec 2026</div>
+    <div class="note">Keep sending with the current key until the replacement passes its checks. You will only see the last four characters after installation.</div>
+    <div class="field"><label>New API key</label><div class="input mono">•••••••••••••••••••••••</div></div>
+    <div class="field"><label>Delivery report signing secret</label><div class="input mono">•••••••••••••••••••••••</div></div>
+    <div class="field"><label>Delivery report address</label><div class="input mono" style="color:var(--text2)">https://api.tradeapp.example/api/notifications/webhooks/resend</div></div>
+    <div class="field"><label>Confirm your identity</label><div class="input">Use a passkey or authenticator</div></div>
+    <div class="note warn">Removing the installed key pauses this provider. Switching to server settings requires a separate confirmation.</div>
+    <div class="sheet-actions"><button class="btn pri" disabled>Check replacement</button><a class="btn" href="#channels">Cancel</a><button class="btn danger" disabled>Remove key</button></div>
+  </div>
+</div>
+
+<script>
+// Local review navigation. Never read, store or transmit credentials or recipient data.
+const sheet = document.querySelector('#install');
+const main = document.querySelector('.shell');
+function show() {
+  const name = location.hash.slice(1);
+  const modal = name === 'install';
+  const view = ['overview','templates','log'].includes(name) ? name : 'channels';
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === view));
+  document.querySelectorAll('.tabs a').forEach(a => {
+    a.classList.toggle('on', a.dataset.v === view);
+    if (a.dataset.v === view) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  });
+  if (view === 'log') select('uncertain');
+  const returning = sheet.classList.contains('on') && !modal;
+  sheet.classList.toggle('on',modal);
+  main.inert = modal;
+  if (modal) sheet.querySelector('a').focus({preventScroll:true});
+  else if (returning) main.querySelector('[href="#install"]').focus({preventScroll:true});
+  else window.scrollTo(0,0);
+}
+function select(state) {
+  document.querySelectorAll('[data-detail]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.detail === state));
+    button.closest('tr').classList.toggle('sel',button.dataset.detail === state);
+  });
+  document.querySelectorAll('[data-state]').forEach(e => e.hidden = e.dataset.state !== state);
+}
+document.querySelectorAll('[data-detail]').forEach(button => button.addEventListener('click', () => {
+  select(button.dataset.detail);
+  document.querySelector('[data-state]:not([hidden])').scrollIntoView({block:'nearest'});
+}));
+addEventListener('keydown',event => {
+  if (event.key === 'Escape' && sheet.classList.contains('on')) location.hash = 'channels';
+});
+addEventListener('hashchange',show);
+show();
+</script>
+</body>
+</html>

@@ -210,9 +210,9 @@ starts.
   token is another sign-in's, the server answers 409 and the page reloads; a renewal is stored only if the stored token is
   still the one it was made from; sign-in changes are sent one at a time and aborted at 20 s, checked against the session
   when sent. The tabs' shared clock is keyed on the sign-in.
-- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today) is NOT supported by renewal: `/api/auth/renew` answers 409
-  and the app does not run its keeper there (a late Set-Cookie could put an older session back). Do not switch cookie mode
-  on before that is built. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
+- Optional cookie transport uses the same family rotation and keeper. A selected reference and per-rotation cookie names
+  isolate late answers. The server keeps no additional per-browser session state. Proxies must forward the reference and
+  independent Set-Cookie headers. See the [release checks](../deployment/web-session-cookie.md).
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs
@@ -456,7 +456,8 @@ HA-05 should generalise these rather than add a new mechanism.
 - The common authenticated dependency forwards the expected family header, including through the ordinary user dependency; CORS permits the header.
 - A predecessor may recover a quiet renewal only with identical authentication assurance. A step-up never grants its newer authentication time or methods to an earlier credential. The immediate predecessor of a step-up is refused with 409, without revoking the confirmed session.
 - Only signed session tokens (not download grants) may prove a logout. Expired session proofs may revoke their own family.
-- Cookie renewal remains unsupported; bearer-mode deployment and cross-tab/session acceptance must be verified before rollout.
+- 14 December 2026, #71 and #320. Cookie renewal uses the existing family record. Verify activation and two-tab
+  behavior on a test site before rollout. The code review does not establish a live setting.
 
 - Bearer-mode tabs pin their own sign-in before any authenticated fetch. Shared storage may supply a quiet renewal of the same signed family, not another account or a new sign-in. Stale tabs cannot remove or revoke the replacement token on logout. Credential and pending-revocation storage changes use Web Locks where available; pending revocations are not silently dropped on overflow. Actual concurrent-browser and native acceptance tests remain required.
 

@@ -54,6 +54,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Public valuation portal and delivery](public-valuation-architecture.md)
 - [Licence-disc scanning and telemetry](licence-disc-scanning-architecture.md)
 - [AI provider controls and durable processing](ai-processing-architecture.md)
+- [Notifications: the communication layer](notifications-architecture.md): **proposed design** for email and SMS first, then push, WhatsApp and the inbox (#866); not built yet.
 
 These supplement cross-cutting architecture rather than duplicate it. Additional dedicated coverage still needs a source-to-document gap review, especially catalogue administration, dealer onboarding, supplier management, saved searches, individual report-order workflows and statistics. Feature availability depends on deployed flags and revision.
 

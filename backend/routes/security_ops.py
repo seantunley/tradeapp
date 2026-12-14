@@ -20,7 +20,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 import governance
-from core import threat
+from core import read_budget, threat
 from core.auth import end_sessions, require_admin
 from core.db import db
 from routes.security_operators import Reason, UserAction, operator_transaction, step_up, use_approval
@@ -88,6 +88,7 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
                     "locked_users": locked, "held_users": restricted_total - locked,
                     "blocked_addresses": len(addresses)},
         "mode": threat.MODE,
+        "request_budgets": read_budget.work_budgets.summary(),
         "events": events,
         "next_cursor": _cursor(events[-1]) if len(events) == limit else None,
         "restricted_users": restricted,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Optional
@@ -76,8 +77,8 @@ class TUValuesRequest(BaseModel):
 
 
 def _parse_tu_price(raw: Any) -> Optional[float]:
-    """Kredo returns prices as strings. '0' / '0.0' / '' / non-numeric
-    all mean 'unavailable' -> None. Everything else parses to float."""
+    """Kredo returns prices as strings. A finite positive number is a price; '0' / '0.0' / '' / negative / infinite /
+    non-numeric all mean 'unavailable' -> None."""
     if raw is None:
         return None
     s = str(raw).strip()
@@ -87,9 +88,18 @@ def _parse_tu_price(raw: Any) -> Optional[float]:
         v = float(s)
     except (TypeError, ValueError):
         return None
-    if v == 0:
-        return None
-    return v
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def _tu_prices(vv: dict) -> tuple[Optional[float], Optional[float], bool]:
+    """TransUnion's trade and retail, and whether they are its own estimated figures. For some cars the normal prices
+    come back "0" and the figures are in the Estimated fields of the same reply (#1013). Always one pair: a normal
+    price is never shown beside an estimated one."""
+    trade, retail = _parse_tu_price(vv.get("TradePrice")), _parse_tu_price(vv.get("RetailPrice"))
+    if trade is not None or retail is not None:
+        return trade, retail, False
+    trade, retail = _parse_tu_price(vv.get("EstimatedTradePrice")), _parse_tu_price(vv.get("EstimatedRetailPrice"))
+    return trade, retail, trade is not None or retail is not None
 
 
 def _extract_reg_number_from_submission(sub: dict) -> Optional[str]:
@@ -422,8 +432,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
 
     data = envelope.get("data") or {}
     vv = ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
-    trade = _parse_tu_price(vv.get("TradePrice"))
-    retail = _parse_tu_price(vv.get("RetailPrice"))
+    trade, retail, estimated = _tu_prices(vv)
     # New-vehicle list price. Rendered as a reference anchor when TU
     # recognises the vehicle (populated MM code) but hasn't published
     # trade/retail yet — common for recently-launched or low-volume
@@ -502,6 +511,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             # never mixed with an earlier answer's prices.
             "tu_values_attempt": {"key": key, "at": fetched_at, "trade": trade, "retail": retail,
                                   "list_price": list_price, "mm_code": mm_code, "result_code": result_code,
+                                  "estimated": estimated,
                                   "result_description": result_description},
         }
         if any(v is not None for v in (trade, retail, list_price)):
@@ -510,6 +520,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             attempt.update({
                 "tu_values_trade": trade,
                 "tu_values_retail": retail,
+                "tu_values_estimated": estimated,  # with the figures it describes: an answer without a price keeps both
                 "tu_values_list_price": list_price,
                 "tu_values_mm_code": mm_code,
                 "tu_values_raw": data,
@@ -596,6 +607,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "trade": trade,
                 "retail": retail,
                 "list_price": list_price,
+                "estimated": estimated,
                 "make": catalogue_make,
                 "model": catalogue_model,
                 "year": catalogue_year,

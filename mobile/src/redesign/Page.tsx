@@ -9,10 +9,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
-import { ScrollRegion } from "./ScrollRegion";
+import { endScroll, ScrollRegion } from "./ScrollRegion";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
 type PageProps = {
+  onEnd?: () => void;
   children: React.ReactNode;
   /** Desktop: fill the window, no page scroll (Home, Give cover, Submissions, History, My car, Get cover, VIN reports). */
   fit?: boolean;
@@ -22,14 +23,14 @@ type PageProps = {
   testID?: string;
 };
 
-export function Page({ children, fit, head = true, style, testID }: PageProps) {
+export function Page({ children, fit, head = true, style, testID, onEnd }: PageProps) {
   const desk = useDesk();
   const { height } = useWindowDimensions();
   if (desk && fit) return <View testID={testID} style={[s.desk, s.fit, height < 640 && s.fitShort, style]}>{children}</View>;
   if (desk) return <ScrollRegion testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollRegion>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
-      <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScrollView testID={testID} {...endScroll(onEnd)} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
         {head ? <PhoneHead /> : null}
         <View style={[s.phone, style]}>{children}</View>
       </ScrollView>
@@ -44,7 +45,7 @@ export function PageControls({ children, gap = 12, fraction = 0.5, testID }: {
   const { height } = useWindowDimensions();
   return (
     <ScrollRegion testID={testID} style={[s.controls, { maxHeight: Math.floor(height * fraction) }]}
-      contentContainerStyle={{ gap }} keyboardShouldPersistTaps="handled">
+      contentContainerStyle={{ gap, paddingHorizontal: 6 }} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollRegion>
   );
@@ -102,7 +103,8 @@ const s = StyleSheet.create({
   desk: { paddingHorizontal: LAYOUT.gutterDesk, paddingTop: LAYOUT.pageTop, gap: 16 },
   fit: { flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: LAYOUT.pageBottom },
   fitShort: { paddingTop: 12, paddingBottom: 12, gap: 10 },
-  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  // 6 wider on each side than its content, so it does not clip the focus ring of a link at its edge (FOCUS_ROOM).
+  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0, marginHorizontal: -6 },
   phoneFrame: { flex: 1, backgroundColor: C.void },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },
