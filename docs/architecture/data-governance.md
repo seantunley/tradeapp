@@ -158,4 +158,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
-| 2026-12-14 | #989 | Governance screen loading. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | Governance screen loading (#989). Reviewed the changed contract only. |

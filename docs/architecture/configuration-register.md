@@ -214,4 +214,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
-| 2026-12-14 | #989 | Web export measurement. Reviewed the changed contract only. |
+| 2026-12-14 | 2.4 | Web export measurement (#989). Reviewed the changed contract only. |
