@@ -119,7 +119,7 @@ The vehicle summary in `useMarket.ts` keys figures by submission, make, model, d
 
 ### The dealer's own vehicle page on a computer
 
-[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Opening the page downloads only the photo on show. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name and the caption says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
+[VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name is on the photo, bottom right, and its place in the set is bottom left when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Opening the page downloads only the photo on show. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name and the caption says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
 Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) shows the covers received (#884). Under 1180 px wide, the covers move above the photo.
 
@@ -390,6 +390,12 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 
 [usePhotosAndRecon](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) starts a recon photo's upload when the dealer adds it. [useSubmitDrafts](../../mobile/src/features/submit/hooks/useSubmitDrafts.tsx) does the same when a draft or a re-submission opens. [useSubmitAction](../../mobile/src/features/submit/hooks/useSubmitAction.tsx) names each uploaded photo on its own line and keeps the order. The Submit for cover button stays on "Submitting…" while uploads are still arriving. [Media architecture](media-architecture.md) gives the waiting rule and the measurements.
 
+## The view's name on each photo (#1036)
+
+`PhotoName` in [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) draws the view (Front Quarter, Front, Driver's Side, Passenger Side, Rear or Interior) at the bottom right of a car photo. The large photos on the vehicle page and Give cover, the phone's Photos tab and the Photos sheet all use it. The name comes from the place the photo is stored under, so it follows the photo if that changes. Where a photo is shown whole, the name sits on the photo's own corner, not in the band beside it. While the next photo loads, the name stays that of the photo on show. The stored photo is not changed.
+
+Small thumbnails, the phone page's cover photo and body panel photos carry no name. Submit and the administrator's photo grid keep the names they had.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -447,3 +453,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
 | 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.47 | Added “The view's name on each photo” (#1036). Only that section and the photo block's sentence were checked. |

@@ -172,6 +172,10 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
 
+## The view's name on each photo (#1036)
+
+[add_photos](../../backend/pdf_valuation/vehicle.py) prints the view at the bottom right of each of the six main photos, with the names the app uses. It is drawn on the page by `NamedPhoto` in [images.py](../../backend/pdf_valuation/images.py), over the photo. The stored photo is not changed, and the name is text a reader can search. Recon and report photos have none. `VALUATION_PDF_VERSION` changed with it, so a stored report is drawn again the first time it is asked for. [Test](../../backend/tests_docstore/test_photo_names_pdf.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -190,3 +194,4 @@ Reports read a recon photo in the same way however it was sent. [The photo store
 | 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.11 | Added “The view's name on each photo” (#1036). Only this section was checked. |
