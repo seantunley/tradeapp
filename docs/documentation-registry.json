@@ -763,6 +763,16 @@
       ]
     },
     {
+      "id": "security-noc",
+      "doc": "docs/modules/security-noc.md",
+      "globs": [
+        "backend/core/security_edge.py",
+        "backend/core/security_wall.py",
+        "backend/routes/security_ops.py",
+        "mobile/src/features/operations/securityWall/**"
+      ]
+    },
+    {
       "id": "tenancy-architecture",
       "doc": "docs/architecture/tenancy-architecture.md",
       "globs": [
