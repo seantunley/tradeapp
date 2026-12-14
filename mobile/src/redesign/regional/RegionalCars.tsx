@@ -102,7 +102,7 @@ function CarView({ id, title }: { id: string; title: string }) {
       </Panel>
       <Panel title="Condition & service" sub={conditionLabel(car) ?? undefined}><Rows rows={[...conditionRows(car, true), ...scores]} /></Panel>
       <Panel title="Reconditioning" sub={recon.length ? rand(reconTotal(car)) : undefined}>
-        {recon.length ? <Rows rows={recon.map((r) => [[r?.category, r?.area || (r?.label !== r?.category && r?.label)].filter(Boolean).join(" · "), rand(Number(r?.amount_zar) || 0)])} />
+        {recon.length ? <Rows rows={recon.map((r) => [[r?.category, r?.area || (r?.label !== r?.category && r?.label)].filter(Boolean).join(" · ") || "Other", rand(Number(r?.amount_zar) || 0)])} />
           : <Text style={[s.note, { paddingVertical: 10 }]}>No items listed.</Text>}
       </Panel>
     </View>

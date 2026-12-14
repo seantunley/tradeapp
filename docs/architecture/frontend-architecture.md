@@ -434,6 +434,14 @@ Anyone else who opens `/regional` is sent to Home. The period, search, province,
 
 The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
+## A dealership's cars for a regional manager (#1054)
+
+[RegionalCars](../../mobile/src/redesign/regional/RegionalCars.tsx) opens from **View the cars** in the chosen dealership on the regional Overview. It lists the cars loaded in the Overview's period, newest first, with a choice of outcome. On a computer the chosen car stands beside the list; on the phone it opens in a dialog. The car shows its photos, trade and retail value, outcome, covers, vehicle details, condition and reconditioning. Nothing on the page changes a car.
+
+The Overview stays mounted but hidden behind the cars, so its search, order and period are kept when the manager goes back. A dealer with regional reporting has no button and the server refuses the reads. `useCars` in [useRegional](../../mobile/src/redesign/regional/useRegional.ts) reads 50 cars at a time and asks for the next page at the end of the list; a car that moves between pages while more are loaded is shown once. `useCar` reads one car when it is chosen.
+
+The page, panel and text styles that both regional screens use are in [parts](../../mobile/src/redesign/regional/parts.tsx). The condition rows come from the same function as the Give cover page ([`conditionRows`](../../mobile/src/redesign/give/DetailSections.tsx)).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -498,3 +506,4 @@ The dealer app has one dark look today, so these screens are dark only. Day colo
 | 2026-12-14 | 3.51 | Admin console navigation and refresh lifecycle (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
 | 2026-12-14 | 3.53 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
+| 2026-12-14 | 3.54 | Added “A dealership's cars for a regional manager (#1054)”. Only this section was checked. |

@@ -657,6 +657,15 @@ All routes below require an administrator and responses use private, no-store ca
 
 The server remains authoritative for `POST /api/operations/incidents/acknowledge`. The client now sends the required `note` alongside `incident_id`. The existing retirement endpoints keep the separate `reason` contract.
 
+## Regional managers' car reads (#1054)
+
+| Read | Answer |
+| --- | --- |
+| `GET /api/admin/dealer-directory/cars` | `dealership_id`, `days` (30, 60 or 90), `outcome` (`all`, `deal`, `none`, `open`) and `offset`. Returns `cars` (50 at most, newest first) and `next_offset`, which is null on the last page. |
+| `GET /api/admin/dealer-directory/car` | `id`. Returns `car` (allowlisted fields, signed photo links and the outcome) and `covers` (100 at most: dealership, amount, status, time and which one bought the car). |
+
+Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list counts the same cars as the regional report, so the numbers on the two screens agree. It reads only the fields it shows; photos are links, and no supplier is called. The [tenancy reference](tenancy-architecture.md) has the access rules.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -697,3 +706,4 @@ The server remains authoritative for `POST /api/operations/incidents/acknowledge
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
 | 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.30 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |

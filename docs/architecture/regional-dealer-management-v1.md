@@ -85,6 +85,8 @@ All routes below are prefixed by `/api`.
 | GET /admin/dealer-directory/hierarchy | Admin/regional: offset page of groups, dealership IDs intersected with regional scope |
 | GET /admin/dealer-directory/team | Admin/regional: required dealership_id, name, job title and status; out-of-scope = 404 |
 | GET /admin/dealer-directory/analytics | Admin/regional: aggregates, days = 30/60/90 |
+| GET /admin/dealer-directory/cars | Regional managers only: a page of an assigned dealership's cars for 30, 60 or 90 days, by outcome (#1054) |
+| GET /admin/dealer-directory/car | Regional managers only: one car of an assigned dealership, view only, with its covers; recorded in the audit trail (#1054) |
 | GET /admin/dealer-directory/applications | Admin only: new/pending/under_review application contact projection; no drafts or encrypted fields |
 | GET /admin/regional-managers | Admin only: paginated regional accounts and assignments |
 | POST /admin/regional-managers | Admin + recent step-up: create a dedicated group office account with reporting off |
@@ -140,6 +142,8 @@ Adjacent UTC valuation periods of 30, 60 or 90 days. Live authorised dealerships
 
 Metrics do not represent a ledger of sales during a date range. One statement uses one database snapshot for counts, cohorts and rankings. No raw vehicle/report details returned, no vendor lookups, paid reports or outcome sweeps.
 
+Regional managers can open the cars behind these numbers, view only (#1054). Dealers with reporting cannot. The access rules are in the [tenancy reference](tenancy-architecture.md).
+
 ## 10. Reliability and scalability
 
 | Mechanism | Implementation |
@@ -164,6 +168,7 @@ Use the checks on each current branch head for release decisions.
 | test_dealer_directory.py | Application projection, role denial, scoped dealership/legacy reads |
 | test_regional_workspace.py | Team scope, field minimisation, applications denial |
 | test_regional_analytics.py | Scoped cohorts, recorded outcomes, time boundaries, empty grants, 50,001 rows, the administrator's top 20, the whole group for regional reporting and dealer denial |
+| test_regional_cars.py | Cars agree with the report, allowlisted fields, photo links and their end when scope is lost, other dealerships, and every car address refused |
 
 Before activation: independent security review of authenticated and independent-auth routes, MFA test policy, assignment locks/revocation races, no-store and sensitive projections. Verify actual browser/native routes, zero scope, scope removal, factor management, failure/retry/logout and absence of admin components. Validate group-manager/admin regressions, legacy caps, p95/p99, DB load and index completion. Merge in sequence #742 → #745 → #748 → #751, retarget stacked bases after parents merge, re-run checks and deploy compatible API/frontend. Start with a dedicated test account. No production activation until review gates pass.
 
@@ -172,9 +177,10 @@ Before activation: independent security review of authenticated and independent-
 - [Primary module architecture](regional-permissions.md) and [hosted development topology](hosted-development-2026-12-04.md).
 - `backend/core/tenancy.py`, `backend/core/auth.py`: scope, allowlist, session policy and write guards.
 - `backend/routes/regional_managers.py`: assignments, directory and analytics.
+- `backend/routes/regional_cars.py`: a dealership's cars for regional managers, view only.
 - `backend/routes/dealer_groups.py`, `backend/query_indexes.py`: group cleanup and query performance.
 - `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalAnalytics (administrators).
-- `mobile/src/redesign/regional/`: the list, team and performance pages for dealers with reporting and for regional managers.
-- `backend/tests_docstore/`: four regression files above; `API_REFERENCE.md` for API contracts.
+- `mobile/src/redesign/regional/`: the Overview for dealers with reporting and for regional managers, and the cars for regional managers.
+- `backend/tests_docstore/`: the regression files above; `API_REFERENCE.md` for API contracts.
 
 The role uses existing provinces, live group membership and dedicated accounts. Keep application decisions separate from assignment changes. Any later access to raw submissions and reports requires review of scope and sensitive fields.
