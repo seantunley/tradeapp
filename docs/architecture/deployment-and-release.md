@@ -63,6 +63,10 @@ Release gate: reviewed commit, CI green or documented accepted exception, migrat
 
 [mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
+### Measuring initial web scripts (#989)
+
+The hosted web build adds an aggregate size report after export and the existing scanner asset check. Compare the script references in the generated index with the exported files. A missing or incomplete mapping yields a null entry measurement. Verify direct administration and operations links, retry after an interrupted import, a fresh dealer launch and normal native navigation before release.
+
 ## 5. Exact CI execution and gating
 
 ### Held mobile upgrades (#911 and #578)
@@ -199,3 +203,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
 | 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |

@@ -82,6 +82,10 @@ Vehicle searches and alternative global sorts use the full bounded window so a m
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Deferred administration modules (#989)
+
+The desktop administration shell keeps navigation in place while the dashboard module loads. Operations and governance also use independent imports on web. Simultaneous mounts share one load, a rejected load clears the pending promise, and only the current mount renders with its current props. Native builds import the existing components directly. The dealer Home route has no added code request.
+
 ### Trading Desk access on foreground (#990)
 
 The provider associates the access decision with both the current user and dealership and the session generation. While the same request is pending, another active event can reuse it. Leaving the foreground cancels that request. A new login, retry or change of scope starts a fresh request. A delayed reply from the previous session cannot replace the new decision.
@@ -380,3 +384,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
 | 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.31 | Deferred administration modules (#989). Reviewed the changed contract only. |
