@@ -160,6 +160,18 @@ After the three illustrated views, numbered text rows list Tyres & Rims and Mech
 
 The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each illustrated block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
 
+### The condition block (#1037)
+
+[The vehicle section](../../backend/pdf_valuation/vehicle.py) prints the condition as the dealer recorded it, never as a score. The weighted score out of 10 is gone: the form's ratings capped it at 9.0, and damage never changed it.
+
+- **Overall condition** is `overall_condition`, the dealer's own word, marked "As rated by the dealer". A car without a stored word gets no headline, and none is derived.
+- **Mechanical, Cosmetic, Interior and General** print the stored 1 to 10 ratings as Poor (up to 3), Fair (up to 6) or Good, the same cut-offs as the app's `pillOf`.
+- **Faults marked** counts the parts that the sections below list with a fault. All-clears, measurements on their own and detailing services are not counted. Invalid stored marks leave the row out, as they leave out the panel sections.
+- **Reconditioning** is the total that the Reconditioning section prints, from the same function.
+- A car that nobody rated, such as a public lead, gets neither "None marked" nor "None listed". An unseen car has no condition block.
+
+The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings together on the vehicle page, so the headline and the areas stay in step.
+
 ## Recon images in exports (#609, in review)
 
 Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
@@ -197,3 +209,4 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 | 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |
