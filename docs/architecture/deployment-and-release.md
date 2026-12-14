@@ -57,6 +57,20 @@ sequenceDiagram
 Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
 
 
+### Limiter preflight and staged rollout (14 December 2026, #361)
+
+Run the [candidate binding check](../../infrastructure/cloudflare/README.md) before
+switching Worker traffic. The ordinary CI fixtures exercise malformed bindings,
+invalid decisions, exceptions, IPv6 and coarse shared-address behavior. Only the
+private candidate check can compare the proposed version's binding metadata with
+the reviewed limits. Treat a configuration failure as a release blocker.
+
+Deploy the backend in observe mode. On staging verify two authenticated accounts
+behind one address, grant downloads, a dealership aggregate and recovery at the
+minute boundary. Review observed peaks before selecting limits. A rollback to
+observe mode leaves the independent edge policy and hourly budgets in place.
+The page for live and ready checks is insufficient evidence of a working limiter.
+
 ## 4. Build artefact and runtime contract
 
 A release does not change a vehicle catalogue that is already loaded: start-up keeps the one its marker trusts. A new bundled file (such as the 20-year list, #1019) reaches an existing database only when an admin uploads the price file in the cockpit or calls `POST /api/admin/vehicle-specs/reseed`. An empty database loads the bundled file at first start.
@@ -211,4 +225,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.14 | Mixed-version image rollout in review for #609. Scope limited to this change. |
-| 2026-12-14 | 3.15 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
+| 2026-12-14 | 3.15 | Added the edge limiter preflight and staged rollout checks (#361). Review limited to this section. |
+| 2026-12-14 | 3.16 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |

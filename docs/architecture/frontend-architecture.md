@@ -82,6 +82,17 @@ Vehicle searches and alternative global sorts use the full bounded window so a m
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Busy responses (14 December 2026, #361)
+
+`apiFetch` reads `Retry-After` on HTTP 429 and 503 in seconds or HTTP date form.
+It reports the delay through `retryAfterMs` on the thrown error and suppresses
+repeat business requests with the same method and path until that time. Query
+changes cannot restart a poll early. Authentication and billing requests keep
+their own handling. At most 64 deadlines are kept in memory, cleared when
+`authGeneration` changes. A response from an older session cannot pause a new one.
+The helper never schedules a replay. Tests cover expiry and account changes in
+[sessionDispatch.test.tsx](../../mobile/__tests__/sessionDispatch.test.tsx).
+
 ### Deferred administration modules (#989)
 
 The desktop administration shell keeps navigation in place while the dashboard module loads. Operations and governance also use independent imports on web. Simultaneous mounts share one load, a rejected load clears the pending promise, and only the current mount renders with its current props. Native builds import the existing components directly. The dealer Home route has no added code request.
@@ -119,7 +130,7 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 | Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
-| Deal Done and No Deal Done | Managers can open either form directly below Covers received once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
+| Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
 | My offer to customer | Changes `dealer_offer_zar` only |
 | View identifiers | Opens the remaining vehicle details and the valuation timeline |
 
@@ -394,4 +405,5 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.31 | Deferred administration modules (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.32 | Recon photos in vehicle details in review for #609. Scope limited to this change. |
-| 2026-12-14 | 3.33 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
+| 2026-12-14 | 3.33 | Described client handling of busy responses (#361). Review limited to this section. |
+| 2026-12-14 | 3.34 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |

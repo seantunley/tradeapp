@@ -48,6 +48,34 @@ def headers(tokens, who="a", ip=OFFICE):
     return {**auth(tokens[who]), **APP_UA, "X-Forwarded-For": ip}
 
 
+def test_work_is_charged_to_verified_identities_even_when_addresses_change(monkeypatch):
+    import json
+    from core import read_budget
+    meter = read_budget.RequestBudgets("enforce", json.dumps({kind: [1, 2] for kind in read_budget.WORK}))
+    charge = meter.charge
+    monkeypatch.setattr(meter, "charge", lambda user, method, path, now: charge(user, method, path, 12.5))
+    monkeypatch.setattr(read_budget, "work_budgets", meter)
+
+    async def scenario(api, tokens, db):
+        from core.auth import sign_photo_grant
+        path = "/api/submissions/sub-a/photos/" + DIGEST
+        forged = await api.get(path, params={"access_token": "invalid"})
+        grant = sign_photo_grant(path, {"sv": 0}, {"id": "ua"})
+        photo = await api.get(path, params={"access_token": grant}, headers=APP_UA)
+        denied = await api.get("/api/submissions/my", headers={**headers(tokens, ip="2001:db8::9"),
+                                                              "X-Dealership-Id": "DB", "X-User-Id": "ub"})
+        other = await api.get("/api/submissions/my", headers=headers(tokens, "b"))
+        summary = await api.get("/api/operations/security", headers=headers(tokens, "admin"))
+        return forged, photo, denied, other, summary
+
+    forged, photo, denied, other, summary = scenario_with_governance(monkeypatch, scenario)
+    assert forged.status_code == 401
+    assert photo.status_code == 404  # valid grant, missing image
+    assert denied.status_code == 429 and denied.headers["retry-after"] == "48"
+    assert other.status_code == 200 and summary.json()["request_budgets"]["over_limit"] == 1
+    assert meter.counts[("all", 1, "DA")] == meter.counts[("all", 1, "DB")] == 1
+
+
 async def findings(db):
     return await db.security_events.find({"signal": "budget"}, {"_id": 0}).to_list(50)
 
