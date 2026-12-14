@@ -1,0 +1,89 @@
+"""Replay a deep Home page on synthetic Postgres data and measure the actual queries (#856)."""
+from contextlib import asynccontextmanager
+import json
+import statistics
+import time
+import warnings
+
+import docstore
+from query_indexes import ensure_query_indexes
+from test_api_core import pytestmark, run  # noqa: F401
+
+
+def _work(plan):
+    """Table tuples visited, including rejected ones. Count only the fixture's two tables."""
+    name = plan.get("Relation Name")
+    if name in ("submissions", "cover_offers"):
+        yield (name, plan["Node Type"], plan["Actual Loops"] * (plan["Actual Rows"]
+               + plan.get("Rows Removed by Filter", 0) + plan.get("Rows Removed by Index Recheck", 0)))
+    for child in plan.get("Plans", ()):
+        yield from _work(child)
+
+
+def test_history_page_cost(monkeypatch):
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        pool = await db.cover_offers._conn_pool()
+        cars, offers = db.submissions, db.cover_offers
+        async with pool.acquire() as conn:
+            for table, fields in (
+                    (cars, "'id', 'car-' || i, 'make_name', 'Example', 'model_name', 'Fixture', 'dealership_id', 'DB', "
+                           "'mileage', i * 8, 'details', repeat(md5(i::text), 40)"),
+                    (offers, "'id', 'offer-' || i, 'agent_user_id', CASE WHEN i <= 2000 THEN 'ua' ELSE 'ub' END, "
+                             "'submission_id', 'car-' || i, 'price_zar', 120000 + i, 'notes', repeat(md5(i::text), 10)")):
+                await conn.execute(
+                    f"INSERT INTO {table._tbl} (_id, raw, doc) SELECT 's:sample-' || i, item::text, item FROM "
+                    f"(SELECT i, jsonb_build_object('_id', 'sample-' || i, {fields}, "
+                    "'created_at', to_char(timestamp '2026-12-01' + i * interval '1 minute', 'YYYY-MM-DD HH24:MI:SS')) item "
+                    "FROM generate_series(1, 6000) i) fixture")
+                await table.create_index("id", name="uniq_id", unique=True, partialFilterExpression={"id": {"$type": "string"}})
+        await ensure_query_indexes(db, only={"cover_offers", "submissions"})
+        pooled, statements = docstore._pooled, []
+
+        class Trace:
+            def __init__(self, conn):
+                self.conn = conn
+
+            def __getattr__(self, name):
+                return getattr(self.conn, name)
+
+            async def fetch(self, sql, *args):
+                rows = await self.conn.fetch(sql, *args)
+                statements.append((sql, args, len(rows)))
+                return rows
+
+            async def fetchval(self, sql, *args):
+                value = await self.conn.fetchval(sql, *args)
+                statements.append((sql, args, int(value is not None)))
+                return value
+
+        @asynccontextmanager
+        async def traced(pool):
+            async with pooled(pool) as conn:
+                yield Trace(conn)
+
+        monkeypatch.setattr(docstore, "_pooled", traced)
+        times = []
+        for _ in range(4):
+            statements.clear()
+            start = time.perf_counter()
+            data = await cover.list_my_placed_covers(all=True, activity=True, page=4, limit=200,
+                                                     current={"id": "ua", "dealership_id": "DA", "role": "dealer"})
+            times.append(1000 * (time.perf_counter() - start))
+            assert data["has_more"] and len(data["submissions"]) == 200
+            assert [r["id"] for r in data["submissions"]] == [f"car-{i}" for i in range(1200, 1000, -1)]
+        work, milliseconds, received = [], 0, 0
+        async with pool.acquire() as conn:
+            for sql, args, count in statements:
+                if cars._tbl not in sql and offers._tbl not in sql:
+                    continue
+                plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, *args))[0]
+                work += list(_work(plan["Plan"]))
+                milliseconds += plan["Execution Time"]
+                received += count
+        assert work
+        warnings.warn(f"History fixture #856: median {statistics.median(times[1:]):.2f} ms, "
+                      f"database {milliseconds:.2f} ms, returned {received} SQL rows, plan {work}")
+
+    run(monkeypatch, scenario)
