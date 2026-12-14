@@ -25,7 +25,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
-from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
+from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, feed_days, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
@@ -323,6 +323,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc = await _build_submission_doc(
         payload, current, sub_id=new_id, reference=new_ref,
     )
+    doc["feed_days"] = payload.feed_days or feed_days(original)  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
     doc["original_ref"] = base_ref
@@ -394,7 +395,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
     "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
     "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
-    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at", "feed_days",
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
@@ -412,7 +413,7 @@ _LIST_VALUE_FIELDS = dict.fromkeys((
 # What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
 # (#556, review of #574). Exact by construction, whatever form a stored date is in.
 _BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "cover_relisted_at",
-                                             "declined_at"), 1)}
+                                             "feed_days", "declined_at"), 1)}
 
 
 def _when(value) -> Optional[datetime]:

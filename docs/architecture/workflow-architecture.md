@@ -64,7 +64,7 @@ flowchart LR
   D --> O[Deal outcome recorded]
 ```
 
-The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission; archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
+The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission, or the 1 to 30 the dealer chose (#1063); archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
 
 An idle sign-out during a valuation sends nothing to the server and creates no record (#714). The form returns when the same
 person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
@@ -124,7 +124,7 @@ TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Acce
 
 Resubmit allowed only priced owned record within 14 days of price date, not already retracted, no sold stock. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds next -vN reference; error path releases claim. Don't describe entire external workflow as one transaction. Review crash/recovery for intermediate claim state.
 
-Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry 14 days from submission, archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
+Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry after the car's own days from submission (`feed_days`, 14 unless chosen), archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
 
 ```mermaid
 sequenceDiagram
@@ -201,7 +201,7 @@ stateDiagram-v2
  QuoteShown --> QuoteLookup: Invalid quote 409
  NoValue --> Submitted: No quote named
  Submitted --> OpenCover: Priced status immediately
- OpenCover --> OutsideFeed: 14 days since submission
+ OpenCover --> OutsideFeed: the car's days in the feed are over
  OutsideFeed --> Archived: 30 days since submission
  OpenCover --> Outcome: Dealer records outcome
  OutsideFeed --> Outcome: Existing active cover accepted
@@ -220,10 +220,10 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 | priced or declined, before archive | priced bucket; declined remains decisioned |
 | priced or declined beyond archive | archived |
 | Invalid date | treated as not archived, warning once/hour per record |
-| open_for_cover | deal_open plus inside COVER_FEED_DAYS window |
+| open_for_cover | deal_open plus inside the car's `feed_days` window (COVER_FEED_DAYS when none) |
 | deal_open | pending/priced, not archived/retracted, no resubmit_in_progress, deal.done unset/null |
 
-ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r2.<archive days>.<feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
+ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
 ### Last cover activity on the owner's list
 
@@ -434,7 +434,7 @@ Cover messages, saved-search alerts and reports name a car with [car_name.py](..
 When the dealer saves a changed inspection, service history, extras, panel or recon line, the
 [condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
 if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
-the live feed for 14 days and queues dealer notices. The dealer must check the updated vehicle
+the live feed for the car's own number of days and queues dealer notices. The dealer must check the updated vehicle
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
@@ -462,6 +462,24 @@ A message has one attempt count, the outbox's, which its delivery copies (#1038)
 ## Submitting with recon photos (#1029)
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
+
+## Days in the live feed (#1063)
+
+The dealer chooses how long a car stays in the live feed on the last step of [Submit](../../mobile/src/redesign/submit/Frame.tsx): 7, 14 or 21 days, or another whole number from 1 to 30. 14 is already picked. The server checks the range, because a car archives after 30 days.
+
+```mermaid
+flowchart TD
+  L[Load a car] --> D{Days chosen}
+  D -->|None sent| F[14 days]
+  D -->|1 to 30| C[The chosen days]
+  F --> S[Stored on the car as feed_days]
+  C --> S
+  S --> G[In Give cover until the last day]
+  G -->|Condition change with covers| G
+  G --> O[Off the feed, covers stay open until the outcome]
+```
+
+[core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days. Home lists today's price changes on a car for as long as it is in the feed, including one put back in it.
 
 ## Revision history
 
@@ -498,3 +516,4 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
+| 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |

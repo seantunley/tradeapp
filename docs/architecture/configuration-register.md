@@ -238,7 +238,7 @@ a partial summary, Home flags the counts and uses only loaded valuations.
 
 ## Condition change feed and notification settings (#873)
 
-A confirmed cancellation restarts the cover window using `COVER_FEED_DAYS` (14 days).
+A confirmed cancellation restarts the cover window with the car's own `feed_days`, or `COVER_FEED_DAYS` (14 days) when it has none.
 The archive deadline cannot cut this window short. The existing `APP_BASE_URL` supplies
 the Give cover link in email. The push uses an in-app path. No additional deployment setting
 or supplier credential is required.
@@ -274,6 +274,9 @@ The server reads these settings only for the administrator's Worker panel. All d
 
 Leaving a field blank produces `not_configured` without an outbound request. Invalid scope produces `invalid_configuration`. A timeout, permission failure or malformed response produces `unavailable`. No rows produce `no_data`. Remove the credential and restart to disconnect. The existing zone health probe and the Worker analytics query are independent.
 
+## Days in the live feed (#1063)
+
+`COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
 ## Optional Cloudflare security analytics (#1053, in review)
 
 These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
@@ -309,3 +312,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
 | 2026-12-14 | 2.12 | Optional server-side Worker metrics settings (#1043). Only this change was reviewed. |
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
+| 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |

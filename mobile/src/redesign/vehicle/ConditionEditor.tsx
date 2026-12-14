@@ -37,7 +37,7 @@ function ConfirmCoverChange({ editor, onClose }: { editor: Editor; onClose: () =
     <View style={{ gap: 12 }}>
       {pending.changed && <Text accessibilityRole="alert" style={s.error}>The covers changed while you were reviewing them. Please confirm again.</Text>}
       <Text style={s.item}>Changing this will cancel {covers} on this vehicle. The covering dealers will be told to check the vehicle again.</Text>
-      <Text style={s.note}>This affects the valuation. Each cancellation will appear in the deal log. The vehicle will return to the live feed for 14 days.</Text>
+      <Text style={s.note}>This affects the valuation. Each cancellation will appear in the deal log. The vehicle will return to the live feed, and its days there start again.</Text>
     </View>
   </Sheet>;
 }

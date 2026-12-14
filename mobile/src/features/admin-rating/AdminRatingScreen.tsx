@@ -82,7 +82,7 @@ export default function AdminRatingScreen() {
       {data ? (
         <Card testID="rating-coverage" title="What the trial has observed" style={{ marginBottom: 16 }}
           description={`Window: the last 365 days, ${day(data.since)} to ${day(data.until)}. ` +
-            `Outcomes: cars submitted ${day(data.since)} to ${day(data.due_by)}, the whole window. ` +
+            `Outcomes: cars submitted since ${day(data.since)} whose time in the live feed ended by ${day(data.due_by)}. ` +
             (data.covers_observed_from
               ? `Covers: recorded from ${day(data.covers_observed_from)}, ${daysBetween(data.covers_observed_from, data.until)} of the 365 days observed. Cover price changes are on record only since the audit trail began naming them, so covers given before then can't count.`
               : "Covers: none recorded in the window yet.") +

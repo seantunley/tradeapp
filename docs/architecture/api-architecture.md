@@ -676,6 +676,9 @@ The admin snapshot exposes `topology.traffic.sources` when the topology is reque
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
+## Days in the live feed (#1063)
+
+`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `feed_days`, a whole JSON number from 1 to 30. Anything else, such as `true`, `"7"` or `7.0`, returns 422. When it is missing, a new car gets 14 and a re-submitted one keeps the original's. Responses keep `feed_until` as the date to show. On `GET /api/admin/dealer-rating`, cars now fall due when their own time in the feed ends, and `due_by` is the time of the read. `GET /api/app-config` reports `features.feed_days: true`. It is not a switch: it tells the app that this server keeps a car's own days.
 ## Security wall and frozen replay (#1053, in review)
 
 An administrator reads `GET /api/operations/security/wall` for the most recent 900 seconds. The optional `replay=true` query returns a fixed 24-hour history without current configuration or actionable finding IDs. Both are private, non-cacheable reads. Per-source status accompanies time-bounded masked records, even if the optional edge connection is missing. The route accepts no caller-supplied zone, hostname, time range or SQL filters. The existing finding acknowledgement remains the only write exposed through the wall.
@@ -740,4 +743,5 @@ The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to
 | 2026-12-14 | 3.33 | Security wall and frozen replay (#1053). Review limited to this change. |
 | 2026-12-14 | 3.34 | Optional route peaks, latency flags and last provider successes (#1060). Review limited to this change. |
 | 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
-| 2026-12-14 | 3.36 | Billing wall API (#1066). Review limited to this change. |
+| 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |

@@ -197,7 +197,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
     await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
-        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at")}
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}
         sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
@@ -271,6 +271,6 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                     before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
                 )
         return {**snapshot({**sub, **update}), "recon_sources": sources,
-                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until(update),
+                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until({**sub, **update}),
                     "valuation_valid_until": open_until({**sub, **update}), "open_cover_count": 0,
                     "highest_cover_zar": None, "top_cover_zar": None, "top_cover_id": None} if covers else {})}

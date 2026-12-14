@@ -256,6 +256,20 @@ Deploy the compatible [API read options](api-architecture.md#operations-wall-rea
 
 In an admin session check wide and narrow layouts, open a service and an incident, then exit to Operations. Confirm a hidden or paused wall stops recurring reads. In manual mode check that opening the wall leaves detailed database diagnostics idle until requested. Test unavailable shared history and unconfigured Worker analytics separately. Roll back the console first if necessary. The API continues to serve callers without the new flags. Release verification on real devices and hosted infrastructure is separate from local bundle checks.
 
+## Days in the live feed (#1063)
+
+No setting or migration. On the first start, the existing `list_until` backfill rewrites each car once under rule `r3`. Lists are right before it finishes. Check its log line once.
+
+**Release the server first, on every instance.** Check that `GET /api/app-config` shows `features.feed_days: true` and that no older instance still answers. Then release the app. An app released early is safe: it hides the choice and says 14 days until the server reports the feature, and it asks again before it sends another number. A request that still reaches an older instance while the two swap is saved with 14 days, so let the old one stop first.
+
+**Rolling back the app alone is safe.** An older app sends no number. New cars get 14 days, and cars already loaded keep their own.
+
+**Don't roll the server back past this change while open cars have another number.** An older server would close a 21-day car early and keep a 7-day car open. Count them first, read only, in the `submissions` collection: `feed_days` is set and not 14, `deal.done` is empty and `retracted` is not true.
+
+- None: an older server is safe. Roll the app back with it, or leave it: the choice hides itself.
+- Some: fix forward, or deploy a release that keeps the server part of #1063. If neither works, keep the API stopped until one does.
+
+The number stays on the car while an older server runs, unless the car is edited and re-submitted there: the new version of the car then gets 14. When this release returns, each car follows its own days again at once, including one the older server put back in the feed.
 ## Security NOC release (#1053, in review)
 
 Release the administrator API route before the matching web and native clients. Confirm that a signed-out read of both wall modes returns 401. Check application events with an authorised test administrator and confirm that the optional zone feed remains visibly disconnected when the three sample settings are empty. The sample environment file contains names only. Keep all credentials in the API host's secret store.
@@ -295,3 +309,4 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
+| 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
