@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { manualMonitoring } from "./economy";
 import { useInsight } from "./noc/useInsight";
@@ -31,16 +31,6 @@ export function NocWall({ ops, held, setHeld, onExit }: Props) {
   );
   const edge = useInsight<Edge>("/api/operations/edge", 60000, undefined, pause);
   const levels = useThresholds(true, pause);
-  const [trend, record] = useState<{ id?: string; points: (number | null)[] }>({ points: [] });
-  const instance = frame.instance,
-    delay = frame.db?.latency_ms ?? null;
-  useEffect(() => {
-    if (!instance || ops.receivedAt == null) return;
-    record((prev) => ({
-      id: instance,
-      points: [...(prev.id === instance ? prev.points.slice(-14) : []), delay],
-    }));
-  }, [instance, delay, ops.receivedAt]);
   const sending = useRef(false);
   const stats = db.data;
   const waiting = holdingFor != null && holdingFor === ops.receivedAt;
@@ -51,7 +41,7 @@ export function NocWall({ ops, held, setHeld, onExit }: Props) {
     held: pause,
     requestDB: !detailed,
     busy: ops.busy || waiting,
-    dbTrend: trend.id === instance ? trend.points : [],
+    dbTrend: ops.wallDatabaseTrend ?? [],
     db: {
       receivedAt: db.receivedAt,
       failing: db.failing,

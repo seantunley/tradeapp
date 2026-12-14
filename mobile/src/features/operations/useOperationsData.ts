@@ -45,6 +45,7 @@ export type OperationsData = {
   data: Snapshot | null;
   /** When the reading on screen arrived (device clock). */
   receivedAt: number | null;
+  wallDatabaseTrend?: (number | null)[];
   history: HistoryPoint[];
   deployments: Deployments | null;
   busy: boolean;
@@ -62,6 +63,7 @@ export type OperationsData = {
 export function useOperationsData(enabled: boolean): OperationsData {
   const [data, setData] = useState<Snapshot | null>(null);
   const [receivedAt, setReceivedAt] = useState<number | null>(null);
+  const [trend, setTrend] = useState<{ id: string; points: (number | null)[] } | null>(null);
   const [failing, setFailing] = useState(false);
   const [scope, setScope] = useState<ReadingScope>({ view: "overview", minutes: 5 });
   const [meter] = useState(() => new ReadMeter());
@@ -110,6 +112,16 @@ export function useOperationsData(enabled: boolean): OperationsData {
             next.workflows = cached.workflows;
           } else {
             cached = null;
+          }
+          // Append once per accepted wall reading, even when two round trips have the same latency.
+          const id = next.instance?.id;
+          if (scope.view === "wall" && id) {
+            const sample = next.database?.latency_ms ?? null;
+            setTrend((previous) => ({
+              id, points: [...(previous?.id === id ? previous.points.slice(-14) : []), sample],
+            }));
+          } else {
+            setTrend(null);
           }
           setData(next);
           setReceivedAt(Date.now());
@@ -196,5 +208,5 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const phase: Phase = data ? (failing || expired ? "stale" : "live") : failing ? "unreachable" : "loading";
   return { phase, data, receivedAt, setScope, meter, history: log.data?.points ?? [], historyAt: log.receivedAt, historyFailed: log.failing,
     deployments: releases.data, deploymentsAt: releases.receivedAt, deploymentsFailed: releases.failing,
-    busy, notice, refresh, act, retireStopped };
+    wallDatabaseTrend: trend?.points, busy, notice, refresh, act, retireStopped };
 }
