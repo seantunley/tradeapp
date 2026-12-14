@@ -63,12 +63,22 @@ flowchart TD
  H --> F[Feature screen]
  F --> S[Scoped load or mutation]
  S --> API[api.ts]
+ S -->|Dealer vehicle list or Receiving| T[Offer current image keys]
+ T --> API
+ F -->|Scroll or Load more| N[Check first response and next offset]
+ N --> T
 ```
 returnTo accepts only /scan?link with 32 hex ID; TTL 30 min, clears on signout/when signed-in app shows. Do not turn it into arbitrary return URL. Root owns redirect; sign-in screens do not independently navigate. Server still checks scan-link owner.
 
 authGeneration increases on login, logout, 401 and acting dealership changes. Returning to the original dealership still invalidates old requests. apiFetch checks the generation before and after async token acquisition. UI consumers must also discard late responses. useScopedLoad keys the reload gate by user, acting dealership and requested filter. It aborts superseded loads, preserves same-scope prior data on transient failures and never shows another scope's data. useLoadOnOpen handles request identity changes and close.
 
 Home, My Valuations, Current covers and History start empty lists immediately. Their responses carry the [version from before the list read](performance-architecture.md). Within five minutes the same version allows a warm visit or first watcher notification to reuse the completed result. A changed or missing version, an expired result or a manual retry requires a new read. A watcher notification during a read is compared when it finishes. The shared vehicle reader retains no completed payload.
+
+On web and mobile, [the shared vehicle reader](../../mobile/src/redesign/submissions/readMyVehicles.ts) and [Trading desk Receiving](../../mobile/src/redesign/trading-desk/useDeskFeed.ts) use [a bounded image map](../../mobile/src/redesign/submissions/listThumbnails.ts). It retains up to 96 images and 4 MiB of base64 text in memory. Each request keeps references to the entries it offered so a concurrent page cannot evict an image it needs. The client restores bytes only for a matching key and vehicle on a fresh response. The map clears on an authentication generation change and rejects late results. Older responses still work with inline images. [Tests](../../mobile/__tests__/readMyVehicles.test.ts) exercise eviction, overlap, photo removal and dealership changes.
+
+[My Valuations](../../mobile/src/redesign/submissions/useBoard.ts), [All time History](../../mobile/src/redesign/history/useHistory.ts) and the [admin queue](../../mobile/src/features/admin-dashboard/hooks/useAdminDashboardData.tsx) request pages of 40. [Page state](../../mobile/src/redesign/submissions/useListPages.ts) is tied to the first response. Replacing that response cancels unfinished pages. Scroll events within 320 px of the bottom and an accessible Load more button share one pending read. A duplicate ID or changed version restarts the list. A failed continuation leaves a retry button. Access refusals clear displayed rows.
+
+Vehicle searches and alternative global sorts use the full bounded window so a match on a later page is still visible. Search text stays on the device. Exports request missing rows without images. A complete read can satisfy the board, and only complete reads can satisfy Home and Current covers. Clients reading an older dealer response use local counts and filters. [Continuation tests](../../mobile/__tests__/worklistPages.test.ts) cover races and denial.
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
@@ -294,6 +304,8 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.24.1 | Documented in-memory image reuse on dealer list refreshes (#586). |
+| 2026-12-14 | 3.24.2 | Added list pagination, full-window controls and continuation failures (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

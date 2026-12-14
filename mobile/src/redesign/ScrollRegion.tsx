@@ -1,9 +1,16 @@
 import React from "react";
-import { Platform, ScrollView, StyleSheet, type ViewStyle } from "react-native";
+import { Platform, ScrollView, StyleSheet, type ScrollViewProps, type ViewStyle } from "react-native";
 
 /** Web scroll stays on its panel when the pointer reaches either end. */
-export function ScrollRegion({ style, ...props }: React.ComponentPropsWithRef<typeof ScrollView>) {
-  return <ScrollView {...props} style={[Platform.OS === "web" && contained, style]} />;
+export function ScrollRegion({ style, onEnd, ...props }: React.ComponentPropsWithRef<typeof ScrollView> & { onEnd?: () => void }) {
+  return <ScrollView {...endScroll(onEnd)} {...props} style={[Platform.OS === "web" && contained, style]} />;
+}
+
+export function endScroll(onEnd?: () => void): Pick<ScrollViewProps, "onScroll" | "scrollEventThrottle"> {
+  if (!onEnd) return {};
+  return { scrollEventThrottle: 120, onScroll: ({ nativeEvent: e }) => {
+    if (e.contentOffset.y > 0 && e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 320) onEnd();
+  } };
 }
 
 const contained = { overscrollBehavior: "contain" } as ViewStyle;
