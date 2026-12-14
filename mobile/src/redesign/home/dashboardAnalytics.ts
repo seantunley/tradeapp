@@ -12,7 +12,7 @@ export type Summary = {
   day: string; month: string; makes: { name: string; count: number }[] | null;
 } & ({ partial: true } | {
   partial: false; revisions: Row[]; revisions_partial: boolean;
-  current: Period & { deals: Row[] }; previous: Period;
+  current: Period & { deals: Row[]; earlier_deals?: Row[] }; previous: Period;
 });
 
 export function useHomeAnalytics(now: number, month: number, offset: number, scope: string) {

@@ -104,6 +104,7 @@ function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
 function CoverStatus({ d }: { d: CarDetail }) {
   const mine = d.mine;
   if (!d.canPlace) return <Tag label="No longer in the live feed" tone="dim" />;
+  if (mine?.status === "cancelled") return <Tag label="Cancelled · vehicle condition changed" />;
   if (mine?.status === "declined") return <Tag label={`Declined ${rand(mine.price_zar)} · give another price`} />;
   if (mine) return <Tag label={`You covered ${rand(mine.price_zar)}`} tone="green" />;
   return <Tag label="Waiting for your cover" />;
@@ -235,7 +236,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     );
   }
   const mine = d.mine;
-  const again = mine?.status === "declined";
+  const again = mine?.status === "declined" || mine?.status === "cancelled";
   // The cover box is on the page, as on desktop (owner, 9 Dec 2026, #687): no bar fixed at the foot, no pop-up.
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }} testID="cover-car">
@@ -246,7 +247,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
         <View style={s.body}>
           <Title d={d} now={now} />
           <TrustReportButton block preview waiting={d.historyArriving} testID="open-trust-report" onPress={() => setReportView("trust")} />
-          {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
+          {!d.canPlace ? <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine?.status === "cancelled" ? "Your cover was cancelled when the vehicle condition changed." : mine ? `${offFeedMine(again)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout> : null}
           <Panel title="Your cover" testID="cover-panel">{cover}</Panel>
           <Identity sub={sub} columns={2} />
           <TuValues sub={sub} />

@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { extrasText, type MarkedPanel } from "@/src/features/submit/options";
+import { extrasText, isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
@@ -105,12 +105,12 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
       <Row compact={compact} label="Overall" value={condition || "—"} />
       <Row compact={compact} label="Service history" value={service || "—"} />
       {!compact || (extras && extras !== "—") ? <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" /> : null}
-      <BodyPanels compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
+      <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
         photoIds={photoIds} photoSubId={photoSubId} />
       {items.map((r, i) => {
         const area = r?.area || (r?.label !== r?.category && r?.label) || r?.description || "";
         return (
-          <Row compact={compact} key={i} label={<Text style={[compact ? TYPE.textSm : TYPE.textMd, { color: C.white, flexShrink: 1 }]}>{r?.category || "Reconditioning"}{area ? <Text style={{ color: C.sand }}>{` · ${area}`}</Text> : null}</Text>}
+          <Row compact={compact} key={i} label={<Text style={[compact ? TYPE.textSm : TYPE.textMd, { color: C.white, flexShrink: 1 }]}>{isDetail(r?.body_panel) ? area : r?.category || "Reconditioning"}{area && !isDetail(r?.body_panel) ? <Text style={{ color: C.sand }}>{` · ${area}`}</Text> : null}</Text>}
             value={reconRand(Number(r?.amount_zar) || 0)} />
         );
       })}
@@ -173,7 +173,16 @@ export function HistoryTab({ history }: { history: any[] }) {
 export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
-  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin } : undefined;
+  const owner = photoSubId && !x.sub.retracted ? {
+    id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin,
+    onCancelled: (ids: string[]) => {
+      // Remove old prices from the buyer picker immediately, even if the refresh fails.
+      const cancelled = new Set(ids);
+      x.v.setCoverOffers((rows: typeof x.covers) => rows.map(row =>
+        cancelled.has(row.id) && (!row.status || row.status === "active") ? { ...row, status: "cancelled" } : row));
+      void x.v.loadCoverOffers();
+    },
+  } : undefined;
   return <>
     {owner || heading ? <View style={s.reconActions}>
       {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}

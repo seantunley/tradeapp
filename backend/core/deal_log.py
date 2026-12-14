@@ -87,7 +87,7 @@ _QUIET = {
     "license_disk_info", "deal", "status", "submitted_at", "priced_at", "priced_by", "price", "price_source",
     "price_notes", "market_analysis", "vehicle_insights", "ad_blurb", "dealer_offer", "variant_manufacture_range",
     "registered_after_discontinued", "transferred_to_stock_at", "transferred_to_stock_by", "stock_item_id",
-    "condition_revision", "condition_edited_at", "body_panels_edited_at",
+    "condition_revision", "condition_edited_at", "body_panels_edited_at", "cover_revision", "cover_relisted_at",
 }
 DEAL_FIELDS: dict[str, tuple[str, str]] = {
     "dealer_offer_zar": ("My Offer", _ZAR),
@@ -118,7 +118,7 @@ DOWNLOADS = {
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
 
 _PROJECTION = {
-    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1,
+    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
     "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
@@ -269,6 +269,10 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     """(what, detail, kind) lines for one trail entry; empty when it has nothing a dealer needs."""
     collection, op = entry.get("collection"), entry.get("op") or (entry.get("event") or "").rsplit(".", 1)[-1]
     changes = entry.get("changes") or {}
+    if entry.get("event") == "cover.cancelled":
+        who = names.cover(entry.get("entity_id"))
+        price = _value(_ZAR, (entry.get("details") or {}).get("price_zar"))
+        return [(f"Cover from {who} cancelled because the vehicle condition changed", price, "covers")]
     if entry.get("event") == "api.request":
         status = (entry.get("details") or {}).get("status")
         if status and int(status) >= 400:

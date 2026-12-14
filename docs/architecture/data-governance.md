@@ -175,6 +175,15 @@ For each new field or integration record purpose, ownership, permitted readers/w
 
 [Public seller consent and deletion](public-valuation-architecture.md); [Voucher and referral privacy](rewards-architecture.md); [Scan data and telemetry](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Condition change records and recipients (#873)
+
+Each cancelled cover has a separate required event with the cover and vehicle IDs, original
+price, inspection revision and editor. Managers can read the vehicle log under its existing
+dealership scope. The confirmation discloses only the number of active covers and a fingerprint
+of their versions. Notices use the individual covering account's email and device routing.
+The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
+accounts that have moved from the recorded dealership.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -185,3 +194,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |

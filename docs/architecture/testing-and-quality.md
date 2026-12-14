@@ -369,7 +369,9 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
-## Vehicle condition checks (#965, #1012)
+## Vehicle condition checks (#965, #1012, #1033)
+
+Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
 
 The wheel tests check independent tyre and rim photos, zero and fractional tread, incompatible states, a blank Other description, and repricing after submission. Check a description-only edit and switch between all four tabs before saving. The full inspection report fixture covers 52 items with long descriptions.
 
@@ -396,3 +398,4 @@ For visual checks, compare a phone and a desktop with passkeys available. Check 
 | 2026-12-14 | 3.4 | Added QR producer, consumer and test discovery checks (#911, #578). Review limited to mobile dependency controls. |
 | 2026-12-14 | 3.5 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.6 | Listed the recon photo submit test (#1029). Only that entry was checked. |
+| 2026-12-14 | 3.7 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

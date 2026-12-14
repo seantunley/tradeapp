@@ -448,7 +448,9 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
-## Vehicle condition storage (#965, #1012)
+## Vehicle condition storage (#965, #1012, #1033)
+
+Detailing uses the existing submission document and condition revision. Each service has a stable key in `marked_panels`. The server rebuilds one `body_panel` row per positive service amount under the existing Valet supplier category. The area identifies the service. Existing manual Valet rows keep their original attachment and supplier references. No schema migration is needed.
 
 The wheel and mechanical extension adds ten position-specific wheel parts and six systems. The array can hold 52 unique parts. `tread_mm` is numeric, including zero. `other` holds the trimmed description only when the selected states include Other. These optional fields use the same JSON records and revision lock as the original marks.
 
@@ -459,6 +461,16 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 ## Regional access and directory reads
 
 [Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
+
+## Atomic cover cancellation (#873)
+
+The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
+and the submission row lock, in that order. It compares the submitted revision and a fingerprint
+of active cover IDs, agents, prices and timestamps before changing any records. The condition,
+cover status updates, per-cover audit events and notification outbox rows commit together.
+The existing submission ID lookup supplies the active set. Agent addresses use one batched read.
+The [transaction tests](../../backend/tests_docstore/test_submission_condition.py) exercise a lost
+audit write and a price change between preview and approval.
 
 ## Recon photo uploads (#1029)
 
@@ -482,4 +494,6 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
 | 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |
-| 2026-12-13 | 2.13 | Regional access and directory reads (#742). |
+| 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
+| 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-13 | 2.15 | Regional access and directory reads (#742). |
