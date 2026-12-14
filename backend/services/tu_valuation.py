@@ -140,6 +140,7 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
         "admin_id": None, "admin_name": "TransUnion", "at": now}]
     if q:
         fields.update({"tu_quote_id": q["id"], "tu_values_trade": trade, "tu_values_retail": q.get("retail"),
+                       "tu_values_estimated": bool(q.get("estimated")),  # TransUnion's own estimated figures (#1013)
                        "tu_values_list_price": q.get("list_price"), "tu_values_mm_code": q.get("mm_code"),
                        "tu_values_result_code": q.get("result_code"),
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
