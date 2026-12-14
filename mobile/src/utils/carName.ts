@@ -12,15 +12,18 @@ const YEAR_RANGE = /\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|20)\d{2
 const INNER_RANGE = /\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b/gi;
 // A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
 const CODE = /\([^()]*\)/g;
-// A generation as the catalogue lists them: "4", "E90", "5E", "II", "GT" ("5 SERIES E60 / GT").
-const GEN = "(?:[A-Z]?\\d{1,4}[A-Z]?|I{1,3}|IV|VI{0,3}|GT)";
+// A generation as the catalogue lists them: "4", "E90", "5E", "II"; "GT" only on its own ("5 SERIES E60 / GT"), as it
+// ends a model's name too ("AMG GT").
+const GEN = "(?:[A-Z]?\\d{1,4}[A-Z]?|I{1,3}|IV|VI{0,3})";
 const GEN_END = new RegExp(`(?:\\s+${GEN})+$`, "i");
-const GEN_ONLY = new RegExp(`^${GEN}(?:\\s+${GEN})*$`, "i");
+const GEN_ONLY = new RegExp(`^(?:GT|${GEN}(?:\\s+${GEN})*)$`, "i");
+const ROMAN = /^(?:I{1,3}|IV|VI{1,3})$/i; // on its own in a list, the generation of the model before it
 const BODY = ["CAB", "COUPE", "DOUBLE", "MINIBUS", "SEDAN", "SINGLE", "SUV"]; // in a list of models, but no model's name
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The model appears in the text as whole words (ASCII word edges, the same as core/car_name.py; any run of spaces). */
 const namesInside = (text: string, model: string) => new RegExp(
-  `(?:^|[^A-Za-z0-9_-])${model.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")}(?=$|[^A-Za-z0-9_-])`, "i",
+  `(?:^|[^A-Za-z0-9_-])${model.split(/\s+/).map(escape).join("\\s+")}(?=$|[^A-Za-z0-9_-])`, "i",
 ).test(text);
 
 const startsWithWord = (text: string, word: string) =>
@@ -42,27 +45,48 @@ export function modelLabel(model?: string | null, derivative?: string | null, ma
   return m;
 }
 
-/** The text says this model name: whole ("GOLF VII", "GRAND I10"), or with its number on it ("C180" for C, "DB11" for
- *  DB). Letters and the number after them are read as one, however written ("MX-5" and "MX5", "XC 70" and "XC70"). */
+/** The text says this model name, or at least its first word ("A3 35 TFSI" for "A3 SPORTBACK"): enough not to say it again
+ *  in the full name, not enough to say which model it is (saidAt). Letters and the number after them are read as one,
+ *  however written ("MX-5" and "MX5"). */
 function says(text: string, name: string): boolean {
   const t = text.toUpperCase().replace(/([A-Z])[\s-]+([0-9])/g, "$1$2");
   return [name, name.split(/\s+/)[0]].map((w) => w.toUpperCase().replace(/[\s-]/g, "")).some((n) => {
     if (BODY.includes(n) || !/[A-Z]/.test(n)) return false;
     const after = n.length === 1 ? "[0-9]" : /[0-9]$/.test(n) ? "(?![A-Z0-9])" : "(?![A-Z])";
-    return new RegExp(`(?:^|[^A-Z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${after}`).test(t);
+    return new RegExp(`(?:^|[^A-Z0-9])${escape(n)}${after}`).test(t);
   });
+}
+
+/** Where the text says this model's whole name, or -1. Spaces and hyphens don't matter ("MX-5" and "MX5", "LAND CRUISER"
+ *  and "LANDCRUISER"). A class is also said by its letters and a number ("E 200" for E CLASS), and so is a model of one
+ *  letter ("M30d" for M). Letters with one figure on them are another model: "iX3" is no iX (#1022 review). */
+function saidAt(text: string, name: string): number {
+  const found: number[] = [];
+  for (const n of [name, name.replace(/\s+(?:CLASS|SERIES)$/i, "")]) {
+    const words = n.toUpperCase().match(/[0-9]+|[^\s0-9-]+/g) ?? [];
+    if (!/[A-Z]/.test(words.join("")) || words.every((w) => BODY.includes(w))) continue;
+    const after = words.join("").length === 1 ? "[\\s-]*[0-9]" : /[0-9]$/.test(words[words.length - 1]) ? "(?![A-Z0-9])"
+      : "(?![A-Z]|[0-9](?![0-9]))";
+    const hit = new RegExp(`(^|[^A-Z0-9])${words.map(escape).join("[\\s-]*")}${after}`).exec(text.toUpperCase());
+    if (hit) found.push(hit.index + hit[1].length);
+  }
+  return found.length ? Math.min(...found) : -1;
 }
 
 /** For a model that lists several (#1020), the same as core/car_name.py _pick: the model this car is, and whether the
  *  derivative says it itself. A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the
- *  one the derivative names ("E CLASS / CLS" and "E 200": "E CLASS"). Otherwise the whole list, never guessed. */
+ *  one whose whole name the derivative says first ("Z4 M40i": "Z4", never "M COUPE"). Otherwise the whole list, never
+ *  guessed. */
 function pick(m: string, d: string): { name: string; said: boolean } {
-  const parts = m.replace(CODE, " ").split(/\/|\bAND\b/i).map((p) => p.trim()).filter(Boolean);
+  const parts = m.replace(CODE, " ").split(/\/|\bAND\b/i).map((p) => p.trim()).filter((p) => p && !ROMAN.test(p));
   if (!parts.length) return { name: m, said: false };
   const names = parts.map((p) => p.replace(GEN_END, ""));
-  const one = parts.length === 1 || (names[0] !== parts[0] && parts.slice(1).every((p) => GEN_ONLY.test(p)));
-  const named = (one ? names.slice(0, 1) : names).find((n) => says(d, n));
-  return named ? { name: named, said: true } : { name: one ? names[0] : m, said: false };
+  if (parts.length === 1 || (names[0] !== parts[0] && parts.slice(1).every((p) => GEN_ONLY.test(p)))) {
+    return { name: names[0], said: says(d, names[0]) };
+  }
+  const said = [...parts, ...names].map((name) => ({ name, at: saidAt(d, name) })).filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at || b.name.length - a.name.length); // the first said, the longest of those
+  return said.length ? { name: said[0].name, said: true } : { name: m, said: names.some((n) => says(d, n)) };
 }
 
 /** The model on its own (a "Model" row, a heading), as carName says it: "GOLF" for "GOLF 4 / 5 / 6" (#1020). modelLabel

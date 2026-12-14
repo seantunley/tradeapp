@@ -14,9 +14,11 @@ _YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|
 _INNER_RANGE = re.compile(r"\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b", re.I)
 # A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
 _CODE = re.compile(r"\([^()]*\)")
-# A generation as the catalogue lists them: "4", "E90", "5E", "II", "GT" ("5 SERIES E60 / GT").
-_GEN = r"(?:[A-Z]?\d{1,4}[A-Z]?|I{1,3}|IV|VI{0,3}|GT)"
-_GEN_END, _GEN_ONLY = re.compile(rf"(?:\s+{_GEN})+$", re.I), re.compile(rf"{_GEN}(?:\s+{_GEN})*$", re.I)
+# A generation as the catalogue lists them: "4", "E90", "5E", "II"; "GT" only on its own ("5 SERIES E60 / GT"), as it
+# ends a model's name too ("AMG GT").
+_GEN = r"(?:[A-Z]?\d{1,4}[A-Z]?|I{1,3}|IV|VI{0,3})"
+_GEN_END, _GEN_ONLY = re.compile(rf"(?:\s+{_GEN})+$", re.I), re.compile(rf"(?:GT|{_GEN}(?:\s+{_GEN})*)$", re.I)
+_ROMAN = re.compile(r"(?:I{1,3}|IV|VI{1,3})$", re.I)  # on its own in a list, the generation of the model before it
 _BODY = {"CAB", "COUPE", "DOUBLE", "MINIBUS", "SEDAN", "SINGLE", "SUV"}  # in a list of models, but no model's name
 
 
@@ -49,29 +51,50 @@ def _starts_with_word(text: str, word: str) -> bool:
 
 
 def _says(text: str, name: str) -> bool:
-    """The text says this model name: whole ("GOLF VII", "GRAND I10"), or with its number on it ("C180" for C, "DB11" for
-    DB). Letters and the number after them are read as one, however written ("MX-5" and "MX5", "XC 70" and "XC70")."""
+    """The text says this model name, or at least its first word ("A3 35 TFSI" for "A3 SPORTBACK"): enough not to say it
+    again in the full name, not enough to say which model it is (_at). Letters and the number after them are read as
+    one, however written ("MX-5" and "MX5")."""
     text = re.sub(r"([A-Z])[\s-]+([0-9])", r"\1\2", text.upper())
     for n in {re.sub(r"[\s-]", "", w.upper()) for w in (name, name.split()[0])} - _BODY:
+        if not re.search("[A-Z]", n):
+            continue
         after = "[0-9]" if len(n) == 1 else "(?![A-Z0-9])" if n[-1].isdigit() else "(?![A-Z])"
-        if re.search("[A-Z]", n) and re.search(f"(?:^|[^A-Z0-9]){re.escape(n)}{after}", text):
+        if re.search(f"(?:^|[^A-Z0-9]){re.escape(n)}{after}", text):
             return True
     return False
 
 
+def _at(text: str, name: str) -> int:
+    """Where the text says this model's whole name, or -1. Spaces and hyphens don't matter ("MX-5" and "MX5", "LAND
+    CRUISER" and "LANDCRUISER"). A class is also said by its letters and a number ("E 200" for E CLASS), and so is a
+    model of one letter ("M30d" for M). Letters with one figure on them are another model: "iX3" is no iX (#1022 review)."""
+    found = []
+    for n in (name, re.sub(r"\s+(?:CLASS|SERIES)$", "", name, flags=re.I)):
+        words = re.findall(r"[0-9]+|[^\s0-9-]+", n.upper())
+        if not re.search("[A-Z]", "".join(words)) or _BODY.issuperset(words):
+            continue
+        after = r"[\s-]*[0-9]" if len("".join(words)) == 1 else "(?![A-Z0-9])" if re.search("[0-9]$", words[-1]) else \
+            "(?![A-Z]|[0-9](?![0-9]))"
+        hit = re.search("(^|[^A-Z0-9])" + r"[\s-]*".join(map(re.escape, words)) + after, text.upper())
+        if hit:
+            found.append(hit.end(1))
+    return min(found, default=-1)
+
+
 def _pick(m: str, d: str) -> tuple[str, bool]:
     """For a model that lists several (#1020): the model this car is, and whether the derivative says it itself.
-    A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the one the derivative names
-    ("E CLASS / CLS" and "E 200": "E CLASS"). Otherwise the whole list: which one it is isn't known, so never guessed."""
-    parts = [p.strip() for p in re.split(r"/|\bAND\b", _CODE.sub(" ", m), flags=re.I) if p.strip()]
+    A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the one whose whole name the
+    derivative says first ("Z4 M40i": "Z4", never "M COUPE"). Otherwise the whole list: which one it is isn't known, so
+    never guessed."""
+    parts = [p.strip() for p in re.split(r"/|\bAND\b", _CODE.sub(" ", m), flags=re.I)]
+    parts = [p for p in parts if p and not _ROMAN.match(p)]
     if not parts:
         return m, False
     names = [_GEN_END.sub("", p) for p in parts]
-    one = len(parts) == 1 or (names[0] != parts[0] and all(_GEN_ONLY.match(p) for p in parts[1:]))
-    for n in names[:1] if one else names:
-        if _says(d, n):
-            return n, True
-    return (names[0] if one else m), False
+    if len(parts) == 1 or (names[0] != parts[0] and all(_GEN_ONLY.match(p) for p in parts[1:])):
+        return names[0], _says(d, names[0])
+    said = [(at, -len(n), n) for n in parts + names if (at := _at(d, n)) >= 0]  # the first said, the longest of those
+    return (min(said)[2], True) if said else (m, any(_says(d, n) for n in names))
 
 
 def model_name(model: Optional[str], derivative: Optional[str] = None, make: Optional[str] = None) -> str:

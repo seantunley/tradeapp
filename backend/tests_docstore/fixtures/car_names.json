@@ -357,6 +357,186 @@
    "A3 SPORTBACK/SEDAN  2021",
    "1.4 SEDAN",
    "2021 Audi A3 SPORTBACK/SEDAN 2021 1.4 SEDAN"
+  ],
+  [
+   2021,
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M40i",
+   "2021 BMW Z4 M40i"
+  ],
+  [
+   2006,
+   "Fiat",
+   "PALIO I / II and SIENA I / II",
+   "SIENA II 1.2 EL",
+   "2006 Fiat SIENA II 1.2 EL"
+  ],
+  [
+   2014,
+   "Volkswagen",
+   "GOLF / -",
+   "TSI",
+   "2014 Volkswagen GOLF / - TSI"
+  ]
+ ],
+ "about_models": "#1020, #1022 review: the model on its own (model_name, modelName): [model, derivative, make, expected model]",
+ "models": [
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   "GOLF VII 1.4 TSI",
+   "Volkswagen",
+   "GOLF"
+  ],
+  [
+   "GOLF 4 / 5 / 6/ 7/ 8",
+   null,
+   "Volkswagen",
+   "GOLF 4 / 5 / 6/ 7/ 8"
+  ],
+  [
+   "3 SERIES E90 / 91 / 92 / 93",
+   "320i (E90)",
+   "BMW",
+   "3 SERIES"
+  ],
+  [
+   "X1 (F48)",
+   "X1 sDRIVE18i",
+   "BMW",
+   "X1 (F48)"
+  ],
+  [
+   "POLO PLAYA / POLO",
+   "POLO 1.2",
+   "Volkswagen",
+   "POLO"
+  ],
+  [
+   "MEGANE III/IV 2009 - ON",
+   "MEGANE IV 1.6 EXPRESSION",
+   "Renault",
+   "MEGANE"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M40i",
+   "BMW",
+   "Z4"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "Z4 M COUPE",
+   "BMW",
+   "Z4"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M COUPE",
+   "BMW",
+   "M COUPE"
+  ],
+  [
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)",
+   "M40i",
+   "BMW",
+   "M COUPE / Z3 (E36/7) / Z4 (E85) (G29)"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "SIENA II 1.2 EL",
+   "Fiat",
+   "SIENA"
+  ],
+  [
+   "PALIO I / II and SIENA I / II",
+   "PALIO II 1.2 EL 3Dr",
+   "Fiat",
+   "PALIO"
+  ],
+  [
+   "GOLF / -",
+   "TSI",
+   "Volkswagen",
+   "GOLF / -"
+  ],
+  [
+   "- / -",
+   "TSI",
+   "Volkswagen",
+   "- / -"
+  ],
+  [
+   "A3 SPORTBACK/SEDAN",
+   "A3 35 TFSI TIP",
+   "Audi",
+   "A3 SPORTBACK/SEDAN"
+  ],
+  [
+   "A3 SPORTBACK/SEDAN",
+   "A3 SPORTBACK 35 TFSI TIP",
+   "Audi",
+   "A3 SPORTBACK"
+  ],
+  [
+   "i3/i8/iX",
+   "iX xDRIVE45 M SPORT",
+   "BMW",
+   "iX"
+  ],
+  [
+   "i3/i8/iX",
+   "iX3 50 xDRIVE M SPORT",
+   "BMW",
+   "i3/i8/iX"
+  ],
+  [
+   "SL 500 / SLS / AMG GT",
+   "AMG GT63 S",
+   "Mercedes-Benz",
+   "AMG GT"
+  ],
+  [
+   "SL 500 / SLS / AMG GT",
+   "AMG SL63",
+   "Mercedes-Benz",
+   "SL"
+  ],
+  [
+   "E CLASS 2002 - ON / CLS",
+   "E 200",
+   "Mercedes-Benz",
+   "E CLASS"
+  ],
+  [
+   "E CLASS 2002 - ON / CLS",
+   "AMG CLS 53 4MATIC",
+   "Mercedes-Benz",
+   "CLS"
+  ],
+  [
+   "VITO / VIANO / ML / GL",
+   "GLS 450d",
+   "Mercedes-Benz",
+   "VITO / VIANO / ML / GL"
+  ],
+  [
+   "LAND CRUISER / LEXUS",
+   "LANDCRUISER 200 V8 TD VX A/T",
+   "Toyota",
+   "LAND CRUISER"
+  ],
+  [
+   "MX-6 / MX5",
+   "MX-5 2.0 SOFT TOP",
+   "Mazda",
+   "MX5"
+  ],
+  [
+   "M/Q70",
+   "M30d/Q70 3.0D GT",
+   "Infiniti",
+   "M"
   ]
  ]
 }

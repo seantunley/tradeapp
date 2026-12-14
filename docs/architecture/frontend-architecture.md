@@ -362,7 +362,7 @@ Do not add a separate outline to a component; this rule wins.
 
 ## Car names (#1020)
 
-[carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. `modelLabel` is unchanged and is what the listing searches use.
+[carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. It picks one model from a list only when the derivative says that model's whole name ("Z4 M40i" is "Z4"; "A3 35 TFSI" doesn't say whether it is the Sportback or the sedan, so the list stays). `modelLabel` is unchanged and is what the listing searches use.
 
 ## Revision history
 

@@ -43,15 +43,11 @@ def test_a_leading_make_on_the_derivative_is_read_past():
 
 
 def test_the_model_on_its_own_is_one_model_not_the_list():
-    """#1020: a "Model" row or a heading says the car's own model. The label the searches use is unchanged."""
-    for model, derivative, make, expected in (
-            ("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI", "Volkswagen", "GOLF"),
-            ("3 SERIES E90 / 91 / 92 / 93", "320i (E90)", "BMW", "3 SERIES"),
-            ("E CLASS 2002 - ON / CLS", "E 200", "Mercedes-Benz", "E CLASS"),
-            ("POLO PLAYA / POLO", "POLO 1.2", "Volkswagen", "POLO"),
-            ("VITO / VIANO / ML / GL", "GLS 450d", "Mercedes-Benz", "VITO / VIANO / ML / GL"),
-            ("X1 (F48)", "X1 sDRIVE18i", "BMW", "X1 (F48)"),
-            ("GOLF 4 / 5 / 6/ 7/ 8", None, "Volkswagen", "GOLF 4 / 5 / 6/ 7/ 8"),
-    ):
-        assert model_name(model, derivative, make) == expected
+    """#1020: a "Model" row or a heading says the car's own model, or the whole list when the derivative doesn't say which.
+    The app checks the same cases. The label the searches use is unchanged."""
+    import json
+    import pathlib
+    cases = json.loads((pathlib.Path(__file__).parent / "fixtures" / "car_names.json").read_text(encoding="utf-8"))["models"]
+    for model, derivative, make, expected in cases:
+        assert model_name(model, derivative, make) == expected, (model, derivative)
     assert model_label("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI") == "GOLF 4 / 5 / 6/ 7/ 8"

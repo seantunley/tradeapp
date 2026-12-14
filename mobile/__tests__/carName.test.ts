@@ -37,11 +37,12 @@ describe("car names (#529)", () => {
   });
 });
 
+// The cases the backend checks too: one set of naming rules.
+const shared: { cases: [number | null, string, string, string | null, string][]; models: [string, string | null, string, string][] } =
+  JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "backend", "tests_docstore", "fixtures", "car_names.json"), "utf8"));
+
 describe("the shared cases (#662)", () => {
-  // The cases the backend checks too (backend/tests_docstore/fixtures/car_names.json): one set of naming rules.
-  const file = path.join(__dirname, "..", "..", "backend", "tests_docstore", "fixtures", "car_names.json");
-  const cases: [number | null, string, string, string | null, string][] = JSON.parse(fs.readFileSync(file, "utf8")).cases;
-  it.each(cases)("%s %s %s / %s", (year, make, model, derivative, expected) => {
+  it.each(shared.cases)("%s %s %s / %s", (year, make, model, derivative, expected) => {
     expect(carName(year, make, model, derivative)).toBe(expected);
   });
   it("a model naming two is the one the derivative names; the listings picker uses the same rule", () => {
@@ -59,15 +60,7 @@ describe("a leading make on the derivative (#663 review)", () => {
 });
 
 describe("the model on its own (#1020)", () => {
-  it.each([
-    ["GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI", "Volkswagen", "GOLF"],
-    ["3 SERIES E90 / 91 / 92 / 93", "320i (E90)", "BMW", "3 SERIES"],
-    ["E CLASS 2002 - ON / CLS", "E 200", "Mercedes-Benz", "E CLASS"],
-    ["POLO PLAYA / POLO", "POLO 1.2", "Volkswagen", "POLO"],
-    ["VITO / VIANO / ML / GL", "GLS 450d", "Mercedes-Benz", "VITO / VIANO / ML / GL"],
-    ["X1 (F48)", "X1 sDRIVE18i", "BMW", "X1 (F48)"],
-    ["GOLF 4 / 5 / 6/ 7/ 8", null, "Volkswagen", "GOLF 4 / 5 / 6/ 7/ 8"],
-  ])("%s / %s is one model, not the list", (model, derivative, make, expected) => {
+  it.each(shared.models)("%s / %s (%s) is %s", (model, derivative, make, expected) => {
     expect(modelName(model, derivative, make)).toBe(expected);
   });
   it("leaves the label the searches use unchanged", () => {
