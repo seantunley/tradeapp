@@ -44,6 +44,21 @@ This is classification by purpose, not a claim every field encrypted. Use [secur
 
 Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
 
+### Audit scan evidence (14 December 2026, #926)
+
+`audit_integrity.seal` times the candidate fetch after the transaction lock and head
+checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
+`reconcile` starts at sequence zero. Both use the same ordered anti-join and batch
+limit. The meter counts returned candidates before digesting and committing. Only the
+chain, signed checkpoint and verification establish what was sealed. The meter retains
+no row contents, IDs, digests, signatures or query text.
+
+[The disposable replay](../../backend/tests_docstore/test_audit_scan_cost.py) keeps two
+inserts uncommitted through a busy pass. A 256-sequence shortcut misses one entry that
+the normal window subsequently seals. The older entry still requires reconciliation.
+The test collects warm plan type, duration and shared block counts in the test schema.
+This comparison supplies no reason to shorten coverage or add a production index.
+
 ### Independently retained audit evidence
 
 The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.

@@ -77,6 +77,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import docstore
+from core import ops_telemetry
 
 logger = logging.getLogger("audit.integrity")
 SEALS = "audit_seals"
@@ -798,6 +799,12 @@ def _say_once(key: str, message: str, *args) -> None:
         logger.error(message, *args)
 
 
+def _seal_scan(audit, seals):
+    """The same statement for normal passes, reconciliation and the disposable plan test."""
+    return (f"SELECT a.seq, a.raw FROM {audit._tbl} a WHERE a.seq > $1 AND a.doc->>'at' < $2 "
+            f"AND NOT EXISTS (SELECT 1 FROM {seals._tbl} s WHERE s._id = $4 || (a.doc->>'id')) ORDER BY a.seq LIMIT $3")
+
+
 async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconcile: bool = False) -> int:
     """Seal entries older than SEAL_AFTER_S that have no seal yet. One sealer at a time (a database lock), so two
     servers can't fork the chain. `reconcile` looks at the whole table instead of only just below the newest sealed
@@ -827,10 +834,9 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
             _say_once(f"{db._schema}:{problem}", "AUDIT TRAIL: sealing has stopped because %s", problem)
             return 0
         head_seq, head_n, chain = (int(head.get("entry_seq") or 0), int(head["n"]), head["chain"]) if head else (0, 0, GENESIS)
-        rows = await conn.fetch(
-            f"SELECT a.seq, a.raw FROM {audit._tbl} a WHERE a.seq > $1 AND a.doc->>'at' < $2 "
-            f"AND NOT EXISTS (SELECT 1 FROM {seals._tbl} s WHERE s._id = $4 || (a.doc->>'id')) ORDER BY a.seq LIMIT $3",
-            0 if reconcile else max(0, head_seq - LOOKBACK), horizon, batch, _KEY_PREFIX)
+        floor = 0 if reconcile else max(0, head_seq - LOOKBACK)
+        rows = await ops_telemetry.database.wait("reconcile" if reconcile else "lookback", conn.fetch(
+            _seal_scan(audit, seals), floor, horizon, batch, _KEY_PREFIX))
         docs = []
         for r in rows:
             entry = docstore._load(r["raw"])

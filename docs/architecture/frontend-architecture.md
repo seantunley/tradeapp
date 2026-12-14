@@ -82,6 +82,10 @@ Vehicle searches and alternative global sorts use the full bounded window so a m
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Trading Desk access on foreground (#990)
+
+The provider associates the access decision with both the current user and dealership and the session generation. While the same request is pending, another active event can reuse it. Leaving the foreground cancels that request. A new login, retry or change of scope starts a fresh request. A delayed reply from the previous session cannot replace the new decision.
+
 ## 4. Design and configuration
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
 
@@ -112,6 +116,13 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 
 ## 5. Session and platform storage architecture
 
+In a cookie-enabled web build, [api.ts](../../mobile/src/api.ts) stores a reference in the shared credential slot. It
+selects one HttpOnly cookie for the API. The credential stays outside script access. A successful auth response supplies
+an in-memory receipt bound to the request generation and previous selection. The storage lock rechecks both before
+committing it. A quiet renewal preserves the generation. The [session keeper](../../mobile/src/features/session/SessionKeeper.tsx)
+applies the same activity and warning rules on both transports. Signed-out reads and stale 401 responses are quiet,
+while expiry of the selected session still returns the user to sign-in with a reason.
+
 **Web security check (#895, #929).** [securityCheck.tsx](../../mobile/src/redesign/auth/securityCheck.tsx) runs the check on sign in, request access and forgot password. It runs every time and the submit button waits for its token, but its box is drawn only when a click is needed, as wide as the fields and dark, and goes away again once the check answers, expires or fails. A check slower than 1.5 seconds says so in a line of text, including the one that follows an expired token. The phone app has no check.
 
 [AuthContext.tsx](../../mobile/src/context/AuthContext.tsx) is authentication provider, bootstrap reads shared token key then /api/auth/me, login and second-step/passkey routes, finishSignIn, register push, logout/release device and refresh user. Context value memoized. apiFetch uses authGeneration and acting dealer snapshot; scope switch/logout/sign-in bumps generation; late 401 only affects same generation. UI response still needs scoped load/cancellation fence. [Root layout](../../mobile/app/_layout.tsx) wraps KeyboardProvider, SafeAreaProvider, ThemeProvider, AuthProvider, Stack; rootRedirect checks auth/public/app groups, operations admin exception; a signed-in visit to `/` keeps only Home's own `view` on the way to Home (`worklist`, or `covers` for a dealer who gives covers); app tab layout role-dependent tabs/hidden routes. Hidden navigation is not authorization.
@@ -125,7 +136,7 @@ flowchart TD
  G -->|Authenticated| T[App tabs / admin operations]
  T --> F[Feature screen]
  F --> H[Scoped load and view state]
- H --> API[apiFetch session and acting dealer]
+ H --> API[apiFetch selected session and acting dealer]
  API --> B[Backend authorization]
 ```
 
@@ -364,10 +375,12 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-13 | 3.22 | Updated vehicle condition editor for #965. Review limited to this section. |
 | 2026-12-13 | 3.23 | The sidebar lists the same links on Home as on every other page (#969). Only that row was checked. |
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
+| 2026-12-14 | 3.24.1 | Covered browser selection and sign-out notices (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
 | 2026-12-14 | 3.27 | Initial dealership state (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
-| 2026-12-14 | 3.30 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.31 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.31 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.32 | Cover confirmation in both condition editors (#873). Checked this change only. |

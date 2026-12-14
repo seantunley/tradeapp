@@ -272,7 +272,9 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
         monkeypatch.setenv("WEB_SESSION_COOKIE", "on")
         origin = server.CORS_ORIGINS[0]
         web = {"X-Session-Transport": "cookie", "Origin": origin}
-        codes = [(await api.post("/api/auth/logout", headers={**web, "Cookie": f"__Host-tradeapp_session={tokens['a']}"})).status_code]
+        login = await api.post("/api/auth/login", json={"email": "a@example.com", "password": "Correct-Horse-1"}, headers=web)
+        selected = {**web, "Cookie": login.headers["set-cookie"].split(";")[0], "X-Session-Reference": login.json()["session_ref"]}
+        codes = [(await api.post("/api/auth/logout", headers=selected)).status_code]
         codes.append((await api.post("/api/auth/logout", headers=auth("not-a-session"))).status_code)
         codes.append((await api.post("/api/auth/logout")).status_code)
         real = auth_routes._resolve_user_from_token

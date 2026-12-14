@@ -70,6 +70,12 @@ An idle sign-out during a valuation sends nothing to the server and creates no r
 person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
 sign-in the server has seen live, so an ended one gets no updates.
 
+The web [session keeper](../../mobile/src/features/session/SessionKeeper.tsx) now applies the same idle warning and active
+renewal to cookie sessions. An in-flight valuation save still defers the local idle cutoff. Signing out removes the
+selected reference immediately, so a late renewal cannot restart the workflow. Reads returning 401 after sign-out stay
+quiet. Expiry of a current session still explains the return to sign-in. Verify this with two tabs, including a sign-in
+to another account before the old request completes.
+
 | Action | Source | Integrity concern |
 | --- | --- | --- |
 | Save/delete draft | routes/drafts.py | Owner/context, media lifetime |
@@ -106,6 +112,10 @@ Paths relative to /api; each route must apply its own authorization.
 | Return | POST /submissions/{id}/untransfer-from-stock | stock and submission |
 | Mark sold | POST /stock/{id}/mark-sold | sale fields |
 | Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
+
+### Dealer worklist and access decisions (#990)
+
+Opening the worklist still requires the owner's vehicles and, for an eligible agent, the giving queue and active covers. The amount batch depends only on the first list. A failed amount read keeps the existing incomplete state. Access denials continue to clear the affected scope. Trading Desk operations independently enforce the current permissions on the server.
 
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
@@ -163,6 +173,15 @@ flowchart TD
 | STORED_DOCUMENTS_ENABLED | Versioned reports switch |
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
+
+### Following a write into background work (14 December 2026, #112 and #926)
+
+The API work that persists an action and its audit event is timed under `api`.
+Later `job_loop.run_tracked` passes use their own task context, so a seal scan or
+log scan can be compared with request traffic over the same interval. These aggregate
+readings contain no submission ID and cannot establish which write caused a pass.
+Completion of a database call leaves the transaction, after-commit actions, job
+deadline and business state transitions under their existing owners.
 
 ### Startup before a trading workflow
 
@@ -419,5 +438,7 @@ dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging
 | 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
 | 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
 | 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
-| 2026-12-14 | 3.11 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.12 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.12 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.13 | Condition changes with active covers (#873). Checked this change only. |

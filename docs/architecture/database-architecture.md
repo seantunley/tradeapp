@@ -372,6 +372,22 @@ Code defaults, not live decrypted values.
 
 DDL may lift timeouts. First table use inside transaction waits at most 30 s for another pool connection. Keyed transaction lock wait constant 60 s. Connection ceiling approximately replicas × workers × DB_POOL_SIZE, plus other clients, scripts and operations pools. Actual provider sizing and pool configuration are private and must be verified. Leave provider headroom for overlapping deployments. See [configuration register](configuration-register.md).
 
+### Checkout and client timings (14 December 2026, #129)
+
+[Docstore](../../backend/docstore/__init__.py) now uses `_checkout` for first-use table
+creation too. Outside a transaction, exhaustion raises `PoolTimeout` at
+`DB_ACQUIRE_TIMEOUT_S`. Inside a transaction, the separate table connection retains
+its 30-second deadline and preparation diagnostic. Reusing a transaction's own
+connection creates no extra checkout.
+
+The business pool passes `_connect` and `_MeasuredConnection` to asyncpg. Physical
+connection setup can include negotiation, authentication and a provider resume.
+Acquisition includes queueing and any connection setup on that path. The six
+execute and fetch methods include transfer and decoding and can include transaction
+control or release cleanup. Do not add these overlapping durations together.
+Direct startup and maintenance checkouts outside these wrappers have no acquisition
+counter. No pool sizes, server settings or idle lifetimes change.
+
 ## 10. Independent operations database
 
 [operations_schema.sql](../../backend/operations_schema.sql) schema version 5, applied explicitly on separate DB, not at app startup. Upgrade in single transaction protected by advisory lock.

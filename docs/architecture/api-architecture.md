@@ -176,6 +176,19 @@ flowchart TD
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
 
+### Database waits on a request (14 December 2026, #112 and #129)
+
+`server._operations_metrics` sets a task-local workload before admission. Requests to
+`/api/operations/ready` use `readiness`, other operations requests use `operations`, and
+ordinary HTTP requests use `api`. The middleware restores the previous value on exit,
+including failures. These three labels carry no path segments or account identifiers.
+
+`GET /api/operations/snapshot?database_timings=true` includes the optional
+[`database_timings` object](operations-control-centre.md) for a security operator who
+passes `require_admin`. Ordinary admins still get their existing snapshot. Responses
+remain private and uncached. A first table checkout outside a transaction can now
+reach the same retryable 503 as a regular checkout at the pool deadline.
+
 ## 4. Identity and authentication
 
 [core/auth.py](../../backend/core/auth.py), [routes/auth.py](../../backend/routes/auth.py), [MFA routes](../../backend/routes/mfa.py), [passkey routes](../../backend/routes/passkeys.py).
@@ -192,7 +205,7 @@ sequenceDiagram
    C->>A: MFA verification or enrolment
    A->>D: Check ticket and factor
  end
- A-->>C: Session bearer or cookie
+ A-->>C: Bearer or HttpOnly cookie with selector
  C->>A: Protected API request
  A->>D: Reload account and session epoch
  A-->>C: Authorized response or refusal
@@ -202,7 +215,14 @@ JWT signature and expiry validated in core.jwt_keys. _session_from_token resolve
 
 ### Cookie transport (optional, not verified active)
 
-Backend WEB_SESSION_COOKIE and client EXPO_PUBLIC_WEB_SESSION_COOKIE=true both needed for web mode; native uses bearer. __Host-tradeapp_session is Secure, HttpOnly, SameSite=Strict, Path=/, host-only, Max-Age derived from JWT expiry. When a valid session token appears in a successful /api/auth/* JSON response, middleware moves it to the cookie and returns token:null and session:cookie. /api/auth/download-grant excluded. An explicit Authorization header takes precedence. Cookie-authenticated non-safe requests need X-Session-Transport: cookie and a configured Origin; otherwise 403. Logout expires the cookie. Verify same-site/host deployment and cross-origin CORS before enabling. Never paste tokens into docs. Source [session_cookie.py](../../backend/core/session_cookie.py).
+[SessionCookieMiddleware](../../backend/core/session_cookie.py) handles requests marked `X-Session-Transport: cookie` when
+`WEB_SESSION_COOKIE` is enabled. Both a disabled server and a mixed bearer/cookie request return 409. The client build uses
+`EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Initial sign-in and all other cookie-mode writes require an allowed Origin (403 on refusal).
+The host-only `__Host-tradeapp_session_*` cookies use Secure, HttpOnly, SameSite=Strict, Path=/ and a lifetime derived from JWT expiry.
+Successful session responses carry `token: null`, `session: cookie` and a non-authorizing `session_ref`. A download grant remains a link token.
+The API authenticates a selected cookie only with its matching request headers. Renewal issues a new name, allowing late
+responses to arrive without displacing the selected session. A successful logout clears just that cookie and its predecessor.
+See the [release and rollback checks](../deployment/web-session-cookie.md).
 
 ### Download and photo grants
 
@@ -238,7 +258,7 @@ The offer read and car lookup share a read-only repeatable-read transaction. Onl
 
 ## 6. Client transport and session-safe concurrency
 
-[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
+[mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession attaches either the stored bearer or a cookie reference with credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
 A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
 has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
@@ -251,6 +271,7 @@ replaces is still there. A sign-out the server has not confirmed is kept and sen
 | --- | --- | --- |
 | Authorization | Bearer user JWT or distinct partner key | Never send to arbitrary destination |
 | X-Session-Transport | cookie | Only optional web session flow |
+| X-Session-Reference | Session and rotation selector | Requires the matching HttpOnly cookie and transport header |
 | X-Dealership-Id | Acting dealer scope | Validated by server |
 | Idempotency-Key | One logical mutation attempt | Only endpoints that explicitly support it |
 | Content-Type | JSON or multipart/binary as contract | Validate payload size and schema |
@@ -406,6 +427,10 @@ GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary to
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
 
+### Dealer request measurements (#990)
+
+The existing opt-in client measurement endpoint accepts four additional fixed targets for Desk access, receiving, giving and Market. The client maps only exact paths after removing any query string. The original body limit, samples, session guard, rate limits and expiry still apply. Unknown routes and arbitrary fields remain excluded.
+
 ## 11. Settings and deployment dependencies
 
 Values below are source defaults unless explicitly provider-observed. Railway names-only inventory does not confirm actual values; read [configuration register](configuration-register.md) for complete variable list.
@@ -556,5 +581,7 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 | 2026-12-14 | #982 | Market request processing. Reviewed the changed contract only. |
 | 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
-| 2026-12-14 | 3.10 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.11 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.11 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.12 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |

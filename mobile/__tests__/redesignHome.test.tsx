@@ -825,6 +825,23 @@ describe("Home screen", () => {
     expect(screen.getByTestId("home-cover")).toBeDisabled();
   });
 
+  it("starts the received amount batch while independent giving requests are still pending", async () => {
+    mockView = "worklist";
+    await render(<HomeRedesign />);
+    const initial = mockPending.splice(0);
+    const mine = initial.find(p => p.path.startsWith("/api/submissions/my"))!;
+    expect(initial.some(p => p.path.startsWith("/api/cover/submissions"))).toBe(true);
+    await act(async () => { mine.resolve({ submissions: [car("ready", 1)], truncated: false }); });
+    expect(mockPending.map(p => p.path)).toEqual(["/api/cover/received-batch?ids=ready"]);
+    const amounts = mockPending.shift()!;
+    await act(async () => { amounts.resolve({ covers: { ready: [] } }); });
+    await act(async () => {
+      initial.filter(p => p !== mine).forEach(p => p.resolve({ submissions: [], has_more: false }));
+    });
+    expect(mockPending).toHaveLength(0);
+    expect(screen.queryByTestId("home-counts-error")).toBeNull();
+  });
+
   it("checks covers on at most 12 cars and says when some couldn't be checked (a failure too)", async () => {
     mockView = "worklist";
     await render(<HomeRedesign />);

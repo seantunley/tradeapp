@@ -98,6 +98,15 @@ Use a dedicated test identity to complete sign-in and inspect the returned provi
 Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
 
 
+### Loss of database timing evidence (14 December 2026, #112)
+
+`DatabaseMeter` belongs to one API process. A replacement server starts with empty
+histograms and empty recent connection and acquisition failure lists. The operations
+collector never persists them, so a database restore cannot recover them. Record the
+observation and process start times privately before a planned restart. During an
+outage the operator endpoint may itself lose authentication. Use external probes and
+the readiness checks in the recovery drill to establish the time service returned.
+
 ### Market checks after a restart (#982)
 
 The list of active catalogue queries and fifteen minutes of phase timings live only in process memory. Expect both to start empty. Use a synthetic submission in an isolated test and keep external retrieval disabled. Check the link response, refusal for another dealership, and absence of catalogue work on the disabled path. Do not replay searches to rebuild a timing history.

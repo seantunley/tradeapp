@@ -122,7 +122,7 @@ sequenceDiagram
  U->>A: Verify factor or enroll
  A->>D: Consume challenge and validate epoch
  end
- A-->>U: Session via bearer or cookie
+ A-->>U: Bearer or HttpOnly cookie with reference
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
@@ -131,8 +131,16 @@ sequenceDiagram
 `POST /api/auth/renew` gives a new token for the same sign-in. It keeps the sign-in methods and the original step-up time, and
 needs the family's current token. The one before it still works for 120 s, so a second tab can recover. Anything older is
 treated as a replay and ends the family. A token with no family is refused wherever `APP_ENV` is production, so everyone signs
-in once more when this is deployed. The server refuses to start with `WEB_SESSION_COOKIE` on, because cookie sessions can't be
-renewed yet.
+in once more when this is deployed. In cookie mode [the middleware](../../backend/core/session_cookie.py) issues a separate
+Secure, HttpOnly, host-only cookie per family and rotation. A response includes a non-authorizing selector. The browser
+app commits it only when the generation and prior credential still match. A late response therefore cannot overwrite
+a newer selection. The server requires the matching cookie and both custom headers before granting access. All unsafe
+cookie-mode requests including initial sign-in require an exact allowed Origin. Mixed bearer and cookie mode is refused.
+An unrelated malformed cookie cannot hide a selected credential. The server rejects duplicate selected names, including
+duplicates across Cookie fields, and withholds malformed JSON from a successful authentication response.
+After a successful revocation the API expires the selected cookie and its predecessor. Failed revocations leave proof
+available for retry until cookie expiry. This limits token theft through browser storage. A compromised active page can
+still issue requests, so the script policy and origin allowlist remain important.
 
 The app decides when an open screen ends ([keeperRules.ts](../../mobile/src/features/session/keeperRules.ts)): one idle window
 after the person's last work, with a warning `SESSION_WARN_SECONDS` (300 s) before. A renewal that fails or arrives late does
@@ -222,6 +230,8 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.3 | Described sliding sessions, session families and the idle limit (#714). Only section 5 was checked. |
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
+| 2026-12-14 | 3.5.1 | Updated rotation, origin checks and revocation boundaries (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.5.2 | Clarified exact cookie matching and failure behaviour for incomplete responses in #983. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
 | 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |

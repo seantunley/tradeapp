@@ -17,12 +17,17 @@ def test_start_up_creates_every_table_a_transaction_writes():
 
 def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
     import docstore
+    from core import ops_telemetry
+    meter = ops_telemetry.DatabaseMeter()
+    monkeypatch.setattr(ops_telemetry, "database", meter)
+    monkeypatch.setenv("DB_POOL_SIZE", "2")
     monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "300")
     monkeypatch.setenv("DB_LOCK_TIMEOUT_MS", "100")  # under the statement limit, so the lock limit is what fires
     monkeypatch.setattr(docstore, "ACQUIRE_TIMEOUT", 0.2)
 
     async def scenario():
-        pool = await asyncpg.create_pool(URL, min_size=1, max_size=2, **docstore._limits())
+        client = docstore.AsyncIOMotorClient(URL)
+        pool = await client._pool.get()
         out = {}
         try:
             async with docstore._pooled(pool) as a, docstore._pooled(pool) as b:
@@ -40,6 +45,8 @@ def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
                         pass
                 except docstore.PoolTimeout:
                     out["pool"] = "busy"
+                with pytest.raises(docstore.PoolTimeout):
+                    await docstore._checkout(pool, table=True)
                 async with a.transaction():  # DDL lifts the limits for itself
                     await a.execute(docstore.UNBOUNDED)
                     await a.execute("SELECT pg_sleep(0.4)")
@@ -49,6 +56,12 @@ def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
         return out
 
     assert asyncio.run(scenario()) == {"statement": "cancelled", "lock": "refused", "pool": "busy", "unbounded": "ran"}
+    rows = {r["call"]: r for r in meter.summary()["rows"]}
+    assert rows["connect"]["attempts"] == 2
+    assert rows["acquire"]["attempts"] == 3 and rows["acquire"]["timeouts"] == 1
+    assert rows["table_acquire"]["timeouts"] == 1
+    assert rows["query"]["query_cancelled"] == rows["query"]["lock_unavailable"] == 1
+    assert rows["query"]["max_ms"] >= 300
 
 
 def test_busy_database_and_request_bursts_get_a_503(monkeypatch):
