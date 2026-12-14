@@ -9,9 +9,10 @@ from typing import Any, Optional
 
 # A year range or "ON" at the end of a model name, as the catalogue writes them: "2007 - 2022", "2007 -",
 # "(2007 - )", "2016 ON", "2000 - ON", "- 2021 ON" (BT-50 - 2021 ON).
+# (?a:\b) is the word edge the app's JS sees: an accented letter is no part of a word.
 # Also a full range inside the name: "E CLASS 2002 - ON / CLS", "DAILY 1995 - CURRENT".
-_YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?\b(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|20)\d{2}|ON\b)?|ON\b)\s*\)?\s*$", re.I)
-_INNER_RANGE = re.compile(r"\s*\b(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)\b", re.I)
+_YEAR_RANGE = re.compile(r"\s*\(?\s*(?:-\s*)?(?a:\b)(?:19|20)\d{2}\s*(?:-\s*(?:(?:19|20)\d{2}|ON(?a:\b))?|ON(?a:\b))\s*\)?\s*$", re.I)
+_INNER_RANGE = re.compile(r"\s*(?a:\b)(?:19|20)\d{2}\s*-\s*(?:(?:19|20)\d{2}|ON|CURRENT)(?a:\b)", re.I)
 # A code in brackets in a model name, such as a generation: "X1 (F48)", "3 SERIES (G20)" (#705).
 _CODE = re.compile(r"\([^()]*\)")
 # A generation as the catalogue lists them: "4", "E90", "5E", "II"; "GT" only on its own ("5 SERIES E60 / GT"), as it
@@ -86,7 +87,7 @@ def _pick(m: str, d: str) -> tuple[str, bool]:
     A list of one model's generations is that model ("GOLF 4 / 5 / 6": "GOLF"); of several, the one whose whole name the
     derivative says first ("Z4 M40i": "Z4", never "M COUPE"). Otherwise the whole list: which one it is isn't known, so
     never guessed."""
-    parts = [p.strip() for p in re.split(r"/|\bAND\b", _CODE.sub(" ", m), flags=re.I)]
+    parts = [p.strip() for p in re.split(r"/|(?a:\b)AND(?a:\b)", _CODE.sub(" ", m), flags=re.I)]
     parts = [p for p in parts if p and not _ROMAN.match(p)]
     if not parts:
         return m, False
