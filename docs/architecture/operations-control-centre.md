@@ -153,6 +153,10 @@ All below under /api/operations. Admin reads require current app session, except
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
+### Market timing access (#982)
+
+A security operator can add `?market_timings=1` to GET /api/operations/snapshot. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the last fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
+
 ## 6. UI and operational workflow
 
 OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
@@ -205,3 +209,4 @@ Tests: schema version/grants, same DB alias and economy independence refusal, st
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
+| 2026-12-14 | #982 | Market timing access. Reviewed the changed contract only. |

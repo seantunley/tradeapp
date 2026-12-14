@@ -359,6 +359,10 @@ sequenceDiagram
 
 Other integration routes (Kredo, TU, live listings, report suppliers, AI) are listed in canonical API reference; service-specific settings and fallback described in [integration architecture](integrations-architecture.md). Do not equate every external request with a read-only operation.
 
+### Market request processing (#982)
+
+Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled or link-only result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
+
 ## 10. Change polling, health and lifecycle
 
 ### Dealer list contract (#914)
@@ -495,3 +499,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | #982 | Market request processing. Reviewed the changed contract only. |

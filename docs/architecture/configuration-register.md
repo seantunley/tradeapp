@@ -177,6 +177,10 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 
+### Market diagnostics and retrieval settings (#982)
+
+The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the operations snapshot for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
+
 ## Frontend and edge
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
@@ -210,3 +214,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
+| 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
