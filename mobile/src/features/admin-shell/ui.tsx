@@ -256,6 +256,7 @@ export function Tabs<T extends string>({
             testID={o.testID}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            aria-selected={active}
             onPress={() => onChange(o.value)}
             style={[s.tab, active && s.tabActive]}
           >
