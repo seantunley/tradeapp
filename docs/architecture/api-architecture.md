@@ -643,6 +643,10 @@ offer already exists. That request leaves the price and offer history intact. Th
 uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
 checks two simultaneous first offers and a later negotiated change.
 
+## Photo view check (#1036)
+
+`POST /api/photo-uploads` takes an optional `slot` query parameter: the view of the car the photo was taken for (`front_quarter`, `front`, `driver_side`, `passenger_side`, `rear` or `interior`). Any other value is ignored. The answer is unchanged (`ref`, `w`, `h`), is sent before any check starts, and never mentions one. An older app sends no `slot` and its photos are not checked.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -682,3 +686,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-13 | 3.26 | Dealer management centre (#745). |
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
+| 2026-12-14 | 3.29 | Added “Photo view check (#1036)”. Only this section was checked. |

@@ -501,6 +501,10 @@ audit write and a price change between preview and approval.
 
 A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
 
+## Photo view check (#1036)
+
+`photo_view_checks` has one row per checked photo. `_id` and `id` are the key of the photo's display copy. The row holds `slot`, `state` (`checking`, `done` or `failed`), `at`, and for a finished check `view`, `front_points`, `usable`, `suggests`, `ms`, `sent_bytes` and `model`. The primary key stops a photo being checked twice. Rows expire 90 days after `at`. No other table refers to it.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -526,3 +530,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-13 | 2.17 | Dealer management centre (#745). |
 | 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
+| 2026-12-14 | 2.20 | Added “Photo view check (#1036)”. Only this section was checked. |

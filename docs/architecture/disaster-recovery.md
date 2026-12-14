@@ -182,6 +182,10 @@ Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY
 
 A recon photo added but not yet submitted exists as a `photo_uploads` row and its stored copies. Restoring to a point before the upload loses that row. The server then refuses the submission with a message to add the photo again, and the app sends the photo itself once. Nothing is saved with a missing photo. After submission the manifest names the copies, as for any recon photo.
 
+## Photo view check (#1036)
+
+`photo_view_checks` holds measurements only. Nothing needs it after a restore, and an empty table is a valid state. A photo waiting for its check when the server stops is simply not checked; the photo itself is already stored.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -205,3 +209,4 @@ A recon photo added but not yet submitted exists as a `photo_uploads` row and it
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.12 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.13 | Added “Photo view check (#1036)”. Only this section was checked. |

@@ -235,6 +235,10 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 - **Hosting.** Email through the owner's mail server needs outbound SMTP. Railway's docs (14 December 2026) allow it on the Pro plan and above, after a redeploy. "Check connection" proves the route.
 - **Rollback.** An older build has no `notify.v1` sender, so it would retry any queued test message as a failure until it is dead. Pause dispatch, or let pending test messages finish, before rolling back. Delivery rows and sealed settings are left untouched and are read again by the next build.
 
+## Photo view check (#1036)
+
+The check is off until `PHOTO_VIEW_CHECK=record` is set on the server. A server that uses the restricted database login must run the owner migration first, because `photo_view_checks` is a new table. Clearing the variable stops new checks at the next start and needs no clean-up. An older app or server keeps working with the other: the `slot` parameter is optional and ignored by an older server.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -265,3 +269,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
+| 2026-12-14 | 3.22 | Added “Photo view check (#1036)”. Only this section was checked. |

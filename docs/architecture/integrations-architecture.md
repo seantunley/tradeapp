@@ -161,6 +161,10 @@ the link when that address is unavailable. A fresh inspection never orders a pai
 
 Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
 
+## Photo view check (#1036)
+
+The photo view check reaches a provider through the same adapter, limits and pause as the text features ([llm_compat.py](../../backend/llm_compat.py), [ai_guard.py](../../backend/services/ai_guard.py)). It does not use the licence-disc reader's Gemini key. A provider that is down, slow or over its limit leaves a failed check and has no effect on the upload. A usage limit reached by photo checks pauses the other text features on that provider too.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -176,3 +180,4 @@ Recon photos reach private storage when they are added, through the same adapter
 | 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
 | 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
 | 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Added “Photo view check (#1036)”. Only this section was checked. |

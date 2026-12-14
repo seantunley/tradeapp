@@ -13,7 +13,7 @@ jest.mock("expo-router", () => ({ useFocusEffect: () => {} }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/api", () => ({
   apiFetch: async (path: string, init: any) => {
-    if (path === "/api/photo-uploads") return { ref: `upload:${init.body.from}` };
+    if (path.startsWith("/api/photo-uploads")) return { ref: `upload:${init.body.from}` };
     if (path.startsWith("/api/drafts")) return { draft: { id: "d1", data: mockDraft } };
     mockPosts.push({ path, body: JSON.parse(init.body) });
     if (mockRefuse && mockPosts.length === 1) {

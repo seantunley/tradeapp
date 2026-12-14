@@ -120,8 +120,23 @@ Done means worker returned successfully (possibly skipped already-current or no 
 
 Inspect app operator status, provider breaker and quota, job lease/attempts/last_error, source fingerprint and current report, authorization and schema refusal. Do not bypass provider breaker or repeated billing through blind retries. Separate source-generated AI content from verified supplier data in UI/reports. Review approved input data, retention, vendor processing location and output safety before new purposes; no direct evidence of vendor retention settings. Test [test_ai_hardening.py](../../backend/tests_docstore/test_ai_hardening.py), [test_ai_provider.py](../../backend/tests_docstore/test_ai_provider.py), [test_ai_prompt_inputs.py](../../backend/tests_docstore/test_ai_prompt_inputs.py), [test_ai_sdk_contract.py](../../backend/tests_docstore/test_ai_sdk_contract.py), [test_report_ai.py](../../backend/tests_docstore/test_report_ai.py): wrong owner, revoked session, edited input/report, invalid schema, quota concurrency and rollback, breaker and provider errors, duplicate job/claim, failed lease, stale order, commercial subscription refused, token revocation and redaction. Source inventory only, no new tests or paid calls executed. See [integrations](integrations-architecture.md), [background](background-processing.md), [security](security-architecture.md), [reporting](reporting-architecture.md), [governance](data-governance.md).
 
+## Photo view check (#1036)
+
+[photo_view.py](../../backend/services/photo_view.py) asks the text provider chosen in the cockpit which view of the car one uploaded photo shows. It runs only with `PHOTO_VIEW_CHECK=record` and only records the answer: no photo moves and no dealer sees a result.
+
+| Rule | How |
+| --- | --- |
+| One check per photo | A row keyed by the display copy's content hash is inserted before anything is sent. A failed check is not repeated |
+| What is sent | A 640 px JPEG made from pixels, and fixed text. No metadata, name, reference or dealership. A number plate in the photo stays visible |
+| Agreed answer | `view`, `front_points` and `usable`, each from a fixed list. Anything else is a failed check |
+| Limits | 120 photo checks per user per hour, counted apart from that user's other requests. They share `AI_LIMIT_TOTAL_HOUR` and the provider pause. One runs at a time, for at most 30 seconds |
+| ChatGPT subscription | Takes pictures for this purpose only (`SUBSCRIPTION_IMAGES`), and only where the subscription is allowed at all. The commercial service always refuses it |
+
+Measured on 14 December 2026 with 100 stored photos, judged by eye: all 23 badly filed photos were found and none of the other 77 was flagged. The request had been corrected on those same photos, so new photos must confirm it before any photo is moved automatically.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-14 | 1.1 | Added “Photo view check (#1036)”. Only this section was checked. |

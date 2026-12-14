@@ -18,6 +18,7 @@
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",
         "backend/services/ai_*.py",
+        "backend/services/photo_view.py",
         "backend/services/chatgpt_*.py",
         "mobile/src/features/admin-ai/**"
       ]

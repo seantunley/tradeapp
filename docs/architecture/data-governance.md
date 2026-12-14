@@ -184,6 +184,10 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+## Photo view check (#1036)
+
+With `PHOTO_VIEW_CHECK=record`, a 640 px copy of each uploaded car photo goes to the configured text provider. The copy has no metadata and is sent without a name, reference or dealership, but a number plate or a person in the photo stays visible. `photo_view_checks` keeps the result for 90 days, keyed by the photo's content hash, with no user or dealership. Its writes are not audited: no decision is made from them. Before the check is switched on for commercial use, the provider and the privacy policy need the owner's approval.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -195,3 +199,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
+| 2026-12-14 | 3.6 | Added “Photo view check (#1036)”. Only this section was checked. |

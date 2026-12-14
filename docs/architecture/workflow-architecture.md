@@ -457,6 +457,10 @@ No trading workflow changes. Cover, deal and report notices still use their curr
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
 
+## Photo view check (#1036)
+
+The dealer's steps are unchanged. With the check on, each car photo is compared once with the view asked for, after its upload, and the server records where it would file it. The dealer's choice always stands. Moving a photo, telling the dealer and offering Undo are not built; they follow only after the recorded results have been reviewed.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -490,3 +494,4 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.24 | Added “Photo view check (#1036)”. Only this section was checked. |

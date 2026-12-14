@@ -12,7 +12,7 @@
 | Report integrations | report_orders, vin_report_orders, cartrust_callback_deliveries, cartrust_unmatched_callbacks |
 | Media | photo_blobs, photo_uploads, r2_copies, stored_documents, submission_media, user_media, advertising_slots |
 | Rewards | reward_ledger, reward_redemptions |
-| AI | ai_result_claims, ai_usage, report_ai_jobs |
+| AI | ai_result_claims, ai_usage, photo_view_checks, report_ai_jobs |
 | Security and audit | audit_events, audit_seal_checkpoint, log_scan_pending, security_approvals, security_events, system_logs, trash |
 | Notifications and scan | notify_outbox, scan_event_quota, scan_events, scan_links, support_feedback_quota |
 | Operational | migrations, operations_settings, partner_api_clients |
@@ -100,6 +100,10 @@ previous price's history. The independent audit event retains the closure after 
 
 `photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
 
+## Photo view check (#1036)
+
+`photo_view_checks` (AI group) is written by [photo_view.py](../../backend/services/photo_view.py) outside any transaction. It is in the allowlist in [runtime.py](../../backend/docstore/runtime.py), so a server with a restricted database login needs the owner migration before this version starts. It holds no personal data and can be emptied; each photo uploaded again is then checked again.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -123,3 +127,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.15 | Dealer management centre (#745). |
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
+| 2026-12-14 | 3.18 | Added “Photo view check (#1036)”. Only this section was checked. |

@@ -293,6 +293,10 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
 
+## Photo view check (#1036)
+
+The upload route keeps its checks: a signed-in, active dealer, 8 MiB at most, and the type read from the bytes. `slot` is compared with a fixed list and used for nothing else. Text inside a photo can't choose an action: the answer must match fixed values, and it is only recorded. Provider error text is neither stored nor logged, only the error's type.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -323,3 +327,4 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
+| 2026-12-14 | 3.19 | Added “Photo view check (#1036)”. Only this section was checked. |

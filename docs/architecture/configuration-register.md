@@ -262,6 +262,14 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 
 The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is how long a dealer has to submit after adding one. `PHOTO_UPLOAD_SLOTS` limits how many the server processes at once, and each recon photo now takes a turn there when it is added. With `PHOTOS_OFF_RECORD` unset, or before the second cutover stage is recorded, the record keeps the uploaded photo itself on its line. No setting was added.
 
+## Photo view check (#1036)
+
+`PHOTO_VIEW_CHECK=record` switches the photo view check on. Empty, or any other value, is off. The check uses the text provider chosen in the cockpit and that provider's key or connection. It has no other setting; the limits are constants in [photo_view.py](../../backend/services/photo_view.py) and [ai_guard.py](../../backend/services/ai_guard.py).
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PHOTO_VIEW_CHECK` | Empty (off) | `record`: each uploaded car photo is checked once and the result only recorded |
+
 ## Revision history
 
 | Date | Version | Change |
@@ -281,3 +289,4 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 | 2026-12-14 | 2.9 | Checked the Home deal window and existing limits (#1017). |
 | 2026-12-14 | 2.10 | Condition change feed and notification settings (#873). Checked this change only. |
 | 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
+| 2026-12-14 | 2.12 | Added “Photo view check (#1036)”. Only this section was checked. |

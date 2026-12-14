@@ -148,6 +148,10 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 
 [The photo store](../../backend/core/photo_store.py) signs a link only for a decoded WebP bound to the matching line and index. Identical entries within a record reuse a grant. Existing inline values win and other legacy entries retain display fallback. No new objects or manifest fields are written. Six generated photos across two lines took 2,467,149 bytes as inline JSON and 4,253 bytes with signed paths in a local example. Viewing each distinct image still requires a separate authorized request.
 
+## Photo view check (#1036)
+
+After an upload is stored and its reference returned, [photo_store.py](../../backend/core/photo_store.py) hands the display copy already in memory to [photo_view.py](../../backend/services/photo_view.py). No stored photo is read again. The check makes its own 640 px JPEG (about 51 KB on average over 100 photos) and stores no copy of it. At most 60 photos wait in memory; more are not checked.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -167,3 +171,4 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-14 | 3.7 | Updated vehicle condition photos for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.8 | Added “Reconditioning photos sent by upload” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.10 | Added “Photo view check (#1036)”. Only this section was checked. |
