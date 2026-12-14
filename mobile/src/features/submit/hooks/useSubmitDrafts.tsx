@@ -8,7 +8,7 @@ import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
-import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
+import { PHOTO_ORDER, RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
 import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
 
 /** Saving, opening and applying drafts, and resetting the form. */
@@ -108,7 +108,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         rear: d.photos.rear ?? "",
         interior: d.photos.interior ?? "",
       });
-      Object.values(d.photos).forEach((v) => typeof v === "string" && uploadInBackground(v)); // a draft or re-submit too (#565)
+      PHOTO_ORDER.forEach(({ key }) => typeof d.photos[key] === "string" && uploadInBackground(d.photos[key], key)); // a draft or re-submit too (#565)
     }
     setMileage(d.mileage != null ? formatMoneyInput(String(d.mileage)) : "");
     setPaintEvidence(!!d.paint_evidence);
@@ -131,7 +131,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             if (photos.length === 0 && typeof r?.photo === "string" && r.photo) {
               photos.push(r.photo);
             }
-            photos.forEach(uploadInBackground); // as the car's own photos above (#1029)
+            photos.forEach((p) => uploadInBackground(p)); // as the car's own photos above (#1029)
             return {
               category,
               amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",
@@ -150,7 +150,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       Object.entries(d.panel_photos ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]),
     );
     setPanelPhotos(panelPhotos);
-    Object.values(panelPhotos).forEach(uploadInBackground);
+    Object.values(panelPhotos).forEach((p) => uploadInBackground(p));
     // Warranty / Maintenance Plan (optional on legacy drafts)
     setFactoryWarrantyStatus(
       d.factory_warranty_status === "active" || d.factory_warranty_status === "expired"

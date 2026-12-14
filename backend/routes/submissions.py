@@ -155,16 +155,17 @@ async def _media(doc: dict, current: dict, panel_photos: dict) -> tuple[dict, di
 
 
 @router.post("/photo-uploads")
-async def upload_photo(request: Request, current: dict = Depends(get_current_user)):
+async def upload_photo(request: Request, slot: Optional[str] = None, current: dict = Depends(get_current_user)):
     """One vehicle photo, uploaded as soon as the dealer takes or picks it (#565): the image bytes as the request
     body (not base64 in JSON). Processed once, off the event loop (core/photo_store.accept_upload); the answer's
-    `ref` is what the submission names the photo by. Kept UPLOAD_HOURS for this dealer and dealership only."""
+    `ref` is what the submission names the photo by. Kept UPLOAD_HOURS for this dealer and dealership only.
+    `slot`: the view of the car the photo was taken for, when it is one of the six (#1036)."""
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only dealers can add vehicle photos")
     if current.get("active") is False:
         raise HTTPException(403, "Your account has been suspended. Please contact TradeAPP.")
     return await photo_store.accept_upload(await _body_within(request, photo_store.UPLOAD_MAX_BYTES), current["id"],
-                                           await _get_user_dealership_id(current))
+                                           await _get_user_dealership_id(current), slot)
 
 
 async def _body_within(request: Request, limit: int) -> bytes:

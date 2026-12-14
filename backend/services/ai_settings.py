@@ -69,7 +69,11 @@ PURPOSES = {
     "tyre_estimate": "vehicle data",
     "vehicle_insights": "vehicle data and specs",
     "ad_blurb": "vehicle data",
+    "photo_view": "one photo of the car, at 640 px, with no name or reference (services/photo_view.py)",
 }
+# The only purposes whose pictures may go to the subscription provider (owner's decision, 14 December 2026, #1036: the
+# photo view check, where the subscription is allowed at all).
+SUBSCRIPTION_IMAGES = {"photo_view"}
 
 
 class AiConfigError(RuntimeError):

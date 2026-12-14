@@ -138,7 +138,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     const b64 = await pickForThisForm(source);
     if (!b64) return;
     setPhotos((p) => ({ ...p, [key]: b64 }));
-    uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
+    uploadInBackground(b64, key); // up while the dealer works; Submit names it by reference (#565)
   };
   const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
     const photo = await pickForThisForm(source);

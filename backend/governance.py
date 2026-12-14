@@ -81,6 +81,8 @@ NOT_AUDITED = {
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
     # personal data in them; each record carries its own first/last seen and price history.
     "market_listings", "market_searches",
+    # What an automatic check saw in a car photo (#1036): no decision, no personal data, and nothing changes by it.
+    "photo_view_checks",
 }
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",

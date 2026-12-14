@@ -13,7 +13,8 @@ directly.
                                records what really answered: `provider_used`, `model_used`.
     with_model("gemini", ...)  licence-disc photo reading (GEMINI_API_KEY, the model the caller names)
 
-Inputs are capped (MAX_INPUT_CHARS, MAX_HISTORY turns); the subscription provider takes text only. The `api_key`
+Inputs are capped (MAX_INPUT_CHARS, MAX_HISTORY turns); the subscription provider takes text only, except for
+ai_settings.SUBSCRIPTION_IMAGES. The `api_key`
 argument callers pass is ignored; keys come from the environment. When the text AI can't run, the error says why,
 starting "AI unavailable: ", in our own words, for the log and the cockpit; `public_error` is the plain line a caller
 may show a dealer (no AI wording, #378).
@@ -156,9 +157,9 @@ class LlmChat:
             # fetched, the request is refused, never sent on someone else's subscription.
             expect = (owner, conn.get("generation"))
         model = chosen["models"][provider]
-        if provider == "chatgpt" and image_bytes:
+        if provider == "chatgpt" and image_bytes and self.purpose not in ai_settings.SUBSCRIPTION_IMAGES:
             raise AiUnavailable("images are not sent to the ChatGPT subscription.")
-        async with ai_guard.admitted(provider, self.user_id, self.dealership_id):
+        async with ai_guard.admitted(provider, self.user_id, self.dealership_id, photo=self.purpose == "photo_view"):
             if provider == "chatgpt":
                 reply, answered = await self._chatgpt(message, model, expect)
             elif provider == "anthropic_api":
@@ -172,7 +173,8 @@ class LlmChat:
         from services import chatgpt_client
 
         def user(m: UserMessage) -> dict:
-            return {"type": "message", "role": "user", "content": [{"type": "input_text", "text": m.text}]}
+            pictures = [{"type": "input_image", "image_url": f"data:{f.mime_type};base64,{f.image_base64}"} for f in m.file_contents]
+            return {"type": "message", "role": "user", "content": [*pictures, {"type": "input_text", "text": m.text}]}
 
         items = []
         for m, r in self._history:

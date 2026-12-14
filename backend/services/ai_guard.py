@@ -3,7 +3,8 @@ account or the API budget:
 
     quotas      calls per hour per user, per dealership and overall, counted in the database (`ai_usage`, one
                 row per scope and hour), so every server shares them. AI_LIMIT_USER_HOUR, AI_LIMIT_DEALERSHIP_HOUR,
-                AI_LIMIT_TOTAL_HOUR override the defaults.
+                AI_LIMIT_TOTAL_HOUR override the defaults. Photo checks (#1036) have their own count per user
+                (PHOTO_USER_HOUR), so loading cars never uses up a person's other requests; they share the total.
     in flight   at most MAX_IN_FLIGHT calls at once in this server; more are refused, not queued.
     breaker     after BREAK_AFTER consecutive failures a provider is paused for BREAK_SEC; a 429 pauses it for
                 the provider's Retry-After (capped). Calls during a pause fail at once, without retries.
@@ -28,6 +29,7 @@ BREAK_AFTER = 5
 BREAK_SEC = 120
 MAX_PAUSE_SEC = 900
 KEEP_HOURS = 48
+PHOTO_USER_HOUR = 120  # photo view checks per user per hour: 20 cars of six photos
 
 _in_flight = 0
 _breaker: dict[str, dict] = {}  # provider: {"failures": n, "open_until": ts}
@@ -41,12 +43,13 @@ def _limit(value: Optional[str], default: int) -> int:
         return default
 
 
-async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: int) -> None:
+async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: int, photo: bool = False) -> None:
     """Charge one call to every scope, ATOMICALLY: in one transaction, so a call over any limit is rolled back and
     charges none of them (refused work uses up nobody's quota), and concurrent calls can't all slip under it."""
     scopes = [(s, k, limit) for s, k, limit in (
+        ("photo", user_id, PHOTO_USER_HOUR) if photo else
         ("user", user_id, _limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30)),
-        ("dealership", dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
+        ("dealership", None if photo else dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
         ("total", "all", _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))) if k]
     await docstore.prepare(db, [COLLECTION])
     async with docstore.transaction(db):
@@ -55,12 +58,12 @@ async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: i
                                                            {"$inc": {"n": 1}, "$set": {"hour": hour, "scope": scope}},
                                                            upsert=True, return_document=True)
             if int((row or {}).get("n") or 1) > limit:
-                raise AiUnavailable(f"the hourly AI limit for this {'account' if scope == 'user' else scope} is "
+                raise AiUnavailable(f"the hourly AI limit for this {'account' if scope in ('user', 'photo') else scope} is "
                                     f"reached ({limit} an hour). It resets on the hour.")
 
 
 @contextlib.asynccontextmanager
-async def admitted(provider: str, user_id: Optional[str], dealership_id: Optional[str]):
+async def admitted(provider: str, user_id: Optional[str], dealership_id: Optional[str], photo: bool = False):
     """Refuse (AiUnavailable) when paused, too busy or over a quota; otherwise run the call, counting it. The
     in-flight slot is taken BEFORE anything awaits, so concurrent calls can't all pass the check together."""
     global _in_flight, _pruned_hour
@@ -76,7 +79,7 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
         if hour != _pruned_hour:
             _pruned_hour = hour
             await db[COLLECTION].delete_many({"hour": {"$lt": hour - KEEP_HOURS}})
-        await _reserve(user_id, dealership_id, hour)
+        await _reserve(user_id, dealership_id, hour, photo)
         yield
     finally:
         _in_flight -= 1

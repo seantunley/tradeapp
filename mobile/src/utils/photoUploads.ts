@@ -12,6 +12,7 @@
 import { useEffect, useRef } from "react";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
+import type { PhotoKey } from "@/src/features/submit/options";
 
 const AT_ONCE = 3;
 const KEEP = 10; // photos remembered that no open form holds (removed, replaced, an earlier form's): the oldest go first
@@ -51,17 +52,18 @@ function next() {
   }
 }
 
-async function send(dataUrl: string, generation: number): Promise<string> {
+async function send(dataUrl: string, generation: number, slot?: PhotoKey): Promise<string> {
   const blob = await (await fetch(dataUrl)).blob();
-  const r = await apiFetch("/api/photo-uploads", {
+  const r = await apiFetch(slot ? `/api/photo-uploads?slot=${slot}` : "/api/photo-uploads", {
     method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" }, generation,
   });
   if (typeof r?.ref !== "string") throw new Error("upload answered without a reference");
   return r.ref;
 }
 
-/** Start uploading a photo (a `data:image/...` URL) for the current session, if it isn't already. */
-export function uploadInBackground(dataUrl: string): void {
+/** Start uploading a photo (a `data:image/...` URL) for the current session, if it isn't already. `slot`: which of the
+ *  car's six views it was taken for (#1036); none for a recon line's or a panel's. */
+export function uploadInBackground(dataUrl: string, slot?: PhotoKey): void {
   const generation = authGeneration();
   if (!dataUrl?.startsWith("data:image/") || stateOf(dataUrl, generation)) return;
   let settle!: () => void;
@@ -72,7 +74,7 @@ export function uploadInBackground(dataUrl: string): void {
     state.status = "uploading";
     if (authGeneration() === generation) {
       try {
-        state.ref = await send(dataUrl, generation);
+        state.ref = await send(dataUrl, generation, slot);
         state.status = "done";
       } catch {
         // A lost answer can already have created an upload reference. Keep the original

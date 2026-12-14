@@ -4,15 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { renderHook } from "@testing-library/react-native";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
-type Call = { body: any; headers: any; generation?: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+type Call = { path: string; body: any; headers: any; generation?: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 let mockCalls: Call[] = [];
 jest.mock("@/src/api", () => ({
   // As apiFetch: a request asked for under an older session generation is never sent.
-  apiFetch: (_path: string, init: any) => {
+  apiFetch: (path: string, init: any) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { authGeneration: now } = require("@/src/context/authGeneration");
     if (init.generation !== undefined && init.generation !== now()) return Promise.reject(Object.assign(new Error("changed"), { cancelled: true }));
-    return new Promise((resolve, reject) => { mockCalls.push({ body: init.body, headers: init.headers, generation: init.generation, resolve, reject }); });
+    return new Promise((resolve, reject) => { mockCalls.push({ path, body: init.body, headers: init.headers, generation: init.generation, resolve, reject }); });
   },
 }));
 
@@ -45,6 +45,13 @@ describe("background photo uploads", () => {
     const sent = await up.withUploadRefs({ front: photo(1), rear: photo(2), left: "" });
     expect(sent).toEqual({ front: "upload:a", rear: photo(2), left: "" }); // still uploading: sent as it is
     expect(up.uploadStatus(photo(2))).toBe("uploading");
+  });
+
+  it("names the view a car photo was taken for, and none for any other photo (#1036)", async () => {
+    up.uploadInBackground(photo(60), "front_quarter");
+    up.uploadInBackground(photo(61));
+    await flush();
+    expect(mockCalls.map((c) => c.path)).toEqual(["/api/photo-uploads?slot=front_quarter", "/api/photo-uploads"]);
   });
 
   it("a refused photo isn't retried; Submit sends it as it is", async () => {

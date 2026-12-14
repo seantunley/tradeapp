@@ -37,6 +37,7 @@ from PIL import Image, ImageOps
 from core.db import db
 from core.media_refs import MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, keys as _keys
 from core.storage import BLOBS, thumbnail
+from services import photo_view
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
@@ -439,10 +440,11 @@ def process_upload(raw: bytes) -> dict:
             "thumb": (out.getvalue(), "image/jpeg"), "w": w, "h": h, "display_size": display_size}
 
 
-async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) -> dict:
+async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str], slot: Optional[str] = None) -> dict:
     """Process and keep one uploaded photo for this user and dealership: {"ref": "upload:<id>", "w", "h"}. At most
     UPLOAD_SLOTS are processed at once, on worker threads; a full queue is told to retry (503), so other requests
-    never wait behind photos. The same bytes are stored once (content-hash keys)."""
+    never wait behind photos. The same bytes are stored once (content-hash keys). `slot`: the view of the car asked
+    for, if any; the photo is then checked against it afterwards, when that is on (services/photo_view, #1036)."""
     import uuid
     from datetime import datetime, timezone
     import docstore
@@ -484,6 +486,7 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f wait_ms=%.1f store_ms=%.1f hold_ms=%.1f",
                  len(raw), sum(len(p[k][0]) for k in keys), (processed - processing) * 1000,
                  (locked - waiting) * 1000, (stored - locked) * 1000, (time.monotonic() - locked) * 1000)
+    photo_view.start(slot, keys["display"], p["display"][0], user_id)
     return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
 
 
