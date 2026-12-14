@@ -546,6 +546,10 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+## Opt-in recon photos (#609, in review)
+
+`GET /api/submissions/{id}?light=1&recon_links=1` lets an authorized owner or admin receive signed display links in `photo` and `photos` on eligible recon lines. Older requests and covering dealers keep the existing inline shape. [The photo route](../../backend/routes/submissions.py) checks current scope and the recorded line binding on a recon lookup before a 200 or 304. A missing binding returns 404. An absent or revoked grant without another session returns 401.
+
 ## TransUnion values reply (#1013)
 
 `POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
@@ -558,6 +562,7 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | --- | --- | --- |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
+| 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial reference |
 | 2026-12-09 | 2.0 | Basic execution and transport contracts |
 | 2026-12-09 | 3.0 | Source-verified middleware, generated inventory, auth, tenant, client, mutation, partner, callback, operational contracts and gaps |
