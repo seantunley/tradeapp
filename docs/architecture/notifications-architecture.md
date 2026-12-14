@@ -44,7 +44,7 @@ flowchart TD
   S --> W
   A --> L
   P --> E["Email or SMS provider"]
-  E --> H["Verify and reconcile receipt"]
+  E --> H["Verify and reconcile SMS receipt"]
   H --> L
   P --> U["Commit result under lease"]
   U --> L
@@ -187,7 +187,7 @@ Use the current authenticated user and acting scope. Reject unsupported fields a
 | `GET /api/admin/notifications/settings` | Admin. Allowlisted source, masked suffix, timestamp, revision, channel state and health only. |
 | `PATCH /api/admin/notifications/settings` | Admin and recent strong authentication. Validate revision, limits, approved senders, routing and activation. No credential fields or arbitrary provider addresses. |
 | `PUT /api/admin/notifications/providers/{id}/credentials` and `DELETE` on the same path | Admin and recent strong authentication. Stage or remove one whole credential bundle with revision check, explicit resulting source and audit. |
-| `POST /api/admin/notifications/providers/{id}/test` | Admin and recent strong authentication. Queue one fixed test to the operator's verified, allowed destination, under caps and SMS rules. Pin this account, disable failover and require a unique request id. |
+| `POST /api/admin/notifications/providers/{id}/test` | Admin and recent strong authentication. Queue one fixed test to the operator's verified, allowed destination, under caps and SMS rules. Pin this account and require a unique request id. |
 | `GET /api/admin/notifications/templates`, `POST /api/admin/notifications/templates/{id}/draft`, `/preview` and `/publish` | Admin. Preview sample data only. Publish requires recent strong authentication, successful validation, revision check and audit. |
 | `GET /api/admin/notifications/deliveries` | Admin. Up to 50 rows. Opaque cursor over descending `(created_at, id)` bound to channel, state, event, dealership and date filters. Detail exposes a redacted timeline. |
 | `POST /api/admin/notifications/deliveries/{id}/retry` | Admin and recent strong authentication. Require a reason, expected revision, request id and server-side eligibility. Section 9 governs which rows can retry. |
@@ -225,19 +225,19 @@ For a provider that has never been configured in the cockpit, permit the existin
 
 ### Outgoing mail server
 
-The cockpit's email provider is one SMTP account:
+The cockpit's email provider is **one SMTP account, with no backup server and no automatic failover**. When it cannot take mail, email waits; it is never moved to another server or to the Railway variables on its own. Switching to the Railway variables is a manual, confirmed and audited admin step (owner, 14 December 2026). A second cockpit account would be a later decision of its own.
 
 | Field | Rule |
 |---|---|
-| Host | A public DNS name. Every resolved address is checked before connecting: loopback, private, link-local and metadata ranges are refused, so the setting cannot be used to reach internal services. |
+| Host | A public DNS name. Every resolved address is checked before connecting: loopback, private, link-local and metadata ranges are refused, so the setting cannot be used to reach internal services. The adapter connects to the exact address that passed the check (no second lookup, so a short-lived DNS record cannot redirect it) and verifies the certificate against the configured host name (`server_hostname`). |
 | Port and security | `587` with STARTTLS or `465` with implicit TLS. Port 25 and unencrypted connections are refused. The server certificate is verified against the host name. Authentication happens only after TLS. |
 | Username and password | The password is sealed with `field_crypto`, write-only, like the SMS token. The username is shown in full. |
 | From name and address, reply-to | The from address must be on a domain the owner controls. The cockpit shows a reminder to publish SPF, DKIM and DMARC for it, because a server that fails them lands in spam. |
-| Bounce address | Optional envelope sender (`Return-Path`). Bounce notices from receiving servers go to this mailbox. Stage 1 does not read it (section 13). |
+| Bounce address | Optional envelope sender (`Return-Path`). Bounce notices from receiving servers go to this mailbox. It must be on the from address's domain (another domain breaks SPF alignment for DMARC) and must be accepted by the mail server: many hosted servers (Microsoft 365, Google Workspace) refuse or rewrite an envelope sender that is not the signed-in mailbox. "Check connection" cannot prove this; only the test email does. Stage 1 does not read the mailbox (section 13). |
 
 **Check and test.** "Check connection" opens a session, completes TLS and login, then quits without sending. "Send test email" sends one fixed message to the admin's own verified address through this account only. Both need recent strong authentication and are audited. A candidate password becomes active only after a successful check.
 
-**Hosting precondition.** Railway allows outbound SMTP only on its Pro plan and above, and needs a redeploy after upgrading ([Railway outbound networking](https://docs.railway.com/networking/outbound-networking)). On a lower plan the check fails with a connection timeout. The cockpit reports that as "server unreachable", never as a wrong password.
+**Hosting precondition (provider observation, 14 December 2026).** Railway's docs say outbound SMTP is available only on the Pro plan and above, and the service needs a redeploy after upgrading ([Railway outbound networking](https://docs.railway.com/networking/outbound-networking)). The same page recommends HTTPS email APIs even on Pro, and Railway's forum has Pro users whose SMTP to some servers still timed out. So Pro is necessary but not proven sufficient: "Check connection" against the owner's server is the proof. On a lower plan the check fails with a connection timeout, and the cockpit reports that as "server unreachable", never as a wrong password. If the backend is not on Pro, the upgrade is a monthly cost this design creates, accepted by the owner as a precondition of using his own mail server.
 
 Seal each value with `field_crypto` and authenticated context including environment, settings id, provider, stable account id, credential purpose and generation. Check the installed state separately from `reveal`. Separate candidate and active generations. A failed rotation leaves the known working generation intact. Use a non-sending check only where supported. Otherwise leave the candidate inactive until a controlled test succeeds. Verify webhook credentials independently. Rotate with a bounded overlap for in-flight callbacks. Rehearse key recovery before retiring any historical key.
 
@@ -262,8 +262,8 @@ Seal each value with `field_crypto` and authenticated context including environm
 | Budgets | Start at 10 SMS segments per person and per destination per SAST day, 200 total per rolling hour, and 30 emails per recipient per rolling hour. Apply a configured provider rate and a separate total email ceiling before enabling the channel. Reserve atomically across workers and test sends. An unknown outcome holds its reservation. |
 | Text cost | Measure the final encoded template including substitutions and STOP. Count GSM extension characters and concatenated or Unicode parts. Reject oversized output before spend. Store the tariff in cents per segment at submission. Report estimated cost separately from provider-confirmed spend. Account for email plan limits too. |
 | Quiet hours | Defer optional SMS between 20:00 and 07:00 Africa/Johannesburg. Requested-now messages bypass quiet hours under their own limits: the verification code and the `scan_link`, both asked for by the person at that moment and useless later. Expire time-limited content that cannot arrive in time. |
-| Mail sessions | One SMTP session is opened per sweep and reused for every email in that batch (`RSET` between messages), so TLS and login are paid once per batch, not per message. Connect timeout 10 s; the whole send stays inside the 30 s worker deadline. Python's standard `smtplib` runs in a worker thread, so no new dependency is added and the event loop never blocks. Email costs nothing per message on the owner's own server, but the server may cap messages per hour; the email budget is set below that cap. |
-| Per-message writes | The request path adds two small writes (outbox row and delivery row). Over its whole life one delivered message costs about 8 to 10 writes: outbox row, delivery row, claim, attempt, up to three budget counters, the result commit, and the receipt plus its status update. The pilot measures writes per delivered message against this figure. |
+| Mail sessions | One SMTP session per message: connect, TLS, login, one message, quit. The 30 s worker deadline is per message, as the outbox applies it today. Each SMTP step has an 8 s socket timeout, so a stuck server fails before `DATA` well inside the deadline. TLS and login cost roughly a second per email, which is fine at pilot volume; reusing one session across a batch is considered only if the pilot measures it as the bottleneck, because it would put many messages under one deadline. Python's standard `smtplib` runs in a worker thread, so no new dependency is added and the event loop never blocks. Email costs nothing per message on the owner's own server, but the server may cap messages per hour; the email budget is set below that cap. |
+| Per-message writes | The request path adds two small writes (outbox row and delivery row). Over its whole life one delivered message costs about 6 to 8 writes for email (outbox row, delivery row, claim, attempt, up to three budget counters, the result commit) and 8 to 10 for SMS, which adds the receipt and its status update; email has no receipts. The pilot measures writes per delivered message against the figure for its channel. |
 
 The existing sweep is sequential. At an assumed one second per send, 20 eligible messages would occupy a sweep for about 20 seconds before scheduler delay. A 30-second provider timeout could occupy a whole batch for ten minutes. These examples cover provider waits alone. Measure actual queue delay, p50/p95 provider time, queries, bytes, accepted requests, duplicates and segments per event in a fake-provider load test. No measured capacity claim is made here.
 
@@ -288,37 +288,52 @@ stateDiagram-v2
   sending --> failed: permanent refusal
   sending --> dead: safe attempts exhausted
   dead --> queued: authorised recovery
-  accepted --> delivered: verified receipt
-  accepted --> bounced: verified bounce
-  accepted --> failed: verified delivery failure
-  accepted --> complained: complaint
+  accepted --> delivered: verified receipt (SMS)
+  accepted --> bounced: verified bounce (SMS)
+  accepted --> failed: verified delivery failure (SMS)
+  accepted --> complained: complaint (SMS)
   delivered --> complained: later complaint
 ```
 
-This diagram describes delivery status. Queue status remains a separate contract. `queued` and `deferred` map to `pending` with a due time. `sending` holds the lease. `accepted` maps to outbox `sent`, even when a later receipt reports a bounce. Use explicit non-claimable `held` for uncertain work, `skipped` and `expired` for exclusions, and `failed` or `dead` for terminal dispatch failures. Update all readers before writing these states. A late acceptance cannot regress a confirmed outcome. Store adverse evidence even after delivery and suppress further affected sends pending review.
+This diagram describes delivery status. The transitions after `accepted` apply to SMS only: email has no receipts and ends at `accepted` (section 7). Queue status remains a separate contract. `queued` and `deferred` map to `pending` with a due time. `sending` holds the lease. `accepted` maps to outbox `sent`, even when a later receipt reports a bounce. Use explicit non-claimable `held` for uncertain work, `skipped` and `expired` for exclusions, and `failed` or `dead` for terminal dispatch failures. Update all readers before writing these states. A late acceptance cannot regress a confirmed outcome. Store adverse evidence even after delivery and suppress further affected sends pending review.
 
 ### Retry decision
 
 | Last known result | Next action |
 |---|---|
-| Definitely not submitted | Release unused reservation. Retry a transient failure with existing bounded backoff and jitter. Only choose a fallback if the first account could not have accepted this occurrence. A provider-wide outage can open a breaker for future work. |
+| Definitely not submitted | Release unused reservation. Retry a transient failure with existing bounded backoff and jitter on the same account. A configuration failure suspends the provider instead of retrying. A provider-wide outage can open a breaker for future work. |
 | Destination invalid, rejected permanently, opted out or expired | Record the reason and stop. No automatic retry, failover or admin resend. Correct the source and request a fresh eligible event where appropriate. |
 | Timeout after submission, ambiguous 5xx, cancelled request or crash after reservation | Hold as `uncertain`. Never switch accounts. Reconcile first. A repeat is permitted only with a proved same-account duplicate guarantee, identical request, unchanged recipient permission and time remaining in both windows. Otherwise require evidence of non-acceptance before requeue. |
-| Provider accepted, delivery pending | Persist the provider id, wait for receipts or reconcile. Missing receipts do not authorise another send. A complaint, hard bounce or STOP cannot trigger a resend. |
+| Provider accepted, delivery pending | SMS only; email ends at `accepted`. Persist the provider id, wait for receipts or reconcile. Missing receipts do not authorise another send. A complaint, hard bounce or STOP cannot trigger a resend. |
 | Dead after safe attempts | A privileged operator can request a bounded recovery only for proven unsent, still-valid transient failures. Atomically compare state and revision, recheck policy and retain all prior attempts. Concurrent actions collapse to one. No retry button for reset links, codes, expired scans, uncertain or accepted sends. |
 
-**SMTP has no idempotency key.** A server that has received the whole message may still lose the connection before its `250` reply, and resending then delivers a second copy. So the point of no return is the end of the `DATA` command:
+**SMTP has no idempotency key.** A server that has received the whole message may still lose the connection before its `250` reply, and resending then delivers a second copy. So the adapter never calls `smtplib.sendmail()`, which runs `MAIL`, `RCPT` and `DATA` in one call and whose `SMTPServerDisconnected` cannot say which stage was reached. It calls `ehlo`, `starttls`, `login`, `mail()`, `rcpt()` and the `DATA` command as separate steps and records the stage before each one. **The point of no return is the server's `354` reply to `DATA`.** From then on the body may be with the server, so anything other than a final reply is `uncertain`. This is more conservative than "end of the body": a connection that drops halfway through the body is also held.
 
-| Where the session stopped | Outcome |
-|---|---|
-| Connect, TLS, login, `MAIL FROM` or `RCPT TO` failed, or a `4xx` reply before `DATA` | Definitely not submitted. Retry with backoff, or fail over to a second mail account if one is configured. |
-| `5xx` on `RCPT TO` | Recipient refused. `failed`, no retry. |
-| Message body sent, no final reply (timeout, dropped connection, worker lost) | `uncertain`, held. No automatic resend and no failover. An admin decides after checking the mail server's own log for the `Message-ID`. |
-| `250` after `DATA` | `accepted`. |
+| Where the session stopped | Kind | Outcome |
+|---|---|---|
+| Connection refused, connect or read timeout, or dropped connection, before `354` | Transient | Definitely not submitted. Retry the message with backoff. |
+| `4xx` reply to `MAIL FROM`, `RCPT TO` or `DATA` | Transient | Not submitted. Retry with backoff. |
+| TLS handshake or certificate failure, STARTTLS not offered, `535` or any other login failure, `5xx` to `MAIL FROM` (sender not allowed) | Configuration | Not submitted, but it will not fix itself, and retrying every message can get the mailbox locked. Email is **suspended**: this message and everything queued wait (`Defer`, no attempt counted), the cockpit shows "Needs attention" with the reason, and the operator alert (section 10) fires once. Nothing is retried until an admin saves corrected settings and "Check connection" passes. |
+| `5xx` on `RCPT TO` | Permanent | Recipient refused. `failed`, no retry. |
+| `5xx` to `DATA` before `354` | Permanent | Message refused. `failed`, no retry. |
+| After `354`: body being sent or sent, no final reply (timeout, dropped connection, worker lost) | Unknown | `uncertain`, held. No automatic resend. An admin decides after checking the mail server's own log for the `Message-ID`. |
+| After the body: `4xx` final reply | Transient | The server said it did not take the message. Safe to retry with backoff. |
+| After the body: `5xx` final reply | Permanent | Refused. `failed`, no retry. |
+| After the body: `250` | Done | `accepted`. |
+
+**The 30 s worker deadline.** The adapter runs `smtplib` in a worker thread, and a thread cannot be cancelled. When the deadline fires the thread may still be inside `data()` and may still finish. So the order is fixed:
+
+1. Before the thread starts, the delivery row is committed as `sending` with the attempt number.
+2. On `250` the dispatcher commits `accepted` (compare-and-set on `sending` and that attempt).
+3. On a transient or configuration result it commits the matching state. Only these outcomes, decided from a stage reached *before* `354`, can release the row for another attempt.
+4. On the deadline, a cancellation, or any unexpected error, the dispatcher commits `uncertain` and the outbox row ends `failed` with reason `held`, so the sweep never claims it again.
+5. If the worker died before step 2, 3 or 4, the next claim finds the delivery still `sending` and marks it `uncertain` without sending.
+
+A late result from an abandoned thread is discarded: nothing awaits it, and every state change is a compare-and-set on `sending`, which the row has already left. An email therefore counts as sent only on a `250`, and is sent again only when the stage proves the server never had it.
 
 [BulkSMS JSON v1](https://www.bulksms.com/developer/json/v1/) must pass an account-level contract test for `deduplication-id`, scope and retention before enabling automatic replay. Treat `userSuppliedId` as correlation only. Provider keys never deduplicate across providers.
 
-Open a provider circuit after five transient failures in two minutes. After five minutes permit one bounded probe on an eligible new item. Close on success or reopen on failure. Never send a paid message just to probe. A configuration error suspends that provider until corrected. A breaker never frees an uncertain delivery for failover.
+Open a provider circuit after five transient failures in two minutes. After five minutes permit one bounded probe on an eligible new item. Close on success or reopen on failure. Never send a paid message just to probe. A configuration error suspends that provider until corrected (for email, see the table above). A breaker never frees an uncertain delivery. There is no automatic failover for email or SMS: each channel has one installed account, and switching it to the Railway variables is a manual, audited admin step.
 
 ## 10. Monitoring and operations
 
@@ -350,7 +365,7 @@ Use synthetic contacts and fake providers in `backend/tests_docstore/`. These ar
 | Contact and tenant change | A new number, dealership switch, removed membership, lost manager role, consumed reset, changed public-report version or expired scan cancels the original attempt. Test payer and support addresses without user ids. |
 | Consent | Verify without opting in. Race a stale grant and a queued send against STOP. Check replay, rate limits, challenge expiry, shared numbers, saved preferences and independent opt-out when SMS is paused. |
 | External failure | Stop at each step before and after provider acceptance, including cancellation and a lost commit. Confirm one accountable reservation, no blind retry, no cross-provider repeats and correct handling of the deduplication deadline. Exercise stale leases, competing workers and admin clicks. |
-| Mail server | A fake `smtplib.SMTP` covering refused connection, TLS failure, login failure, `4xx` and `5xx` on `RCPT TO`, a dropped connection after `DATA`, and `250`. Confirm which cases retry, fail over, fail or hold. Refuse private addresses, port 25 and plaintext login. Confirm no password, recipient or body in logs or stored errors. |
+| Mail server | A fake SMTP server covering refused connection, TLS failure, login failure, `5xx` to `MAIL FROM`, `4xx` and `5xx` on `RCPT TO`, `4xx` and `5xx` to `DATA`, a dropped connection after `354`, `4xx` and `5xx` final replies, a worker deadline inside `data()`, and `250`. Confirm which cases retry, suspend email, fail or hold, and that nothing fails over. Refuse private addresses, port 25 and plaintext login. Confirm no password, recipient or body in logs or stored errors. |
 | Receipts and reporting | Exercise invalid signatures, clock skew, empty arrays, mixed batches, duplicate, early, unordered and wrong-account events. Confirm that complaints survive late success and no callback creates a send. Verify audit notice summaries and tied pagination timestamps. |
 | Privacy and operations | Reject invalid roles, stale revisions and weak authentication. Exercise secret rotation, corrupt ciphertext, redaction, template escaping and purge, including every linked access-request copy. Verify independent alerting while mail is unavailable. |
 | Performance and rollback | Include multipart SMS, concurrency at caps, burst and idle runs, queue age, manual scan fallback, pause, upgrade, mixed queues and an isolated restore. Verify no paid work on a page refresh or status poll. |
@@ -366,9 +381,9 @@ Use synthetic contacts and fake providers in `backend/tests_docstore/`. These ar
 | Idempotency key | A dropped connection after the body was sent is held as `uncertain`, never resent automatically (section 9). |
 | Provider dashboard and sending reputation | Deliverability depends on the owner's server and domain records (SPF, DKIM, DMARC). |
 
-Gained: no third-party email account or per-message fee, and mail leaves from the owner's own domain and server. Railway must be on the Pro plan for SMTP to connect (section 6).
+Gained: no third-party email account or per-message fee, and mail leaves from the owner's own domain and server. Railway must be on the Pro plan for SMTP to connect, and even then only "Check connection" proves the route (section 6).
 
-The delivery policy deliberately favours investigation over a possible second charge when acceptance is unknown. Before enabling real traffic, establish the provider account's duplicate window, authenticated SMS receipts and STOP path, approved pricing and retention, test destinations, alert destination and a mixed-version rollback rehearsal. The preview rates and prices are illustrative. No active provider configuration, credentials or working delivery channel are asserted by this PR.
+The delivery policy deliberately favours investigation over a possible second charge when acceptance is unknown. Before enabling real traffic, establish the SMS provider account's duplicate window, authenticated SMS receipts and STOP path, approved pricing and retention, test destinations, alert destination and a mixed-version rollback rehearsal. The preview rates and prices are illustrative. No active provider configuration, credentials or working delivery channel are asserted by this PR.
 
 ## Revision history
 
@@ -378,3 +393,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-14 | Reviewed against the outbox and current callers. Separated acceptance from delivery, protected preference migration, bounded retry and rollout, revised dealer and admin flows. | PR #1000 review, proposed |
 | 2026-12-14 | Independent review fixes: `scan_link` is a requested-now SMS (no opt-in, no quiet hours, claimed first); indexes come from `QUERY_INDEXES` B-trees because `docstore.create_index` builds only unique ones; per-message write budget; BulkSMS reconciliation runs only while ids are pending. | PR #1000 review 6325540332, proposed |
 | 2026-12-14 | Email moves from Resend to the owner's outgoing mail server over SMTP (owner, 14 Dec 2026): SMTP adapter, cockpit mail-server settings, check and test, what SMTP cannot report, Railway Pro precondition. SMS stays on BulkSMS. | #866, proposed |
+| 2026-12-14 | Review fixes for the SMTP change: one mail account with no automatic failover; login, TLS and sender-refused errors suspend email instead of retrying; the point of no return is the `354` reply to `DATA`, with rows for `4xx` and `5xx` final replies; the worker deadline inside `data()` holds the row `uncertain`; connect to the checked address; bounce address on the from domain; one SMTP session per message; SMS-only receipt transitions marked; Railway Pro dated as a provider observation. | PR #1031 |

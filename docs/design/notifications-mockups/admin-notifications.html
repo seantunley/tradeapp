@@ -72,6 +72,7 @@ tr.sel td{background:var(--elev)}
 .field label{color:var(--text2);font-size:12px;font-weight:500}
 .input{overflow-wrap:anywhere;border:1px solid var(--border);background:var(--bg);border-radius:8px;padding:8px 10px;color:var(--text);min-height:36px}
 .input.area{min-height:120px;white-space:pre-wrap;line-height:1.5}
+.hint{color:var(--text2);font-size:12px;line-height:1.4}
 .var{color:var(--blue)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;color:var(--text2);font-size:12.5px}
 .chip.on{color:var(--text);border-color:var(--text)}
@@ -245,9 +246,9 @@ body:has(.backdrop.on){overflow:hidden}
       <div class="grid g2">
         <div class="card">
           <h3>Email <span class="sw on"></span><span class="badge b-ok">On</span></h3>
-          <div class="sub">New messages go to the first healthy provider. If acceptance is uncertain, the same message stays with its original account.</div>
+          <div class="sub">Messages go through your outgoing mail server. If it is unclear whether the server took a message, it is held for an admin and never sent again on its own.</div>
           <div class="prov">
-            <div class="top"><span class="rank">1</span><b>Outgoing mail server</b><span class="badge b-ok">Connected</span><div class="end"><span class="sw on"></span><button class="btn sm">Send test email</button><a class="btn sm" href="#install">Edit settings</a></div></div>
+            <div class="top"><b>Outgoing mail server</b><span class="badge b-ok">Connected</span><div class="end"><span class="sw on"></span><button class="btn sm">Send test email</button><a class="btn sm" href="#install">Edit settings</a></div></div>
             <div class="kv">
               <div><span>Server</span><span class="mono" style="color:var(--text)">mail.tradeapp.example:587 · STARTTLS</span></div>
               <div><span>Sign-in</span>notifications@tradeapp.example · password •••• set</div>
@@ -255,14 +256,14 @@ body:has(.backdrop.on){overflow:hidden}
               <div><span>Last check</span><span class="badge b-ok">TLS and sign-in OK · 07:12 SAST</span></div>
             </div>
           </div>
-          <div class="empty"><span class="rank">2</span>No backup mail server. A backup is used only when the first could not take the message at all.<button class="btn sm">Add server</button></div>
+          <div class="empty">One mail account, no automatic backup. If the server refuses the sign-in or the certificate, email pauses and waits here as Needs attention until the settings are fixed and checked. Using the server settings in Railway instead is a separate, confirmed step.</div>
         </div>
 
         <div class="card">
           <h3>SMS <span class="sw on"></span><span class="badge b-ok">On</span></h3>
           <div class="sub">Requires a verified number and consent. Optional messages wait from 20:00 to 07:00 SAST. STOP replies are active.</div>
           <div class="prov">
-            <div class="top"><span class="rank">1</span><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
+            <div class="top"><b>BulkSMS</b><span class="badge b-warn">Slow</span><div class="end"><span class="sw on"></span><button class="btn sm">Test</button><button class="btn sm">Edit</button></div></div>
             <div class="kv">
               <div><span>Sender</span>Reply number · ••• 0163</div>
               <div><span>Token</span><span class="mono" style="color:var(--text)">•••• 3B1C</span></div>
@@ -270,7 +271,7 @@ body:has(.backdrop.on){overflow:hidden}
               <div><span>Delivery reports</span><span class="badge b-ok">Receiving</span></div>
             </div>
           </div>
-          <div class="empty"><span class="rank">2</span>No second SMS provider.<button class="btn sm">Add provider</button></div>
+          <div class="empty">One SMS account, no automatic backup. Using the BulkSMS settings in Railway instead is a separate, confirmed step.</div>
         </div>
 
         <div class="card">
@@ -392,7 +393,7 @@ You can sell to any covering dealer from the vehicle page.</div></div>
     <div class="field"><label>Username</label><div class="input mono">notifications@tradeapp.example</div></div>
     <div class="field"><label>Password</label><div class="input mono">•••••••••••••••• (leave blank to keep)</div></div>
     <div class="field"><label>From name and address</label><div class="input">TradeAPP &lt;notifications@tradeapp.example&gt;</div></div>
-    <div class="field"><label>Bounce mailbox (optional)</label><div class="input mono">bounces@tradeapp.example</div></div>
+    <div class="field"><label>Bounce mailbox (optional)</label><div class="input mono">bounces@tradeapp.example</div><div class="hint">Must be on the from address domain and allowed by your mail server. Only the test email proves it.</div></div>
     <div class="note">Publish SPF, DKIM and DMARC for tradeapp.example, or mail may land in spam. Railway must be on the Pro plan for the server to be reachable.</div>
     <div class="field"><label>Confirm your identity</label><div class="input">Use a passkey or authenticator</div></div>
     <div class="note warn">Removing these settings pauses email. Switching to the Railway settings is a separate, confirmed step.</div>
