@@ -172,9 +172,7 @@ export default function AppLayout() {
         <Tabs.Screen name="saved-drafts" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
         <Tabs.Screen name="since" options={{ href: null }} />
-        <Tabs.Screen name="regional/index" options={{ href: null }} />
-        <Tabs.Screen name="regional/performance" options={{ href: null }} />
-        <Tabs.Screen name="regional/team" options={{ href: null }} />
+        <Tabs.Screen name="regional" options={{ href: null }} />
       </Tabs>
       </Area>
       </View>

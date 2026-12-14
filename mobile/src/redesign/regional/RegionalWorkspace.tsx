@@ -1,6 +1,6 @@
 /**
- * A regional manager's own sign-in, in the dealer design (#972): the regional pages beside a short menu (a bar at the
- * foot on the phone) with Dealerships, Performance, Security and Sign out. It takes the place of the navigator, so a
+ * A regional manager's own sign-in, in the dealer design (#972): regional reporting beside a short menu (a bar at the
+ * foot on the phone) with Overview, Security and Sign out. It takes the place of the navigator, so a
  * regional manager never mounts a dealer or admin page, whatever address is opened.
  */
 import React, { useState } from "react";
@@ -9,7 +9,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ChartColumn from "lucide-react-native/icons/chart-column";
 import LogOut from "lucide-react-native/icons/log-out";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
-import Store from "lucide-react-native/icons/store";
 
 import { apiFetch } from "@/src/api";
 import { Wordmark } from "@/src/components/brand/Wordmark";
@@ -17,20 +16,17 @@ import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { sidebar } from "../DealerSidebar";
 import { body, TYPE } from "../fonts";
-import { Page, PageHead } from "../Page";
+import { PageHead } from "../Page";
 import { SecurityCard } from "../profile/cards";
 import { desktopViewport } from "../ScrollRegion";
 import { MainArea, SkipLink } from "../SkipLink";
 import { C, LAYOUT, useDesk } from "../tokens";
 import { Btn, Panel } from "../ui";
-import { PhonePage, REGIONAL_TABS, RegionalPages, type RegionalView } from "./RegionalPages";
+import { RegionalOverview, RegionalPage } from "./RegionalOverview";
 
-type Place = RegionalView | { tab: "security"; site?: undefined };
-const MENU = [...REGIONAL_TABS, { key: "security" as const, label: "Security" }];
-const ICONS = { dealerships: Store, performance: ChartColumn, security: ShieldCheck };
+const MENU = [{ key: "overview", label: "Overview", Icon: ChartColumn }, { key: "security", label: "Security", Icon: ShieldCheck }] as const;
 
 function Security() {
-  const desk = useDesk();
   const { logout } = useAuth();
   const [busy, setBusy] = useState(false);
   const everywhere = async () => {
@@ -43,8 +39,8 @@ function Security() {
       setBusy(false);
     }
   };
-  const content = (
-    <>
+  return (
+    <RegionalPage testID="regional-security">
       <PageHead title="Security" sub="Your password and how you sign in." />
       <View style={s.cards}>
         <View style={s.card}><SecurityCard /></View>
@@ -58,19 +54,24 @@ function Security() {
           </Panel>
         </View>
       </View>
-    </>
+    </RegionalPage>
   );
-  return desk ? <Page testID="regional-security">{content}</Page> : <PhonePage testID="regional-security">{content}</PhonePage>;
 }
 
 export function RegionalWorkspace() {
   const desk = useDesk();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
-  const [place, go] = useState<Place>({ tab: "dealerships" });
+  const [place, go] = useState<"overview" | "security">("overview");
   const name = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].filter(Boolean).join(" ") || user?.name || user?.email;
-  const page = place.tab === "security" ? <Security /> : <RegionalPages view={place} go={go} />;
-  const items = MENU.map(({ key, label }) => ({ key, label, Icon: ICONS[key], on: key === place.tab, open: () => go({ tab: key }) }));
+  // The Overview stays mounted behind Security, so its period, search and chosen dealership are kept.
+  const page = (
+    <>
+      <View style={place === "overview" ? s.fill : s.hidden}><RegionalOverview /></View>
+      {place === "security" ? <Security /> : null}
+    </>
+  );
+  const items = MENU.map((item) => ({ ...item, on: item.key === place, open: () => go(item.key) }));
   if (!desk) return (
     <View style={s.root}>
       <View style={s.fill}>{page}</View>
@@ -119,6 +120,7 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.void },
   row: { flex: 1, flexDirection: "row", minHeight: 0 },
   fill: { flex: 1, minHeight: 0 },
+  hidden: { display: "none" },
   cards: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 14 },
   card: { flexGrow: 1, flexBasis: 320, minWidth: 0 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingVertical: 6 },
