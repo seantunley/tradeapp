@@ -333,13 +333,14 @@ async def save(sub_id: str, **media) -> None:
 # The same entries and blobs for photos that aren't a car's two photo fields (#590, #591, #592). The record naming
 # them keeps the entries itself (ROW_REFS) or in the car's manifest (recon lines); the bytes go through store_blobs.
 
-async def prepare_values(values: dict, display: bool = True, edge: Optional[int] = None) -> dict:
-    """{"set": {name: entry}, "blobs": {...}} for `values` ({name: stored value}), made off the event loop."""
+async def prepare_values(values: dict, display: bool = True, edge: Optional[int] = None, uploads=None) -> dict:
+    """{"set": {name: entry}, "blobs": {...}} for `values` ({name: stored value}), made off the event loop. A photo
+    named by its upload (`uploads`) was processed when it arrived: its entry is used as it is."""
     await tables()
 
     def run():
         blobs: dict = {}
-        return {"set": {k: _entry(v, blobs, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
+        return {"set": {k: _entry(v, blobs, uploads, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
     return await asyncio.to_thread(run)
 
 
@@ -487,10 +488,12 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
 
 
 async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:
-    """{"upload:<id>": upload} for every photo `media` names by reference, each uploaded by this user for this
-    dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used, someone else's)."""
-    refs = {v for field in ("photos", PANEL_PHOTOS) for v in (media.get(field) or {}).values()
-            if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
+    """{"upload:<id>": upload} for every photo `media` names by reference (recon lines' too, #1029), each uploaded by
+    this user for this dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used,
+    someone else's)."""
+    named = [v for field in ("photos", PANEL_PHOTOS) for v in (media.get(field) or {}).values()]
+    named += _flat(recon_photos(media.get(RECON))).values()
+    refs = {v for v in named if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
     if not refs:
         return {}
     await tables()
@@ -705,11 +708,23 @@ def _unflat(line: dict, i: int, values: dict, drop_empty: bool = False) -> dict:
     return out
 
 
-async def prepare_recon(items) -> dict:
-    """The manifest field for a record's recon lines ({"set": {RECON: ...}, "blobs"}), display copies made off the
-    event loop, before the write's transaction; `put` stores it."""
+async def recon_originals(items, uploads: dict):
+    """The lines with each upload reference replaced by the uploaded photo itself, for a record whose lines keep their
+    photos (upload_originals, #1029): a reference is never stored on a record."""
     lines = recon_photos(items)
-    prepared = await prepare_values(_flat(lines))
+    flat = _flat(lines)
+    named = {v: uploads[v] for v in flat.values() if v in uploads}
+    if not named:
+        return items
+    values = await upload_originals(flat, named)
+    return [{**it, **_unflat(lines[i], i, values)} if lines[i] else it for i, it in enumerate(items)]
+
+
+async def prepare_recon(items, uploads=None) -> dict:
+    """The manifest field for a record's recon lines ({"set": {RECON: ...}, "blobs"}), display copies made off the
+    event loop, before the write's transaction; `put` stores it. Photos named by `uploads` need no work here."""
+    lines = recon_photos(items)
+    prepared = await prepare_values(_flat(lines), uploads=uploads)
     return {"set": {RECON: {"lines": [{**_unflat(line, i, prepared["set"]), "line": _line_id(items[i])}
                                       for i, line in enumerate(lines)]}},
             "blobs": prepared["blobs"]}

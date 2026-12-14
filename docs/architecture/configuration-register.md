@@ -223,13 +223,25 @@ The web build command runs the export followed by `node scripts/measure-web-buil
 
 Detailed binding, endpoint and deployment inventories are private. See the [public-safe edge summary](cloudflare-live-configuration-2026-12-09.md).
 
-### Home analytics limits (#941)
+## Home analytics limits (#941, #1017)
 
 [Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
 The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
 per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
+
+The Deals done window is fixed at 30 SAST calendar days in the service and
+[dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
+the cover feed duration. Earlier deals share the candidate limit above. If the service returns
+a partial summary, Home flags the counts and uses only loaded valuations.
+
+## Condition change feed and notification settings (#873)
+
+A confirmed cancellation restarts the cover window using `COVER_FEED_DAYS` (14 days).
+The archive deadline cannot cut this window short. The existing `APP_BASE_URL` supplies
+the Give cover link in email. The push uses an in-app path. No additional deployment setting
+or supplier credential is required.
 
 ## Media compatibility settings (#609, in review)
 
@@ -246,6 +258,10 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 
 `EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
 
+## Recon photo uploads (#1029)
+
+The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is how long a dealer has to submit after adding one. `PHOTO_UPLOAD_SLOTS` limits how many the server processes at once, and each recon photo now takes a turn there when it is added. With `PHOTOS_OFF_RECORD` unset, or before the second cutover stage is recorded, the record keeps the uploaded photo itself on its line. No setting was added.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -261,4 +277,7 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |
-| 2026-12-14 | 2.8 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |
+| 2026-12-14 | 2.8 | Added “Recon photo uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 2.9 | Checked the Home deal window and existing limits (#1017). |
+| 2026-12-14 | 2.10 | Condition change feed and notification settings (#873). Checked this change only. |
+| 2026-12-14 | 2.11 | Recorded the notification layer's variables (#866, stage 1). Review limited to this section. |

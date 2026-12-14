@@ -123,18 +123,20 @@ async def create_submission(
     return {"submission": {k: v for k, v in doc.items() if k != "photos"}, "id": sub_id}
 
 
-async def _media(doc: dict, current: dict, panel_photos: dict) -> dict:
+async def _media(doc: dict, current: dict, panel_photos: dict) -> tuple[dict, dict]:
     """The photo fields prepared for core.photo_store (#546): taken off the new record, or, in the compatible phase
     of the cutover (photo_store.off_record unset, #552 review), also left on it, as servers from before #546 read
     them. A photo sent as an `upload:<id>` reference (#565: uploaded while the dealer worked, processed then) must be
     this user's, for this dealership, and not used yet; the list thumbnail is the one made on its upload, and in the
-    compatible phase the record holds the uploaded photo itself, never the reference."""
+    compatible phase the record holds the uploaded photo itself, never the reference. Also answers the uploads the
+    record names, its recon lines' included (#1029): checked together here, and used once together by `put`."""
     off = photo_store.off_record()
     media = {f: doc.pop(f) if off else doc[f] for f in photo_store.FIELDS if f in doc}
     if panel_photos:
         media[photo_store.PANEL_PHOTOS] = panel_photos
     try:
-        uploads = await photo_store.uploaded(media, current["id"], doc.get("dealership_id"))
+        uploads = await photo_store.uploaded({**media, photo_store.RECON: doc.get(photo_store.RECON)},
+                                             current["id"], doc.get("dealership_id"))
     except photo_store.UploadRefused as e:
         raise HTTPException(400, str(e)) from None
     if uploads and not doc.get("thumbnail"):
@@ -149,7 +151,7 @@ async def _media(doc: dict, current: dict, panel_photos: dict) -> dict:
             prepared, current["id"], take_on=True, replaces_id=doc.get("replaces_id"),
         )
         doc["panel_photo_ids"] = sorted(slots)
-    return prepared
+    return prepared, uploads
 
 
 @router.post("/photo-uploads")
@@ -185,13 +187,20 @@ async def _body_within(request: Request, limit: int) -> bytes:
 async def _prepared_media(doc: dict, current: dict, panel_photos: dict) -> dict:
     """_media, and the new record's recon lines' photos (#591), prepared for core.photo_store before the write's
     transaction. Recon photos go to the store only once stage 2 is recorded (photo_store.refs_on: every running sweep
-    knows them); the lines keep them too in the compatible phase, as _media's fields do."""
-    media = await _media(doc, current, panel_photos)
-    if photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON))):
-        recon = await photo_store.prepare_recon(doc[photo_store.RECON])
-        if photo_store.off_record():
-            doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])
+    knows them); the lines keep them too in the compatible phase, as _media's fields do: the photos themselves, never
+    an upload's reference (#1029)."""
+    media, uploads = await _media(doc, current, panel_photos)
+    stored = photo_store.refs_on() and any(photo_store.recon_photos(doc.get(photo_store.RECON)))
+    if stored:
+        recon = await photo_store.prepare_recon(doc[photo_store.RECON], uploads)
         media = {**media, "set": {**media["set"], **recon["set"]}, "blobs": {**media["blobs"], **recon["blobs"]}}
+    if stored and photo_store.off_record():
+        doc[photo_store.RECON] = photo_store.recon_without_photos(doc[photo_store.RECON])
+    elif uploads:
+        try:
+            doc[photo_store.RECON] = await photo_store.recon_originals(doc.get(photo_store.RECON), uploads)
+        except photo_store.UploadRefused as e:
+            raise HTTPException(400, str(e)) from None
     return media
 
 
@@ -385,7 +394,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
     "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
     "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
-    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at",
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
@@ -402,7 +411,7 @@ _LIST_VALUE_FIELDS = dict.fromkeys((
 
 # What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
 # (#556, review of #574). Exact by construction, whatever form a stored date is in.
-_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at",
+_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "cover_relisted_at",
                                              "declined_at"), 1)}
 
 

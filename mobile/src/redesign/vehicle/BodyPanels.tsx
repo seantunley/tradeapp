@@ -81,7 +81,8 @@ function OwnerPanelEditor({ owner, photoIds, photoSubId, onClose }: {
     }} />;
 }
 
-function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
+function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk, valet }: {
+  valet?: number;
   marks: MarkedPanel[]; editedAt?: string; photoIds: string[]; photoSubId?: string; desk: boolean;
 }) {
   const [selected, select] = useState<string | null>(null);
@@ -89,7 +90,7 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
   const panelName = PANELS.find(([key]) => key === selected)?.[1];
   const canView = !!photoSubId && photoIds.length > 0;
   const pins = photographedParts(photoIds);
-  const [view, setView] = useState<ConditionView>(() => viewFor(marks[0]?.panel));
+  const [view, setView] = useState<ConditionView>(() => !marks.length && valet != null ? "detailing" : viewFor(marks[0]?.panel));
   const slots = selected ? photoSlots(selected).filter(key => photoIds.includes(key)) : [];
   const choose = (panel: string) => {
     setView(viewFor(panel));
@@ -113,8 +114,12 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
 
   const openDash = () => { select(null); setView("dashboard"); };
   return <View style={s.stacked}>
-    <ViewSwitcher view={view} change={next => { select(null); setView(next); }} />
-    <View style={desk ? s.sideBySide : s.stacked}>
+    <ViewSwitcher valet={valet} marks={marks} view={view} change={next => { select(null); setView(next); }} />
+    {view === "detailing" ? <>
+      {canView ? <InteractivePanelDiagram marks={marks} valet={valet} view={view} selected={selected} photoPanels={pins} onSelect={choose} />
+        : <PanelDiagram marks={marks} valet={valet} view={view} />}
+      {canView ? photo : null}
+    </> : <View style={desk ? s.sideBySide : s.stacked}>
       {canView ? <InteractivePanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} photoPanels={pins} centered={!desk}
         onSelect={choose} />
         : <PanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} centered={!desk} />}
@@ -125,21 +130,22 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
         {canView && !selected ? <Text style={s.note}>{desk ? "Click" : "Tap"} a panel with a camera pin to see its photo.</Text> : null}
         {canView ? photo : null}
       </View>
-    </View>
+    </View>}
   </View>;
 }
 
 const NO_PHOTO_IDS: string[] = [];
 
-export function BodyPanels({ panels, unseen, compact, owner, editedAt, photoIds = NO_PHOTO_IDS, photoSubId }: {
-  panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; editedAt?: string;
+export function BodyPanels({ panels, valet, unseen, compact, owner, editedAt, photoIds = NO_PHOTO_IDS, photoSubId }: {
+  valet?: number; panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; editedAt?: string;
   photoIds?: string[]; photoSubId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const desk = useDesk();
   const marks = Array.isArray(panels) && (!unseen || panels.length || editedAt) ? panels : null;
-  const summary = marks ? (marks.length ? `${marks.length} marked` : "None marked") : "—";
+  const count = (marks?.length ?? 0) + (valet == null ? 0 : 1);
+  const summary = count ? count + " marked" : marks ? "None marked" : "—";
 
   return (
     <>
@@ -152,8 +158,8 @@ export function BodyPanels({ panels, unseen, compact, owner, editedAt, photoIds 
       {editing && owner ? <OwnerPanelEditor key={owner.id} owner={owner} photoIds={photoIds} photoSubId={photoSubId} onClose={() => setEditing(false)} /> : (
         <Sheet open={open} onClose={() => setOpen(false)} title="Vehicle condition" width={1000} accent={C.sky} testID="body-panel-details"
           actions={owner ? <Btn kind="graphite" icon="edit" label="Edit condition" onPress={() => setEditing(true)} /> : undefined}>
-          {open && (marks || (photoSubId && photoIds.length)) ? (
-            <CapturedPanels key={photoSubId} marks={marks ?? []} editedAt={editedAt} photoSubId={photoSubId} photoIds={photoIds} desk={desk} />
+          {open && (marks || valet != null || (photoSubId && photoIds.length)) ? (
+            <CapturedPanels valet={valet} key={photoSubId} marks={marks ?? []} editedAt={editedAt} photoSubId={photoSubId} photoIds={photoIds} desk={desk} />
           ) : open ? <Text style={s.note}>No condition details were captured for this vehicle.</Text> : null}
         </Sheet>
       )}

@@ -2,7 +2,7 @@
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { panelCosts, MAX_RECON_PHOTOS, RECON_CATEGORIES } from "@/src/features/submit/options";
+import { panelCosts, MAX_RECON_PHOTOS, manualCategories } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { heading, TYPE } from "../fonts";
@@ -32,6 +32,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
   return (
     <View>
       <Label>Reconditioning costs</Label>
+      <Text style={[TYPE.textSm, { color: C.sand }]}>Add valet and other detailing services in Vehicle condition.</Text>
       <View style={{ gap: 8, marginTop: 6 }}>
         {priced.length > 0 ? <View style={{ gap: 8, marginBottom: 6 }}>
           <Text style={[TYPE.textSm, { color: C.sand }]}>Already included from Vehicle condition. Edit those costs there.</Text>
@@ -44,7 +45,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
         {vm.reconItems.map((r, i) => {
           const category = (
             <View style={narrow ? { flex: 1, minWidth: 0 } : { width: 200 }}>
-              <Select title="Category" value={r.category} options={[...RECON_CATEGORIES]}
+              <Select title="Category" value={r.category} options={manualCategories(r.category)}
                 onChange={(c) => vm.updateReconItem(i, { category: c })} testID={`recon-cat-${i}`} />
             </View>
           );

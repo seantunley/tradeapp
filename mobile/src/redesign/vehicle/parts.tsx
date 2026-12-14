@@ -114,17 +114,19 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
       </View>
     );
   }
+  const open = x.canEdit && (editing || offer.dirty);
   return (
-    <View style={s.myOffer}>
-      {x.canEdit && (editing || offer.dirty) ? <>
+    <View style={[s.myOffer, !open && { flexWrap: "nowrap" }]}>
+      {open ? <>
         <Text style={sand}>My offer to customer</Text>
         <View style={{ flexGrow: 1, minWidth: 115 }}>{field}</View>
         <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
         {save}
       </> : <>
-        <Text style={[body(600), { fontSize: 16, color: C.paper }]}>My offer to customer</Text>
-        <Text testID="customer-offer" style={[body(700), { fontSize: 19, color: C.white }]}>{rand(offer.saved)}</Text>
-        {x.canEdit ? <Btn small kind="graphite" icon="edit" label="Edit" accessibilityLabel="Edit my offer to customer"
+        {/* On a narrow card these words wrap, so the amount and the button stay on the row. */}
+        <Text style={[body(600), { fontSize: 16, color: C.paper, flexShrink: 1 }]}>My offer to customer</Text>
+        <Text testID="customer-offer" numberOfLines={1} style={[body(700), { fontSize: 19, color: C.white, flexShrink: 0 }]}>{rand(offer.saved)}</Text>
+        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"}
           testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
       </>}
     </View>

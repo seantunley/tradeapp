@@ -23,7 +23,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     setSaving(true);
     try {
       const data = await apiFetch(`/api/submissions/${subId}/deal`, { method: "PATCH", body: JSON.stringify(body) });
-      setSub((p: any) => (p ? { ...p, deal: data.deal, deal_profit: data.profit } : p));
+      setSub((p: any) => (p ? { ...p, deal: data.deal, deal_profit: data.profit,
+        ...("dealer_offer_zar" in body ? { dealer_offer_zar: data.deal.dealer_offer_zar } : {}) } : p));
       after?.();
       reloadCovers?.();
       return true;
@@ -93,6 +94,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     },
     save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
+    addOffer: (n: number) => patch({ dealer_offer_zar: n, offer_if_absent: true }),
     saveOffer: (n: number | null) => patch({ dealer_offer_zar: n }),
   };
 }

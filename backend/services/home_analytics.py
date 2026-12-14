@@ -71,10 +71,11 @@ async def _makes(db, start, stop):
     return result
 
 
-def _performance(cars, covers, start, stop, include_deals):
+def _performance(cars, covers, start, stop, include_deals, rolling_start=None):
     days = ((stop - timedelta(microseconds=1)).date() - start.date()).days + 1
     daily = [0] * days
-    deals, waits = [], []
+    deals, earlier, waits = [], [], []
+    detail_start = min(start, rolling_start) if rolling_start else start
     outcomes = vehicles = count = 0
     for car in cars:
         deal = car.get("deal") or {}
@@ -85,9 +86,10 @@ def _performance(cars, covers, start, stop, include_deals):
             outcomes += 1
             if done is True:
                 daily[at.day - 1] += 1
-                if include_deals:
-                    deals.append({**_identity(car), "deal": {"done": True, "updated_at": at.isoformat(),
-                                  "buyer": {"kind": (deal.get("buyer") or {}).get("kind")}}})
+        if include_deals and done is True and at and detail_start <= at < stop:
+            target = deals if at >= start else earlier
+            target.append({**_identity(car), "deal": {"done": True, "updated_at": at.isoformat(),
+                           "buyer": {"kind": (deal.get("buyer") or {}).get("kind")}}})
         listed = _listed(car)
         if listed and start <= listed < stop:
             vehicles += 1
@@ -98,7 +100,12 @@ def _performance(cars, covers, start, stop, include_deals):
     result = {"daily": daily, "outcomes": outcomes, "vehicles": vehicles,
               "first_minutes": median(waits) if waits else None, "average": count / vehicles if vehicles else None}
     if include_deals:
-        result["deals"] = sorted(deals, key=lambda row: row["deal"]["updated_at"], reverse=True)
+        def newest(rows):
+            return sorted(rows, key=lambda row: row["deal"]["updated_at"], reverse=True)
+
+        result["deals"] = newest(deals)
+        if rolling_start is not None:
+            result["earlier_deals"] = newest(earlier)
     return result
 
 
@@ -129,7 +136,9 @@ def _changes(cover, today, now):
 async def dashboard_summary(db, scope, now, offset):
     selected, prior = _periods(now, offset)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window = _window(prior[0], selected[1])
+    # On 1 March a 30-day window can reach January. Reuse the same scoped read.
+    rolling_start = None if offset else today - timedelta(days=29)
+    window = _window(min(prior[0], rolling_start or prior[0]), selected[1])
     candidates = [{field: window} for field in DATES]
     # The follow-up always means today, even with a historical month selected.
     earliest = today - timedelta(days=COVER_FEED_DAYS)
@@ -171,5 +180,5 @@ async def dashboard_summary(db, scope, now, offset):
                                   "before": before, "after": after})
     return {**result, "partial": False, "revisions_partial": incomplete,
             "revisions": sorted(revisions, key=lambda r: r["at"], reverse=True),
-            "current": _performance(cars, placements, *selected, True),
+            "current": _performance(cars, placements, *selected, True, rolling_start),
             "previous": _performance(cars, placements, *prior, False)}

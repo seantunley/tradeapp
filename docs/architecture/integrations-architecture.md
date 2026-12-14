@@ -144,6 +144,23 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 
 The notification layer (`backend/notifications/`) sends email through the owner's outgoing mail server over SMTP, and SMS through BulkSMS. Each channel has one account, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
 
+The Home deal picker reuses the dealer's current summary when switching between the
+last 30 days and this month. The server selects earlier completions from the same scoped
+submission rows, including archived valuations. The extra rows carry vehicle identifiers,
+display fields, completion time and buyer category. They stay outside the shared make cache.
+
+## Covering dealer notices (#873)
+
+The [condition change handler](../../backend/core/condition_covers.py) enqueues push and email
+for active recipients at the covering dealership. Keys include submission, revision, cover and
+channel. The existing outbox handles delivery after commit and retries without blocking the edit.
+The Give cover path uses the submission ID. Email uses the configured public address and omits
+the link when that address is unavailable. A fresh inspection never orders a paid report.
+
+## Recon photos and the photo store (#1029)
+
+Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -155,4 +172,7 @@ The notification layer (`backend/notifications/`) sends email through the owner'
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
+| 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
 | 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |

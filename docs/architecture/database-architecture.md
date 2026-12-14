@@ -448,7 +448,9 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
-## Vehicle condition storage (#965, #1012)
+## Vehicle condition storage (#965, #1012, #1033)
+
+Detailing uses the existing submission document and condition revision. Each service has a stable key in `marked_panels`. The server rebuilds one `body_panel` row per positive service amount under the existing Valet supplier category. The area identifies the service. Existing manual Valet rows keep their original attachment and supplier references. No schema migration is needed.
 
 The wheel and mechanical extension adds ten position-specific wheel parts and six systems. The array can hold 52 unique parts. `tread_mm` is numeric, including zero. `other` holds the trimmed description only when the selected states include Other. These optional fields use the same JSON records and revision lock as the original marks.
 
@@ -464,6 +466,20 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
 
 Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
+
+## Atomic cover cancellation (#873)
+
+The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
+and the submission row lock, in that order. It compares the submitted revision and a fingerprint
+of active cover IDs, agents, prices and timestamps before changing any records. The condition,
+cover status updates, per-cover audit events and notification outbox rows commit together.
+The existing submission ID lookup supplies the active set. Agent addresses use one batched read.
+The [transaction tests](../../backend/tests_docstore/test_submission_condition.py) exercise a lost
+audit write and a price change between preview and approval.
+
+## Recon photo uploads (#1029)
+
+A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
 
 ## Revision history
 
@@ -482,4 +498,7 @@ Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.crea
 | 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
 | 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
-| 2026-12-14 | 2.12 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
+| 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
+| 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
