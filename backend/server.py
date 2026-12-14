@@ -307,6 +307,8 @@ from routes.security_operators import router as security_operators_router  # noq
 app.include_router(security_operators_router)
 from routes.admin_staff import router as admin_staff_router  # noqa: E402
 app.include_router(admin_staff_router)
+from notifications.admin import router as notifications_admin_router  # noqa: E402  (#866; importing it registers the "notify.v1" sender)
+app.include_router(notifications_admin_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
