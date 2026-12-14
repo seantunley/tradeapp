@@ -161,6 +161,10 @@ the link when that address is unavailable. A fresh inspection never orders a pai
 
 Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
 
+## Inbound delivery counting (#1050)
+
+The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only when the existing claim and certificate retry path returns a duplicate acknowledgement. The [Lago handler](../../backend/billing/webhooks.py) signals the equivalent result after its transaction. The [source meter](../../backend/core/ops_inbound.py) counts requests to the two registered POST templates once each. The NOC separates rejections, server errors and acknowledged repeats from outbound supplier calls. A 2xx response alone cannot establish that a report matched an order or an invoice changed. Both receivers flag signature verification on request state before validating the payload. A signed malformed delivery affects health. Missing and invalid signatures appear among the unverified rejections. [Integration tests](../../backend/tests_docstore/test_ops_inbound.py) replay both signed payloads through the metrics middleware and read the admin snapshot.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -176,3 +180,5 @@ Recon photos reach private storage when they are added, through the same adapter
 | 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
 | 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
 | 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Inbound delivery counting (#1050). Review limited to this change. |
+| 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |

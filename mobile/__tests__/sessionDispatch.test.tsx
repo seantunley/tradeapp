@@ -24,7 +24,7 @@ const { authGeneration } = require("@/src/context/authGeneration");
 const { dialog } = require("@/src/components/feedback/dialog");
 const { describeError, toast, subscribeToasts } = require("@/src/components/feedback/toast");
 /* eslint-enable @typescript-eslint/no-require-imports */
-const { Alert } = require("react-native");
+const { Alert, Platform } = require("react-native");
 
 type Reply = { status: number; body: unknown; retryAfter?: string };
 let replies: ((r: Reply) => void)[] = [];
@@ -55,6 +55,20 @@ beforeEach(async () => {
 });
 
 describe("requests go out under the session they were asked for", () => {
+  test.each(["ios", "android", "web"])("only native API traffic needs a platform header (%s)", async (os) => {
+    const original = Platform.OS;
+    try {
+      Platform.OS = os;
+      const result = api.apiFetch("/api/stock");
+      await flush();
+      expect(sent[0].headers["X-TradeApp-Platform"]).toBe(os === "web" ? undefined : os);
+      replies.shift()!({ status: 200, body: {} });
+      await result;
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
   test("a retry deadline pauses repeated polls in this session without replaying requests", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     try {

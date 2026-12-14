@@ -294,6 +294,7 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
 api_router.include_router(operations_insights_router)
@@ -337,7 +338,7 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -447,7 +448,7 @@ async def _admission(request, call_next):
 
 @app.middleware("http")
 async def _operations_metrics(request, call_next):
-    from time import monotonic
+    from time import monotonic, time
     start = monotonic()
     status = 500
     path = request.url.path
@@ -467,8 +468,10 @@ async def _operations_metrics(request, call_next):
             # Only registered route templates, never user-supplied URLs or identifiers.
             module = template.split("/")[2] if template.startswith("/api/") else "other"
             elapsed = (monotonic() - start) * 1000
-            ops_telemetry.modules.add(module, status, elapsed)
-            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
+            now = time()
+            ops_telemetry.modules.add(module, status, elapsed, now)
+            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed, now)
+            inbound.record(request, template, CORS_ORIGINS, status, elapsed, now)
 
 
 # ============ Startup seed ============

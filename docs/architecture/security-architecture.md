@@ -311,6 +311,9 @@ A regional manager gained two reads and one kind of photo link. The boundary sta
 | Another document through a photo link | [`_user_for_claims`](../../backend/core/auth.py) accepts a regional manager's link for a car photo address only. The photo route never returns the licence disc or an inspection photo to them. | `test_regional_cars.py` |
 | A change to a car | Every car, cover, report and outcome address is called as a regional manager and must be refused; the car is compared before and after. | `test_regional_cars.py` |
 | Nobody knows who looked | Each opened car is written to the audit trail with the person, the car and the dealership. | `test_regional_cars.py` |
+## Source hints and callback counters (#1050)
+
+[Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
 
 ## Revision history
 
@@ -343,4 +346,5 @@ A regional manager gained two reads and one kind of photo link. The boundary sta
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
 | 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
-| 2026-12-14 | 3.20 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |
+| 2026-12-14 | 3.21 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |

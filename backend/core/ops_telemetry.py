@@ -144,6 +144,15 @@ class Meter:
                 "per_minute": round(n / minutes, 1), "p95_ms": _pct(hist, 95) if hist else None,
                 "complete": complete}
 
+    def counts(self, keys: tuple[str, ...], minutes: int, now: float) -> list[int | None]:
+        """Request counts aligned with series(), without merging unused latency histograms."""
+        end = int(now // 60)
+        values = []
+        for minute in range(end - minutes + 1, end + 1):
+            bucket = self.minutes.get(minute, {})
+            values.append(sum(bucket[k][0] for k in keys if k in bucket) if minute > self.since else None)
+        return values
+
     def series(self, key: str | None = None, now: float | None = None, *, minutes: int = WINDOW) -> list[dict]:
         """Per-minute requests, server errors and p95 for one key (or all keys), oldest first. A minute with no
         traffic is zero; one before this process started is None (unknown)."""

@@ -665,6 +665,20 @@ The server remains authoritative for `POST /api/operations/incidents/acknowledge
 | `GET /api/admin/dealer-directory/car` | `id`. Returns `car` (allowlisted fields, signed photo links and the outcome) and `covers` (100 at most: dealership, amount, status, time and which one bought the car). |
 
 Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list counts the same cars as the regional report, so the numbers on the two screens agree. It reads only the fields it shows; photos are links, and no supplier is called. The [tenancy reference](tenancy-architecture.md) has the access rules.
+## Operations wall read contracts (#1050)
+
+Both options below are opt-in on existing admin GET routes. Keep the normal session and private, no-store response policy. Other consumers retain their existing response shape.
+
+- [`/api/operations/snapshot?wall=true`](../../backend/routes/operations.py) fixes the topology and provider window at five minutes. `topology.traffic.series.api` contains up to 15 one-minute buckets including the current minute. The request omits top-level `endpoints` and `flows`, projects shared instances to ID, observation time and staleness, and suppresses client performance rows. The normal security-operator and sampling rules still apply to Home measurements. Add `workflows=true` for completed-minute comparisons. All sections refer to the same collection and server.
+- [`/api/operations/database?summary=true`](../../backend/routes/operations_insights.py) returns connections, waiting locks, cache hit ratio, deadlocks, size, completeness and cache age. It uses the same diagnostic lock, deadline and cache as the full response. Projection saves transfer and excludes the query and table inventory. A cache miss still runs the underlying diagnostics.
+
+[Contract tests](../../backend/tests_docstore/test_operations_insights.py) cover the two windows and response projections. The wall adds no write endpoint. Acknowledgements use the existing authenticated action.
+
+## Inbound traffic contract (#1050)
+
+The admin snapshot exposes `topology.traffic.sources` when the topology is requested. The [flows route](../../backend/routes/operations_insights.py) exposes the same `sources` field. Each of `web`, `mobile` and `webhooks` carries requests, requests per minute, HTTP 4xx and 5xx counts, p95 in milliseconds, completeness, status and the last observed UTC time on the current process. Request counts in `history` align by index with `series.api`. A null bucket marks an unknown minute. The wall uses five minutes for totals and fifteen buckets for history. Mobile and webhook breakdowns split the same totals by platform or registered callback. Duplicates are a subset of attempts. Webhook rows also return `unverified_4xx`, a subset of `client_errors`. Subtract that count from both attempts and total HTTP errors to calculate the delivery failure rate. If no attempts remain, show a dash. The API applies the same exclusion to p95 and status.
+
+Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
 ## Revision history
 
@@ -706,4 +720,7 @@ Both are for regional managers only, answer 404 outside their assigned dealershi
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
 | 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |
-| 2026-12-14 | 3.30 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
+| 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
+| 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
+| 2026-12-14 | 3.33 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
