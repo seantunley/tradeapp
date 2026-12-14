@@ -54,7 +54,9 @@ current token's id and the one before it, how the person signed in, when the ses
 It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
 sign-in once they are a day past their end.
 
-## Vehicle condition records (#965)
+## Vehicle condition records (#965, #1012)
+
+`marked_panels[].other` stores a single-line description. `marked_panels[].tread_mm` is optional on tyres. A wheel can have two linked costs, for example `left_front_tyre` and `left_front_rim`, each with independent evidence. The server derives `Tyres`, `Rims` or `Mechanical` from the part ID.
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
@@ -73,3 +75,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
+| 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |

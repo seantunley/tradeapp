@@ -104,7 +104,9 @@ Before switching storage copy existing blobs/PDFs via r2_copy.py, compare refere
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Vehicle condition photos (#965)
+## Vehicle condition photos (#965, #1012)
+
+Each tyre, rim and mechanical system has its own three slots. For example `left_front_rim__2` stays with the rim even if the tyre price changes. The eight bundled `inspection-*.webp` illustrations are shared across vehicles. They never enter the private photo manifest.
 
 The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. On resubmission, the server retains the previous capture details only when the same slot has the same original content key. New or replaced photos receive fresh details. Viewing an older image without metadata treats it as a take-on photo.
 
@@ -128,3 +130,4 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-14 | 3.4 | Documented bounded batch writes and failure handling in review for #923. |
 | 2026-12-14 | 3.5 | Documented local manifest, content and encrypted object verification (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Documented upload fallback after a lost response (#361). Review limited to this section. |
+| 2026-12-14 | 3.7 | Updated vehicle condition photos for wheel and mechanical findings (#1012). Only this section was checked. |

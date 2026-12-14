@@ -29,7 +29,7 @@ Free text is refused unless classified here:
   * Vendor labels keyed on the VIN (option descriptions, JLR service lines and alerts, VIN decoder notes) are
     short one-line labels, since the owning dealer cannot write to them. Repairer job numbers, repairer addresses,
     insurance claim references and vendor account data are dropped.
-All allowed text is length-capped and also passes `_text`, which hides e-mail addresses and long digit runs:
+All allowed text is length-capped and also passes `redact_contacts`, which hides e-mail addresses and long digit runs:
 defence in depth, not the boundary.
 
 Images: an inline data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
@@ -47,7 +47,7 @@ from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, PANEL_STATES, PANELS
+from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
 PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
@@ -66,7 +66,8 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _DIGITS = re.compile(r"\+?\d[\d\s().-]{7,}\d")  # phone numbers, ID numbers, bank and VAT numbers: 9+ digits
 
 
-def _text(v: str) -> str:
+def redact_contacts(v: str) -> str:
+    """Hide email addresses and long digit runs in cover text and printed inspection descriptions."""
     def digits(m: re.Match) -> str:
         return "[hidden]" if sum(c.isdigit() for c in m.group(0)) >= 9 else m.group(0)
     return _DIGITS.sub(digits, _EMAIL.sub("[hidden]", v))
@@ -93,11 +94,11 @@ def _code(n: int) -> Field:  # VIN, engine number, M&M code, option code, refere
 
 
 def _label(n: int) -> Field:  # a short one-line label; longer text is not a label and is dropped, not cut
-    return lambda v: _text(v.strip()) if isinstance(v, str) and 0 < len(v.strip()) <= n and "\n" not in v else None
+    return lambda v: redact_contacts(v.strip()) if isinstance(v, str) and 0 < len(v.strip()) <= n and "\n" not in v else None
 
 
 def _narrative(n: int) -> Field:  # TradeAPP's own AI write-up from a vehicle-only prompt (module docstring)
-    return lambda v: _text(v.strip()[:n]) if isinstance(v, str) and v.strip() else None
+    return lambda v: redact_contacts(v.strip()[:n]) if isinstance(v, str) and v.strip() else None
 
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ][\d:.]+)?(Z|[+-]\d{2}:?\d{2})?|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}"
@@ -367,7 +368,7 @@ _SUBMISSION = _obj(
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
     marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
-                             recon_zar=_num(1, 10_000_000),
+                             recon_zar=_num(1, 10_000_000), other=_label(OTHER_MAX), tread_mm=_num(0, TREAD_MAX),
                              additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)
