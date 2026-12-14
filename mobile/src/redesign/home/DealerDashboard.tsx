@@ -39,6 +39,11 @@ const surfaces = HOME.surfaces;
 const clamp = (min: number, n: number, max: number) => Math.round(Math.max(min, Math.min(n, max)));
 const monthName = (n: number) => sastLocaleDateString(sastMonthStart(n), "en-GB", { month: "long", year: "numeric" });
 
+const dealPeriods = ["rolling", 0, 1, 2, 3, 4, 5] as const;
+type DealPeriod = typeof dealPeriods[number];
+const periodName = (choice: DealPeriod, current: number) =>
+  choice === "rolling" ? "Last 30 days" : choice === 0 ? "This month" : monthName(current - choice);
+
 type Action = keyof typeof HOME.actions;
 type Face = readonly [string, string, string];
 function Surface({ tone = "normal", action, face }: { tone?: keyof typeof surfaces; action?: Action; face?: Face }) {
@@ -122,13 +127,19 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   }
   const [lookup, showLookup] = useState(false);
   const [period, showPeriod] = useState(false);
-  const [offset, select] = useState(0);
-  const month = sastMonth(new Date(now)) - offset;
+  const [choice, select] = useState<DealPeriod>("rolling");
+  const rolling = choice === "rolling";
+  const offset = rolling ? 0 : choice;
+  const currentMonth = sastMonth(new Date(now));
+  const month = currentMonth - offset;
+  const dealLabel = periodName(choice, currentMonth);
   const { data, agent } = h;
   const cars = dashboardCars(h.items, data?.given ?? null, now);
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
-  const full = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
-  const breakdown = dealBreakdown(full?.deals ?? data?.mine ?? [], month);
+  const monthly = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
+  // An older API may only have monthly results. Keep the partial warning until the full period is available.
+  const full = rolling ? monthly?.earlier_deals && monthly.deals.concat(monthly.earlier_deals) : monthly?.deals;
+  const breakdown = dealBreakdown(full ?? data?.mine ?? [], rolling ? { now } : month);
   const dealsCut = !full && !!data?.mineCut;
   const short = desk && height < 1000;
   const narrow = desk && w <= 1170;
@@ -222,16 +233,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     <Surface />
     <View style={[s.inline, { gap: 6, flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={[s.bold, { marginRight: "auto", fontSize: desk ? 17 : 19 }]}>Deals done</Text>
-      <Card id="dashboard-month" tone="dark" label={"Change deal month, " + monthName(month)} onPress={() => { clearShortcut(); showPeriod(true); }}
+      <Card id="dashboard-month" tone="dark" label={"Change deal period, " + dealLabel} onPress={() => { clearShortcut(); showPeriod(true); }}
         style={{ ...s.button, paddingHorizontal: 9, minHeight: desk ? 31 : 42 }}>
-        <Text style={s.label}>{offset ? monthName(month) : "This month"}</Text>
+        <Text style={s.label}>{dealLabel}</Text>
         <NavIcon name="down" size={16} color={C.white} />
       </Card>
     </View>
     {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
     <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: snug ? 2 : 6, alignItems: "center" }}>
       <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
-        <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${monthName(month)}, ${total}`}
+        <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${dealLabel}, ${total}`}
           disabled={!data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
           <DealRing {...breakdown} size={dial} />
           <View style={[StyleSheet.absoluteFill, s.centre]}>
@@ -326,11 +337,11 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
       cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
     <PlatformActivity onOpenDetails={clearShortcut} />
-    {period && <Sheet open title="Deal month" onClose={() => showPeriod(false)}>
-      {Array.from({ length: 6 }, (_, i) => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
-        accessibilityState={{ selected: offset === i }} style={[s.segment, { minHeight: 46 }]} onPress={() => { select(i); showPeriod(false); }}>
-        <Text style={[s.label, s.flex]}>{i === 0 ? "This month" : monthName(month + offset - i)}</Text>
-        {offset === i && <NavIcon name="check" size={18} color={mint} />}
+    {period && <Sheet open title="Deal period" onClose={() => showPeriod(false)}>
+      {dealPeriods.map(i => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
+        accessibilityState={{ selected: choice === i }} style={[s.segment, { minHeight: 46 }]} onPress={() => { select(i); showPeriod(false); }}>
+        <Text style={[s.label, s.flex]}>{periodName(i, currentMonth)}</Text>
+        {choice === i && <NavIcon name="check" size={18} color={mint} />}
       </Pressable>)}
     </Sheet>}
     {lookup && <React.Suspense fallback={<Text style={s.muted}>Opening lookup…</Text>}>
@@ -338,7 +349,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </React.Suspense>}
     {data && filter && !(filter === "covered" && data.detailsPending) && <DashboardDetails key={filter} filter={filter}
       onClose={() => open(null)}
-      title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${monthName(month)}`}
+      title={selected?.label ?? metric?.label ?? `${group?.label ?? "Deals done"} · ${dealLabel}`}
       rows={selected?.rows ?? (metric ? cars[metric.key] : filter === "deals" ? breakdown.deals : group?.rows ?? [])}
       active={cars.active} standingCut={data.standingCut} partial={selected?.partial ?? (metric ? cut[metric.key] : !full)} />}
   </Page>;

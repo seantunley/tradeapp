@@ -1,5 +1,5 @@
 import { C, HOME } from "../tokens";
-import { parseTime, sastDay, sastMonth } from "@/src/utils/sast";
+import { parseTime, sastDay, sastMonth, sastStartOfDay } from "@/src/utils/sast";
 import { inFilter, type Row, type Todo, worklistStatus } from "./model";
 
 export const outcomes = [
@@ -20,11 +20,15 @@ export function dealTime(row: Row) {
   return row.deal?.sold_at ?? row.deal?.purchased_at ?? row.deal?.updated_at;
 }
 
-/** Same date as Home's monthly summary. Unknown legacy buyers still reconcile to the total. */
-export function dealBreakdown(mine: Row[], month: number) {
+/** The rolling period includes today and the previous 29 SAST calendar days. */
+export function dealBreakdown(mine: Row[], period: number | { now: number }) {
+  const day = 86_400_000;
+  const today = typeof period === "number" ? null : sastStartOfDay(new Date(period.now)).getTime();
   const deals = mine.filter(row => {
     const at = row.deal?.done === true && parseTime(dealTime(row));
-    return at && sastMonth(at) === month;
+    if (!at) return false;
+    return today === null ? sastMonth(at) === period
+      : at.getTime() >= today - 29 * day && at.getTime() < today + day;
   });
   const groups = outcomes.map(o => ({ ...o, rows: deals.filter(row => outcome(row).key === o.key) }))
     .filter(o => o.key !== "unknown" || o.rows.length);

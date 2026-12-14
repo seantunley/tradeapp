@@ -199,13 +199,18 @@ Use the source configuration and [PWA](pwa-architecture.md) for build-time versu
 
 Detailed binding, endpoint and deployment inventories are private. See the [public-safe edge summary](cloudflare-live-configuration-2026-12-09.md).
 
-### Home analytics limits (#941)
+## Home analytics limits (#941, #1017)
 
 [Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
 The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
 per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
+
+The Deals done window is fixed at 30 SAST calendar days in the service and
+[dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
+the cover feed duration. Earlier deals share the candidate limit above. If the service returns
+a partial summary, Home flags the counts and uses only loaded valuations.
 
 ## Revision history
 
@@ -218,3 +223,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-14 | 2.4 | Added the runtime mode for #325. No provider settings are introduced for #641. Source review only. |
 | 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
 | 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
+| 2026-12-14 | 2.6 | Checked the Home deal window and existing limits (#1017). |

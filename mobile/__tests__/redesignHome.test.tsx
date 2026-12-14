@@ -204,6 +204,37 @@ describe("Home dashboard", () => {
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
   });
 
+  it("defaults to 30 SAST days and switches to this month and back without refetching", async () => {
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const view = await render(<HomeRedesign />);
+      const period = { daily: [1], outcomes: 1, vehicles: 0, first_minutes: null, average: null };
+      const sold = (id: string, kind: string, updated_at: string) =>
+        car(id, 120, { deal: { done: true, buyer: { kind }, updated_at } });
+      const summary = { day: sastDay(NOW), month: sastDay(NOW).slice(0, 7), partial: false,
+        current: { ...period, deals: [sold("recent", "stock", iso(NOW))],
+          earlier_deals: [sold("archived", "cover", "2026-11-30T21:59:59Z")] },
+        previous: period, revisions: [], makes: [] };
+      await act(async () => mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics")
+        ? summary : { submissions: [], covers: [] })));
+      const total = () => screen.getByTestId("dashboard-deals").props.accessibilityLabel;
+      expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(screen.getByText("1 of 1 outcomes")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("dashboard-cover"));
+      expect(screen.getByTestId("dashboard-car-archived")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Close Sold for cover · Last 30 days"));
+      await fireEvent.press(screen.getByTestId("dashboard-month"));
+      expect(screen.getByTestId("dashboard-period-rolling").props.accessibilityState.selected).toBe(true);
+      await fireEvent.press(screen.getByTestId("dashboard-period-0"));
+      expect(total()).toBe("Deals done, This month, 1");
+      await fireEvent.press(screen.getByTestId("dashboard-month"));
+      await fireEvent.press(screen.getByTestId("dashboard-period-rolling"));
+      expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(mockPending).toHaveLength(0);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
   it("keeps archived deals in an earlier month's ring and detail after a collapsed reload", async () => {
     const initial = await render(<HomeRedesign />);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
@@ -238,7 +269,7 @@ describe("Home dashboard", () => {
       const day = sastDay(Date.now());
       const period = { daily: [1], outcomes: 2, vehicles: 2, first_minutes: 38, average: 1.5 };
       const summary = { day, month: day.slice(0, 7), partial: false,
-        current: { ...period, deals: [car("old", 60, { deal: { done: true, updated_at: iso(Date.now()), buyer: { kind: "stock" } } })] },
+        current: { ...period, earlier_deals: [], deals: [car("old", 60, { deal: { done: true, updated_at: iso(Date.now()), buyer: { kind: "stock" } } })] },
         previous: { ...period, daily: [0], first_minutes: 50 },
         revisions: [car("raised", 1, { before: 500, after: 525, at: iso(Date.now()) })], makes: [{ name: "Mazda", count: 10 }] };
       await act(async () => { mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics") ? summary :
@@ -486,6 +517,14 @@ describe("Home dashboard", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("cuts at midnight SAST and excludes day one on the 31st, including in the local fallback", () => {
+    const now = Date.parse("2026-12-31T12:00:00Z");
+    const rows = ["2026-12-01T21:59:59Z", "2026-12-01T22:00:00Z", iso(now), "2026-12-31T22:00:00Z"]
+      .map((purchased_at, id) => ({ id, deal: { done: true, purchased_at } }));
+    expect(dealBreakdown(rows, { now }).deals.map(row => row.id)).toEqual([1, 2]);
+    expect(dealBreakdown(rows, sastMonth(new Date(now))).deals.map(row => row.id)).toEqual([0, 1, 2]);
   });
 
   it("reconciles all completed deals by SAST month without treating legacy buyers as stock", () => {

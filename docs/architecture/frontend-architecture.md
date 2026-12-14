@@ -252,7 +252,7 @@ the received-cover batch. Worklist and Since use those details.
 Desktop pairs Get Cover and Give Cover with My Valuations and My Covers. The right column
 shows Receiving cover, Giving cover and Deals done. Each cover summary opens filtered lists
 from the loaded data, including vehicles leaving the feed within 24 hours. The TransUnion
-lookup and counters share a row with the monthly deal ring and legend. Phones retain their
+lookup and counters share a row with the deal ring and legend. Phones retain their
 two rows of counters, three action cards and separate shortcuts for cover agents.
 On wide desktop screens (at least 1230 px), vertical spacing follows the window height.
 The action rows stay in place when Analytics opens. The activity ticker remains in the
@@ -281,7 +281,9 @@ The three columns share one collapsible panel at 1230 px and above and stack on 
 screens. The dealer's open list supplies offer gaps and waits.
 The independent [analytics request](../../mobile/src/redesign/home/dashboardAnalytics.ts) loads
 the monthly comparison, revision events and make counts. Deals done uses the same summary for archived
-outcomes even when Analytics is collapsed. Toggling the panel makes no request. Home remembers the setting
+outcomes even when Analytics is collapsed. The [dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx)
+defaults to **Last 30 days**. The ring, legend and vehicle lists use the same filtered rows.
+Choosing **This month** reuses the loaded summary. Both choices keep Monthly performance on the current month. Toggling the panel makes no request. Home remembers the setting
 for each user and acting dealership. A warm visit reuses the same day and month when the dealer
 version matches. Another dealership's queue activity does not refresh the summary. Scope changes remount the view. Only a matching day and month can populate the chart.
 The ring falls back to explicitly partial local results while historical outcomes are unavailable.
@@ -340,3 +342,4 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
 | 2026-12-14 | 3.27 | Initial dealership state (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.28 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |

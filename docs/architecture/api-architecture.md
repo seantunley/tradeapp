@@ -500,6 +500,10 @@ derives [My Valuations scope](../../backend/routes/submissions.py) from the sess
 returns the SAST day, month, current and previous periods, today's revisions and this month's
 five most requested makes. The selected period includes scoped vehicle headings, references
 and outcome dates and kinds for completed deals. No buyer identities or contact data are required.
+For offset zero, a complete response also includes `current.earlier_deals`. These rows have the
+same fields as `current.deals` and cover the interval from midnight SAST 29 days ago up to
+the start of this month, excluding that boundary. The list is empty on the 30th and 31st.
+Both lists use the same scoped query. Only calendar-month deals contribute to the monthly metrics.
 Revision rows contain the owned vehicle, time and amounts. Only aggregate make names and counts
 cross dealerships. A missing session returns 401, a non-dealer 403 and an invalid offset 422.
 
@@ -542,3 +546,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | #982 | Market request processing. Reviewed the changed contract only. |
 | 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
+| 2026-12-14 | 3.10 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |

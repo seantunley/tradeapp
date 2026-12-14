@@ -362,16 +362,17 @@ flowchart TD
 ```
 
 Use sold date, then purchase date, then update date as in Home's existing monthly summary.
-The current month and five preceding months are selectable. An unknown buyer on a
+Deals done defaults to **Last 30 days**, covering today and the previous 29 calendar days
+in South Africa. The picker lists **This month** next, followed by five earlier months. An unknown buyer on a
 dated, completed deal is shown separately. No-deal reasons never determine these categories.
 The queue and covered lists link to cover detail. Neither list changes a price or records
 an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
 count reconciliation, role checks, navigation and ticker controls.
 
-Collapsing Analytics changes only panel visibility. Deals done still loads the chosen month's summary.
-The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
-ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
-by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+Collapsing Analytics changes only panel visibility. The [Home analytics read](../../backend/services/home_analytics.py)
+includes archived deals for the ring, buyer groups and detail lists. The cumulative chart and
+conversion stay on the current calendar month for the rolling view. Selecting a calendar month
+aligns those metrics with the ring. Conversion divides completed deals by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
 For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
 Each cover counts once when first placed in the period, regardless of later edits or closure.
 The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
@@ -408,3 +409,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
 | 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
 | 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
+| 2026-12-14 | 3.11 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |

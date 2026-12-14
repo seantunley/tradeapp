@@ -136,6 +136,11 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+The Home deal picker reuses the dealer's current summary when switching between the
+last 30 days and this month. The server selects earlier completions from the same scoped
+submission rows, including archived valuations. The extra rows carry vehicle identifiers,
+display fields, completion time and buyer category. They stay outside the shared make cache.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -147,3 +152,4 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Checked dealer Home data reuse for the deal picker (#1017). |
