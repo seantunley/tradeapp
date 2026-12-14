@@ -12,7 +12,7 @@ import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { Box, Pill, PillRow, Select } from "../submit/controls";
 import { OVERALL } from "../submit/model";
-import { PanelEditor, PartPhotos, useConditionNavigation } from "../submit/PanelMap";
+import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Field } from "../ui";
 import { useConditionEdit, type ConditionOwner, type ConditionPatch } from "./useConditionEdit";
@@ -31,13 +31,13 @@ function ConfirmCoverChange({ editor, onClose }: { editor: Editor; onClose: () =
   return <Sheet open title="Vehicle condition changed" icon="info" accent={C.amber} width={490}
     onClose={cancel} testID="confirm-cover-change" actions={<>
       <Btn kind="graphite" label="Cancel" disabled={editor.saving} onPress={cancel} testID="keep-covers" />
-      <Btn kind="primary" label={editor.saving ? "Saving…" : "Save and expire covers"}
-        disabled={editor.saving} onPress={() => void confirm()} testID="expire-covers" />
+      <Btn kind="primary" label={editor.saving ? "Saving…" : "Change and cancel covers"}
+        disabled={editor.saving} onPress={() => void confirm()} testID="cancel-covers" />
     </>}>
     <View style={{ gap: 12 }}>
       {pending.changed && <Text accessibilityRole="alert" style={s.error}>The covers changed while you were reviewing them. Please confirm again.</Text>}
-      <Text style={s.item}>These changes affect the valuation. Saving will expire {covers} on this vehicle.</Text>
-      <Text style={s.note}>Each closure will appear in the deal log. We’ll ask the covering dealers to review the changes. The vehicle will return to the live feed for 14 days.</Text>
+      <Text style={s.item}>Changing this will cancel {covers} on this vehicle. The covering dealers will be told to check the vehicle again.</Text>
+      <Text style={s.note}>This affects the valuation. Each cancellation will appear in the deal log. The vehicle will return to the live feed for 14 days.</Text>
     </View>
   </Sheet>;
 }
@@ -102,6 +102,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
     return next;
   });
   const valet = manualValet(editor.initial?.reconditioning_items ?? []);
+  const count = marks.length + (valet == null ? 0 : 1);
   const incomplete = panelError(marks);
   const total = panelCostTotal(marks) + (editor.initial?.reconditioning_items ?? [])
     .reduce((sum, row) => sum + (row.body_panel ? 0 : row.amount_zar ?? 0), 0);
@@ -115,13 +116,17 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
     if (!incomplete && await editor.save({ marked_panels: marks, ...(hasPhotos ? { panel_photos: additions } : {}) })) onClose();
   };
   return <Sheet open onClose={() => !editor.saving && onClose()} title="Vehicle condition" width={1040}
-    titleDetail={desk && editor.initial ? marks.length + (valet == null ? 0 : 1) + " marked" : undefined} testID="edit-body-panels"
+    headerControl={desk && editor.initial ? <View style={{ marginTop: 12 }} pointerEvents={editor.saving ? "none" : "auto"}>
+      <ViewSwitcher marks={marks} view={navigation.view} change={navigation.change} valet={valet} />
+    </View> : null}
+    titleDetail={desk && editor.initial ? count + " marked" : undefined} testID="edit-body-panels"
     actions={editor.initial ? <View style={[s.panelFooter, !desk && { flexDirection: "column" }]}>
       <View style={s.audit}>
         <NavIcon name="clock" color={C.paper} size={15} />
         <Text style={[s.note, { flexShrink: 1 }]}>Changes are recorded in the audit trail</Text>
       </View>
-      <Text style={[TYPE.textSm, { color: C.white }]}>Total recon  <Text style={[TYPE.textMd, { color: C.green }]}>{reconRand(total)}</Text></Text>
+      <Text style={[TYPE.textSm, { color: C.white, textAlign: "center" }]}>
+        {!desk ? <Text testID="condition-marked-total">{count} marked  ·  </Text> : null}Total recon  <Text style={[TYPE.textMd, { color: C.green }]}>{reconRand(total)}</Text></Text>
       <View style={s.panelButtons}>
         <Btn small={!desk} kind="graphite" label="Cancel" disabled={editor.saving} onPress={onClose} />
         <Btn small={!desk} kind="success" label={editor.saving ? "Saving…" : "Save changes"} icon="check"

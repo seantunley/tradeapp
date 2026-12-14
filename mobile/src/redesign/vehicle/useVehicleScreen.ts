@@ -55,7 +55,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const [trustReportOpen, setTrustReportOpen] = useState(false);
   const [ownershipOpen, setOwnershipOpen] = useState(false);
   const deal = sub?.deal ?? {};
-  const savedOffer: number | null = "dealer_offer_zar" in deal ? deal.dealer_offer_zar : sub?.dealer_offer_zar ?? null;
+  const savedOffer: number | null = deal.dealer_offer_zar || sub?.dealer_offer_zar || null;
   const offer = usePriceDraft(savedOffer, outcome.saveOffer);
   const openTrustReport = () => setTrustReportOpen(true);
 

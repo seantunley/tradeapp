@@ -337,7 +337,7 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 ## Vehicle condition editor (#965, #1012, #1027, #1033)
 
-[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid.
+[Detailing](../../mobile/src/redesign/submit/Detailing.tsx) shows eight selectable services with individual prices, instructions and photo controls. Existing manual Valet costs appear as a single read-only subtotal here and remain editable in recon. A service badge counts once with or without a price. At phone widths the costs follow the service grid. The [edit sheet](../design/vehicle-condition/README.md) keeps the marked count beside Total recon in the phone footer. On desktop the count sits beside the title and all five tabs stay visible below it while the inspection scrolls. Standalone read-only diagrams include the existing manual Valet in the Detailing subtotal.
 
 Take-on, viewing and editing share the [condition tabs](../../mobile/src/redesign/submit/PanelMap.tsx). The tabs use one row on wide screens and three rows in narrow spaces. Each badge counts marked parts in the current draft or saved inspection, including a tyre and rim separately at the same corner. Multiple conditions on one part count once. Dashboard marks count towards Interior. Switching between Overview and Dashboard keeps Interior selected. The counts require no extra requests.
 
@@ -381,7 +381,7 @@ Do not add a separate outline to a component; this rule wins.
 ## Cover confirmation in both condition editors (#873)
 
 The vehicle and recon sheets share [one save handler](../../mobile/src/redesign/vehicle/useConditionEdit.ts).
-A confirmation response opens a second sheet with the active count. Dismissing it preserves the
+A confirmation response opens a second sheet with the active count and **Change and cancel covers**. The history and Give cover views label these covers cancelled. Dismissing it preserves the
 draft. A changed count or price prompts again. On success, the buyer picker drops the closed
 prices immediately and reloads the cover list. Give cover retains the old amount in history and
 starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
@@ -437,4 +437,6 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.38 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
 | 2026-12-14 | 3.39 | Cover confirmation in both condition editors (#873). Checked this change only. |
 | 2026-12-14 | 3.40 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
-| 2026-12-14 | 3.41 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.41 | Updated condition confirmation and history wording (#873). Checked this section only. |
+| 2026-12-14 | 3.42 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.43 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |

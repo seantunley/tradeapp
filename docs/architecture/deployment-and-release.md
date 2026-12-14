@@ -170,6 +170,12 @@ Release the backend that recognises the Detailing service keys before clients su
 
 Deploy validation for all 52 part IDs and the updated report renderer before distributing the new app. The eight `inspection-*.webp` images ship in the client bundle only. Verify a wheel pair, a mechanical entry and a description-only edit. Keep the compatible server available if rolling the client back.
 
+### Condition changes and app upgrades (#873)
+
+Release clients that echo `cover_revision` from vehicle details before enabling condition editing for installed builds. A missing revision is treated as zero. After a material edit, even if the car had no covers, an older build receives HTTP 409 and needs an app update. A current client can reopen the vehicle to review the changes. Do not retry with a guessed revision.
+
+On startup the existing batched backfill refreshes old `list_until` values under the new rule. Until it catches up, lists check dates for stale rows. Check the backfill log and watch read volume during rollout.
+
 ### Dealer startup verification (#990)
 
 Deploy the API target list before activating client diagnostics. With sampling off, client requests carry no new reporting traffic. Exercise the Home worklist with a slow queue and a prompt owned list. A real background return, session change or dealership switch must start a fresh Trading Desk access decision, while duplicate active events during one check should share it.
@@ -244,4 +250,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.15 | Added the edge limiter preflight and staged rollout checks (#361). Review limited to this section. |
 | 2026-12-14 | 3.16 | Updated vehicle condition release for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.17 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
-| 2026-12-14 | 3.18 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Recorded client compatibility and list backfill for #873. Checked this rollout only. |
+| 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

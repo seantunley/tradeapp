@@ -21,7 +21,7 @@ import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
 import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
-import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
+import { InteractivePanelDiagram, PanelDiagram, PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
@@ -306,6 +306,14 @@ describe("car pages", () => {
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
   });
 
+  it("includes an existing manual Valet in both standalone detailing diagrams", async () => {
+    const props = { marks: [], view: "detailing" as const, valet: 850 };
+    const diagram = await render(<PanelDiagram {...props} />);
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 850");
+    await diagram.rerender(<InteractivePanelDiagram {...props} selected={null} onSelect={jest.fn()} />);
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 850");
+  });
+
   it("shows saved services read-only without counting the derived cost as another valet", async () => {
     await render(<ReconTab items={[{ category: "Valet", body_panel: "detail_polish", area: "Detailing · Polish", amount_zar: 650 }]}
       condition="Good" service="Partial" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
@@ -326,9 +334,11 @@ describe("car pages", () => {
     await render(<EditPanelsSheet owner={{ id: "car-1", setSub: jest.fn() }} onClose={close} />);
     await fireEvent.press(await screen.findByTestId("condition-Detailing"));
     expect(screen.getByTestId("panel-detail_valet").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByText(/1 marked/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("panel-detail_polish"));
     await fireEvent.changeText(screen.getByTestId("cost-detail_polish"), "650");
     expect(screen.getByTestId("detailing-total").props.children).toBe("R 1 500");
+    expect(screen.getByText(/2 marked/)).toBeTruthy();
     await fireEvent.press(screen.getByText("Save changes"));
     await fireEvent.press(await screen.findByTestId("keep-covers"));
     expect(close).not.toHaveBeenCalled();
@@ -356,17 +366,17 @@ describe("car pages", () => {
     await render(<EditConditionSheet owner={{ id: "car-1", setSub, onCancelled }} onClose={close} />);
     await fireEvent.changeText(await screen.findByLabelText("Estimated cost for item 1"), "850");
     await fireEvent.press(screen.getByText("Save changes"));
-    expect(await screen.findByText(/expire 1 active cover/)).toBeTruthy();
+    expect(await screen.findByText(/cancel 1 active cover/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("keep-covers"));
     expect(close).not.toHaveBeenCalled();
     expect(setSub).not.toHaveBeenCalled();
     expect(request).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Estimated cost for item 1").props.value).toBe("850");
     await fireEvent.press(screen.getByText("Save changes"));
-    await fireEvent.press(await screen.findByTestId("expire-covers"));
-    expect(await screen.findByText(/expire all 2 active covers/)).toBeTruthy();
+    await fireEvent.press(await screen.findByTestId("cancel-covers"));
+    expect(await screen.findByText(/cancel all 2 active covers/)).toBeTruthy();
     expect(onCancelled).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByTestId("expire-covers"));
+    await fireEvent.press(screen.getByTestId("cancel-covers"));
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     expect(onCancelled).toHaveBeenCalledWith(["one", "two"]);
     const bodies = request.mock.calls.slice(1).map(call => JSON.parse(String(call[1]?.body)));

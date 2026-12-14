@@ -121,11 +121,11 @@ function SelectionGlow({ d, color }: { d: string; color: string }) {
   );
 }
 
-export function PanelDiagram({ marks, selected = null, hovered = null, focused = null, centered, children, view = viewFor(selected), openDash, fill }: {
-  marks: MarkedPanel[]; selected?: string | null; hovered?: string | null; focused?: string | null;
+export function PanelDiagram({ marks, valet, selected = null, hovered = null, focused = null, centered, children, view = viewFor(selected), openDash, fill }: {
+  marks: MarkedPanel[]; valet?: number; selected?: string | null; hovered?: string | null; focused?: string | null;
   centered?: boolean; children?: React.ReactNode; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
-  if (view === "detailing") return <Detailing marks={marks} />;
+  if (view === "detailing") return <Detailing marks={marks} valet={valet} />;
   if (view === "wheels" || view === "mechanical") {
     return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected} fill={fill || centered} />;
   }
@@ -202,12 +202,12 @@ export function PanelReadings({ marks, empty = "No panels marked yet", selected,
   </View>;
 }
 
-export function InteractivePanelDiagram({ marks, selected, onSelect, photoPanels = [], centered, view = viewFor(selected), openDash, fill }: {
-  marks: MarkedPanel[]; selected: string | null; onSelect: (panel: string) => void; photoPanels?: string[]; centered?: boolean; view?: ConditionView; openDash?: () => void; fill?: boolean;
+export function InteractivePanelDiagram({ marks, valet, selected, onSelect, photoPanels = [], centered, view = viewFor(selected), openDash, fill }: {
+  marks: MarkedPanel[]; valet?: number; selected: string | null; onSelect: (panel: string) => void; photoPanels?: string[]; centered?: boolean; view?: ConditionView; openDash?: () => void; fill?: boolean;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
-  if (view === "detailing") return <Detailing marks={marks} />;
+  if (view === "detailing") return <Detailing marks={marks} valet={valet} photoPanels={photoPanels} onPhoto={onSelect} />;
   if (view === "wheels" || view === "mechanical") {
     return <ConditionParts mechanical={view === "mechanical"} marks={marks} selected={selected}
       onSelect={onSelect} photoPanels={photoPanels} fill={fill || centered} />;
@@ -414,7 +414,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
       <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
     </View> : null}
-    <ViewSwitcher marks={marks} view={view} change={change} valet={valet} />
+    {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} valet={valet} /> : null}
     {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>

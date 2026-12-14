@@ -9,7 +9,6 @@ import { body, TYPE } from "../fonts";
 import { dayMonthTime } from "../format";
 import { PhotoFailed } from "../PhotoStage";
 import { Sheet } from "../Sheet";
-import { Detailing } from "../submit/Detailing";
 import { InteractivePanelDiagram, PanelDiagram, PanelReadings, ViewSwitcher, viewFor, type ConditionView } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Row } from "../ui";
@@ -117,7 +116,8 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk, valet }: 
   return <View style={s.stacked}>
     <ViewSwitcher valet={valet} marks={marks} view={view} change={next => { select(null); setView(next); }} />
     {view === "detailing" ? <>
-      <Detailing marks={marks} valet={valet} photoPanels={pins} onPhoto={canView ? choose : undefined} />
+      {canView ? <InteractivePanelDiagram marks={marks} valet={valet} view={view} selected={selected} photoPanels={pins} onSelect={choose} />
+        : <PanelDiagram marks={marks} valet={valet} view={view} />}
       {canView ? photo : null}
     </> : <View style={desk ? s.sideBySide : s.stacked}>
       {canView ? <InteractivePanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} photoPanels={pins} centered={!desk}

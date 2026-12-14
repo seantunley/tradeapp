@@ -101,7 +101,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         val = _sanitise_deal_int(payload.get("dealer_offer_zar"), "dealer_offer_zar")
         if payload.get("offer_if_absent") is True:
             # The Trust Report can add a missing offer. Recheck under the deal lock, including older records.
-            recorded = prev.get("dealer_offer_zar", sub.get("dealer_offer_zar"))
+            recorded = prev.get("dealer_offer_zar") or sub.get("dealer_offer_zar")
             if type(recorded) is int and recorded > 0:
                 raise HTTPException(409, "An offer was already recorded. Refresh the vehicle to see it.")
             if val is None or val <= 0:
@@ -199,8 +199,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     # Save only if nobody else saved in between (the read above is the base for this update); otherwise
     # one person's change would silently overwrite another's, including the offer history (DEAL-13..20).
+    changes = {"$set": {"deal": deal}}
+    if "dealer_offer_zar" in payload and "dealer_offer_zar" in sub:
+        # Once explicitly changed or cleared, the legacy price must never reappear.
+        changes["$unset"] = {"dealer_offer_zar": ""}
     res = await db.submissions.update_one(
-        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, {"$set": {"deal": deal}}
+        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, changes
     )
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
