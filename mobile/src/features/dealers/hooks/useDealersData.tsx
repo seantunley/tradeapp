@@ -52,11 +52,12 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
   const [newDealershipForm, setNewDealershipForm] = useState(emptyDealershipForm);
   const [newDealershipSubmitting, setNewDealershipSubmitting] = useState(false);
   const [newDealershipError, setNewDealershipError] = useState<string | null>(null);
+  /** True once the dealership is created; its first user's form then opens. */
   const submitCreateDealership = async () => {
     const name = newDealershipForm.name.trim();
     if (!name) {
       setNewDealershipError("Dealership name is required");
-      return;
+      return false;
     }
     setNewDealershipSubmitting(true);
     setNewDealershipError(null);
@@ -80,13 +81,15 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
       setCreatingDealership(false);
       setNewDealershipForm(emptyDealershipForm());
       toast.success("Dealership created", `${name} is set up. Add its first user now.`);
-      // Refresh the dealers list so the empty dealership header appears too.
-      await load(showArchived);
+      // Refresh the dealers list so the empty dealership header appears too (only where that list is on screen).
+      if (enabled) await load(showArchived);
       if (created?.id) {
         setInvitingDealership({ id: created.id, name: created.name });
       }
+      return true;
     } catch (e: any) {
       setNewDealershipError(e?.message || "Failed to create dealership");
+      return false;
     } finally {
       setNewDealershipSubmitting(false);
     }
@@ -130,7 +133,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
       toast.success("User added", `${inviteForm.email.trim().toLowerCase()} can now sign in to ${invitingDealership.name}.`);
       setInvitingDealership(null);
       setInviteForm({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
-      load(showArchived);
+      if (enabled) load(showArchived);
     } catch (e: any) {
       setInviteError(e?.message || "Failed to add user");
     } finally {

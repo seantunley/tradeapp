@@ -364,6 +364,10 @@ The management screen retains the first-user form after creation. Empty dealersh
 
 The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
 
+### Adding a dealership (#1049)
+
+**New dealer** is the main action on the Dealer management screen, for administrators only. The existing New Dealership form and then the first user's form open over the directory. Cancelling leaves the directory as it was. Once the dealership is created, the directory clears its filters, returns to the first page and reads that page again when the first user's form opens and when it closes. The older Management tools page no longer creates dealerships, and adding one never reads its full account list.
+
 ## Regional invitations and account settings
 
 [Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
@@ -482,3 +486,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-13 | 3.50 | Regional network performance (#751). |
 | 2026-12-14 | 3.51 | Admin console navigation and refresh lifecycle (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
+| 2026-12-14 | 3.53 | Adding a dealership from the directory (#1049). Only this section was checked. |

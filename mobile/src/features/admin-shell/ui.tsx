@@ -27,7 +27,7 @@ function makeStyles(c: CockpitPalette) {
     header: { flexDirection: "row", alignItems: "flex-start", gap: 16, marginBottom: 20, flexWrap: "wrap" },
     title: { color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 },
     description: { color: c.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 4, maxWidth: 720 },
-    actions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
+    actions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", maxWidth: "100%" }, // wraps on a phone
     button: {
       flexDirection: "row",
       alignItems: "center",
