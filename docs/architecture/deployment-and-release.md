@@ -59,6 +59,8 @@ Release gate: reviewed commit, CI green or documented accepted exception, migrat
 
 ## 4. Build artefact and runtime contract
 
+A release does not change a vehicle catalogue that is already loaded: start-up keeps the one its marker trusts. A new bundled file (such as the 20-year list, #1019) reaches an existing database only when an admin uploads the price file in the cockpit or calls `POST /api/admin/vehicle-specs/reseed`. An empty database loads the bundled file at first start.
+
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
 
 [mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
@@ -162,3 +164,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
+| 2026-12-14 | 3.12 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |

@@ -388,6 +388,10 @@ Other integration routes (Kredo, TU, live listings, report suppliers, AI) are li
 
 Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled or link-only result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
 
+### Vehicle dropdown lists (#1019)
+
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes.
+
 ## 10. Change polling, health and lifecycle
 
 ### Dealer list contract (#914)
@@ -551,3 +555,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.10 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
