@@ -92,6 +92,17 @@ def _parse_tu_price(raw: Any) -> Optional[float]:
     return v
 
 
+def _tu_prices(vv: dict) -> tuple[Optional[float], Optional[float], bool]:
+    """TransUnion's trade and retail, and whether they are its own estimated figures. For some cars the normal prices
+    come back "0" and the figures are in the Estimated fields of the same reply (#1013). Always one pair: a normal
+    price is never shown beside an estimated one."""
+    trade, retail = _parse_tu_price(vv.get("TradePrice")), _parse_tu_price(vv.get("RetailPrice"))
+    if trade is not None or retail is not None:
+        return trade, retail, False
+    trade, retail = _parse_tu_price(vv.get("EstimatedTradePrice")), _parse_tu_price(vv.get("EstimatedRetailPrice"))
+    return trade, retail, trade is not None or retail is not None
+
+
 def _extract_reg_number_from_submission(sub: dict) -> Optional[str]:
     """Resolve a vehicle registration plate from a submission doc.
     Falls through four sources (first non-empty wins):
@@ -422,8 +433,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
 
     data = envelope.get("data") or {}
     vv = ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
-    trade = _parse_tu_price(vv.get("TradePrice"))
-    retail = _parse_tu_price(vv.get("RetailPrice"))
+    trade, retail, estimated = _tu_prices(vv)
     # New-vehicle list price. Rendered as a reference anchor when TU
     # recognises the vehicle (populated MM code) but hasn't published
     # trade/retail yet — common for recently-launched or low-volume
@@ -502,6 +512,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
             # never mixed with an earlier answer's prices.
             "tu_values_attempt": {"key": key, "at": fetched_at, "trade": trade, "retail": retail,
                                   "list_price": list_price, "mm_code": mm_code, "result_code": result_code,
+                                  "estimated": estimated,
                                   "result_description": result_description},
         }
         if any(v is not None for v in (trade, retail, list_price)):
@@ -596,6 +607,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "trade": trade,
                 "retail": retail,
                 "list_price": list_price,
+                "estimated": estimated,
                 "make": catalogue_make,
                 "model": catalogue_model,
                 "year": catalogue_year,

@@ -81,6 +81,44 @@ def test_direct_guide_reuses_definite_misses_but_retries_failures(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def vehicle_value(**prices):
+    return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+        "VehicleCode": "22048150", "ResultCode": [], "NewListPrice": "416900", **prices}}}}
+
+
+ESTIMATED = dict(EstimatedTradePrice="220200", EstimatedRetailPrice="255300",
+                 AdjustedEstimatedTradePrice="242220", AdjustedEstimatedRetailPrice="280830")
+
+
+def test_transunions_estimated_prices_count_when_its_normal_ones_are_zero(monkeypatch):
+    """#1013: the 2022 EcoSport. Both lookups (before submitting, and the car page) read them, unadjusted."""
+    calls = supplier(monkeypatch, [vehicle_value(TradePrice="0", RetailPrice="0", **ESTIMATED)])
+
+    async def scenario(api, tokens, db):
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]),
+                                json={"vin": VIN, "reg": "CA123456"})).json()
+        logged = await db.tu_lookup_log.find_one({"id": quote["quote_id"]})
+        await car(db, "ecosport", market_values={"status": "ok", "trade_price_zar": 284318})
+        await lookup(api, tokens, "ecosport")(auto=True)
+        again = (await lookup(api, tokens, "ecosport")(auto=True)).json()
+        return quote, logged, again, await db.submissions.find_one({"id": "ecosport"})
+
+    quote, logged, again, sub = run(monkeypatch, scenario)
+    for reply in (quote, logged, again):
+        assert (reply["trade"], reply["retail"], reply["list_price"]) == (220200, 255300, 416900)
+    assert (sub["tu_values_trade"], sub["tu_values_retail"]) == (220200, 255300)
+    assert logged["estimated"] is True and sub["tu_values_attempt"]["estimated"] is True
+    assert len(calls) == 2 and again["reused"]
+
+
+def test_transunions_normal_price_is_never_mixed_with_an_estimated_one():
+    from routes.market_values import _tu_prices
+    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "290000", **ESTIMATED}) == (250000, 290000, False)
+    assert _tu_prices({"TradePrice": "250000", "RetailPrice": "0", **ESTIMATED}) == (250000, None, False)
+    assert _tu_prices({"TradePrice": "0", "RetailPrice": "0"}) == (None, None, False)
+    assert _tu_prices({}) == (None, None, False)
+
+
 def test_an_unpriceable_car_is_not_looked_up_again_on_the_next_open(monkeypatch):
     calls = supplier(monkeypatch, [MSG039])
 
