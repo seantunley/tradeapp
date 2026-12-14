@@ -289,7 +289,7 @@ sequenceDiagram
    A->>V: Validate accepted quote or determine value
    A->>M: Prepare media and verify upload refs
    A->>D: write_guard and insert
-   A->>M: Persist submission media
+   A->>M: Claim staged uploads and finish bounded blob writes
    A->>Q: Enqueue saved-search and reward work
    A->>D: Commit database changes
    A-->>C: id and submission without photos
@@ -314,6 +314,10 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 | GET /api/submissions/{sub_id}/market-values | Narrow projection for 3s polling; never invokes supplier |
 
 At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflare v12 currently replaces all API Cache-Control with no-store, so do not promise identical browser caching through the edge. ETag can still be transmitted; test effective 304 behaviour on public route. Media encryption and recovery: [media architecture](media-architecture.md), [Cloudflare reference](cloudflare-live-configuration-2026-12-09.md).
+
+### Owner PDF downloads (#925 and #439, in review)
+
+[Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
 
 ## 9. External API and supplier contracts
 
@@ -495,3 +499,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Updated the submission write sequence and owner PDF response contract in review for #923, #925 and #439. |
