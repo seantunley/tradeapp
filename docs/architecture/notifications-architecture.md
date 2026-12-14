@@ -1,0 +1,336 @@
+# TradeApp notifications
+
+> **Proposed design for [#866](https://github.com/seantunley/tradeapp/issues/866) · 14 December 2026.** [PR #1000](https://github.com/seantunley/tradeapp/pull/1000) contains a design and [screen mockups](../design/notifications-mockups/README.md). It changes no running service. The source baseline is [main at 6962591](https://github.com/seantunley/tradeapp/tree/696259143489a71a2989e093f2ef1ac125f3da9a). Only the first table describes current code. All stages, API examples, limits and diagrams below it are proposed.
+
+## 1. Identity and scope
+
+The `notifications` module will give features one way to request an email or SMS. Keep the existing transactional outbox. Separate a request to send from provider acceptance and confirmed delivery. A dealer who receives two cover offers needs both alerts. A worker that loses the reply for one message must not charge for another copy.
+
+Start with email and SMS. Keep push and saved-search WhatsApp working through their current senders until they move over. The in-app inbox ([#449](https://github.com/seantunley/tradeapp/issues/449)), additional providers and grouped digests come later. Marketing, bulk campaigns and inbound conversations are outside this design. Receiving opt-outs is essential to SMS.
+
+### Today · source-verified at `6962591`
+
+| Area | Source and behaviour |
+|---|---|
+| Outbox | [notify_outbox](../../backend/core/notify_outbox.py) inserts a unique `_id` inside a savepoint. The caller supplies the encompassing transaction. `after_commit` wakes the loop. A sweep claims up to 20 rows one by one with a 120 s lease, a 30 s sender timeout and a 15 s normal interval. `kick()` can also initiate a drain. Backoff starts at 30 s and doubles to 1 h. The tenth unsuccessful attempt marks a row dead and attempts a direct support email. |
+| Sender contract | The registered `sender(to, payload)` receives neither row id nor lease token. True marks `sent`, including some no-op push paths. `Failed` is final, `Defer` gives back the attempt and `Retry` can narrow the payload. Missing senders raise an error and consume attempts. [Saved searches](../../backend/core/saved_searches.py) and [weekly summaries](../../backend/core/weekly_summary.py) register their own senders. |
+| Email | [send_email](../../backend/core/util.py) returns false for missing configuration. [email_direct](../../backend/email_direct.py) posts HTML to Resend and returns a boolean. [Resets](../../backend/routes/auth.py) and [sign-in holds](../../backend/core/login_guard.py) can call the adapter directly. [Feedback](../../backend/routes/support.py) and [public report emails](../../backend/routes/public_valuation.py) use the helper. Other callers already queue email. |
+| SMS | [scan_links](../../backend/routes/scan_links.py) uses `dealer_info.phone` and BulkSMS inline. The 30-minute link is returned even when the SMS fails. `sent` describes acceptance. The sender enforces no queue-level opt-out. |
+| Preferences | [account](../../backend/routes/account.py) returns `preferences` and `catalog`. The [Profile client](../../mobile/src/redesign/profile/usePrefs.ts) writes individual booleans. [Push filtering](../../backend/core/notifications.py) skips only explicit false. Weekly summaries query explicit true. Saved searches also check the selected channels of each search. |
+| Recipients | [Payer notices](../../backend/billing/notices.py) include a billing address, eligible managers and pricing agents, with duplicate addresses removed. The owner, [support](../../backend/routes/access_requests.py) and [audit recipients](../../backend/core/audit_reports.py) need not have an app user id. [Vouchers](../../backend/routes/rewards.py) have a redemption-specific destination. |
+| Delivery | There is no unified per-provider receipt record. [Log scans](../../backend/core/log_scans.py) map `sent` to `delivered` and only revisit open notices. [Access request cleanup](../../backend/routes/access_requests.py) deletes the email copy using `email_outbox_id`. Both contracts need migration. |
+| Credential handling | [field_crypto](../../backend/core/field_crypto.py) binds ciphertext to a field. `reveal` returns `None` for missing and unreadable values. [AI settings](../../backend/services/ai_settings.py) use a different encryption scheme. [Configuration](../../backend/core/config.py) reads one comma-separated `FIELD_ENCRYPTION_KEY` variable. |
+
+## 2. Architecture
+
+### Components and trust boundaries
+
+```mermaid
+flowchart TD
+  subgraph Request["Feature transaction"]
+    F["Feature change"] --> N["notify and authorise"]
+    N --> O[("notify_outbox")]
+    N --> L[("Delivery record")]
+  end
+  subgraph Worker["Leased worker"]
+    W["Claim and recheck"] --> R["Render and reserve"]
+    R --> A["Record attempt"]
+    A --> P["Send outside transaction"]
+  end
+  O --> W
+  C["Admin controls"] --> S[("Settings and templates")]
+  S --> W
+  A --> L
+  P --> E["Email or SMS provider"]
+  E --> H["Verify and reconcile receipt"]
+  H --> L
+  P --> U["Commit result under lease"]
+  U --> L
+  U --> O
+```
+
+The API authorises the business operation and records each eligible intent inside that transaction. It performs no provider call. An outbox write failure rolls back the corresponding change. A remote outage leaves a committed intent visible to operations. Public callback routes accept bounded events only. They cannot choose a destination, start a send or change a tenant. The cockpit controls routing through audited, revision-checked admin endpoints.
+
+### Send sequence
+
+```mermaid
+sequenceDiagram
+  participant F as Feature
+  participant D as Postgres
+  participant W as Worker
+  participant P as Provider
+  participant H as Receipt handler
+  F->>D: Commit change, keyed intent and queued delivery
+  D-->>W: Wake after commit
+  W->>D: Claim and recheck eligibility
+  W->>D: Reserve budget and record attempt under lease
+  W->>P: Send once outside the database transaction
+  alt Acceptance confirmed
+    P-->>W: Accepted with provider message id
+    W->>D: Commit acceptance and outbox status under lease
+  else Outcome uncertain
+    W->>D: Hold for reconciliation on the same account
+  end
+  P-->>H: Status event may arrive before the send reply
+  H->>D: Verify, deduplicate and match the attempt
+```
+
+## 3. Implementation
+
+```text
+backend/notifications/
+  __init__.py          notify(event, recipients, data, *, key, dealership_id): the only public entry point
+  catalogue.py         EVENTS: each event's audience, allowed and default channels, SMS allowed or not,
+                       quiet-hours rule, template ids. Expose only legacy keys to older clients
+  preferences.py       per-event, per-channel choices, SMS consent and opt-out, effective() for the API
+  templates.py         load, render (sandboxed, no code), wording lint, SMS segment count
+  settings.py          notification_settings: revision checks, credential lifecycle, source selection
+  router.py            pick a provider per channel: health, durable budgets, safe retry decisions
+  deliveries.py        notification_deliveries: write, status updates, retention purge
+  webhooks.py          FastAPI router: /api/notifications/webhooks/{provider}
+  admin.py             FastAPI router: /api/admin/notifications/* (settings, credentials, test send, templates, log)
+  channels/
+    base.py            Channel and Provider protocols, Message, SendResult and typed failures
+    email/resend.py    Resend adapter (moves email_direct.py's code here)
+    sms/bulksms.py     BulkSMS adapter (moves scan_links._sms here)
+    push/native.py     wraps push_direct and web_push (stage 4)
+    whatsapp/meta.py   wraps saved_searches._whatsapp (stage 4)
+    inbox/store.py     in-app inbox for #449 (stage 4)
+```
+
+### Notification contract
+
+`notify(event, recipients, data, *, key, dealership_id)` derives channels from a server-side catalogue. The catalogue owns audiences, required or optional delivery, defaults, allowed variables, expiry, quiet hours and permitted templates. External callers cannot supply a destination, a provider, a tenant scope or arbitrary HTML. The API returns opaque ids and counts by disposition.
+
+- Use a stable **occurrence** as `key`. For example, two changes to the same cover need distinct revision ids. A replay of the same change retains its id. Security requests, billing events and scans use their own request or transition ids. Scope the unique key to a canonical tuple of environment, authorised tenant or system scope, event, occurrence, recipient reference and channel. Keep raw addresses, tokens, random retry ids, provider and template version out of this identity.
+- Resolve typed references for users, payer contacts, configured operational recipients, public submissions and redemption destinations. Deduplicate equivalent addresses per occurrence before insertion. Use opaque stable references and keyed contact fingerprints. Keep contact details out of ids. Preserve the business event's recipient set. A changed address must never inherit queued private content.
+- Keep payloads to approved variables and references. Select the immutable live template id when each row is created. Insert its `queued` delivery in the same transaction only if `enqueue` inserted the outbox row. A duplicate returns the existing id without changing its state. A crash cannot leave one row without its counterpart. Log exclusions separately as bounded counts.
+- Resolve only necessary fields from the authoritative source again at dispatch. Check account status, tenant membership, role, resource visibility, event revision, original destination binding and suppression. Use the appropriate rule for a locked account's own security alert. Recheck saved-search eligibility, weekly-summary scope, payer relationship and winner-only notifications. Skip stale recipients without redirecting to their replacements.
+
+### Claimed work and provider results
+
+Extend `_deliver(row, token)` with a versioned dispatch path for these rows. Keep the existing two-argument `SENDERS` contract and retry-payload behaviour for other channels, including reward processing. A generic true/false result cannot describe expiration, ambiguous acceptance or a verified receipt.
+
+1. Claim a due row under the existing lease. Load the delivery and any unfinished attempt. Reconcile an unfinished attempt before considering fresh work.
+2. Check deadline and eligibility on every attempt, including admin retries. Check channel and provider status, SMS opt-out, quiet hours and current settings revision. Defer to a specific next eligible time with the attempt returned. If that time reaches expiry, mark `expired`. Render only eligible messages.
+3. Select a healthy account, calculate the final segment cost, then reserve capacity and persist an attempt in one short transaction conditional on an unexpired matching lease, unmodified policy and current consent. A single active attempt per delivery prevents overlapping sweeps and `kick()` from spending twice. Commit before network I/O.
+4. Call `send(message, credentials, provider_request_id)` with the time left inside the 30 s worker deadline. Return a typed outcome with provider id if supplied, charged units if known and a bounded error code. No raw provider response, recipient or template body reaches `last_error` or the logs.
+5. Commit attempt, budget adjustment, delivery and outbox changes together under the same lease. A stale worker cannot complete a newer lease or overwrite a verified receipt. On crash, cancellation, timeout or lost commit, the next worker finds the durable attempt and applies section 9. Keep external I/O outside the transaction.
+
+## 4. Data model
+
+Prepare new collections and indexes in [startup](../../backend/core/startup.py) before producers run. Use the existing docstore transaction, primary keys and partial unique indexes where applicable. These records extend one queue.
+
+| Collection | Contract and indexes |
+|---|---|
+| `notify_outbox` | Existing id, lease, attempts and schedule. Add version, event occurrence, recipient kind and reference, authorised scope, template id, minimal data references and absolute `expires_at`. Preserve legacy names. New names require compatible readers before use. |
+| `notification_settings` | One `notifications` document. Revision, per-channel switches, provider order, account identity, fixed adapter id, sender, source, encrypted bundles, health policy, limits and quiet hours. An update compares and increments the expected revision. Keep admin actor id and installation time. |
+| `notification_templates` | Immutable published `event/channel/locale/version`, default `en-ZA`. Draft and publish use revision checks. A unique partial index permits a single live version for each event, channel and locale. Retire and publish atomically. Retain versions referenced by outstanding work. |
+| `notification_deliveries` | Unique outbox id, event, scope, opaque recipient ref, masked destination, channel, template, status, reason, created/updated times, segments, cost estimate and purge time. Keep at most 20 sanitised history entries. Indexes: see "How the indexes are built" below. |
+| `notification_attempts` | Unique delivery and sequence. Account, provider, request key, first submission time, request fingerprint, reservation, outcome and optional provider message id. Enforce unique non-null message ids within provider and account for one-recipient sends. A safe repeat reuses the same provider request identity. Keep previous attempts for late callbacks. |
+| `notification_receipts` | Unique provider, account, event id and item identity. Store minimum verified evidence and bounded unmatched receipts for reconciliation. An untrusted hint never establishes delivery. Index match keys and expiry. |
+| `notification_budgets` | Atomic counters per recipient, provider account and global time window, with an idempotent reservation per attempt. Keep window expiry and outstanding reservations through reconciliation. |
+| `notification_suppressions` | Keyed destination fingerprint, channel, reason, effective time and consent version. Opt-out overrides all accounts sharing that number. Only a newer verified, explicit opt-in for that destination can reopen it under the applicable policy. Other accounts require their own new opt-in. |
+
+### How the indexes are built
+
+`docstore.create_index` builds **only unique indexes**; for a non-unique one it returns early, because the table's GIN index already answers equality look-ups (`backend/docstore/__init__.py`, `create_index`). GIN does not serve a sorted cursor or a `<` range, so the B-trees this design needs come from the existing `QUERY_INDEXES` registry in [query_indexes.py](../../backend/query_indexes.py), which builds a B-tree on a field's string value with `CREATE INDEX CONCURRENTLY` in the background after start-up. Stage 1 adds:
+
+| Table | `QUERY_INDEXES` fields | Serves |
+|---|---|---|
+| `notification_deliveries` | `created_at`, `purge_at` | The admin log's 50-row keyset page (`created_at` descending, `id` as tie-breaker read from the same rows) and the daily purge's `purge_at < now` range. A status or scope filter combines the `created_at` B-tree with the GIN equality match. |
+| `notification_attempts` | `submitted_at` | Reconciling held and pending attempts oldest first. |
+| `notification_receipts`, `notification_budgets` | `expires_at` | Bounded expiry purges. |
+| `notify_outbox` | `next_at` | The due-work read, which sorts by `next_at` and today has no B-tree (not in `QUERY_INDEXES` at `6962591`). |
+
+Composite B-trees such as `(status, created_at, id)` are not supported by `QUERY_INDEXES` today. They are added only if the pilot's query plans show the single-field index plus GIN filter is too slow, by extending `query_indexes.py` with multi-field expression B-trees; that change is then its own PR with before-and-after timings.
+
+Unique constraints use `create_index(..., unique=True)`. Its partial filter accepts only `$type`, `$exists: true` or scalar equality, so the unique non-null provider message id is `create_index([("provider", 1), ("account", 1), ("provider_message_id", 1)], unique=True, partialFilterExpression={"provider_message_id": {"$type": "string"}})`, and the single live template version uses scalar equality on `status: "live"`.
+
+### Preferences and consent
+
+Keep the existing boolean map and its index. A nested object in `notification_preferences` would bypass the explicit false check for push and miss the true-only weekly sweep. Add independent fields on `users`. This example describes a user who wants cover emails only.
+
+```json
+{
+  "notification_preferences": {"cover_offer_received": true, "weekly_summary": false},
+  "notification_channels": {"cover_offer_received": {"push": false, "email": true, "sms": false}},
+  "notification_revision": 8,
+  "sms_consent": {"state": "off", "contact_version": 2, "verified_at": null, "opted_in_at": null}
+}
+```
+
+- A legacy false disables the optional event. A true or missing key only permits channels already supported for that event, subject to existing defaults. Weekly summary remains opt-in. Preserve saved-search channel selection as an additional constraint. New optional channels, especially SMS, start off. Never convert a legacy true into SMS consent.
+- A legacy off write clears that event's SMS choice and disables optional sends. Turning the event back on cannot restore SMS. A versioned channel write updates only the touched fields and the legacy master atomically. A master is on when an eligible optional channel is selected. Preserve explicit false channel choices. Required email is controlled by server policy and is never exposed as an editable legacy key.
+- Deploy compatible readers for push, saved search and weekly selection before accepting split preferences. Select weekly candidates via the boolean index and enforce per-channel eligibility again before sending. A rollback retains those readers while split settings exist.
+- Bind verified contact, SMS consent and choices to the same canonical number fingerprint and contact version. Record purpose, notice version, source and opt-in/out times. Contact changes invalidate prior verification, challenges and consent in the same write. A later number holder inherits no rights.
+
+### Retention
+
+Daily purge uses indexed UTC deadlines and bounded batches. Keep masked delivery metadata, attempt metadata and processed receipt ids for at most 180 days, or less where the source record requires it. Unmatched callback metadata expires after 24 hours. Remove send material as soon as it is terminal or expired. Never retain raw callbacks, reset links, verification codes or voucher contents in the log. Expire challenges separately. Preserve the access-request cleanup link and purge dependent rows together.
+
+Retain a minimal opaque deduplication marker for the full source replay window, independent of the delivery log. Reject older replays by source age or version. Keep active suppression evidence separately from delivery history so a purge cannot resubscribe anyone. Approve a separate consent, suppression and audit retention schedule before release.
+
+## 5. API and events
+
+Use the current authenticated user and acting scope. Reject unsupported fields and event/channel combinations, disallow changes to required routes, limit request size and apply per-session and per-destination limits. Return 403 for a failed role or strong-auth check, 409 for a stale revision, 422 for invalid data and 429 for throttling.
+
+| Method and path | Access and behaviour |
+|---|---|
+| `GET /api/notifications/preferences` | Signed-in user. Return the existing boolean `preferences` and `catalog`. Add channel choices, locked reasons, effective SMS state, masked number and revision for a compatible client. |
+| `PUT /api/notifications/preferences` | Preserve the existing `{"preferences":{"cover_offer_received":false}}` body and boolean response. Keep per-key updates. |
+| `PATCH /api/notifications/preferences` | Signed-in user. Compare revision and contact version. Accept a sparse channel patch, for example `{"revision":8,"contact_version":2,"channels":{"cover_offer_received":{"email":false}}}`. SMS activation requires a current verified number, explicit recorded consent and a permitted event. Return fresh effective choices. |
+| `POST /api/notifications/sms/verify` and `/verify/confirm` | Signed-in user, server-resolved profile number. A user-requested challenge and its one-time confirmation prove possession only. Confirming cannot grant consent or change MFA. |
+| `POST /api/notifications/sms/consent` | Signed-in user. Grant requires an explicit decision for the current verified contact and purpose. Withdrawal takes effect immediately without a challenge, even with stale settings. Invalidate previous grants and prevent an older save restoring them. |
+| `GET /api/admin/notifications/settings` | Admin. Allowlisted source, masked suffix, timestamp, revision, channel state and health only. |
+| `PATCH /api/admin/notifications/settings` | Admin and recent strong authentication. Validate revision, limits, approved senders, routing and activation. No credential fields or arbitrary provider addresses. |
+| `PUT /api/admin/notifications/providers/{id}/credentials` and `DELETE` on the same path | Admin and recent strong authentication. Stage or remove one whole credential bundle with revision check, explicit resulting source and audit. |
+| `POST /api/admin/notifications/providers/{id}/test` | Admin and recent strong authentication. Queue one fixed test to the operator's verified, allowed destination, under caps and SMS rules. Pin this account, disable failover and require a unique request id. |
+| `GET /api/admin/notifications/templates`, `POST /api/admin/notifications/templates/{id}/draft`, `/preview` and `/publish` | Admin. Preview sample data only. Publish requires recent strong authentication, successful validation, revision check and audit. |
+| `GET /api/admin/notifications/deliveries` | Admin. Up to 50 rows. Opaque cursor over descending `(created_at, id)` bound to channel, state, event, dealership and date filters. Detail exposes a redacted timeline. |
+| `POST /api/admin/notifications/deliveries/{id}/retry` | Admin and recent strong authentication. Require a reason, expected revision, request id and server-side eligibility. Section 9 governs which rows can retry. |
+| `POST /api/notifications/webhooks/{provider}` | Provider-specific verification and reconciliation only, as in section 7. No arbitrary routing. |
+
+### Migration inventory
+
+| Event family | Audience and acceptance condition |
+|---|---|
+| `cover_offer_received`, `cover_accepted`, `vehicle_priced` | Keep the current dealership boundary. Only the selected covering agent receives a win. A new revision is a new occurrence. Require authorised access to see amounts. |
+| `cover_wanted`, `weekly_summary` | Intersect current saved-search choices with the profile. Keep the summary opt-in, weekly identity and manager scope. No weekly SMS. |
+| `scan_link` | A **requested-now** message, like the verification code. It needs **no SMS opt-in**: `sms_consent` starts off for everyone, so requiring it would remove scan-by-SMS from every dealer at migration. It goes only to the requesting dealer's own profile number (`dealer_info.phone`, resolved on the server, never typed in the request) and is refused while that number has an active STOP suppression. It ignores quiet hours, since today it works at any hour and the link expires after 30 minutes. It is claimed ahead of scheduled and bulk work (see Dispatch in section 8). Keep cooldown, per-user and dealership quotas, 30-minute expiry and manual link fallback. Recheck that the link still waits for the same user and dealership. Return `sent: false` while queued with a separate `sms_status`. Migrate status readers before enabling async sending. |
+| `sms_verification`, `password_reset`, `account_security` | Preserve generic recovery responses and single-use expiry. Use a challenge or reset reference and generate the protected content only for dispatch. Do not redirect a reset to an edited email. Existing sign-in factors stay unchanged. |
+| `access_request`, `feedback`, `audit_report`, `audit_finding` | Resolve approved operational destinations and check operator scope. Keep purge references and migrate notice tracking. Never send a failure alert through a recursive copy of the failing job. |
+| `billing_*` | Preserve the current payer, manager, pricing-agent and owner routing and per-occurrence deduplication. Keep invoice, due, overdue, hold, reinstatement, payment and owner events distinct. No change to the billing switch or pricing. |
+| `reward_voucher`, `public_report` | Honour the authorised redemption destination or the seller on the priced submission. Verify current document version, recipient and access before creating a link. A queued report is still awaiting acceptance. Preserve the separate user-initiated WhatsApp handoff. |
+
+## 6. Configuration
+
+### Provider keys
+
+The 14 December cockpit decision recorded in [CLAUDE.md](../../CLAUDE.md) permits encrypted notification provider credentials. The original issue requested Railway-only storage. Keep the sealing key outside the database and keep the exception limited to email and SMS credentials and webhook secrets. The AI settings screen is a UX precedent. Its cryptography is separate.
+
+| Setting | Scope, default and effect |
+|---|---|
+| `NOTIFICATIONS_ENABLED` | Proposed deployment flag, false initially. Gates new producers. A deploy or restart changes it. It cannot erase consent, resume paused work or select a second sender for a queued event. |
+| `FIELD_ENCRYPTION_KEY` | Existing secret. A comma-separated key ring with the first key used to encrypt. Require explicit keys for cockpit installation in every hosted environment. Keep historical keys available for recovery. |
+| `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME` | Existing email configuration. Only the key is secret. Use the environmental account only when that source is selected. |
+| `BULKSMS_TOKEN_ID`, `BULKSMS_TOKEN_SECRET` | Existing secret pair. Resolve one complete account. Never combine sources. |
+| `NOTIFICATION_WEBHOOK_BASE` | Proposed public HTTPS base, validated against approved origins. A validated `APP_BASE_URL` may supply the base. No credentials in URLs or access logs. |
+| Cockpit settings | Proposed hot changes. Explicit account source, sender identity, priority, enabled channels, dispatch pause, quiet hours, budget windows and allowlisted test recipients. Bump the revision atomically. All new routes start disabled. |
+
+For a provider that has never been configured in the cockpit, permit the existing environment source. After installation, a missing component, unreadable ciphertext or failed validation blocks the provider and alerts the operator. Do not quietly switch back to an old token. An explicit, confirmed, audited source change can select the complete server bundle. Removing an installed key disables the provider by default. An existing uncertain send stays tied to its original account.
+
+Seal each value with `field_crypto` and authenticated context including environment, settings id, provider, stable account id, credential purpose and generation. Check the installed state separately from `reveal`. Separate candidate and active generations. A failed rotation leaves the known working generation intact. Use a non-sending check only where supported. Otherwise leave the candidate inactive until a controlled test succeeds. Verify webhook credentials independently. Rotate with a bounded overlap for in-flight callbacks. Rehearse key recovery before retiring any historical key.
+
+## 7. Security and privacy
+
+- **Administrative controls.** Validate role and a fresh passkey or authenticator step using the [security operator pattern](../../backend/routes/security_operators.py). A password-only development session cannot install live credentials. Use synthetic adapters in that state. Validate fixed account and sender choices server-side. Keep secret input out of browser storage, analytics, exception text, audit diffs, response models and queue payloads. Only the install handler accepts new secret values. Only dispatch and receipt verification open the stored values they need. Audit actor, action, revision, source, result and masked suffix.
+- **Consent.** A verification code is a narrowly limited response to a user's explicit request. Bind it to user, session, contact version and purpose. Use six random digits, a ten-minute maximum lifetime, keyed validation, a one-minute resend delay, five guesses and atomic consumption. Supersede old challenges. Enforce number, user and global caps before sending. Block suppressed numbers. A code request never enables other SMS. Invalidate a pending grant on STOP. Apply suppression again just before submission and cancel unsent retries. Already accepted messages cannot be recalled.
+- **Opt-out before release.** The in-app off switch and a tested inbound STOP path must work before any real SMS feature is enabled. Require a reply-capable route or keep SMS off. Do not promise STOP with a non-replying sender. Pause optional SMS if inbound processing cannot be trusted. Apply a verified STOP to the canonical number across users, dealers and provider accounts. Ignore duplicate opt-outs. Require controlled, verified re-enrolment to remove suppression. No automatic reactivation on provider or number change.
+- **Templates.** Limit variables by event, role and channel. Escape HTML and headers, reject control characters and arbitrary links, use approved link builders, prohibit scripts, expressions, external loads and raw HTML in previews. Check text, HTML and SMS for restricted wording, SAST times and required opt-out text. Keep the preview isolated and use fictional data. Leave sensitive vehicle amounts and security information behind authenticated screens where appropriate. For a user-selected message include preference access.
+- **Delivery reports.** Limit request bytes, batch size, processing time and rate. Verify before mutating state. Resend uses the [raw body and Svix headers](https://resend.com/docs/webhooks/verify-webhooks-requests), a five-minute past and future tolerance, the account's active signing keys and persistent event-id deduplication. Keep a signed early receipt only long enough to match its provider account and message id. A replay returns success without a second effect.
+- **SMS callbacks.** The [BulkSMS guide](https://www.bulksms.com/developer/webhooks/) describes array payloads, empty registration probes, duplicates and unordered events. A provider header, matching id or secret in a URL alone is insufficient evidence. Use an authenticated ingress or independently confirm status through the provider account. Unverified input cannot change delivery or consent, trigger a paid lookup or cause a send. For unsigned callbacks, reconcile through a bounded read of known pending ids. It is scheduled only while unconfirmed BulkSMS ids exist and stops when none remain, so an idle system lets Neon suspend. Require a verified inbound mechanism for STOP. Process each item idempotently. Never acknowledge a durable update before it commits. Quarantine unknown or conflicting account and message identities with minimal metadata.
+
+## 8. Performance and scale
+
+| Choice | Speed and cost trade-off |
+|---|---|
+| Transactional intent and delivery | Two small writes per eligible recipient and channel buy durability and a visible queued state. Cap fan-out and move large audience expansion to an existing internal outbox job. Reuse business projections and fetch only missing eligibility fields. |
+| Settings revision | Invalidate local caches after commit. Check a small revision on claim and compare it at reservation across workers. Reload changed settings only. Keep decrypted secrets out of the cache. A process-local cache cannot enforce a global pause. |
+| Dispatch | Reuse the normal sweep and economy wake-up. No new idle polling. Process due work in bounded batches. Each row carries a priority: `requested_now` (verification codes, sign-in and reset messages, `scan_link`) is claimed before `normal`, then `bulk` (weekly summary, billing runs), so a person waiting on a phone is never behind 20 slow email sends. A pass with requested-now work claims it first and limits each bulk send's timeout so the batch cannot hold it for long. Measure backlog age and provider latency before introducing concurrency. |
+| Budgets | Start at 10 SMS segments per person and per destination per SAST day, 200 total per rolling hour, and 30 emails per recipient per rolling hour. Apply a configured provider rate and a separate total email ceiling before enabling the channel. Reserve atomically across workers and test sends. An unknown outcome holds its reservation. |
+| Text cost | Measure the final encoded template including substitutions and STOP. Count GSM extension characters and concatenated or Unicode parts. Reject oversized output before spend. Store the tariff in cents per segment at submission. Report estimated cost separately from provider-confirmed spend. Account for email plan limits too. |
+| Quiet hours | Defer optional SMS between 20:00 and 07:00 Africa/Johannesburg. Requested-now messages bypass quiet hours under their own limits: the verification code and the `scan_link`, both asked for by the person at that moment and useless later. Expire time-limited content that cannot arrive in time. |
+| Per-message writes | The request path adds two small writes (outbox row and delivery row). Over its whole life one delivered message costs about 8 to 10 writes: outbox row, delivery row, claim, attempt, up to three budget counters, the result commit, and the receipt plus its status update. The pilot measures writes per delivered message against this figure. |
+
+The existing sweep is sequential. At an assumed one second per send, 20 eligible messages would occupy a sweep for about 20 seconds before scheduler delay. A 30-second provider timeout could occupy a whole batch for ten minutes. These examples cover provider waits alone. Measure actual queue delay, p50/p95 provider time, queries, bytes, accepted requests, duplicates and segments per event in a fake-provider load test. No measured capacity claim is made here.
+
+## 9. Reliability and failure
+
+### Delivery state
+
+```mermaid
+stateDiagram-v2
+  [*] --> queued
+  queued --> deferred: policy or budget
+  deferred --> queued: eligible again
+  queued --> skipped: no longer authorised
+  queued --> expired: deadline passed
+  deferred --> expired: deadline passed
+  queued --> sending: attempt reserved
+  sending --> accepted: provider acknowledgement
+  sending --> uncertain: reply or worker lost
+  uncertain --> accepted: acceptance confirmed
+  uncertain --> queued: confirmed unsent and eligible
+  sending --> queued: safe retry
+  sending --> failed: permanent refusal
+  sending --> dead: safe attempts exhausted
+  dead --> queued: authorised recovery
+  accepted --> delivered: verified receipt
+  accepted --> bounced: verified bounce
+  accepted --> failed: verified delivery failure
+  accepted --> complained: complaint
+  delivered --> complained: later complaint
+```
+
+This diagram describes delivery status. Queue status remains a separate contract. `queued` and `deferred` map to `pending` with a due time. `sending` holds the lease. `accepted` maps to outbox `sent`, even when a later receipt reports a bounce. Use explicit non-claimable `held` for uncertain work, `skipped` and `expired` for exclusions, and `failed` or `dead` for terminal dispatch failures. Update all readers before writing these states. A late acceptance cannot regress a confirmed outcome. Store adverse evidence even after delivery and suppress further affected sends pending review.
+
+### Retry decision
+
+| Last known result | Next action |
+|---|---|
+| Definitely not submitted | Release unused reservation. Retry a transient failure with existing bounded backoff and jitter. Only choose a fallback if the first account could not have accepted this occurrence. A provider-wide outage can open a breaker for future work. |
+| Destination invalid, rejected permanently, opted out or expired | Record the reason and stop. No automatic retry, failover or admin resend. Correct the source and request a fresh eligible event where appropriate. |
+| Timeout after submission, ambiguous 5xx, cancelled request or crash after reservation | Hold as `uncertain`. Never switch accounts. Reconcile first. A repeat is permitted only with a proved same-account duplicate guarantee, identical request, unchanged recipient permission and time remaining in both windows. Otherwise require evidence of non-acceptance before requeue. |
+| Provider accepted, delivery pending | Persist the provider id, wait for receipts or reconcile. Missing receipts do not authorise another send. A complaint, hard bounce or STOP cannot trigger a resend. |
+| Dead after safe attempts | A privileged operator can request a bounded recovery only for proven unsent, still-valid transient failures. Atomically compare state and revision, recheck policy and retain all prior attempts. Concurrent actions collapse to one. No retry button for reset links, codes, expired scans, uncertain or accepted sends. |
+
+[Resend](https://resend.com/docs/dashboard/emails/idempotency-keys) documents a 24-hour idempotency window. Pin the account, key, sender, destination, immutable template and request fingerprint to the first submission time. If the request cannot be reproduced exactly within that window, hold it. [BulkSMS JSON v1](https://www.bulksms.com/developer/json/v1/) must pass an account-level contract test for `deduplication-id`, scope and retention before enabling automatic replay. Treat `userSuppliedId` as correlation only. Provider keys never deduplicate across providers.
+
+Open a provider circuit after five transient failures in two minutes. After five minutes permit one bounded probe on an eligible new item. Close on success or reopen on failure. Never send a paid message just to probe. A configuration error suspends that provider until corrected. A breaker never frees an uncertain delivery for failover.
+
+## 10. Monitoring and operations
+
+Show oldest **due** work separately from scheduled quiet hours, paused channels and missing setup. Distinguish accepted, confirmed, uncertain, failed, skipped, expired and dead. Compute delivery rate using confirmed deliveries divided by the same cohort of accepted messages. Display pending receipts and the reporting interval. Use SAST for shown times and UTC for durable deadlines.
+
+Proposed alerts cover oldest due work over 15 minutes, an open circuit over 30 minutes, missing credentials, blocked opt-outs and accumulating uncertain sends. Log a durable incident with a bounded reason and raise it via an independent monitored path. Keep unresolved incidents visible when email is down. A failed escalation must never enqueue its own copy. The cockpit offers investigation by opaque reference, safe recovery where eligible and no message-body export.
+
+## 11. Deployment and recovery
+
+| Stage | Release gate |
+|---|---|
+| 1 · Compatibility | Add collections, readers, an explicitly registered versioned handler and a dispatch pause that uses `Defer`. Keep producers off. Update log scans to track acceptance, later receipts, adverse outcomes and unknown states without leaving notices queued forever. Update purge links, dashboards and clients before changing emitted values. Deploy compatible readers to every worker, including overlapping releases. |
+| 2 · Email pilot | Install settings, template review, verified receipts, operations and a test-only destination allowlist. Exercise outage, restore and rollback with fake adapters. Assign one producer per event behind a rollout switch. Begin with a low-risk email. Keep routing for billing and sensitive mail unchanged until their respective acceptance tests pass. |
+| 3 · SMS pilot | Require working opt-out, verification, consent, suppression, expiry, quota accounting, callback reconciliation and manual scan-link fallback. Prove sender reply capability and cost on the intended route. Enable selected events only. |
+| 4 · Remaining producers | Migrate the inventory one family at a time. Verify current recipients, privacy, deduplication, expiry, delivery status and retention before retiring each old sender. Add push and saved-search WhatsApp adapters, later the inbox and secondary providers. |
+
+**Rollback.** Pause dispatch through the compatible handler first. Stop new producers, allow active leases to finish or reconcile them, and check counts by state. Use one durable routing decision per occurrence so that flipping a switch cannot regenerate queued messages on the legacy path. Cut back future events only where the legacy sender still enforces current suppression, recipient and expiry rules. Otherwise leave that channel paused. Do not fall back to inline SMS after withdrawal.
+
+The oldest safe rollback build understands every active channel, state and preference. A pre-migration binary retries unknown senders as failures. Do not start one against pending new rows. Drain or isolate work with compatible tooling and preserve deduplication markers before any such downgrade. During a restore keep external dispatch disabled, reconcile the backup with provider evidence and later opt-outs, recover all required keys, then release only valid unsent work in bounded batches. Recovery time and data-loss tolerance remain unmeasured.
+
+## 12. Testing
+
+Use synthetic contacts and fake providers in `backend/tests_docstore/`. These are implementation acceptance tests, not completed checks on this design PR.
+
+| Scenario | Required evidence |
+|---|---|
+| Duplicate and distinct occurrences | A rolled-back change leaves neither row. Two concurrent inserts produce one delivery. Two legitimate revisions on one vehicle produce two. A missing template or adapter cannot trigger an unintended fallback. |
+| Mixed versions | Old Profile reads and writes retain booleans. Missing and false preferences do not add channels. Weekly selection, search choices and push respect split opt-outs across upgrades and rollback. |
+| Contact and tenant change | A new number, dealership switch, removed membership, lost manager role, consumed reset, changed public-report version or expired scan cancels the original attempt. Test payer and support addresses without user ids. |
+| Consent | Verify without opting in. Race a stale grant and a queued send against STOP. Check replay, rate limits, challenge expiry, shared numbers, saved preferences and independent opt-out when SMS is paused. |
+| External failure | Stop at each step before and after provider acceptance, including cancellation and a lost commit. Confirm one accountable reservation, no blind retry, no cross-provider repeats and correct handling of the deduplication deadline. Exercise stale leases, competing workers and admin clicks. |
+| Receipts and reporting | Exercise invalid signatures, clock skew, empty arrays, mixed batches, duplicate, early, unordered and wrong-account events. Confirm that complaints survive late success and no callback creates a send. Verify audit notice summaries and tied pagination timestamps. |
+| Privacy and operations | Reject invalid roles, stale revisions and weak authentication. Exercise secret rotation, corrupt ciphertext, redaction, template escaping and purge, including every linked access-request copy. Verify independent alerting while mail is unavailable. |
+| Performance and rollback | Include multipart SMS, concurrency at caps, burst and idle runs, queue age, manual scan fallback, pause, upgrade, mixed queues and an isolated restore. Verify no paid work on a page refresh or status poll. |
+
+## 13. Known limitations and decisions
+
+The delivery policy deliberately favours investigation over a possible second charge when acceptance is unknown. Before enabling real traffic, establish the provider account's duplicate window, authenticated SMS receipts and STOP path, approved pricing and retention, test destinations, alert destination and a mixed-version rollback rehearsal. The preview rates and prices are illustrative. No active provider configuration, credentials or working delivery channel are asserted by this PR.
+
+## Revision history
+
+| Date | Change | Source |
+|---|---|---|
+| 2026-12-14 | Initial design and mockups | #866, PR #1000 at `3c22730` |
+| 2026-12-14 | Reviewed against the outbox and current callers. Separated acceptance from delivery, protected preference migration, bounded retry and rollout, revised dealer and admin flows. | PR #1000 review, proposed |
+| 2026-12-14 | Independent review fixes: `scan_link` is a requested-now SMS (no opt-in, no quiet hours, claimed first); indexes come from `QUERY_INDEXES` B-trees because `docstore.create_index` builds only unique ones; per-message write budget; BulkSMS reconciliation runs only while ids are pending. | PR #1000 review 6325540332, proposed |
