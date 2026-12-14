@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 import docstore
 from core import audit_integrity
 from docstore import runtime
-from query_indexes import ensure_query_indexes
+from query_indexes import ensure_query_indexes, missing_query_indexes
 from unique_indexes import ensure_unique_indexes
 
 
@@ -77,6 +77,7 @@ async def check(db) -> dict:
     await indexes(db)
     await audit_integrity.install_guard(db)  # runtime path only inspects catalogues
     return {"checked_at": datetime.now(timezone.utc).isoformat(), "runtime_login": "verified",
+            "missing_query_indexes": await missing_query_indexes(db),
             "tables": len(runtime.COLLECTIONS | runtime.AUDIT), "audit_guard": audit_integrity.STATE["guard"],
             "audit_privilege_problems": audit_integrity.STATE["privilege_problems"]}
 

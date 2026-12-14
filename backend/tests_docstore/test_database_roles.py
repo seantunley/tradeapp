@@ -40,6 +40,12 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             client._pool._pools[asyncio.get_running_loop()] = app_pool
             report = await database_roles.check(db)
             assert report["audit_guard"] == "installed" and not report["audit_privilege_problems"]
+            assert not report["missing_query_indexes"]
+            from query_indexes import index_specs
+            index_name = index_specs("users", ["created_at"])[0][0]
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP INDEX "{db._schema}"."{index_name}"')
+            assert (await database_roles.check(db))["missing_query_indexes"] == [index_name]
             assert not audit_integrity.STATE["app_role_can_change_rows"]
             with pytest.raises(RuntimeError, match="Unknown runtime"):
                 await db.unregistered.find_one({})
@@ -91,26 +97,27 @@ def test_scheduled_comparison_catches_an_old_mismatch_after_restart_and_skips_pu
         monkeypatch.setenv("AUDIT_SEAL_KEY", "fixture" * 7)
         monkeypatch.setattr(audit_integrity, "STATE", dict(audit_integrity.STATE))
         monkeypatch.setattr(audit_integrity, "_SEEN", {})
-        store = MagicMock()
-        monkeypatch.setattr(audit_anchor, "configured", lambda: True)
-        monkeypatch.setattr(audit_anchor, "open_store", lambda: store)
+        store = MagicMock(spec=audit_anchor.RetainedStore)
         for i in range(2):
             await db.users.insert_one({"id": f"fixture-{i}"})
         await audit_integrity.seal(db, datetime.now(timezone.utc) + timedelta(minutes=2))
         head = (await audit_integrity.verify(db))["head"]
         audit_integrity._SEEN.clear()
-        store.read.return_value = {1: "0" * 64, head["n"]: head["chain"]}
-        result = await audit_integrity.verify_and_say(db)
+        default = await audit_integrity.verify_and_say(db)
+        assert default["ok"] and not any("#641" in g for g in default["production_gaps"])
+        store.read_retained.assert_not_called()
+        store.read_retained.return_value = [(1, "0" * 64), (head["n"], head["chain"])]
+        result = await audit_integrity.verify_and_say(db, store=store)
         assert result["status"] == "failed" and result["rolled_back"] and result["stored_anchor_mismatches"] == 1
-        store.publish.assert_not_called()
-        store.read.side_effect = RuntimeError("sensitive provider details")
-        result = await audit_integrity.verify_and_say(db)
+        store.append_once.assert_not_called()
+        store.read_retained.side_effect = RuntimeError("sensitive provider details")
+        result = await audit_integrity.verify_and_say(db, store=store)
         assert result["status"] == "incomplete" and "sensitive" not in str(result)
-        store.publish.assert_not_called()
-        store.read.side_effect = None
-        store.read.return_value = {head["n"]: head["chain"]}
-        result = await audit_integrity.verify_and_say(db)
+        store.append_once.assert_not_called()
+        store.read_retained.side_effect = None
+        store.read_retained.return_value = [(head["n"], head["chain"])]
+        result = await audit_integrity.verify_and_say(db, store=store)
         assert result["ok"] and not any("#641" in g for g in result["production_gaps"])
-        store.publish.assert_called_once()
+        store.append_once.assert_not_called()
 
     run(monkeypatch, scenario)

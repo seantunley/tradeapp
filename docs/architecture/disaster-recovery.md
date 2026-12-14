@@ -100,7 +100,7 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 ## Restoring an independently anchored trail
 
-Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never reset the retained prefix or publish a head from the recovery copy. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
+Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. No automated storage integration is active in this change. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
 
 ## Provider evidence boundary
 

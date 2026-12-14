@@ -94,7 +94,7 @@ BATCH = 2000
 UNSIGNED = "the seals are not signed (AUDIT_SEAL_KEY is not set), so this check cannot rule out a rewrite"
 GENESIS = "0" * 64
 STATE: dict = {"guard": "not installed", "guard_problems": [], "app_role_can_remove_guard": None,
-               "privilege_problems": [], "external_anchor": "not checked",
+               "privilege_problems": [], "external_anchor": "not configured",
                "app_role_can_change_rows": None, "app_role_can_replace_functions": None, "sealing": "not started",
                "last_seal_at": None, "sealed_last_pass": 0, "waiting_to_age": 0, "last_reconcile_at": None, "last_verify": None}
 _SEEN: dict = {}  # per database schema: the highest seal this process has seen (number, chain)
@@ -186,12 +186,12 @@ def production_gaps() -> list[str]:
         gaps.append("the audit grants need attention (#642): " + ", ".join(STATE["privilege_problems"]))
     if STATE.get("guard") != "installed":
         gaps.append("the append-only guard has not passed its catalogue check (#642)")
-    external = STATE.get("external_anchor", "not checked")
+    external = STATE.get("external_anchor", "not configured")
     if external == "confirmed":
         at = STATE.get("external_anchor_at")
         if not at or datetime.now(timezone.utc) - datetime.fromisoformat(at) > timedelta(hours=36):
             external = "last comparison is stale"
-    if external != "confirmed":
+    if external not in ("not configured", "confirmed"):
         gaps.append("independent anchor (#641): " + external)
     # AUDIT_GUARD_REQUIRED is not a gap: the owner chose to warn, not refuse to start (#325, 5 December 2026)
     return gaps
@@ -301,7 +301,7 @@ BEGIN
      OR NOT coalesce(cp ->> 'mac' ~ %(hex64)s, false) THEN
     RAISE EXCEPTION 'checkpoint must identify the newest seal' USING ERRCODE = '42501';
   END IF;
-  INSERT INTO %(checkpoint)s AS old_cp (_id, raw, doc) VALUES ('%(head)s', checkpoint_raw, cp)
+  INSERT INTO %(checkpoint)s AS old_cp (_id, raw, doc) VALUES ('%(head)s', checkpoint_raw, %(checkpoint_doc)s)
   ON CONFLICT (_id) DO UPDATE SET raw = excluded.raw, doc = excluded.doc
   WHERE (old_cp.doc ->> 'n')::bigint < (cp ->> 'n')::bigint
     AND (coalesce(old_cp.doc ->> 'kid', '') = '' OR coalesce(cp ->> 'kid', '') <> '');
@@ -433,7 +433,7 @@ def _function_plan(db) -> dict:
     """The maintenance and checkpoint functions: {name: (signature, returns, body)}."""
     schema = docstore._ident(db._schema)
     fill = {"setting": _SETTING, "batch": _FN_BATCH, "audit": db[docstore.AUDIT_COLLECTION]._tbl, "seals": db[SEALS]._tbl,
-            "checkpoint": db[CHECKPOINT]._tbl, "head": _KEY_PREFIX + "head",
+            "checkpoint": db[CHECKPOINT]._tbl, "checkpoint_doc": _stored_doc("checkpoint_raw"), "head": _KEY_PREFIX + "head",
             "redactable": ", ".join(f"'{f}'" for f in REDACTABLE), "redactable_text": ", ".join(REDACTABLE),
             "marker": f"'{MARKER}'", "hex64": _HEX64,
             "old_entry": _parsed("old_raw"), "new_entry": _parsed("new_raw"), "entry_doc": _stored_doc("new_raw"),
@@ -1104,38 +1104,31 @@ async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
             (now - timedelta(days=days)).isoformat(), (now - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
 
 
-async def _scheduled_verify(db) -> dict:
-    """Use the independent versions before accepting a new anchor. No network I/O in a database transaction."""
-    from core import audit_anchor
-
-    if not audit_anchor.configured():
-        STATE["external_anchor"] = "not configured"
+async def _scheduled_verify(db, store=None) -> dict:
+    """No storage is selected. Only explicitly supplied, trusted integrations can compare retained heads."""
+    if store is None:
         return await verify(db)
 
-    store, anchors = None, None
+    from core import audit_anchor
     status = "store unavailable or retention unconfirmed"
     try:
+        anchors = await asyncio.to_thread(audit_anchor.snapshot, store)
+    except Exception as exc:
+        logger.warning("Independent audit anchor read failed (%s)", type(exc).__name__)
+        anchors = None
+    result = await verify(db, stored_anchors=anchors)
+    if result["stored_anchor_mismatches"]:
+        status = "independent comparison failed"
+    elif anchors and result["ok"] and result["signed_head"] and result["keyed"]:
         try:
-            store = await asyncio.to_thread(audit_anchor.open_store)
-            anchors = await asyncio.to_thread(store.read)
+            await asyncio.to_thread(audit_anchor.publish, store, anchors, result["head"])
         except Exception as exc:
-            logger.warning("Independent audit anchor read failed (%s)", type(exc).__name__)
-        result = await verify(db, stored_anchors=anchors)
-        if result["stored_anchor_mismatches"]:
-            status = "independent comparison failed"
-        elif anchors and result["ok"] and result["signed_head"] and result["keyed"]:
-            try:
-                await asyncio.to_thread(store.publish, anchors, result["head"])
-            except Exception as exc:
-                logger.warning("Independent audit anchor publication failed (%s)", type(exc).__name__)
-            else:
-                status = "confirmed"
-                STATE["external_anchor_at"] = result["at"]
-        elif anchors:
-            status = "waiting for a fully verified signed head"
-    finally:
-        if store is not None:
-            store.client.close()
+            logger.warning("Independent audit anchor publication failed (%s)", type(exc).__name__)
+        else:
+            status = "confirmed"
+            STATE["external_anchor_at"] = result["at"]
+    elif anchors:
+        status = "waiting for a fully verified signed head"
     STATE["external_anchor"] = status
     if status != "confirmed" and result["status"] != "failed":
         result.update(status="incomplete", ok=False)
@@ -1146,10 +1139,10 @@ async def _scheduled_verify(db) -> dict:
     return result
 
 
-async def verify_and_say(db) -> dict:
+async def verify_and_say(db, *, store=None) -> dict:
     """The scheduled check. A failure is an ERROR and an incomplete check a WARNING (system log, and from there the
     log scans). The newest seal is logged as an anchor, so a copy of it exists outside the database."""
-    result = await _scheduled_verify(db)
+    result = await _scheduled_verify(db, store)
     if result["status"] == "failed":
         logger.error("AUDIT TRAIL INTEGRITY: %s (%d seals checked)", "; ".join(result["problems"]), result["checked"])
     elif result["status"] == "incomplete":

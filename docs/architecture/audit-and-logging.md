@@ -121,12 +121,11 @@ flowchart LR
  P[Previous seal] --> C
  C --> S[Signed seal incl maintenance flags]
  S --> H[Signed checkpoint]
- H --> X[Signed head after full verification]
- X --> J[Conditional append to a separately seeded locked store]
- J --> K[Check retained object version and bytes]
+ H --> V
+ X[Optional independent evidence] -.-> V
  S --> V[Repeatable-read verifier]
  A --> V
- K --> V
+ V -.-> Y[Future retention adapter after owner decision]
 ```
 
 | Seal field | Contract |
@@ -281,7 +280,6 @@ Each layer, and what it does not stop:
 
 1. `AUDIT_SEAL_KEY` set. Without it, verification in production is `incomplete`, never `ok`.
 2. A separate owner role, verified grants and the expected guards (#325, #642).
-3. A recent comparison against independently retained evidence (#641). An operator checking a value in the admin area cannot clear this gap.
 
 Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
 
@@ -291,12 +289,9 @@ Production warns and does not refuse to start while a gap is open (owner's decis
 
 Before commissioning, pause writes, let existing events age, reconcile the full trail and compare the head against a previously trusted copy. Resolve any missing entries or unsealed maintenance events before continuing. Generate at least 32 random bytes per environment, encode as hex or base64 and set `AUDIT_SEAL_KEY` only in the private API secret store. Replace all signing processes together. The next new seal binds the unsigned prefix through `unkeyed_through`. An unsigned checkpoint with the key configured still reports incomplete in production. Never abandon a required historical key. Only one previous key is supported. Confirm a full signed daily verification before closing #640.
 
-For #641, choose a separate private S3 general-purpose bucket with versioning and default **Compliance** retention under a separate administrator. Establish an approved region, retention period, renewal process and costs before use. Give the runtime a dedicated identity with prefix-limited listing of versions, reading versions and retention, and conditional creation only. Deny deletion, replacement, retention changes and administration. Retention alone leaves room for new versions and delete markers. See [object retention](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html).
+**Storage decision open (#641).** No provider, endpoint, credential or automatic external writer ships here. The scheduled job continues its existing local verification and log output. An external comparison is reported as `not configured`, without a standing alert for an unchosen service. A passing local check cannot demonstrate independent retention. Keep comparing an independently preserved anchor when checking a restore.
 
-1. A separate operator compares a trusted signed head with the verified chain and creates the first locked object. Use `audit/TRACK/NNNNNNNNNNNNNNNNNNN-CHAIN.txt`, a 19-digit zero-padded seal number and the lowercase 64-digit hex chain. The exact ASCII body is `number:chain`, without padding or a newline. The application refuses to seed an empty prefix.
-2. Configure `AUDIT_ANCHOR_BUCKET`, `AUDIT_ANCHOR_OWNER` (12-digit expected account), `AUDIT_ANCHOR_REGION`, `AUDIT_ANCHOR_TRACK` (a unique environment identifier of 1–64 lowercase letters, digits, underscores or hyphens), and private `AUDIT_ANCHOR_ACCESS_KEY_ID` and `AUDIT_ANCHOR_SECRET_ACCESS_KEY`. All default empty. Restart the API. Any partial configuration leaves verification incomplete.
-3. [The daily job](../../backend/core/audit_anchor.py) lists all versions, checks the newest object's bytes and actual remaining Compliance retention (over 48 hours), and compares every indexed anchor during the usual full scan. An incomplete or failed scan never publishes. A new signed head is created conditionally, then independently listed and read back. There is no external request when disabled and no write for an unchanged head. The verifier stops on duplicate versions, delete markers or more than 32 pages. A failed comparison is a critical integrity finding. Unavailable storage leaves a high verification finding. A confirmed comparison ages out after 36 hours.
-4. Separately verify bucket policy, key custody and restoration using isolated evidence. Keep the dated grants report, locked version evidence and daily check result privately. This procedure makes no claim about any live environment. It provides independent storage, while the comparison job still runs inside the API.
+The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only an explicitly supplied implementation. Its tests use in-memory doubles. Before commissioning any adapter, separately approve the destination, access policy, operator, location, costs and retention. Require a trusted initial head, complete immutable history, and an identity unable to replace or delete evidence. Reject empty, contradictory, duplicate or oversized histories. Compare every supplied number and digest in the full verification pass. Only a verified signed advance can append the new number and digest. A fresh read must confirm the full previous history and the new head. A contradiction fails verification. Missing proof from an attached implementation is incomplete. A previously confirmed comparison becomes stale after 36 hours. Independent operation and retention still require separate evidence.
 
 ## When recording itself fails
 
@@ -353,7 +348,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
-- Independent operation of the comparison job outside the application. Separate schema ownership and locked anchor retention still require deployment and private verification.
+- No storage integration or independent scheduled monitor has been selected for #641. Separate schema ownership still requires deployment and private verification.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 

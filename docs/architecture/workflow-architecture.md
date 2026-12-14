@@ -143,7 +143,7 @@ Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_
 
 ### Startup before a trading workflow
 
-With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. Daily comparison with independent evidence adds no remote dependency to a dealer's save.
+With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
 
 ## 4. Source-defined submission and valuation state
 

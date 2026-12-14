@@ -528,10 +528,9 @@ def test_in_production_an_unsigned_trail_is_never_reported_as_verified(monkeypat
     assert elsewhere["status"] == "ok" and elsewhere["production_ready"] is False   # fine for development, and said
     assert production["status"] == "incomplete" and production["ok"] is False
     assert any("not signed" in p for p in production["problems"])
-    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 3
+    assert state["in_production"] and not state["production_ready"] and len(state["production_gaps"]) == 2
     assert [g.split(":")[0] for g in state["production_gaps"]] == [
-        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)",
-        "independent anchor (#641)"]
+        "AUDIT_SEAL_KEY is not set", "the application's database role owns the audit tables, so it could remove their append-only trigger (#325)"]
     # the owner chose to warn, not refuse to start (#325): AUDIT_GUARD_REQUIRED is not a gap either way
     assert gaps_with_guard == state["production_gaps"]
 

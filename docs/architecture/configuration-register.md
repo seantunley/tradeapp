@@ -130,12 +130,6 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `AUDIT_GUARD_REQUIRED` | Review classification | Private | false | See source and feature-specific reference. |
 | `DB_SCHEMA_MODE` | No | Private | manage | Set runtime only after the [owner migration and restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access). Unknown modes stop startup. |
 | `AUDIT_APP_ROLE` | No | Private | Blank | Separate direct login for the schema job and restricted service. The owner grants execution of maintenance and checkpoint functions. |
-| `AUDIT_ANCHOR_BUCKET` | No | Private | Blank | Separate versioned bucket with Compliance retention. |
-| `AUDIT_ANCHOR_OWNER` | No | Private | Blank | Expected 12-digit bucket owner account. |
-| `AUDIT_ANCHOR_REGION` | No | Private | Blank | Approved bucket region. |
-| `AUDIT_ANCHOR_TRACK` | No | Private | Blank | One separately seeded path per environment. |
-| `AUDIT_ANCHOR_ACCESS_KEY_ID` | Yes / protect | Private | Blank | Dedicated identity with conditional creation, listing and reads. |
-| `AUDIT_ANCHOR_SECRET_ACCESS_KEY` | Yes / protect | Private | Blank | Store only in API secrets. Configure all six anchor settings together and restart after [independent seeding](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). |
 | `AUDIT_WORK_HOURS` | Review classification | Private | 6-20 | Log scans (core/log_scans.py): the local hours admins normally work (start-end, 24-hour), the time zone they are in, and extra addresses that get the e-mail about serious findings besides every active admin (comma-separated). |
 | `AUDIT_TIMEZONE` | Review classification | Private | Africa/Johannesburg | See source and feature-specific reference. |
 | `AUDIT_ALERT_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -217,4 +211,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
-| 2026-12-14 | 2.4 | Added the runtime mode and audit settings for #325 and #641. Source review only. |
+| 2026-12-14 | 2.4 | Added the runtime mode for #325. No provider settings are introduced for #641. Source review only. |

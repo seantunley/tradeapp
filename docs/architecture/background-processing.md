@@ -98,7 +98,7 @@ job_loop.run_tracked records start/finish via ops_jobs, attributes writes to nam
 
 ### Daily audit comparison
 
-With the [external anchor settings](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence), the existing daily verification lists the retained versions before opening its database transaction. It compares all stored anchors during one pass, then releases the connection before publishing any new signed head. A repeated head costs no write. The scheduler gains no extra polling loop. An unavailable or empty store leaves verification incomplete. A history mismatch fails verification and suppresses publication.
+The daily job continues its local chain check with no new service or network call. The [optional comparison contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no installed provider. A future explicitly supplied adapter would read evidence before the scan, compare it in the same pass and release the database connection before any conditional append and confirmation. #641 remains open.
 
 ### Restart and failure validation
 

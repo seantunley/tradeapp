@@ -46,7 +46,7 @@ Role boundaries: only admins for governance routes, audit export, reports, findi
 
 ### Independently retained audit evidence
 
-The optional [anchor comparison](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) exports only a seal number and chain digest. Keep the track identifier free of personal data. Review the separate account, approved location, retention period, processor terms and access policy before activation. The runtime may append a new locked version after a full signed verification. It receives no permission to change retention or delete evidence. Keep the independently checked starting head, policy and grant records in the private evidence store.
+The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
 
 ## 3. Trash — recoverable deletion versus purge
 
@@ -158,4 +158,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
-| 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the new export. |
+| 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
