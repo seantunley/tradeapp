@@ -205,27 +205,33 @@ async def admin_list_submissions(
     current: dict = Depends(require_admin),
     limit: Optional[int] = Query(None, ge=1, le=200),
     offset: int = Query(0, ge=0, le=10000),
+    recent: bool = False,
+    omit_images: bool = False,
 ):
     """Page through the admin queue. Bucket counts cover the newest 4,000 submissions."""
     from core.cover_view import without_vendor_report
     from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
     is_filtered = bucket is not None and bucket != "all"
-    use_full_snapshot = limit is None and (offset == 0 or is_filtered)
+    use_full_snapshot = limit is None and (offset == 0 or is_filtered) and not omit_images
+    fields = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS
     counts, rows, counts_truncated = await _admin_bucket_snapshot(_LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
     if is_filtered:
         rows = [row for row in rows if row["bucket"] == bucket and row.get("id")]
+        if recent and bucket == "incoming":
+            # The four rows on cockpit Home use submission time, which may differ from creation time.
+            rows.sort(key=lambda row: str(row.get("submitted_at") or row.get("created_at") or ""), reverse=True)
     if use_full_snapshot:
         subs = rows[offset:offset + page_size]
         truncated = counts_truncated and not is_filtered
     elif is_filtered:
         page_ids = [row["id"] for row in rows[offset:offset + page_size]]
-        records = await db.submissions.find({"id": {"$in": page_ids}}, _LIST_FIELDS).limit(page_size).to_list(page_size) if page_ids else []
+        records = await db.submissions.find({"id": {"$in": page_ids}}, fields).limit(page_size).to_list(page_size) if page_ids else []
         by_id = {row["id"]: row for row in records}
         subs = [by_id[sid] for sid in page_ids if sid in by_id]
         truncated = len(rows) > offset + page_size
     else:
-        subs = await db.submissions.find({}, _LIST_FIELDS).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
+        subs = await db.submissions.find({}, fields).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
             page_size + 1).to_list(page_size + 1)
         truncated = len(subs) > page_size
         subs = subs[:page_size]

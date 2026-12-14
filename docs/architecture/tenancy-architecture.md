@@ -43,6 +43,10 @@ core.tenancy resolves admin scope None; ordinary dealer home; group manager scop
 Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/core/dealerships.py), [auth](../../backend/core/auth.py), [groups](../../backend/routes/dealer_groups.py). Update permission matrix and negative tests whenever new roles, endpoints or scope semantics land.
 
 
+### Dealerships available immediately after sign-in (#962)
+
+A new group session resolves the live membership with `attach_group` and starts at home. The switcher receives IDs, names and provinces in home-first order. A suspended member stays out. Restore uses the already validated acting context for the selected dealership, so changing dealership updates the province without changing home membership. The displayed list never grants access on a later request.
+
 ## 2. Detailed authorization semantics
 | Function | Source behavior |
 | --- | --- |
@@ -56,6 +60,8 @@ Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/c
 | write_guard | Prepare collections then transaction, dealer advisory lock and recheck |
 | require_owner | 403 on unauthorized |
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
+
+In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
 
 ```mermaid
 sequenceDiagram
@@ -82,6 +88,31 @@ An admin who grants or removes Manager or Give Cover access sees which access ch
 The session family is checked before any dealership scope is worked out (#714). It proves only that the sign-in is still
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
+
+### Record identity across moves (14 December 2026, #363)
+
+The default compatibility phase keeps new writes readable by the previous release. The binding below takes effect on a version two write or an explicit upgrade. A rollback to compatible writes leaves existing record and tenant binding in place.
+
+The identity number of a dealership user binds to the stored user id and home dealership. The bank number binds to the dealership id itself. Switching the active view or delegated access leaves the stored context unchanged. Restore preserves those ids. An import or export must keep both the original context and its authorised key custody.
+
+For a genuine transfer, authorise the source and destination independently, authenticate with the original context under a row lock and seal under the destination in the same audited transaction. A transfer without that procedure is unsupported. A decryption error must stop the move. Routine rotation never substitutes a different tenant to make a record open.
+
+### Shared office limits (14 December 2026, #361)
+
+The dealer request budget uses the verified account ID and the dealership ID
+resolved by authentication. A group manager's selection is checked against
+live membership first. The all-dealership view retains the home dealership ID.
+Changing dealership never resets the account budget. Users without an assigned
+dealership keep an account budget. Neither a forwarded address nor a client
+identity header chooses a budget key. An invalid download grant is refused
+before any allowance is charged. An admitted request still requires the route's
+ordinary role and object authorization.
+
+In cookie mode [the middleware](../../backend/core/session_cookie.py) selects exactly the cookie named by the browser
+request before normal identity checks. The selector has no dealership authority. [api.ts](../../mobile/src/api.ts) sends
+the family and acting dealership for this transport as it does for a bearer. A dealership switch changes the local
+generation. Responses begun before that switch cannot commit their replacement selector or deliver old-account data
+to the newly selected scope.
 
 ## 3. Authoritative access evaluation and database locking
 
@@ -125,6 +156,10 @@ sequenceDiagram
 
 WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_orders, report_orders, cover_offers. Prepare before acquiring transactional connection. Lock key dealership-write:<id> serializes cooperating writes for a dealer. Recheck reads current role/home before row locks, then locks target and home sorted by ID, locks user, then group for external reach. If role/home changed since initial read, 409 rather than checking wrong dealership. Locked user must be live, not security-locked, not under hold (429), and session iat, sv, pwv must still match. Missing dealership is 400 unless current locked role is admin. Group all writes fail 400. Invalid chosen reach, suspended target/home or removed group membership fail 403. Session revocation 401. A write that holds relevant locks commits before a cooperating revocation; if revocation wins first, write must refuse. This is not proof arbitrary ad hoc SQL or every route follows lock ordering; inventory all writers and tests when changing rules. Per-dealer serialization can be contention at scale; do not remove lock without equivalent invariant.
 
+### Recovery copy relationships (#277, 14 December 2026)
+
+The offline checker resolves live media manifests to their parents and checks each stored document against its submission and any recorded dealership. A missing parent, an unknown explicit dealership or a document inconsistent with its submission fails verification. A loader can act for several dealerships, move or leave. The checker compares the loader’s home and any exported `dealership_ids` for information only. A missing loader, a legacy submission without a dealership and a loader who no longer has access are counted as `observations`. The export may omit live group scope. No identities appear in the result. A deleted parent may legitimately be absent from live tables, so the checker verifies the files in trash separately. It cannot certify authorisation. Repeat the negative access tests with synthetic users against the isolated application before accepting a recovery.
+
 ### Negative-case acceptance matrix
 
 | Case | Expected invariant |
@@ -155,4 +190,9 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
-| 2026-12-13 | 3.3 | Regional access and directory reads (#742). |
+| 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
+| 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
+| 2026-12-13 | 3.7 | Regional access and directory reads (#742). |

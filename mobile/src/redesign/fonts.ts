@@ -70,15 +70,16 @@ const FONTS = {
   SchibstedGrotesk_700Bold,
 };
 
-/** The prototype's page-wide CSS that React Native has no style for: thin mist scrollbars, the white focus ring,
- * sand text selection and font smoothing. */
+/** The prototype's page-wide CSS that React Native has no style for: thin mist scrollbars, sand text selection
+ * and font smoothing. The keyboard focus ring is in public/index.html, for every screen;
+ * only a price field differs: its frame, with the R, carries the ring. */
 const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-thumb{background:${C.mist};border-radius:8px}
 [data-testid="dealer-sidebar"] a[data-testid^="web-nav-"]:hover:not([aria-current="page"]){background:${C.wash}}
-[data-testid="enter-it"] input:focus-visible{outline:2px solid ${C.white}!important;outline-offset:2px;caret-color:${C.void}}
-:focus-visible:not(input):not(textarea){outline:2px solid ${C.white}!important;outline-offset:3px}
+[data-testid="enter-it"] input:focus-visible{caret-color:${C.void}}
 [data-money-field] input:focus-visible{outline:none!important;box-shadow:none!important}
-[data-money-field]:has(input:focus-visible){outline:2px solid ${C.white};outline-offset:0}
+[data-money-field]:has(input:focus-visible){outline:2px solid ${C.white};outline-offset:-2px}
+[data-focus-room="inline"]:focus-visible::after{inset:7px -5px!important}
 ::selection{background:${C.sand};color:${C.void}}
 body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.white}}`;
 

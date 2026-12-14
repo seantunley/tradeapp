@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Layers from "lucide-react-native/icons/layers";
@@ -13,6 +13,8 @@ import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { Sheet } from "../Sheet";
 import { C, HOME, useDesk } from "../tokens";
+import { TransUnionLogo } from "../TransUnionLogo";
+import { FOCUS_ROOM } from "../ui";
 import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
@@ -201,14 +203,14 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         {percentage != null && <View style={{ backgroundColor: color, width: `${percentage}%`, borderRadius: 5 }} />}
       </View>
       {[first, second].map(item =>
-        <Pressable key={item.key} testID={"dashboard-" + item.key} accessibilityRole="button"
+        <Pressable key={item.key} testID={"dashboard-" + item.key} accessibilityRole="button" {...FOCUS_ROOM}
           disabled={!data} onPress={() => open(item.key)}
           style={({ pressed, hovered }) => [s.summaryCell, { minHeight: compact ? 31 : 37 }, (pressed || hovered) && s.tint]}>
           <Text style={[s.muted, s.flex]}>{item.label}</Text>
           <Text style={[s.number, { fontSize: 19 }]}>{count(item.rows.length, partial)}</Text>
           <NavIcon name="chevron" size={15} color={HOME.hint} />
         </Pressable>)}
-      <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)}
+      <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={due.rows.length ? C.amber : HOME.muted} />
         <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Leaving the feed within 24h</Text>
@@ -242,7 +244,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </View>
       <View style={s.flex}>
         {breakdown.groups.map(({ key, label, color, rows }) =>
-          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data}
+          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data} {...FOCUS_ROOM}
             onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: desk ? 32 : 44 }, pressed && s.pressed]}>
             <View style={[s.swatch, { backgroundColor: color }]} />
             <Text style={[s.label, s.flex, { fontSize: desk || small ? 13 : 14 }]}>{label}</Text>
@@ -284,8 +286,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         <View style={[s.flex, { gap }]}>
           <Card id="dashboard-action-tu" label="TransUnion value lookup" onPress={buttons.tu}
             style={{ ...s.inline, flexGrow: 1, gap: narrow ? 14 : 26, paddingHorizontal: compact ? 16 : 26, minHeight: compact ? 61 : 75 }}>
-            <Image source={require("@/assets/transunion-logo.png")} resizeMode="contain" accessible={false}
-              style={{ width: narrow ? 106 : 155, height: narrow ? 29 : 42 }} />
+            <TransUnionLogo height={narrow ? 28 : 41} color={C.white} />
             <View style={[s.flex, { gap: 3, borderLeftWidth: 1, borderColor: HOME.divider, paddingLeft: narrow ? 14 : 26 }]}>
               <Text style={[s.bold, { fontSize: 18 }]}>Value lookup</Text>
               <Text style={s.muted}>Check trade and retail values.</Text>

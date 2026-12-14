@@ -111,6 +111,7 @@ describe("installable", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');
     expect(html).toMatch(/\*:focus-visible \{ outline: 2px solid/);  // keyboard focus is visible
+    expect(html).toMatch(/outline-offset: -2px !important/);  // and drawn inside the item, where nothing covers it (#1003)
     expect(html).toMatch(/\[role="button"\][^{]*\{\s*cursor: pointer/);
     expect(fs.existsSync(path.join(__dirname, "..", "app", "+html.tsx"))).toBe(false);
   });

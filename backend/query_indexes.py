@@ -20,6 +20,11 @@ from docstore.query import NUL_ROWS, not_string, string_key
 
 logger = logging.getLogger(__name__)
 
+# The page and its legacy check share these exact expressions with the indexes (#856).
+HISTORY_AGENT = string_key("agent_user_id")
+HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')} DESC NULLS LAST, seq ASC"
+HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
+
 QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at", "id", "dealership_id"],
@@ -63,11 +68,38 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "cover_offers":
+        # The usual page reads in index order. The small partial index answers "can this agent use that order?"
+        specs += [
+            ("cover_offers__agent_history", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                            f"({HISTORY_AGENT}, {HISTORY_ORDER})"),
+            ("cover_offers__agent_legacy", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                           f"({HISTORY_AGENT}) WHERE {HISTORY_LEGACY}"),
+        ]
     return specs
+
+
+async def missing_query_indexes(db) -> list[str]:
+    """Read-only cutover diagnostic. Check validity and owning table, without rebuilding anything."""
+    expected = {(_table_name(coll), name, sql.startswith("CREATE STATISTICS"))
+                for coll, fields in QUERY_INDEXES.items() for name, sql in index_specs(coll, fields)}
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT t.relname AS tbl, c.relname AS obj, false AS stats FROM pg_index i "
+            "JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND i.indisvalid AND i.indisready "
+            "UNION ALL SELECT t.relname, s.stxname, true FROM pg_statistic_ext s "
+            "JOIN pg_class t ON t.oid = s.stxrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = $1 AND s.stxnamespace = n.oid", db._schema)
+    present = {(row["tbl"], row["obj"], row["stats"]) for row in rows}
+    return sorted(name for _, name, _ in expected - present)
 
 
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
+    if db._runtime_only:
+        return []  # the migration job owns all DDL
     wanted = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() if only is None or coll in only
               for name, sql in index_specs(coll, fields)]
     pool = None

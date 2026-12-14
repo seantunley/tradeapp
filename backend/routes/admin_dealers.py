@@ -55,6 +55,10 @@ class DealerPhotoUpload(BaseModel):
 
 
 # ============ Admin dealership management ============
+_USER_VIEW = {"_id": 0, "password_hash": 0, "sa_id_number": 0, "sa_id_number_enc": 0,
+              "dealer_info.id_number": 0, "dealer_info.id_number_enc": 0}
+
+
 @router.get("/admin/dealerships")
 async def admin_list_dealerships(current: dict = Depends(require_admin)):
     """List every dealership with its user and submission counts."""
@@ -135,7 +139,7 @@ async def admin_get_dealership(dealership_id: str, current: dict = Depends(requi
     field_crypto.present(d, "bank_account_no")
     users = await db.users.find(
         {"dealership_id": dealership_id},
-        {"_id": 0, "password_hash": 0, "sa_id_number_enc": 0},
+        _USER_VIEW,
     ).sort("created_at", 1).to_list(200)
     for u in users:
         u["active"] = u.get("active", True)
@@ -177,13 +181,16 @@ async def admin_update_dealership(
         existing_contact = (d.get("accounts_contact") or {})
         existing_contact.update(contact_updates)
         updates["accounts_contact"] = existing_contact
-    unset = {**field_crypto.take(updates, "bank_account_no", last4=True), **stale_lines}  # SEC-03
+    match, unset = await field_crypto.bank_change(db, dealership_id, updates, stored=d)
+    unset.update(stale_lines)
     updates["updated_at"] = now_utc()
     await docstore.prepare(db, ("dealerships", "users"))
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
-        await db.dealerships.update_one({"id": dealership_id}, {"$set": updates, **({"$unset": unset} if unset else {})})
+        changed = await db.dealerships.update_one(match, {"$set": updates, **({"$unset": unset} if unset else {})})
+        if not changed.matched_count:
+            raise HTTPException(409, "The dealership changed. Reload it and try again.")
         # If the admin toggled `active`, cascade to every user in the dealership so a single switch disables or
         # enables the whole team. Archived users aren't touched: archive is stricter and opt-in. Re-enabling only
         # restores users this switch disabled (DEAL-13..20).
@@ -201,7 +208,7 @@ async def admin_update_dealership(
         # in the transaction: the change and its named event are recorded together, or neither is (#282)
         await business_events.emit("dealership.changed", f"Dealership {(fresh or {}).get('name') or dealership_id} changed",
                                    "dealerships", dealership_id, dealership_id=dealership_id, active=(fresh or {}).get("active"))
-    return {"dealership": fresh}
+    return {"dealership": field_crypto.present(fresh, "bank_account_no")}
 
 
 @router.post("/admin/dealerships/{dealership_id}/users")
@@ -258,7 +265,8 @@ async def admin_add_user_to_dealership(
         "active": payload.active,
         "archived_at": None,
         "dealer_info": payload.dealer_info.dict(),
-        "sa_id_number_enc": field_crypto.seal(sa_id_clean, "sa_id_number") if sa_id_clean else None,  # SEC-03: never stored plain
+        "sa_id_number_enc": field_crypto.seal_record(
+            sa_id_clean, "users", {"id": user_id, "dealership_id": dealership_id}, "sa_id_number") if sa_id_clean else None,
         "referral_code": referral_code,
         "referred_by_user_id": referred_by_user_id,
         "referred_by_code": referred_by_code_clean,
@@ -280,6 +288,7 @@ async def admin_add_user_to_dealership(
     except DuplicateKeyError:  # created at the same moment by another request (unique email index)
         raise HTTPException(400, "Email already registered")
     user_doc.pop("password_hash", None)
+    user_doc.pop("sa_id_number_enc", None)
     user_doc.pop("_id", None)
     return {"user": user_doc}
 
@@ -295,7 +304,7 @@ async def admin_list_dealers(
         query["archived_at"] = None
     dealers = await db.users.find(
         query,
-        {"_id": 0, "password_hash": 0},
+        _USER_VIEW,
     ).sort("created_at", -1).to_list(2000)
     tallies = await _submission_tallies("dealer_id")
     for d in dealers:
@@ -309,7 +318,7 @@ async def admin_list_dealers(
     ds_map: dict = {}
     if ds_ids:
         ds_docs = await db.dealerships.find({"id": {"$in": ds_ids}}, {"_id": 0}).to_list(len(ds_ids))
-        ds_map = {ds["id"]: ds for ds in ds_docs}
+        ds_map = {ds["id"]: field_crypto.present(ds, "bank_account_no") for ds in ds_docs}
     for d in dealers:
         ds = ds_map.get(d.get("dealership_id") or "")
         d["dealership"] = ds  # {id, name, active, ...} or None
@@ -415,7 +424,7 @@ async def admin_edit_dealer(
 
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         await db.users.update_one({"id": dealer_id}, {"$set": updates})
-        fresh = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+        fresh = await db.users.find_one({"id": dealer_id}, _USER_VIEW)
         await business_events.emit("user.changed", "User details changed: " + ", ".join(sorted(updates)), "users", dealer_id,
                                    dealership_id=(fresh or {}).get("dealership_id"), fields=sorted(updates))
     return {"dealer": fresh}
@@ -525,13 +534,13 @@ async def admin_upload_dealer_photos(
         # On the record too in the compatible phase of the cutover (photo_store.off_record unset, #552 review).
         await db.users.update_one({"id": dealer_id}, {"$unset": {f: "" for f in updates}} if photo_store.off_record()
                                   else {"$set": updates})
-    fresh = await user_photos.with_originals(await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0}))
+    fresh = await user_photos.with_originals(await db.users.find_one({"id": dealer_id}, _USER_VIEW))
     return {"dealer": fresh}
 
 
 @router.get("/admin/dealers/{dealer_id}")
 async def admin_get_dealer(dealer_id: str, current: dict = Depends(require_admin)):
-    user = await db.users.find_one({"id": dealer_id}, {"_id": 0, "password_hash": 0})
+    user = await db.users.find_one({"id": dealer_id}, _USER_VIEW)
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")
     await business_events.viewed("viewed.user_details", "Opened a dealer's details", "users", dealer_id,

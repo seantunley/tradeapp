@@ -18,7 +18,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     setEstimatingTyres,
     setDeleting,
     loadList,
-    filtered,
+    exportRows,
   } = prev;
   const handleAnalyse = async () => {
     if (!selected) return;
@@ -59,14 +59,23 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       setSelectedId(null);
       setSelected(null);
       toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
-      await loadList();
+      loadList();
     } catch (e: any) {
       toast.error("Couldn't delete the submission", e);
     } finally {
       setDeleting(false);
     }
   };
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    const generation = authGeneration();
+    let filtered;
+    try {
+      filtered = await exportRows(generation);
+      if (generation !== authGeneration()) return;
+    } catch (e) {
+      if (generation === authGeneration()) toast.error("Couldn't export the submissions", e);
+      return;
+    }
     const rows = [
       [
         "Reference",
@@ -100,7 +109,11 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       ]),
     ];
     const csv = rows
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .map((r) => r.map((cell) => {
+        const value = String(cell ?? "");
+        const safe = typeof cell === "string" && /^\s*[=+\-@\t\r]/.test(value) ? "'" + value : value;
+        return `"${safe.replace(/"/g, '""')}"`;
+      }).join(","))
       .join("\n");
     // @ts-ignore - web-only
     const blob = new Blob([csv], { type: "text/csv" });

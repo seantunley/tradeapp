@@ -92,19 +92,24 @@ def subscription_enabled() -> bool:
     return os.environ.get("AI_CHATGPT_SUBSCRIPTION", "").strip().lower() not in ("off", "0", "false", "no")
 
 
-def _fernet() -> MultiFernet:
+def credential_keys() -> list[Fernet]:
+    """Keep the order visible to maintenance so each old key can be counted separately."""
     keys = [k.strip() for k in os.environ.get("AI_TOKEN_ENCRYPTION_KEY", "").split(",") if k.strip()]
     if keys:
         try:
-            return MultiFernet([Fernet(k) for k in keys])
+            return [Fernet(k) for k in keys]
         except (ValueError, TypeError):
             raise AiConfigError("AI_TOKEN_ENCRYPTION_KEY is not a valid Fernet key (generate one with "
                                 "`python -c \"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())\"`).")
     if config.IS_PRODUCTION:
         raise AiConfigError("Refusing to store a ChatGPT sign-in: AI_TOKEN_ENCRYPTION_KEY is not set.")
     # ponytail: dev/test only. Production never reaches this line.
-    return MultiFernet([Fernet(base64.urlsafe_b64encode(
-        hashlib.sha256(b"tradeapp-ai-tokens:" + config.JWT_SECRET.encode()).digest()))])
+    return [Fernet(base64.urlsafe_b64encode(
+        hashlib.sha256(b"tradeapp-ai-tokens:" + config.JWT_SECRET.encode()).digest()))]
+
+
+def _fernet() -> MultiFernet:
+    return MultiFernet(credential_keys())
 
 
 def encryption_ready() -> bool:
@@ -120,13 +125,14 @@ def encrypt(value) -> str:
 
 
 def decrypt(blob: Optional[str]):
-    """The decrypted value, or None when there is none or it can't be read (key changed: sign in again)."""
-    if not blob:
+    """Missing means unconfigured. Corruption cannot silently drop an outstanding revocation or login."""
+    if blob is None:
         return None
     try:
         return json.loads(_fernet().decrypt(blob.encode()))
-    except (InvalidToken, ValueError, AiConfigError):
-        return None
+    except (InvalidToken, ValueError, AttributeError, TypeError, AiConfigError):
+        config.logger.error("Stored credential failed verification")
+        raise AiConfigError("A stored credential could not be verified.") from None
 
 
 async def load() -> dict:

@@ -54,6 +54,7 @@ export function sortTableRows<T>(rows: T[], getValue: ((row: T) => SortValue) | 
 }
 
 type Props<T> = {
+  onEnd?: () => void;
   columns: Col<T>[];
   rows: T[];
   rowKey: (row: T) => string;
@@ -119,7 +120,7 @@ export function TableHeading({ label, align, style, textStyle, dir, onSort, butt
   );
 }
 
-export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, style, testID }: Props<T>) {
   const [localSort, setLocalSort] = useState(defaultSort);
   const activeSort = onSort ? sort : localSort;
   const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
@@ -190,7 +191,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, label, 
           ))}
         </View>
       </View>
-      <ScrollRegion style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
+      <ScrollRegion onEnd={onEnd} style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
           const on = k === sel;
