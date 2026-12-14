@@ -390,6 +390,16 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+## Condition changes with active covers (#873)
+
+When the dealer saves a changed inspection, service history, extras, panel or recon line, the
+[condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
+if active covers exist. Cancel keeps the draft. Confirmation closes each standing price, restarts
+the live feed for 14 days and queues dealer notices. The dealer must check the updated vehicle
+before covering it again. A photo on its own, a mileage edit or an unchanged save leaves covers intact.
+A completed deal and its accepted cover keep their outcome. The original submission date and the
+dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -410,3 +420,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
 | 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
 | 2026-12-14 | 3.11 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.12 | Condition changes with active covers (#873). Checked this change only. |

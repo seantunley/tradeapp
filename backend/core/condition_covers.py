@@ -1,0 +1,75 @@
+"""Cancel only the exact standing covers the editor confirmed, under the car's cover lock."""
+import hashlib
+import json
+from html import escape
+from urllib.parse import quote
+
+from fastapi import HTTPException
+
+from core import business_events, notify_outbox
+from core.car_name import car_name
+from core.db import db
+
+
+async def check_covers(sub, confirmation):
+    from routes.submission_edits import OPEN_COVER
+
+    covers = await db.cover_offers.find(
+        {"submission_id": sub["id"], "status": {"$in": OPEN_COVER}},
+        {"_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1, "price_zar": 1,
+         "created_at": 1, "updated_at": 1},
+    ).to_list(None)
+    if not covers:
+        if confirmation:
+            raise HTTPException(409, "The covers changed. Reopen the editor to check the vehicle.")
+        return []
+    # Bind confirmation to the actual prices and versions, including a renewal at the same amount.
+    versions = sorted(covers, key=lambda row: row["id"])
+    key = json.dumps([sub["id"], sub.get("condition_revision") or 0, versions], sort_keys=True)
+    token = hashlib.sha256(key.encode()).hexdigest()
+    if confirmation != token:
+        raise HTTPException(409, {"code": "confirm_cover_cancellation", "count": len(covers), "token": token})
+    return covers
+
+
+async def cancel_covers(sub, covers, revision, now, actor):
+    from routes.scan_links import base_url
+    from routes.submission_edits import OPEN_COVER
+
+    sid = sub["id"]
+    changed = await db.cover_offers.update_many(
+        {"submission_id": sid, "status": {"$in": OPEN_COVER}},
+        {"$set": {"status": "cancelled", "cancelled_at": now, "cancelled_reason": "vehicle changed"}},
+    )
+    if changed.modified_count != len(covers):
+        raise HTTPException(409, "The covers changed. Reopen the editor to check the vehicle.")
+    agents = {c["agent_user_id"] for c in covers if c.get("agent_user_id")}
+    users = {u["id"]: u for u in await db.users.find(
+        {"id": {"$in": list(agents)}, "active": {"$ne": False}},
+        {"_id": 0, "id": 1, "email": 1, "dealership_id": 1},
+    ).to_list(None)} if agents else {}
+    name = car_name(sub.get("year") or sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"))
+    path = "/cover/" + quote(sid, safe="")
+    base = base_url()
+    for cover in covers:
+        cid = cover["id"]
+        await business_events.emit(
+            "cover.cancelled", "Cover cancelled because the vehicle condition changed", "cover_offers", cid,
+            dealership_id=cover.get("agent_dealership_id"), submission_id=sid, price_zar=cover.get("price_zar"),
+            reason="vehicle changed", condition_revision=revision, changed_by=actor,
+        )
+        user = users.get(cover.get("agent_user_id"))
+        if not user or (cover.get("agent_dealership_id") and user.get("dealership_id") != cover["agent_dealership_id"]):
+            continue
+        key = f"condition:{sid}:{revision}:{cid}"
+        amount = business_events.rand(cover.get("price_zar"))
+        message = (f"{name or 'The vehicle'} changed after you covered it. Your cover of {amount} has been cancelled. "
+                   "Check the vehicle again before giving a new cover.")
+        await notify_outbox.enqueue(key + ":push", "push", [user["id"]], {
+            "title": "Vehicle condition changed", "message": message, "action_url": path,
+        })
+        if user.get("email"):
+            link = f'<p><a href="{escape(base + path)}">Review vehicle in Give cover</a></p>' if base else ""
+            await notify_outbox.enqueue(key + ":email", "email", user["email"], {
+                "subject": "TradeAPP vehicle condition changed", "html": f"<p>{escape(message)}</p>{link}",
+            })

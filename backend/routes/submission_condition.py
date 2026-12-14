@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 import docstore
-from core import business_events, photo_store
+from core import business_events, condition_covers, notify_outbox, photo_store
 from core.auth import get_current_user
-from core.car_fields import car_fields
+from core.car_fields import TITLE, car_fields
+from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
@@ -54,6 +55,7 @@ class ReconLine(BaseModel):
 class ConditionEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0)
+    confirm_covers: str | None = Field(default=None, min_length=64, max_length=64)
     overall_condition: OverallCondition | None = None
     service_history: ServiceHistory | None = None
     extras_fitted: list[str] = Field(default_factory=list)
@@ -173,9 +175,12 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             await photo_store.stamp_panel_photos(prepared, current["id"], take_on=False)
         except photo_store.UploadRefused as exc:
             raise HTTPException(400, str(exc)) from None
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA])
+    from routes.submission_edits import cover_state_lock
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
-        sub = next(iter(await db.submissions.find_locked({"id": sub_id}, PROJECTION)), None)
+        await docstore.lock(cover_state_lock(sub_id))
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at")}
+        sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
         if payload.revision != old["revision"]:
@@ -193,15 +198,18 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 editing_panels="marked_panels" in payload.model_fields_set,
             )
             if new_lines != old_lines or sources != list(range(len(old_lines))):
-                try:
-                    await photo_store.rebind_recon(sub_id, old_lines, new_lines, sources)
-                except ValueError as exc:
-                    raise HTTPException(409, str(exc)) from exc
                 total = sum((Decimal(str(line.get("amount_zar") or 0)) for line in new_lines), Decimal(0))
                 update.update({RECON: new_lines, "reconditioning_total_zar": float(total)})
                 before.update({RECON: audit_recon(old_lines), "reconditioning_total_zar": sub.get("reconditioning_total_zar")})
                 after.update({RECON: audit_recon(new_lines), "reconditioning_total_zar": float(total)})
                 moved_lines = {str(index): source for index, source in enumerate(sources) if index != source}
+        # Evidence alone does not change the vehicle description or price. No media writes before consent.
+        covers = await condition_covers.check_covers(sub, payload.confirm_covers) if update else []
+        if RECON in update:
+            try:
+                await photo_store.rebind_recon(sub_id, sub.get(RECON) or [], update[RECON], sources)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
         if prepared:
             try:
                 ids = await photo_store.append_panel_photos(sub_id, old["panel_photo_ids"], prepared)
@@ -212,14 +220,22 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             after["panel_photo_ids"] = ids
         if update:
             now = datetime.now(timezone.utc).isoformat()
+            if update.keys() - {"panel_photo_ids"}:
+                update["cover_revision"] = old["revision"] + 1
             update.update(condition_revision=old["revision"] + 1, condition_edited_at=now)
             if "marked_panels" in update or prepared:
                 update["body_panels_edited_at"] = now
             async with business_events.change():
+                if covers:
+                    await condition_covers.cancel_covers(sub, covers, update["condition_revision"], now, current["id"])
+                    update["cover_relisted_at"] = now
                 await db.submissions.update_one({"id": sub_id}, {"$set": update})
                 await business_events.emit(
                     "submission.condition_updated", f"Condition or recon edited for {sub.get('reference') or sub_id}",
                     "submissions", sub_id, dealership_id=sub.get("dealership_id"), revision=update["condition_revision"],
                     before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
                 )
-        return {**snapshot({**sub, **update}), "recon_sources": sources}
+        return {**snapshot({**sub, **update}), "recon_sources": sources,
+                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until(update),
+                    "valuation_valid_until": open_until({**sub, **update}), "open_cover_count": 0,
+                    "highest_cover_zar": None, "top_cover_zar": None, "top_cover_id": None} if covers else {})}

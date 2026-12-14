@@ -267,7 +267,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     try {
       const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
       setCoverMeta({
-        my_cover: r?.my_cover || null,
+        cover_revision: r?.cover_revision,
+        my_cover: r?.my_cover?.status === "cancelled" ? null : r?.my_cover || null,
         can_place: r?.can_place_cover !== false, // #454
       });
     } catch {

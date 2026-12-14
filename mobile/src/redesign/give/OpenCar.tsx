@@ -158,13 +158,14 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   const [editing, setEditing] = useState(!!editingDraft);
   const sub = d.sub;
   const mine = d.mine;
-  const declinedMine = mine?.status === "declined";
+  const cancelled = mine?.status === "cancelled";
+  const declinedMine = mine?.status === "declined" || cancelled;
   const label = declinedMine ? "Give another price" : mine ? "Review cover" : inline ? "Place cover" : "Give cover";
   const open = d.canPlace && takes;
   const canGive = open && !!d.val && !d.busy;
   const give = () => {
     if (!canGive) return; // a confirmation left open after the car left the live feed sends nothing (the API refuses too)
-    const m = `${mine ? d.val === mine.price_zar ? "Cover renewed" : "Cover revised" : "Cover given"} · ${title} · ${rand(d.val)}`;
+    const m = `${mine && !cancelled ? d.val === mine.price_zar ? "Cover renewed" : "Cover revised" : "Cover given"} · ${title} · ${rand(d.val)}`;
     d.give().then((ok) => { setConfirm(false); if (ok) { setEditing(false); onGiven(m); } });
   };
   const decline = () => { const m = `Declined · ${title}`; d.decline().then((ok) => { if (ok) onDeclined(m); }); };
@@ -175,7 +176,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   } else if (!sub) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
   } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
-    action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
+    action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{cancelled ? "Your cover expired when the vehicle condition changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine && !editing) {
@@ -187,7 +188,8 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   } else {
     action = (
       <>
-        {declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
+        {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover expired. Review the updated vehicle condition before giving a new price.</Text>
+          : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
         <CoverBox d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
@@ -197,7 +199,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
       {action}
       {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <ReferenceValues sub={sub} /> : null}
       <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
-        amount={d.val} previous={mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
+        amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => setConfirm(false)} onConfirm={give} />
     </>
   );
 }
@@ -324,7 +326,8 @@ export function PlaceSheet({ car, session, onClose, onProcessed }: {
               ))}
             </View>
             {carValues(d.sub).estimate ? <View testID="open-estimate" style={{ zIndex: 2 }}><EstimateTag answered={carValues(d.sub).answered} /></View> : null}
-            {again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
+            {d.mine?.status === "cancelled" ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your cover expired. Check the updated condition before giving a new price.</Text>
+              : again ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
             <CoverField d={d} />
             <Text style={[TYPE.textSm, { color: C.sand }]}>The dealer sees your number and your name; other dealers never do. It stays open until the dealer records the outcome.</Text>
           </>

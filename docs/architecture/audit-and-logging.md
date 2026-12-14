@@ -352,6 +352,16 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 
+## Deal log entries for condition changes (#873)
+
+The [cancellation handler](../../backend/core/condition_covers.py) records one required
+`cover.cancelled` event per active cover, with its original amount, submission ID, reason,
+editor and inspection revision. The [deal log](../../backend/core/deal_log.py) uses this event for
+one closure line per cover. The named event keeps the price even if the same agent later quotes
+again. Managers see the covering dealer, amount, reason, actor and local time under the existing
+log permissions. Failure to write any required event rolls back the edit, all closures and queued
+notifications. A cancelled confirmation writes no closure event.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -359,3 +369,4 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | 2026-12-09 | 3.0 | Added source-level event schema, registry, coverage exceptions, seal/scan contracts, failure/verification diagrams and observed gaps |
 | 2026-12-12 | 3.1 | Described which findings are raised once only (#934); only that point was re-verified |
 | 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
+| 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |

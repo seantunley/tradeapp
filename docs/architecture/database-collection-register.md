@@ -51,6 +51,14 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
+## Condition and cover fields (#873)
+
+In `submissions`, `cover_revision` tracks the last change affecting a cover, and
+`cover_relisted_at` restarts the feed following a confirmed cancellation. The original
+`created_at` remains the age and reporting anchor. In `cover_offers`, status `cancelled`
+stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
+previous price's history. The independent audit event retains the closure after renewal.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -64,3 +72,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
+| 2026-12-14 | 3.8 | Condition and cover fields (#873). Checked this change only. |

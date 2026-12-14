@@ -323,6 +323,14 @@ except in text fields, where the browser also shows it after a click.
 
 Do not add a separate outline to a component; this rule wins.
 
+## Cover confirmation in both condition editors (#873)
+
+The vehicle and recon sheets share [one save handler](../../mobile/src/redesign/vehicle/useConditionEdit.ts).
+A confirmation response opens a second sheet with the active count. Dismissing it preserves the
+draft. A changed count or price prompts again. On success, the buyer picker drops the closed
+prices immediately and reloads the cover list. Give cover retains the old amount in history and
+starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -362,3 +370,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
 | 2026-12-14 | 3.30 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.31 | Cover confirmation in both condition editors (#873). Checked this change only. |

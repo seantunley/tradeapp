@@ -438,6 +438,16 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+## Atomic cover cancellation (#873)
+
+The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
+and the submission row lock, in that order. It compares the submitted revision and a fingerprint
+of active cover IDs, agents, prices and timestamps before changing any records. The condition,
+cover status updates, per-cover audit events and notification outbox rows commit together.
+The existing submission ID lookup supplies the active set. Agent addresses use one batched read.
+The [transaction tests](../../backend/tests_docstore/test_submission_condition.py) exercise a lost
+audit write and a price change between preview and approval.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -453,3 +463,4 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | 2026-12-13 | 2.7 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 2.8 | Updated vehicle condition storage for #965. Review limited to this section. |
 | 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
+| 2026-12-14 | 2.10 | Atomic cover cancellation (#873). Checked this change only. |

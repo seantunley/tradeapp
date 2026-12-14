@@ -27,6 +27,7 @@
       "doc": "docs/architecture/api-architecture.md",
       "globs": [
         "backend/core/auth.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -109,6 +110,7 @@
         "backend/core/audit_integrity.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
+        "backend/core/condition_covers.py",
         "backend/core/log_scans.py",
         "backend/governance.py",
         "backend/routes/governance.py",
@@ -249,6 +251,7 @@
       "id": "frontend-architecture",
       "doc": "docs/architecture/frontend-architecture.md",
       "globs": [
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -780,6 +783,7 @@
         "backend/core/car_fields.py",
         "backend/core/car_name.py",
         "backend/core/config.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/cover_view.py",

@@ -212,6 +212,13 @@ The Deals done window is fixed at 30 SAST calendar days in the service and
 the cover feed duration. Earlier deals share the candidate limit above. If the service returns
 a partial summary, Home flags the counts and uses only loaded valuations.
 
+## Condition change feed and notification settings (#873)
+
+A confirmed cancellation restarts the cover window using `COVER_FEED_DAYS` (14 days).
+The archive deadline cannot cut this window short. The existing `APP_BASE_URL` supplies
+the Give cover link in email. The push uses an in-app path. No additional deployment setting
+or supplier credential is required.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -224,3 +231,4 @@ a partial summary, Home flags the counts and uses only loaded valuations.
 | 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
 | 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
 | 2026-12-14 | 2.6 | Checked the Home deal window and existing limits (#1017). |
+| 2026-12-14 | 2.7 | Condition change feed and notification settings (#873). Checked this change only. |

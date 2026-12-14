@@ -141,6 +141,14 @@ last 30 days and this month. The server selects earlier completions from the sam
 submission rows, including archived valuations. The extra rows carry vehicle identifiers,
 display fields, completion time and buyer category. They stay outside the shared make cache.
 
+## Covering dealer notices (#873)
+
+The [condition change handler](../../backend/core/condition_covers.py) enqueues push and email
+for active recipients at the covering dealership. Keys include submission, revision, cover and
+channel. The existing outbox handles delivery after commit and retries without blocking the edit.
+The Give cover path uses the submission ID. Email uses the configured public address and omits
+the link when that address is unavailable. A fresh inspection never orders a paid report.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -153,3 +161,4 @@ display fields, completion time and buyer category. They stay outside the shared
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
 | 2026-12-14 | 3.4 | Checked dealer Home data reuse for the deal picker (#1017). |
+| 2026-12-14 | 3.5 | Covering dealer notices (#873). Checked this change only. |

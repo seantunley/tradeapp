@@ -527,6 +527,16 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+## Confirming cover expiry on an inspection edit (#873)
+
+A material `PATCH /api/submissions/{sub_id}/condition` with active covers returns HTTP 409 with
+`detail.code = confirm_cover_cancellation`, a count and an opaque token before saving. On approval
+send the same patch and revision with `confirm_covers` set to that token. A new or repriced cover
+requires fresh consent. A stale inspection revision requires reopening the editor. Success includes
+the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover_revision` from
+`GET /api/cover/submissions/{sub_id}` on the cover POST. A stale page receives HTTP 409.
+[API tests](../../backend/tests_docstore/test_submission_condition.py) cover changed prices, audit rollback and renewal.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -547,3 +557,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
 | 2026-12-14 | 3.10 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.11 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |

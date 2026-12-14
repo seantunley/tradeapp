@@ -26,6 +26,8 @@ import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMa
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
+// eslint-disable-next-line import/first
+import { EditConditionSheet } from "@/src/redesign/vehicle/ConditionEditor";
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
@@ -221,6 +223,42 @@ describe("car pages", () => {
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("keeps the R850 recon draft on cancel and confirms the current set of covers before closing", async () => {
+    const request = jest.mocked(apiFetch);
+    const close = jest.fn();
+    const setSub = jest.fn();
+    const onCancelled = jest.fn();
+    const prompt = (count: number, token: string) => ({ status: 409, data: {
+      detail: { code: "confirm_cover_cancellation", count, token },
+    } });
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 3, marked_panels: [],
+      reconditioning_items: [{ category: "Valet", amount_zar: 650 }] })
+      .mockRejectedValueOnce(prompt(1, "a")).mockRejectedValueOnce(prompt(1, "a"))
+      .mockRejectedValueOnce(prompt(2, "b"))
+      .mockResolvedValueOnce({ revision: 4, recon_sources: [0], reconditioning_items: [{ amount_zar: 850 }],
+        cancelled_covers: ["one", "two"] });
+    await render(<EditConditionSheet owner={{ id: "car-1", setSub, onCancelled }} onClose={close} />);
+    await fireEvent.changeText(await screen.findByLabelText("Estimated cost for item 1"), "850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    expect(await screen.findByText(/expire 1 active cover/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("keep-covers"));
+    expect(close).not.toHaveBeenCalled();
+    expect(setSub).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Estimated cost for item 1").props.value).toBe("850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await fireEvent.press(await screen.findByTestId("expire-covers"));
+    expect(await screen.findByText(/expire all 2 active covers/)).toBeTruthy();
+    expect(onCancelled).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("expire-covers"));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(onCancelled).toHaveBeenCalledWith(["one", "two"]);
+    const bodies = request.mock.calls.slice(1).map(call => JSON.parse(String(call[1]?.body)));
+    expect(bodies.map(b => b.confirm_covers)).toEqual([undefined, undefined, "a", "b"]);
+    expect(bodies[3].reconditioning_items).toEqual([{ index: 0, amount_zar: 850 }]);
   });
 
   it("saves new evidence without changing damage or re-uploading the original", async () => {

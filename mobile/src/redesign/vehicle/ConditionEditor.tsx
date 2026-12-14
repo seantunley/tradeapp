@@ -20,6 +20,28 @@ import { useConditionEdit, type ConditionOwner, type ConditionPatch } from "./us
 type Editor = ReturnType<typeof useConditionEdit>;
 type Snapshot = NonNullable<Editor["initial"]>;
 
+function ConfirmCoverChange({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const pending = editor.confirmation;
+  if (!pending) return null;
+  const cancel = () => { if (!editor.saving) editor.cancel(); };
+  const confirm = async () => {
+    if (await editor.save(pending.patch, pending.token)) onClose();
+  };
+  const covers = pending.count === 1 ? "1 active cover" : `all ${pending.count} active covers`;
+  return <Sheet open title="Vehicle condition changed" icon="info" accent={C.amber} width={490}
+    onClose={cancel} testID="confirm-cover-change" actions={<>
+      <Btn kind="graphite" label="Cancel" disabled={editor.saving} onPress={cancel} testID="keep-covers" />
+      <Btn kind="primary" label={editor.saving ? "Saving…" : "Save and expire covers"}
+        disabled={editor.saving} onPress={() => void confirm()} testID="expire-covers" />
+    </>}>
+    <View style={{ gap: 12 }}>
+      {pending.changed && <Text accessibilityRole="alert" style={s.error}>The covers changed while you were reviewing them. Please confirm again.</Text>}
+      <Text style={s.item}>These changes affect the valuation. Saving will expire {covers} on this vehicle.</Text>
+      <Text style={s.note}>Each closure will appear in the deal log. We’ll ask the covering dealers to review the changes. The vehicle will return to the live feed for 14 days.</Text>
+    </View>
+  </Sheet>;
+}
+
 function EditActions({ editor, dirty, valid = true, onCancel, onSave }: {
   editor: Editor; dirty: boolean; valid?: boolean; onCancel: () => void; onSave: () => void;
 }) {
@@ -102,6 +124,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
           disabled={!dirty || editor.saving || editor.stale || picking} onPress={() => void save()} />
       </View>
     </View> : undefined}>
+    <ConfirmCoverChange editor={editor} onClose={onClose} />
     {editor.initial ? <>
       {editor.error ? <Text accessibilityRole="alert" style={s.error}>{editor.error}</Text> : null}
       <View pointerEvents={editor.saving ? "none" : "auto"}>
@@ -245,6 +268,7 @@ export function EditConditionSheet({ owner, onClose }: { owner: ConditionOwner; 
   const editor = useConditionEdit(owner);
   return <Sheet open onClose={() => !editor.saving && onClose()} title="Edit condition & recon" width={780}
     icon="edit" accent={C.sky} testID="edit-condition-recon">
+    <ConfirmCoverChange editor={editor} onClose={onClose} />
     {editor.initial ? <ConditionForm initial={editor.initial} editor={editor} onClose={onClose} /> : <LoadState error={editor.error} />}
   </Sheet>;
 }
