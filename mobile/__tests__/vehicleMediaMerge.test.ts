@@ -44,12 +44,12 @@ const media = (m: object) => ({ media: m });
 
 async function open(id = "A") {
   const hook = await renderHook(useHarness, { initialProps: { id } });
-  await answer(last(`/api/submissions/${id}?light=1`), record(id));
+  await answer(last(`/api/submissions/${id}?light=1&recon_links=1`), record(id));
   return hook;
 }
 const reload = async (hook: Awaited<ReturnType<typeof open>>, id = "A") => {
   await act(async () => { void hook.result.current.loadSub(); });
-  await answer(last(`/api/submissions/${id}?light=1`), record(id));
+  await answer(last(`/api/submissions/${id}?light=1&recon_links=1`), record(id));
 };
 
 beforeEach(() => {
@@ -60,14 +60,34 @@ beforeEach(() => {
 });
 
 describe("car media after a light open", () => {
+  it("opens signed recon links on the API host and retains old inline images", async () => {
+    const before = process.env.EXPO_PUBLIC_BACKEND_URL;
+    try {
+      process.env.EXPO_PUBLIC_BACKEND_URL = "https://media.example/";
+      const hook = await renderHook(useHarness, { initialProps: { id: "A" } });
+      const path = `/api/submissions/A/photos/${"a".repeat(40)}?access_token=fake`;
+      const inline = "data:image/webp;base64,AAAA";
+      const lines = [{ photo: path, photos: [path, inline] }, { photo: inline }, { photos: [] }];
+      await answer(last("/api/submissions/A?light=1&recon_links=1"), { submission: { id: "A", reconditioning_items: lines } });
+      const resolved = `https://media.example${path}`;
+      expect(hook.result.current.sub.reconditioning_items).toEqual([
+        { photo: resolved, photos: [resolved, inline] }, { photo: inline }, { photos: [] },
+      ]);
+      expect(lines[0].photo).toBe(path);
+    } finally {
+      if (before === undefined) delete process.env.EXPO_PUBLIC_BACKEND_URL;
+      else process.env.EXPO_PUBLIC_BACKEND_URL = before;
+    }
+  });
+
   it("A → B → A: only the last visit's media are applied", async () => {
     const hook = await open("A");
     const a1 = last("/api/submissions/A/media");
     await hook.rerender({ id: "B" });
-    await answer(last("/api/submissions/B?light=1"), record("B"));
+    await answer(last("/api/submissions/B?light=1&recon_links=1"), record("B"));
     const b1 = last("/api/submissions/B/media");
     await hook.rerender({ id: "A" });
-    await answer(last("/api/submissions/A?light=1"), record("A"));
+    await answer(last("/api/submissions/A?light=1&recon_links=1"), record("A"));
     const a2 = last("/api/submissions/A/media");
     expect(a1).not.toBe(a2);
     expect(a1.signal?.aborted && b1.signal?.aborted).toBe(true);
@@ -94,7 +114,7 @@ describe("car media after a light open", () => {
     const m1 = last("/api/submissions/A/media");
     mockScope.acting = "DB";
     await hook.rerender({ id: "A" });
-    await answer(last("/api/submissions/A?light=1"), record("A"));
+    await answer(last("/api/submissions/A?light=1&recon_links=1"), record("A"));
     const m2 = last("/api/submissions/A/media");
     expect(m1).not.toBe(m2);
     expect(m1.signal?.aborted).toBe(true);
@@ -138,8 +158,8 @@ describe("car media after a light open", () => {
       mockScope.acting = "DB";
       await hook.rerender({ id: "A" });
       expect(hook.result.current.sub).toBeNull(); // cleared at once, before anything answers
-      expect(calls("/api/submissions/A?light=1")).toHaveLength(2); // the record is read again under the new scope
-      await answer(last("/api/submissions/A?light=1"), record("A"));
+      expect(calls("/api/submissions/A?light=1&recon_links=1")).toHaveLength(2); // the record is read again under the new scope
+      await answer(last("/api/submissions/A?light=1&recon_links=1"), record("A"));
       await settleMedia();
       expect(hook.result.current.sub.reference).toBe("TA-A");
       const after = rendered.slice(before);
@@ -152,7 +172,7 @@ describe("car media after a light open", () => {
     await answer(last("/api/submissions/A/media"), media({ photos: { front: "f" }, license_disk_photo: "disc" }));
     mockScope.user = "u2";
     await hook.rerender({ id: "A" });
-    await refuse(last("/api/submissions/A?light=1"), 403);
+    await refuse(last("/api/submissions/A?light=1&recon_links=1"), 403);
     expect(hook.result.current.sub).toBeNull();
     expect(hook.result.current.loadError).toBe("HTTP 403");
     expect(calls("/api/submissions/A/media")).toHaveLength(1);
@@ -161,9 +181,9 @@ describe("car media after a light open", () => {
   it("two light refreshes answering in reverse order: only the newer is applied", async () => {
     const hook = await open();
     await act(async () => { void hook.result.current.loadSub(); });
-    const r1 = last("/api/submissions/A?light=1");
+    const r1 = last("/api/submissions/A?light=1&recon_links=1");
     await act(async () => { void hook.result.current.loadSub(); });
-    const r2 = last("/api/submissions/A?light=1");
+    const r2 = last("/api/submissions/A?light=1&recon_links=1");
     expect(r1.signal?.aborted).toBe(true);
     await answer(r2, { submission: { id: "A", reference: "new" } });
     await answer(r1, { submission: { id: "A", reference: "old" } });
@@ -174,10 +194,10 @@ describe("car media after a light open", () => {
   it("a route change while a manual refresh is pending: the refresh is dropped", async () => {
     const hook = await open("A");
     await act(async () => { void hook.result.current.loadSub(); });
-    const pending = last("/api/submissions/A?light=1");
+    const pending = last("/api/submissions/A?light=1&recon_links=1");
     await hook.rerender({ id: "B" });
     expect(pending.signal?.aborted).toBe(true);
-    await answer(last("/api/submissions/B?light=1"), record("B"));
+    await answer(last("/api/submissions/B?light=1&recon_links=1"), record("B"));
     await answer(pending, record("A"));
     expect(hook.result.current.sub.id).toBe("B");
     expect(calls("/api/submissions/A/media")).toHaveLength(1);

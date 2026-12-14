@@ -46,7 +46,8 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. |
 | `TRADEAPP_ORIGIN_MODE` | Review classification | Private | off | See source and feature-specific reference. |
-| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | SEC-11: the web app's session in an HttpOnly cookie instead of browser storage (on, or empty for off). Needs the web app and API on one site (app. and api.tradeapp.co.za); switch on together with EXPO_PUBLIC_WEB_SESSION_COOKIE=true. Not supported yet: the server refuses to start with it on (#714). |
+| `WEB_SESSION_COOKIE` | Review classification | Private | Blank | Enables per-credential HttpOnly web sessions for marked requests. Requires same-site HTTPS, the exact allowed app origin and forwarding of both session headers and every Set-Cookie response. Enable the API first. |
+| `EXPO_PUBLIC_WEB_SESSION_COOKIE` | Web build | Public | Blank | Only literal true selects cookies. A disabled API replies 409 to the cookie build. Use the [pairing and rollback checks](../deployment/web-session-cookie.md) before changing the build. |
 | `MIN_APP_VERSION` | Review classification | Private | 0.0.0 | See source and feature-specific reference. |
 | `IOS_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `ANDROID_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -99,7 +100,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PDF_SEAL_ALLOW_UNSIGNED` | Review classification | Private | Blank | A hosted server with no certificate refuses to build the report (it must never issue an unsealed one by accident). true allows unsealed reports on a hosted server that is not the commercial service (APP_STAGE=development), until its certificate is installed. Ignored on the commercial service. Local development and tests need neither. |
 | `MARKET_LISTINGS_STORE` | Review classification | Private | Blank | Keep the listings live listings read in TradeAPP's vehicle market database, and re-check cars open for cover (#345): true or false. OFF unless set to true, everywhere: keeping the sites' data needs its own permission, separate from reading them on demand. Never on while LIVE_LISTINGS_ENABLED is off. |
 | `KREDO_API_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. |
+| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). |
 | `KREDO_USERNAME` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `KREDO_CARTRUST_HMAC_HEADER` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -126,10 +127,11 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `THREAT_DETECTION_MODE` | Review classification | Private | observe | Threat detection (core/threat.py). observe (default): findings are recorded, nobody is throttled, held or locked. enforce: findings also throttle, hold or lock. Switch to enforce only once the findings have been checked against real traffic; switching back to observe is the kill switch. Counters are per process: run ONE backend replica. |
 | `SYSTEM_LOG_RETENTION_DAYS` | Review classification | Private | 90 | Data governance |
 | `TRASH_RETENTION_DAYS` | Review classification | Private | 0 | See source and feature-specific reference. |
-| `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Audit trail seals (core/audit_integrity.py). AUDIT_SEAL_KEY signs each seal (HMAC), so rewriting the trail needs this secret as well as the database: 32+ random characters, kept only in the hosting platform's secrets, set before the first deploy. Without it seals are plain digests. To change the key, move the old value to AUDIT_SEAL_KEY_PREVIOUS so existing seals still verify. AUDIT_GUARD_REQUIRED=true makes start-up fail when the append-only database trigger can't be installed, instead of starting with a logged error. |
+| `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Generate at least 32 random bytes in the hosting secret store. Encode as hex or base64. Keep the previous key during rotation so the entire trail can be verified. |
 | `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `AUDIT_GUARD_REQUIRED` | Review classification | Private | false | See source and feature-specific reference. |
-| `AUDIT_APP_ROLE` | Review classification | Private | Blank | Under a separate owner role for the audit tables (#325): the app's database role, granted EXECUTE on the retention and redaction functions when the server is started once as the owner. Empty: no grant (the app owns them itself). |
+| `DB_SCHEMA_MODE` | No | Private | manage | Set runtime only after the [owner migration and restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access). Unknown modes stop startup. |
+| `AUDIT_APP_ROLE` | No | Private | Blank | Separate direct login for the schema job and restricted service. The owner grants execution of maintenance and checkpoint functions. |
 | `AUDIT_WORK_HOURS` | Review classification | Private | 6-20 | Log scans (core/log_scans.py): the local hours admins normally work (start-end, 24-hour), the time zone they are in, and extra addresses that get the e-mail about serious findings besides every active admin (comma-separated). |
 | `AUDIT_TIMEZONE` | Review classification | Private | Africa/Johannesburg | See source and feature-specific reference. |
 | `AUDIT_ALERT_EMAILS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -182,9 +184,31 @@ Location: backend runtime environment or isolated local environment; confirm sou
 
 At service start and before a database verification pass, `core/keyrings.py` checks production signing, origin, PDF link, field, authenticator and optional credential keys together. Current and previous versions must be distinct. The check recognises common base64 and hex representations and the application's local derivations. It cannot establish how someone generated a key. Generate each independently. Resolve errors using the secret manager without pasting values into logs or tickets. See [release procedure](deployment-and-release.md).
 
+### Authenticated work limits (14 December 2026, #361)
+
+Two non-secret backend settings are read at import. Restart the worker to apply them.
+`REQUEST_BUDGETS_MODE` accepts `observe` (default), `off` or `enforce`.
+`REQUEST_BUDGETS_PER_MINUTE` defaults to blank. When supplied, its JSON object
+must have exactly `all`, `pdf`, `export`, `ocr` and `lookup`, each mapped to
+two positive integers in account and dealership order. The dealership limit must
+be at least the account limit. Missing limits in enforce mode, malformed inputs
+or unknown modes stop startup. No numerical defaults are enforced.
+
+The [edge preflight](../../infrastructure/cloudflare/README.md) accepts a projected
+array in `TRADEAPP_LIMITER_PREFLIGHT` in the release test environment only. That
+input is separate from runtime Worker bindings and contains no secret material.
+
+### Market diagnostics and retrieval settings (#982)
+
+The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
+
 ## Frontend and edge
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
+
+### Web export measurement (#989)
+
+The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
 
 ## Restore and change procedure
 
@@ -207,11 +231,22 @@ per query. The platform make ranking has a 50,000 request limit and a 120 second
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
+## Media compatibility settings (#609, in review)
+
+The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
+| 2026-12-14 | 2.4 | Added the runtime mode for #325. No provider settings are introduced for #641. Source review only. |
+| 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
+| 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
+| 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |

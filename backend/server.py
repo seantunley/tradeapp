@@ -331,7 +331,7 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Turnstile-Token"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -444,12 +444,16 @@ async def _operations_metrics(request, call_next):
     from time import monotonic
     start = monotonic()
     status = 500
+    path = request.url.path
+    workload = "readiness" if path == "/api/operations/ready" else "operations" if path.startswith("/api/operations/") else "api"
+    token = ops_telemetry.db_workload.set(workload)
     try:
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
-        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
+        ops_telemetry.db_workload.reset(token)
+        if path.startswith("/api/") and not path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
             if template and not template.startswith("/api/"):

@@ -31,7 +31,7 @@ import asyncio
 import logging
 from typing import Awaitable, Callable, Optional
 
-from core import economy, ops_jobs
+from core import economy, ops_jobs, ops_telemetry
 
 SCHEDULES = ("shared", "activity", "always")
 ACTIVITY_SETTLE_S = 60.0  # in economy mode: how soon after a write a job on the "activity" schedule looks
@@ -83,6 +83,7 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
     activity = asyncio.Event() if schedule == "activity" else None
     if activity is not None:
         _listeners.add(activity)
+    token = ops_telemetry.db_workload.set(name)
     try:
         while True:
             if wake is not None:
@@ -123,6 +124,7 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
                 ops_jobs.finish(name, settle_s(every_s), error=error)
                 await _wait(settle_s(every_s), wake)
     finally:
+        ops_telemetry.db_workload.reset(token)
         if activity is not None:
             _listeners.discard(activity)
 

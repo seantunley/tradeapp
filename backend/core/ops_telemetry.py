@@ -9,8 +9,13 @@ ids) and provider names from an explicit host list, capped at MAX_KEYS.
 ponytail: per process; a multi-replica view comes from the operations store, which merges instance minutes."""
 from __future__ import annotations
 
+import asyncio
 import math
 import time
+from collections import Counter, deque
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 
 RATIO = 1.04  # bucket width
 ACCURACY = "percentiles within 2% (log buckets); counts exact"
@@ -151,6 +156,130 @@ def _pct(hist: dict, p: int):
 
 def bucket_ms(b: int) -> float:
     return round(RATIO ** (b + 0.5), 1)
+
+
+# Only fixed labels cross into these counters. Never retain a request, driver record, SQL,
+# parameters, connection string, exception message or arbitrary task name.
+db_workload = ContextVar("db_workload", default="background")
+_WORKLOADS = frozenset({"api", "operations", "readiness", "audit_seal", "audit_seal_reconcile",
+                        "audit_verify", "log_scan", "background"})
+_DB_CALLS = frozenset({"connect", "acquire", "table_acquire", "query", "lookback", "reconcile"})
+
+
+@dataclass(slots=True)
+class _Durations:
+    outcomes: Counter = field(default_factory=Counter)
+    hist: dict = field(default_factory=dict)
+    total_ms: float = 0
+    maximum_ms: float = 0
+    returned: int = 0
+    last_at: float = 0
+
+
+class DatabaseMeter:
+    """One process. Time whole driver calls, including their failed and cancelled attempts.
+
+    A new physical connection can be part of an acquisition. A seal scan is also a query.
+    Timings overlap deliberately and must never be summed across operations.
+    """
+    def __init__(self):
+        self.since = time.time()
+        self.minutes: dict[int, dict[tuple[str, str], _Durations]] = {}
+        self.connections = deque(maxlen=16)
+        self.acquire_failures = deque(maxlen=16)
+        self.dropped = 0
+
+    async def wait(self, operation, pending):
+        start = time.monotonic()
+        outcome, returned = "ok", 0
+        try:
+            result = await pending
+            if operation in ("lookback", "reconcile"):
+                returned = len(result)
+            return result
+        except asyncio.CancelledError:
+            outcome = "cancelled"
+            raise
+        except TimeoutError:
+            outcome = "timeout"
+            raise
+        except Exception as exc:
+            # A PostgreSQL cancellation need not have been a timeout. Keep it distinct
+            # from a client deadline, a cancelled asyncio task and a busy lock.
+            outcome = {"57014": "query_cancelled", "55P03": "lock_unavailable"}.get(getattr(exc, "sqlstate", None), "error")
+            raise
+        finally:
+            try:
+                self.add(operation, outcome, (time.monotonic() - start) * 1000, returned, time.time())
+            except Exception:  # silent-ok: a failed reading must never mask a driver error or strand a connection
+                self.dropped += 1
+
+    def add(self, operation, outcome, ms, returned, now):
+        workload = db_workload.get()
+        if workload not in _WORKLOADS:
+            workload = "background"
+        if operation not in _DB_CALLS or outcome not in ("ok", "timeout", "error", "cancelled", "query_cancelled", "lock_unavailable"):
+            self.dropped += 1
+            return
+        minute = int(now // 60)
+        bucket = self.minutes.get(minute)
+        if bucket is None:
+            for old in [m for m in self.minutes if not minute - WINDOW < m <= minute]:
+                del self.minutes[old]
+            bucket = self.minutes[minute] = {}
+        key = (workload, operation)
+        row = bucket.get(key)
+        if row is None:
+            row = bucket[key] = _Durations()
+        row.outcomes[outcome] += 1
+        b = _bucket(ms)
+        row.hist[b] = row.hist.get(b, 0) + 1
+        row.total_ms += ms
+        row.maximum_ms = max(row.maximum_ms, ms)
+        row.returned += returned
+        row.last_at = now
+        if operation == "connect" or (operation in ("acquire", "table_acquire") and outcome != "ok"):
+            recent = self.connections if operation == "connect" else self.acquire_failures
+            recent.append({"at": now, "workload": workload, "call": operation, "outcome": outcome, "ms": round(ms, 2)})
+
+    def summary(self, now=None):
+        now = time.time() if now is None else now
+        end = int(now // 60)
+        totals = {}
+        for minute, bucket in self.minutes.items():
+            if not end - WINDOW < minute <= end:
+                continue
+            for key, row in bucket.items():
+                acc = totals.setdefault(key, _Durations())
+                acc.outcomes.update(row.outcomes)
+                _merge(acc.hist, row.hist)
+                acc.total_ms += row.total_ms
+                acc.maximum_ms = max(acc.maximum_ms, row.maximum_ms)
+                acc.returned += row.returned
+                acc.last_at = max(acc.last_at, row.last_at)
+        rows = [{"workload": workload, "call": op, "attempts": r.outcomes.total(),
+                 "timeouts": r.outcomes["timeout"], "errors": r.outcomes["error"], "cancelled": r.outcomes["cancelled"],
+                 "query_cancelled": r.outcomes["query_cancelled"], "lock_unavailable": r.outcomes["lock_unavailable"],
+                 "p50_ms": _pct(r.hist, 50), "p95_ms": _pct(r.hist, 95), "p99_ms": _pct(r.hist, 99),
+                 "max_ms": round(r.maximum_ms, 2), "total_ms": round(r.total_ms, 2), "last_at": r.last_at,
+                 **({"returned_rows": r.returned} if op in ("lookback", "reconcile") else {})}
+                for (workload, op), r in sorted(totals.items())]
+        return {"scope": "local business database client, overlapping calls, current and preceding 14 minutes",
+                "observed_at": now, "started_at": self.since, "dropped_since_start": self.dropped, "rows": rows,
+                "recent_connections": list(self.connections), "recent_acquire_failures": list(self.acquire_failures)}
+
+
+database = DatabaseMeter()
+
+
+@asynccontextmanager
+async def probe_connection(pool, *, timeout):
+    """Time the existing business database probes with their own deadlines and timeout handling."""
+    conn = await database.wait("acquire", pool.acquire(timeout=timeout))
+    try:
+        yield conn
+    finally:
+        await pool.release(conn)
 
 
 endpoints = Meter()

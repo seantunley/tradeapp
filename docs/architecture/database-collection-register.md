@@ -27,11 +27,23 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
 | Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933) |
+| `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
 The rule itself is in [database architecture](database-architecture.md).
 
+### Collection setup and measurements (14 December 2026, #129)
+
+`Collection._conn_pool` reports the first-use checkout under `table_acquire`. A wait
+that reaches its deadline before obtaining that connection leaves table creation
+pending for another attempt. The meter uses process memory and fixed workload names.
+It adds no collection, index, column or per-collection label. Audit scan row totals
+refer to returned candidates from `audit_events` after excluding matches in
+`audit_seals`. They cannot substitute for reading `audit_seal_checkpoint`.
+
 ## Source-only register boundary
+
+The owner migration uses the explicit [runtime collection list](../../backend/docstore/runtime.py) for both startup and lazy collections. In restricted mode an unlisted collection fails on first use. Add each new name before rollout and prepare it under the schema owner. The grant list treats `audit_events`, `audit_seals`, `audit_seal_checkpoint` and the SQL-only `tradeapp_audit_bypass` as append-only for the application. The checkpoint's one row advances through an owner function. No blanket grant reaches unrelated tables.
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
@@ -42,7 +54,9 @@ current token's id and the one before it, how the person signed in, when the ses
 It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
 sign-in once they are a day past their end.
 
-## Vehicle condition records (#965)
+## Vehicle condition records (#965, #1012)
+
+`marked_panels[].other` stores a single-line description. `marked_panels[].tread_mm` is optional on tyres. A wheel can have two linked costs, for example `left_front_tyre` and `left_front_rim`, each with independent evidence. The server derives `Tyres`, `Rims` or `Mechanical` from the part ID.
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
@@ -60,3 +74,5 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
+| 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |

@@ -45,6 +45,11 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
+- **Bank small changes into one PR** (owner, 14 Dec 2026). Don't open a PR for each tiny change. Before opening one, look for an open PR that is banking small changes and add to it; if there is none, start one.
+  - Small means low risk and quick to review: wording, spacing and styling, a small bug fix, a test, documentation or a rule in this file.
+  - Give each change its own commit, and list each one in the PR description with its issue ("Closes #N").
+  - Stop adding once the external review has started, because the reviewed commit must not move; only review fixes go in after that. Later small changes start the next banked PR.
+  - A change keeps its own PR when it is large, or touches sign-in, dealership access, billing, the database, dependencies or performance.
 - Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected by the "Protect main" ruleset (owner, 12 Dec 2026, #793): PR required, required checks (backend, mobile, secrets, documentation-governance), not strict, no force-push, no deletion, no bypass actors, merge commits and squash allowed. It has no GitHub approval rule: there is one GitHub account, which can't approve its own PRs. Approval is the external reviewer's written pass plus the owner's "clear". A required approval is added only if the reviewer gets their own account.
 - Never add bypass rules, and never bypass the protection.
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
@@ -113,6 +118,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - The repo is public on purpose, so GitHub Actions stays free. Don't suggest making it private. Everything committed is world-readable.
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
+  - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
 - Vendor documentation (the local `api docs/` folder) stays out of the repo. Committed Postman collections or examples use placeholders, such as `{{api_key}}`.
 - No PDF ever goes to GitHub (4 Dec 2026): `*.pdf` is in `.gitignore`, `.githooks/pre-commit` refuses staged PDFs (enable it with `git config core.hooksPath .githooks`), and CI fails on any tracked PDF.

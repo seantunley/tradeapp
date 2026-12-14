@@ -207,3 +207,18 @@ def test_a_longer_model_in_the_link_is_another_vehicle_both_ways():
     assert ll.names_vehicle(wbc.format("Land%20Cruiser%2070%20Series"), "Toyota", "Land Cruiser 70 Series")
     assert ll.names_vehicle(wbc.format("Corolla%20Cross"), "Toyota", "Corolla Cross")
     assert ll.names_vehicle("https://www.autotrader.co.za/car-for-sale/suzuki/jimny-gen-3/1.3-jx/6", "Suzuki", "Jimny")
+
+
+def test_autotrader_requires_whole_model_but_keeps_generation():
+    url = "https://www.autotrader.co.za/car-for-sale/toyota/{}/trim/1"
+    for model, other in [("Corolla", "Corolla Cross"), ("Land Cruiser", "Land Cruiser 70 Series")]:
+        short = model.lower().replace(" ", "-")
+        long = other.lower().replace(" ", "-")
+        assert ll.names_vehicle(url.format(short), "Toyota", model)
+        assert ll.names_vehicle(url.format(long), "Toyota", other)
+        assert not ll.names_vehicle(url.format(long), "Toyota", model)
+        assert not ll.names_vehicle(url.format(short), "Toyota", other)
+        assert not ll.names_vehicle(url.format(short + "-gen-3-sport"), "Toyota", model)
+        assert not ll.names_vehicle(url.format(short), "Other", model)
+        assert ll.names_vehicle(url.format(short + "-gen-3"), "Toyota", model)
+        assert ll.names_vehicle(url.format(short + "-generation-10"), "Toyota", model)
