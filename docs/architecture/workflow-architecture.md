@@ -133,6 +133,23 @@ sequenceDiagram
  end
 ```
 
+### Browsing covers given
+
+Updated on 14 December 2026 for #856. This review covers the paged read and its fallback.
+
+The [agent history route](../../backend/routes/cover.py) pages the signed-in agent's offers before loading cars. Home uses compact activity cards and History uses the full card projection. Missing cars leave gaps in their original pages. Both views preserve the next-page indicator from offers. A matching array of identifiers cannot stand in for a specific car. When this agent has unusual sort values or NULs, the route rechecks lossless records before slicing. That fallback can read a longer history for the affected agent. The ordinary page transfers at most one extra offer and one car per displayed offer.
+
+```mermaid
+flowchart TD
+  A["Signed-in pricing agent"] --> B{"Legacy values in this agent's history?"}
+  B -->|Yes| C["Recheck exact ownership and sort lossless values"]
+  B -->|No| D["Read the requested page in index order"]
+  C --> E["Select offers and determine whether more follow"]
+  D --> E
+  E --> F["Load unique matching cars for this page"]
+  F --> G["Return allowlisted cards in offer order"]
+```
+
 ## 7. Operational configuration and tests
 | Variable | Function |
 | --- | --- |
