@@ -40,11 +40,17 @@ sequenceDiagram
   A->>D: Check idempotency
   A->>V: Resolve valuation
   A->>M: Prepare media
-  A->>D: Persist submission and related changes
+  A->>D: Guard dealership and insert submission
+  A->>M: Claim uploads and store new media under the sweep lock
+  A->>D: Commit manifest, submission and related events
   A-->>U: Authoritative submission result
 ```
 
 POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+### Submission timings (#923, in review)
+
+For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
 ## 3. States, time and exceptions
 
@@ -157,6 +163,10 @@ flowchart TD
 | STORED_DOCUMENTS_ENABLED | Versioned reports switch |
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
+
+### Startup before a trading workflow
+
+With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
 
 ## 4. Source-defined submission and valuation state
 
@@ -361,3 +371,5 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
+| 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |

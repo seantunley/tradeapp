@@ -44,6 +44,10 @@ This is classification by purpose, not a claim every field encrypted. Use [secur
 
 Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
 
+### Independently retained audit evidence
+
+The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+
 ## 3. Trash — recoverable deletion versus purge
 
 [backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
@@ -154,3 +158,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
+| 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |

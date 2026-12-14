@@ -34,6 +34,8 @@ The rule itself is in [database architecture](database-architecture.md).
 
 ## Source-only register boundary
 
+The owner migration uses the explicit [runtime collection list](../../backend/docstore/runtime.py) for both startup and lazy collections. In restricted mode an unlisted collection fails on first use. Add each new name before rollout and prepare it under the schema owner. The grant list treats `audit_events`, `audit_seals`, `audit_seal_checkpoint` and the SQL-only `tradeapp_audit_bypass` as append-only for the application. The checkpoint's one row advances through an owner function. No blanket grant reaches unrelated tables.
+
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
 
 ## Session families (#714)
@@ -61,3 +63,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |

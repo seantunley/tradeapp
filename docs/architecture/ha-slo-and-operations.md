@@ -19,6 +19,10 @@ No figure is promised to anyone until it has been measured in drills under agree
 The authenticated probe can't keep one long-lived token. Since #714 a token lasts one idle window (an hour for a dealer),
 and the hosted server refuses a token with no session family. The probe must renew its session or sign in again.
 
+### Interpreting Market timings (#982)
+
+Compare catalogue read counts against wait counts to see how many concurrent requests shared a read. Source reads count actual fetches. A search can also hit a cache or return a link. These durations overlap, so use the endpoint duration for the overall service objective. Missing per-instance observations after restart indicate unknown history.
+
 ## 2. Thresholds and alerts
 
 | Signal | Warn | Page | Owner |
@@ -62,6 +66,12 @@ All four are **provisional** until two consecutive drills meet them.
 Each infrastructure phase states its monthly cost before approval: replicas, the standby provider, backups,
 monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded with its results.
 
+### Restricted database startup and daily evidence
+
+For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. Independent storage remains undecided in #641. No new service runs. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
+
+This runbook addition was checked against the proposed code on 14 December 2026. Hosting configuration and recovery timing require separate evidence.
+
 ## 6. Decision register
 
 | # | Decision | Owner | Status |
@@ -75,3 +85,9 @@ monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded wit
 | D-HA-7 | Readiness policy: "degraded, not unready" for the catalogue and paused invoicing | Reviewer | Proposed (ADR-HA-6) |
 | D-HA-8 | Interim availability target after a month of measurement | Client | Open |
 | D-HA-9 | New collections for jobs, outbox and tokens | Client | Open |
+
+## Revision history
+
+| Date | Change |
+| --- | --- |
+| 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |

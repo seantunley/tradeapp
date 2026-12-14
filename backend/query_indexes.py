@@ -78,8 +78,27 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
     return specs
 
 
+async def missing_query_indexes(db) -> list[str]:
+    """Read-only cutover diagnostic. Check validity and owning table, without rebuilding anything."""
+    expected = {(_table_name(coll), name, sql.startswith("CREATE STATISTICS"))
+                for coll, fields in QUERY_INDEXES.items() for name, sql in index_specs(coll, fields)}
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT t.relname AS tbl, c.relname AS obj, false AS stats FROM pg_index i "
+            "JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND i.indisvalid AND i.indisready "
+            "UNION ALL SELECT t.relname, s.stxname, true FROM pg_statistic_ext s "
+            "JOIN pg_class t ON t.oid = s.stxrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = $1 AND s.stxnamespace = n.oid", db._schema)
+    present = {(row["tbl"], row["obj"], row["stats"]) for row in rows}
+    return sorted(name for _, name, _ in expected - present)
+
+
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
+    if db._runtime_only:
+        return []  # the migration job owns all DDL
     wanted = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() if only is None or coll in only
               for name, sql in index_specs(coll, fields)]
     pool = None
