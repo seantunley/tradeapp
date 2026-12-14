@@ -4,6 +4,8 @@ const path = require('path');
 const { FileStore } = require('metro-cache');
 
 const config = getDefaultConfig(__dirname);
+// Bundle the wall's variable font locally for both Expo DOM and web.
+config.resolver.assetExts.push('woff2');
 
 // Use a stable on-disk store (shared across web/android)
 const root = process.env.METRO_CACHE_ROOT || path.join(__dirname, '.metro-cache');

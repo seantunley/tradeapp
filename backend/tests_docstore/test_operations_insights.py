@@ -15,6 +15,11 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
                           for p in ("endpoints", "flows", "database", "encryption", "edge", "snapshot?workflows=true&topology_minutes=5")]}
         out["endpoints"] = (await api.get("/api/operations/endpoints?key=GET%20/api/auth/me", headers=adm)).json()
         out["database"] = (await api.get("/api/operations/database", headers=adm)).json()
+        summary = await api.get("/api/operations/database?summary=true", headers=adm)
+        assert set(summary.json()) == {"connections", "waiting_locks", "cache_hit_ratio", "deadlocks",
+                                       "size", "complete", "age_seconds"}
+        assert "no-store" in summary.headers["cache-control"]
+        assert (await api.get("/api/operations/database?summary=true", headers=auth(tokens["a"]))).status_code == 403
         out["encryption"] = (await api.get("/api/operations/encryption", headers=adm)).json()
         out["flows"] = (await api.get("/api/operations/flows", headers=adm)).json()
         out["topology"] = (await api.get("/api/operations/topology", headers=adm)).json()
@@ -24,6 +29,11 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
         path = "/api/operations/snapshot"
         assert (await api.get(path + "?topology_minutes=16", headers=adm)).status_code == 422
         out["extra"] = (await api.get(path + "?workflows=true&topology_minutes=5", headers=adm)).json()
+        assert (await api.get(path + "?wall=true", headers=auth(tokens["a"]))).status_code == 403
+        wall = await api.get(path + "?wall=true&workflows=true", headers=adm)
+        assert "no-store" in wall.headers["cache-control"]
+        out["wall"] = wall.json()
+        assert "workflows" not in (await api.get(path + "?wall=true", headers=adm)).json()
         out["series"] = (await api.get("/api/operations/endpoints?series_only=true&key=GET%20/api/auth/me", headers=adm)).json()
         return out
 
@@ -32,6 +42,15 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
     snap = out["extra"]
     assert snap["topology"]["instance"] == snap["instance"]["id"] == out["series"]["instance"]
     assert len(snap["topology"]["traffic"]["series"]["api"]) == 5
+    graph = out["wall"]["topology"]
+    assert graph["instance"] == out["wall"]["instance"]["id"]
+    assert graph["minutes"] == graph["traffic"]["minutes"] == 5
+    assert len(graph["traffic"]["series"]["api"]) == 15
+    assert all(len(points) == 5 for points in graph["traffic"]["series"]["providers"].values())
+    assert out["wall"]["workflows"]["minutes"] == 15
+    assert "endpoints" not in out["wall"] and "flows" not in out["wall"]
+    assert "endpoints" in snap and "flows" in snap
+    assert not out["wall"]["controls"]["can_acknowledge"]
     assert not snap["controls"]["can_acknowledge"]
     assert {r["key"] for r in snap["workflows"]["rows"]} == {"sign_in", "photos", "get_cover", "give_cover", "trust_report"}
     assert out["series"]["rows"] == [] and sum(p["requests"] or 0 for p in out["series"]["series"]) == 3
