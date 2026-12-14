@@ -362,6 +362,12 @@ The [collector](../../backend/routes/operations.py) groups the same counters by 
 
 With ten synthetic web templates per minute added to the earlier eight-key workload, the source object occupied 1,931 JSON bytes (386 bytes compressed separately). Local recording averaged 3.6 microseconds over 100,000 calls and reading the sources took about 0.2 ms over 1,000 snapshots. These figures cover in-memory work only. Existing refreshes carry the extra fields without new polling, database writes or supplier requests.
 
+## Security wall workflow (#1053, in review)
+
+Open Security → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Returning to Security restores the existing response tools. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -378,4 +384,5 @@ With ten synthetic web templates per minute added to the earlier eight-key workl
 | 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.9 | Separated public rejections from delivery health and refreshed the local source benchmark (#1050). |
 | 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |
-| 2026-12-14 | 3.10 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
+| 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
+| 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
