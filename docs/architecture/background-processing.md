@@ -105,6 +105,10 @@ next-deadline calculation and restores it on exit. The meter recognises `log_sca
 and last attempt before changing a schedule. A new connection can follow idle socket
 expiry even while the database stays awake. Collecting these timings schedules no job.
 
+### Daily audit comparison
+
+The daily job continues its local chain check with no new service or network call. The [optional comparison contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no installed provider. A future explicitly supplied adapter would read evidence before the scan, compare it in the same pass and release the database connection before any conditional append and confirmation. #641 remains open.
+
 ### Restart and failure validation
 
 | Failure injection (isolated DB/mock provider) | Required result |
@@ -136,3 +140,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
+| 2026-12-14 | 3.3 | Added the scheduled comparison contract for #641. Only this job was checked. |

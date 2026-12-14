@@ -16,7 +16,10 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useAuth } from "@/src/context/AuthContext";
 import { useScopedLoad } from "../useScopedLoad";
-import { inSpan, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
+import type { TableSort } from "../Table";
+import { readDealerList } from "../submissions/listThumbnails";
+import { useListPages } from "../submissions/useListPages";
+import { inSpan, OUTCOME, type HistoryFacets, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
 
 /** /api/history reads at most this many newest cars (routes/submissions.py); a list this long may be cut. */
 export const HISTORY_CAP = 4000;
@@ -55,35 +58,53 @@ export function useHistory() {
   // taken from the day the screen opened, not the last load's: never later than the timeframe's start on any later
   // day, so what is read always covers what is shown, and it is known before the load that uses it.
   const need: number | null = range(tf, mounted).span?.[0] ?? null;
+  const [sort, setSort] = useState<TableSort>();
+  const path = need !== null ? `/api/history?since=${encodeURIComponent(sastMonthStart(need).toISOString())}`
+    : q.trim() || sort ? "/api/history" : `/api/history?worklist=1&outcome=${OUTCOME[chip]}`;
   const load = useScopedLoad(async (signal) => {
-    const from: number | null = need;
-    const since = from === null ? "" : `?since=${encodeURIComponent(sastMonthStart(from).toISOString())}`;
-    const r: any = await apiFetch(`/api/history${since}`, { signal });
-    return { rows: (r?.submissions ?? []) as Row[], now: new Date(), from, version: r?.change_version };
-  }, { skipUnchanged: true, key: (): string => String(need), versionOf: result => result.version });
+    const r = await readDealerList(path, "front_photo", signal);
+    const rows = (r?.submissions ?? []) as Row[];
+    const complete = !r?.facets || (chip === "All" && !r?.next_offset);
+    return { path, rows, now: new Date(), from: need, version: r?.change_version, complete,
+      facets: r?.facets as HistoryFacets | undefined, next: r?.next_offset ?? null, total: r?.total as number | undefined,
+      cut: r?.truncated ?? rows.length >= HISTORY_CAP };
+  }, { skipUnchanged: true, clearOnDenied: true, key: () => path, versionOf: result => result.version });
   const now: Date = load.data?.now ?? mounted;
-  const short = !!load.data && !covers(load.data.from, need); // loaded for a narrower timeframe: read again
+  const short = !!load.data && (!covers(load.data.from, need) || (!load.data.complete && load.data.path !== path));
   const { reload } = load;
-  useEffect(() => { if (short) reload(); }, [short, need, reload]);
-  const rows = short ? undefined : load.data?.rows;
+  useEffect(() => { if (short) reload(); }, [short, path, reload]);
+  const data = short ? null : load.data;
+  const pages = useListPages(data, reload);
+  const rows = data && !pages.denied ? pages.rows : undefined;
 
   const [tab, setTab] = useState<"mine" | "given">("mine");
-  const v = useMemo(() => view(rows ?? [], tf, chip, q, now), [rows, tf, chip, q, now]);
+  const facets = rows && !data?.complete ? data?.facets : undefined;
+  const v = useMemo(() => view(rows ?? [], tf, chip, q, now, facets), [rows, tf, chip, q, now, facets]);
 
-  const partial = (rows?.length ?? 0) >= HISTORY_CAP;
+  const partial = !!data?.cut;
+  const exportCount = facets ? data?.total ?? v.shown.length : v.shown.length;
   const exportCsv = async () => {
     if (!rows) return;
     const generation = authGeneration();
     if (partial) {
       const approved = await dialog.confirm({ title: "Export filtered results?", confirmLabel: "Export shown results",
-        message: `The CSV will contain ${v.shown.length} matching rows from the newest 4 000 vehicles. Older vehicles may be missing.` });
+        message: `The CSV will contain ${exportCount} matching rows from the newest 4 000 vehicles. Older vehicles may be missing.` });
       if (!approved || generation !== authGeneration()) return;
     }
-    try { await saveCsv(toCsv(v.shown), `tradeapp-history-${sastDate(now)}.csv`); }
+    try {
+      let matches = v.shown;
+      if (pages.more) {
+        const result = await apiFetch("/api/history?omit_images=1", { generation });
+        if (generation !== authGeneration()) return;
+        matches = view(result.submissions, tf, chip, q, now).shown;
+      }
+      await saveCsv(toCsv(matches), `tradeapp-history-${sastDate(now)}.csv`);
+    }
     catch (e) { toast.error("Couldn't export the CSV", e); }
   };
 
-  return { loading: !rows && !load.error, error: rows ? null : load.error, refreshError: rows ? load.error : null, reload: load.reload, ...v, agent,
+  return { loading: !rows && !load.error && !pages.denied, error: pages.denied || (rows ? null : load.error),
+    refreshError: rows ? load.error : null, reload, ...v, ...pages, agent, exportCount, sort, setSort,
     tab: agent ? tab : "mine", setTab,
     /** The list may be cut at the server's limit: older cars are then missing, and the screen says so. */
     partial,

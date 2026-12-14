@@ -154,7 +154,7 @@ function Screen() {
   const top = (
     <>
       <View>
-        <Back label="History" onPress={() => router.push("/history" as never)} testID="outcomes-back" />
+        <Back label={desk ? "Valuation History" : "History"} onPress={() => router.push("/history" as never)} testID="outcomes-back" />
         <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" style={{ marginTop: 8 }} />
       </View>
       {r ? (
@@ -221,7 +221,7 @@ function Screen() {
 /** History's way in: a link under its title. */
 export function DealOutcomesLink() {
   const router = useRouter();
-  return <TextLink label="Deal outcomes · last 90 days" size={14} onPress={() => router.push("/deal-outcomes" as never)} testID="history-deal-outcomes" />;
+  return <TextLink label="Deal outcomes · last 90 days" size={14} onPress={() => router.push("/deal-outcomes" as never)} testID="history-deal-outcomes" style={{ alignSelf: "flex-start" }} />;
 }
 
 /** Keyed by user and acting dealership: a change starts afresh. */

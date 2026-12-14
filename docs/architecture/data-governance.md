@@ -59,6 +59,10 @@ the normal window subsequently seals. The older entry still requires reconciliat
 The test collects warm plan type, duration and shared block counts in the test schema.
 This comparison supplies no reason to shorten coverage or add a production index.
 
+### Independently retained audit evidence
+
+The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+
 ## 3. Trash — recoverable deletion versus purge
 
 [backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
@@ -169,3 +173,4 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
+| 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |

@@ -21,7 +21,7 @@ import ScanFace from "lucide-react-native/icons/scan-face";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { Field, PasswordField } from "../ui";
+import { Field, FOCUS_ROOM, PasswordField } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
 import { useSecurityCheck } from "./securityCheck";
 import { SecondStepRedesign } from "./SecondStepRedesign";
@@ -113,7 +113,7 @@ function SignInLink({ label, testID, onPress, icon }: {
 }) {
   const footer = icon === "help" || icon === "info";
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={label} testID={testID} onPress={onPress}
+    <Pressable accessibilityRole="link" accessibilityLabel={label} testID={testID} onPress={onPress} {...FOCUS_ROOM}
       style={({ pressed }) => [s.link, pressed && { opacity: 0.7 }]}>
       {icon === "help" && <Headset size={18} color={silver} />}
       {icon === "info" && <Info size={18} color={silver} />}
