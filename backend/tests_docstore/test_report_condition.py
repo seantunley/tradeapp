@@ -67,5 +67,5 @@ def test_invalid_stored_marks_are_not_counted_as_none():
 
 @pytest.mark.parametrize("score, word", [(1, "Poor"), (3, "Poor"), (4, "Fair"), (6, "Fair"), (7, "Good"), (10, "Good")])
 def test_the_area_words_use_the_apps_cut_offs(score, word):
-    from pdf_valuation.vehicle import area_word
+    from models.submission import area_word
     assert area_word(score) == word

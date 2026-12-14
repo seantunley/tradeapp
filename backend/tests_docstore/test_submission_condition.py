@@ -318,3 +318,46 @@ def test_changed_condition_confirms_exact_covers_and_logs_each_closure(monkeypat
         assert all(r in after for r in closed)
 
     run(monkeypatch, scenario)
+
+
+def test_the_four_areas_are_edited_with_the_word_and_unseen_cars_are_not_rated(monkeypatch):
+    """#1037: the report shows the word above the areas, so a dealer edits both together. The stored overall number
+    follows the areas, other dealers can't rate the car, and a car submitted unseen has only placeholder ratings."""
+    async def scenario(api, tokens, db):
+        owner = auth(tokens["b"])
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "overall_condition": "Very good", "mechanical_condition": 9, "cosmetic_condition": 9, "interior_condition": 9,
+            "history_condition": 9, "condition": 9, "created_at": RECENT}})
+        opened = (await api.get(PATH, headers=owner)).json()
+        assert opened["mechanical_condition"] == 9 and opened["unseen"] is False
+
+        async def patch(revision, who=owner, **data):
+            return await api.patch(PATH, json={"revision": revision, **data}, headers=who)
+
+        for bad in (0, 11, "9", True, None):
+            assert (await patch(0, mechanical_condition=bad)).status_code == 422, bad
+        assert (await patch(0, who=auth(tokens["a"]), mechanical_condition=3)).status_code == 403
+        saved = await patch(0, overall_condition="Fair", mechanical_condition=3, cosmetic_condition=6)
+        assert saved.status_code == 200, saved.text
+        assert (saved.json()["mechanical_condition"], saved.json()["interior_condition"]) == (3, 9)
+        car = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        assert car["condition"] == 6  # 3 x 30% + 6 x 25% + 9 x 25% + 9 x 20% = 6.45
+        event = await db[docstore.AUDIT_COLLECTION].find_one({"event": "submission.condition_updated", "entity_id": "sub-b"})
+        assert event["details"]["before"] == {"overall_condition": "Very good", "mechanical_condition": 9, "cosmetic_condition": 9}
+        assert event["details"]["after"] == {"overall_condition": "Fair", "mechanical_condition": 3, "cosmetic_condition": 6}
+
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"unseen": True}})
+        refused = await patch(1, mechanical_condition=6)
+        assert refused.status_code == 422 and "unseen" in refused.json()["detail"]
+
+    run(monkeypatch, scenario)
+
+
+def test_the_deal_log_words_the_areas_and_leaves_out_the_worked_out_number():
+    from core import deal_log
+
+    label, kind = deal_log.VEHICLE_FIELDS["mechanical_condition"]
+    assert deal_log._field_line(label, kind, 9, 3) == ("Changed mechanical condition", "Good → Poor")
+    assert deal_log._field_line(label, kind, 9, 8) == ("Updated mechanical condition", None)
+    assert deal_log._field_line(label, kind, None, 6) == ("Set mechanical condition", "Fair")
+    assert "condition" in deal_log._QUIET and "condition" not in deal_log.VEHICLE_FIELDS

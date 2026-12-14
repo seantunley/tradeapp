@@ -9,6 +9,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from core.config import logger
 from core.db import db
 from core.pdf_support import _fmt_zar
+from models.submission import area_word
 from .theme import (
     BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, esc, fmt_date, kv_table, section, side_by_side, val_style, value_cell,
 )
@@ -59,11 +60,6 @@ async def add_photos(ctx: PdfContext) -> None:
 MUTED_HEX = "#" + MUTED.hexval()[2:]
 AREAS = (("Mechanical", "mechanical_condition"), ("Cosmetic", "cosmetic_condition"),
          ("Interior", "interior_condition"), ("General", "history_condition"))
-
-
-def area_word(score) -> str:
-    """A stored 1-10 rating as the word the dealer picked: the app's cut-offs (mobile redesign/submit/model.ts pillOf)."""
-    return "Poor" if score <= 3 else "Fair" if score <= 6 else "Good"
 
 
 async def add_vehicle(ctx: PdfContext) -> None:

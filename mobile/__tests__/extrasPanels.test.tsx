@@ -11,6 +11,13 @@ jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
   isTouchScreen: () => false,
   pickImage: async () => "data:image/jpeg;base64,evidence",
 }));
+// The phone's wheel renders its rows lazily: each option as a plain button here.
+jest.mock("@/src/components/WheelPicker", () => {
+  const { Text } = require("react-native");
+  const WheelPicker = ({ visible, title, options, onSelect, onClose }: any) => visible ? options.map((o: string) =>
+    <Text key={o} testID={`${title}: ${o}`} onPress={() => { onSelect(o); onClose(); }}>{o}</Text>) : null;
+  return { __esModule: true, default: WheelPicker, WheelPicker };
+});
 jest.mock("@/src/utils/photoUploads", () => ({
   uploadInBackground: jest.fn(),
   useHeldUploads: () => {},
@@ -347,6 +354,50 @@ describe("car pages", () => {
     const sent = JSON.parse(String(request.mock.calls[1][1]?.body));
     expect(sent.marked_panels.map((mark: MarkedPanel) => mark.panel)).toEqual(["detail_polish"]);
     expect(sent.reconditioning_items).toBeUndefined();
+  });
+
+  const rated = { revision: 3, overall_condition: "Very good", mechanical_condition: 9, cosmetic_condition: 8,
+    interior_condition: 6, history_condition: 9, marked_panels: [], reconditioning_items: [] };
+  const openRatings = async (car: object) => {
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce(car);
+    await render(<EditConditionSheet owner={{ id: "car-1", setSub: jest.fn() }} onClose={jest.fn()} />);
+    await screen.findByText("Overall condition");
+    return async () => {
+      request.mockResolvedValueOnce({ ...car, revision: 4, recon_sources: [] });
+      await fireEvent.press(screen.getByText("Save changes"));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      const { revision, ...sent } = JSON.parse(String(request.mock.calls[1][1]?.body));
+      return sent;
+    };
+  };
+  const pickWord = async (word: string) => {
+    await fireEvent.press(screen.getByTestId("edit-overall"));
+    await fireEvent.press(screen.getByTestId(`Overall condition: ${word}`));
+  };
+
+  it("fills the four areas in from a new overall word and lets the dealer change one (#1037)", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await fireEvent.press(screen.getByTestId("edit-rate-mechanical-Fair"));
+    // Fair fills in cosmetic, interior and general as Fair and mechanical as Poor; interior was Fair already.
+    expect(await save()).toEqual({ overall_condition: "Fair", mechanical_condition: 6, cosmetic_condition: 6, history_condition: 6 });
+  });
+
+  it("brings the saved ratings back with the saved word, and picking what is there changes nothing", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await pickWord("Very good");
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Good")); // stored 8 is Good already
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 });
+  });
+
+  it("doesn't show the placeholder ratings of a car submitted unseen", async () => {
+    await openRatings({ ...rated, unseen: true });
+    expect(screen.queryByTestId("edit-rate-mechanical-Good")).toBeNull();
+    expect(screen.queryByText("Mechanical health")).toBeNull();
   });
 
   it("keeps the R850 recon draft on cancel and confirms the current set of covers before closing", async () => {

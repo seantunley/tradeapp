@@ -74,6 +74,17 @@ PANEL_STATES = tuple(dict.fromkeys(state for states in PART_STATES.values() for 
 PANEL_RECON_MAX = 10_000_000
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
 OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
+# The four areas a dealer rates, and each one's share of the stored `condition` (the market estimate and lists read it).
+AREA_WEIGHTS = {"mechanical_condition": 0.30, "cosmetic_condition": 0.25, "interior_condition": 0.25, "history_condition": 0.20}
+
+
+def area_word(score) -> str:
+    """A stored 1-10 rating as the word the dealer picked: the app's cut-offs (mobile redesign/submit/model.ts pillOf)."""
+    return "Poor" if score <= 3 else "Fair" if score <= 6 else "Good"
+
+
+def condition_score(ratings: dict) -> int:
+    return round(sum(ratings[key] * weight for key, weight in AREA_WEIGHTS.items()))
 ServiceHistory = Literal[
     "Full Service History with Agents",
     "Full Service History with Agents & Non-Agents",

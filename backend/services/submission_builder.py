@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Optional
 
-from models.submission import VehicleSubmission
+from models.submission import AREA_WEIGHTS, VehicleSubmission, condition_score
 
 from core.config import logger
 from core.db import db
@@ -255,12 +255,7 @@ async def _build_submission_doc(
         "tyre_condition": payload.tyre_condition,
         "windscreen_condition": payload.windscreen_condition,
         # Legacy analytics alias — rounded weighted score.
-        "condition": round(
-            payload.mechanical_condition * 0.30
-            + payload.cosmetic_condition * 0.25
-            + payload.interior_condition * 0.25
-            + payload.history_condition * 0.20
-        ),
+        "condition": condition_score({key: getattr(payload, key) for key in AREA_WEIGHTS}),
         # Service history
         "service_history": payload.service_history,
         "last_service_date": payload.last_service_date or "TBC",

@@ -10,12 +10,12 @@ import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { Box, Pill, PillRow, Select } from "../submit/controls";
-import { OVERALL } from "../submit/model";
+import { Box, Grid, Pill, PillRow, Pills, Select } from "../submit/controls";
+import { type Area, AREAS, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "../submit/model";
 import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
 import { Btn, Field } from "../ui";
-import { useConditionEdit, type ConditionOwner, type ConditionPatch } from "./useConditionEdit";
+import { useConditionEdit, type AreaRatings, type ConditionOwner, type ConditionPatch } from "./useConditionEdit";
 
 type Editor = ReturnType<typeof useConditionEdit>;
 type Snapshot = NonNullable<Editor["initial"]>;
@@ -181,10 +181,25 @@ function draftUpdate(line: DraftLine, original?: DraftLine) {
   };
 }
 
+const areaKey = (area: Area) => `${area}_condition` as const;
+const recordedRatings = (from: AreaRatings) =>
+  Object.fromEntries(AREAS.map(([area]) => [areaKey(area), from[areaKey(area)] ?? null])) as AreaRatings;
+
 function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor: Editor; onClose: () => void }) {
   const desk = useDesk();
   const existing = reconDraft(initial.reconditioning_items);
   const [condition, setCondition] = useState(initial.overall_condition);
+  const recorded = recordedRatings(initial);
+  const [ratings, setRatings] = useState(recorded);
+  // A rating already in the chosen band keeps its stored number, so picking what is there changes nothing.
+  const rated = (current: number | null, pill: PillName) => (pillOf(current) === pill ? current : PILL_SCORE[pill]);
+  /** A new overall word fills the four areas in, as Submit does; going back to the saved word brings its ratings back. */
+  const pickCondition = (word: string | null) => {
+    setCondition(word);
+    if (word === initial.overall_condition) setRatings(recorded);
+    else if (word && PRESET[word]) setRatings(current => Object.fromEntries(AREAS.map(([area], i) =>
+      [areaKey(area), rated(current[areaKey(area)], PRESET[word][i])])) as AreaRatings);
+  };
   const [service, setService] = useState(initial.service_history);
   const [extras, setExtras] = useState(initial.extras_fitted ?? []);
   const [other, setOther] = useState(initial.extras_other ?? "");
@@ -199,6 +214,8 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
   const reconChanged = recon.length !== manual.length || recon.some((line, i) => line.index !== manual[i].index || Object.keys(line).length > 1);
   const patch: ConditionPatch = {
     ...(condition !== initial.overall_condition ? { overall_condition: condition } : {}),
+    ...(initial.unseen ? {} : Object.fromEntries(AREAS.map(([area]) => areaKey(area))
+      .filter(key => ratings[key] !== recorded[key]).map(key => [key, ratings[key]])) as Partial<AreaRatings>),
     ...(service !== initial.service_history ? { service_history: service } : {}),
     ...(EXTRAS.some(extra => extras.includes(extra) !== !!initial.extras_fitted?.includes(extra)) ? { extras_fitted: extras } : {}),
     ...(other.trim() !== (initial.extras_other ?? "") ? { extras_other: other.trim() || null } : {}),
@@ -214,14 +231,23 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
   return <View style={s.form}>
     <View style={desk ? s.columns : s.form}>
       <Box label="Overall condition" style={desk ? s.option : undefined}>
-        <Select title="Overall condition" options={withCurrent(RATINGS, condition)} value={condition ?? FROM_RATINGS}
-          onChange={value => setCondition(value === FROM_RATINGS ? null : value)} />
+        <Select title="Overall condition" testID="edit-overall" options={withCurrent(RATINGS, condition)} value={condition ?? FROM_RATINGS}
+          onChange={value => pickCondition(value === FROM_RATINGS ? null : value)} />
       </Box>
       <Box label="Service history" style={desk ? s.option : undefined}>
         <Select title="Service history" options={withCurrent(SERVICES, service)} value={service ?? UNRECORDED}
           onChange={value => setService(value === UNRECORDED ? null : value)} />
       </Box>
     </View>
+    {initial.unseen ? null : <View style={{ gap: 10 }}>
+      <Grid cols={desk ? 2 : 1}>
+        {AREAS.map(([area, label]) => <Box key={area} label={label}>
+          <Pills label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
+            onChange={pill => setRatings(current => ({ ...current, [areaKey(area)]: rated(current[areaKey(area)], pill as PillName) }))} />
+        </Box>)}
+      </Grid>
+      <Text style={s.note}>Choosing an overall condition fills these in. Change any that differ.</Text>
+    </View>}
     <PillRow label="Extras fitted">
       {EXTRAS.map(extra => <Pill key={extra} label={extra} on={extras.includes(extra)}
         onPress={() => setExtras(current => current.includes(extra) ? current.filter(value => value !== extra) : [...current, extra])} />)}
