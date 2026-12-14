@@ -153,6 +153,10 @@ channel. The existing outbox handles delivery after commit and retries without b
 The Give cover path uses the submission ID. Email uses the configured public address and omits
 the link when that address is unavailable. A fresh inspection never orders a paid report.
 
+## Recon photos and the photo store (#1029)
+
+Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -164,5 +168,6 @@ the link when that address is unavailable. A fresh inspection never orders a pai
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
 | 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
-| 2026-12-14 | 3.4 | Checked dealer Home data reuse for the deal picker (#1017). |
-| 2026-12-14 | 3.5 | Covering dealer notices (#873). Checked this change only. |
+| 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
+| 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |

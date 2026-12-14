@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { authGeneration } from "@/src/context/authGeneration";
 import { pickImage } from "@/src/features/submit/hooks/usePhotosAndRecon";
-import { uploadInBackground } from "@/src/utils/photoUploads";
+import { uploadInBackground, useHeldUploads } from "@/src/utils/photoUploads";
 import { EXTRAS, EXTRAS_OTHER_MAX, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
@@ -72,6 +72,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
   const marks = draft ?? initial;
   const navigation = useConditionNavigation(marks, initial[0]?.panel);
   const [staged, setStaged] = useState<Record<string, string>>({});
+  useHeldUploads(useMemo(() => Object.values(staged), [staged]));
   const [picking, setPicking] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const mounted = useRef(true);

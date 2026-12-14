@@ -166,6 +166,10 @@ Only an opted-in vehicle detail read supplies display links. [The photo store](.
 
 The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
 
+## Recon photos sent by upload (#1029)
+
+Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -181,4 +185,5 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 | 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |
-| 2026-12-14 | 3.8 | Checked the add-only purchase offer flow in the report builder (#1024). |
+| 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |

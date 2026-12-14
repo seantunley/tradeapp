@@ -193,6 +193,18 @@ def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
     return value
 
 
+# How the app names an uploaded photo on a recon line (#1029): `upload://<id>`, not a car photo's `upload:<id>`. A server
+# from before recon uploads refuses the whole form for it (422, "not a link") before saving anything, and the app then
+# sends the photos themselves; `upload:<id>` there would be dropped without a word (#1032 review). Never change one alone.
+_RECON_UPLOAD = re.compile(r"upload://([0-9a-f]{32})")
+
+
+def _recon_photo(value):
+    """A recon line's photo; an uploaded one by its usual reference, as the car's photos (core/photo_store.uploaded)."""
+    m = _RECON_UPLOAD.fullmatch(value) if isinstance(value, str) else None
+    return f"upload:{m.group(1)}" if m else value
+
+
 class VehicleSubmission(BaseModel):
     # Progressive-filter picks (all now driven by /api/vehicles/options)
     make: str
@@ -398,6 +410,8 @@ class VehicleSubmission(BaseModel):
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
             from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
+                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
             pics = item.get("photos") if isinstance(item.get("photos"), list) else []
             if len(pics) > MAX_RECON_PHOTOS:
                 raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")

@@ -384,6 +384,10 @@ draft. A changed count or price prompts again. On success, the buyer picker drop
 prices immediately and reloads the cover list. Give cover retains the old amount in history and
 starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.test.tsx) check cancellation and reconfirmation.
 
+## Recon photos while loading a car (#1029)
+
+[usePhotosAndRecon](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) starts a recon photo's upload when the dealer adds it. [useSubmitDrafts](../../mobile/src/features/submit/hooks/useSubmitDrafts.tsx) does the same when a draft or a re-submission opens. [useSubmitAction](../../mobile/src/features/submit/hooks/useSubmitAction.tsx) names each uploaded photo on its own line and keeps the order. The Submit for cover button stays on "Submitting…" while uploads are still arriving. [Media architecture](media-architecture.md) gives the waiting rule and the measurements.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -433,8 +437,9 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
 | 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.38 | The offer button's text (#1028). Only that row was checked. |
-| 2026-12-14 | 3.39 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.40 | Cover confirmation in both condition editors (#873). Checked this change only. |
-| 2026-12-14 | 3.41 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
-| 2026-12-14 | 3.42 | Updated condition confirmation and history wording (#873). Checked this section only. |
-| 2026-12-14 | 3.43 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
+| 2026-12-14 | 3.39 | Added “Recon photos while loading a car” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.40 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.41 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.42 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
+| 2026-12-14 | 3.43 | Updated condition confirmation and history wording (#873). Checked this section only. |
+| 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |

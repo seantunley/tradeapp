@@ -74,6 +74,10 @@ In `submissions`, `cover_revision` tracks the last change affecting a cover, and
 stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
 previous price's history. The independent audit event retains the closure after renewal.
 
+## Recon photos in photo_uploads (#1029)
+
+`photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -89,4 +93,5 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
 | 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.9 | Added “Vehicle catalogue rows” (#1019). Only that section was checked. |
-| 2026-12-14 | 3.10 | Condition and cover fields (#873). Checked this change only. |
+| 2026-12-14 | 3.10 | Added “Recon photos in photo_uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |
