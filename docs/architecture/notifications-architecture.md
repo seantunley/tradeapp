@@ -1,6 +1,6 @@
 # Notifications: the communication layer (proposed design)
 
-> **Status: proposed, not built.** This is the design for issue [#866](https://github.com/seantunley/tradeapp/issues/866), written 14 December 2026 against `main` at `6962591`. Every "Today" statement below was checked against that code; everything else is a **target**. The screens are mockups in [docs/design/notifications-mockups](../design/notifications-mockups/README.md), not app code.
+> **Status: proposed, not built.** This is the design for issue [#866](https://github.com/seantunley/tradeapp/issues/866), written 14 December 2026 against `main` at `696259143489a71a2989e093f2ef1ac125f3da9a`. Every "Today" statement below was checked against that code; everything else is a **target**. The screens are mockups in [docs/design/notifications-mockups](../design/notifications-mockups/README.md), not app code.
 
 ## 1. Identity and scope
 
@@ -9,6 +9,7 @@
 | Module ID | `notifications` (target package `backend/notifications/`) |
 | Job | One place through which every outgoing message to a person is sent: email and SMS first, then push, WhatsApp and the in-app inbox (#449) without reworking the core. |
 | Owner decisions it follows | #866 (11 Dec 2026, one outbox for SMS and email), billing notices (#862, 12 Dec 2026: ship on the current sender, move onto this layer once built), the wording rules in `CLAUDE.md` (no AI wording, no supplier names, times in SAST), and the 8 December design principle. |
+| Evidence status | `source-verified` for every "Today" row (commit above); `proposed` for everything else. |
 | Builds on | [core/notify_outbox.py](../../backend/core/notify_outbox.py) (durable outbox, leases, retries, dead letters), [core/job_loop.py](../../backend/core/job_loop.py), [core/field_crypto.py](../../backend/core/field_crypto.py), [routes/account.py](../../backend/routes/account.py) (`NOTIFICATION_PREF_KEYS`). It does **not** add a second queue. |
 | Out of scope for stage 1 | Marketing or bulk campaigns, inbound SMS conversations, digests that merge several notices into one. |
 
@@ -88,7 +89,7 @@ sequenceDiagram
   Pv-->>Log: webhook: delivered, bounced or failed
 ```
 
-## 3. Implementation (target structure)
+## 3. Implementation
 
 ```text
 backend/notifications/
@@ -207,7 +208,7 @@ A bare boolean (today's shape) still means "every channel", so no migration is n
 
 Stage 1 events (from today's senders): `cover_offer_received`, `cover_accepted`, `vehicle_priced`, `weekly_summary`, `scan_link`, `access_request`, `billing_invoice`, `billing_reminder`, `billing_hold`, `support_dead_notice`, `account_security` (sign-in code, password changed). Each lists its channels; for example `scan_link` is SMS only, `account_security` ignores opt-outs on email but not on SMS.
 
-## 6. Configuration and where the settings live
+## 6. Configuration
 
 ### Decision (owner, 14 December 2026)
 
@@ -248,7 +249,7 @@ Resolution order for a credential: cockpit value if set, else the Railway variab
 - **Dealer wording:** the template lint refuses publishing a dealer-facing template that contains AI wording or supplier names (the same word list as the report checks), and times render in SAST.
 - **Tenancy:** the delivery log is admin-only. A dealer never sees another person's delivery rows; the in-app inbox (#449) will be recipient-scoped.
 
-## 8. Performance and cost
+## 8. Performance and scale
 
 | Choice | Speed | Cost |
 |---|---|---|
@@ -293,7 +294,7 @@ stateDiagram-v2
 - `job_loop` already records each sweep; the operations health read adds pending count and oldest pending age for `notify_outbox`.
 - An alert (existing ops outbox) when the oldest pending row is older than 15 minutes, or a provider's circuit stays open for 30 minutes.
 
-## 11. Deployment and migration plan
+## 11. Deployment and recovery
 
 | Stage | PR scope | Switch |
 |---|---|---|
@@ -308,7 +309,7 @@ Rollback at any stage: switch `NOTIFICATIONS_ENABLED` off; the old senders stay 
 
 Planned tests under `backend/tests_docstore/`: idempotent `notify()` (same key twice, one row); preference and SMS-consent filtering, including the bare-boolean compatibility; provider transient error then failover; permanent error marks `failed` and does not fail over; circuit opens and closes; quiet-hours defer without spending an attempt; caps; webhook signature accept and refuse (Svix and the BulkSMS path secret), replay ignored; credentials never present in any admin response (a walker like the dealer privacy tests); template lint refuses AI and supplier words; delivery purge.
 
-## 13. Open decisions and limitations
+## 13. Known limitations and decisions
 
 | Item | Proposal | Status |
 |---|---|---|
