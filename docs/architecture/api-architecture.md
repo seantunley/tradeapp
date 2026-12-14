@@ -248,6 +248,16 @@ flowchart TD
 
 [core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
 
+### Authenticated work admission (14 December 2026, #361)
+
+`current_session` and `get_user_flexible` call `_request_budget` after identity
+and scope checks. A request-local flag prevents another charge during session
+revalidation. A refused request stops before its handler and returns 429 with
+an integer `Retry-After` from 1 to 60 seconds. The default observes activity
+without refusing it. `GET /api/operations/security` adds `request_budgets` to
+its admin response with aggregate peaks and limits in account, dealership order.
+The existing `summary` and event pagination contracts stay unchanged.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -579,3 +589,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
+| 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
