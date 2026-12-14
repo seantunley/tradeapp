@@ -104,6 +104,10 @@ After an interrupted batch, restore database references and sealed objects toget
 
 Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete.
 
+## Restoring an independently anchored trail
+
+Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. No automated storage integration is active in this change. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
+
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
@@ -132,4 +136,5 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
-| 2026-12-14 | 3.4 | Added interrupted media recovery and original verification in review for #923 and #925. |
+| 2026-12-14 | 3.4 | Added recovery checks for #325 and #641. The procedure requires a separate rehearsal. |
+| 2026-12-14 | 3.5 | Added interrupted media recovery and original verification in review for #923 and #925. |

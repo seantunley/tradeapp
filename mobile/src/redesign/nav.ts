@@ -33,8 +33,6 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Profile", to: "/profile", icon: "user" },
   { label: "Recon suppliers", to: "/suppliers", icon: "phone" },
   { label: "Support & FAQs", to: "/support", icon: "help" },
-  { label: "Privacy policy", to: "/privacy", icon: "submissions" },
-  { label: "Why TradeAPP", to: "/why", icon: "check" },
 ];
 
 /** A menu as the server's switched-on modules allow (src/utils/features): no Rewards while it is off (#440). */
