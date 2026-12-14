@@ -6,6 +6,7 @@ import ScanLine from "lucide-react-native/icons/scan-line";
 import Send from "lucide-react-native/icons/send";
 import Layers from "lucide-react-native/icons/layers";
 import History from "lucide-react-native/icons/history";
+import FileText from "lucide-react-native/icons/file-text";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import Gift from "lucide-react-native/icons/gift";
 import CircleHelp from "lucide-react-native/icons/circle-help";
@@ -26,7 +27,7 @@ import { MENU, activeKey, shownWith } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
-const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
+const ICONS = { home: House, getCover: ScanLine, giveCover: Send, submissions: Layers, history: History, vinReports: FileText, rewards: Gift, more: Ellipsis, tradingDesk: Columns2 };
 export const DEALER_SIDEBAR_WIDTH = 200;
 
 function SidebarLink({ href, label, icon: Icon, active, testID }: {
