@@ -1,0 +1,107 @@
+# Security NOC and incident replay
+
+## Identity and scope
+
+TradeAPP Engineering owns `security-noc`. This reference covers the implementation for #1053 based on Operations revision `7c6264140d502bb76d249a89599bac5ae19ed80b` in #1052. It is in review on 14 December 2026. Hosted coverage, configuration and provider permissions remain unverified. The existing Security console retains investigation and enforcement.
+
+## Architecture
+
+An administrator opens Operations → Security → Security NOC. The normal Operations snapshot and detail readers pause while the wall is open. The host authenticates each read. The locally bundled renderer receives a projection of that read and can request a refresh, view change or acknowledgement. It cannot choose an API URL or change Cloudflare settings.
+
+```mermaid
+flowchart TD
+    A["Administrator"] --> B["Authenticated host"]
+    B --> C["Security wall API"]
+    C --> D["Read existing audit, detector and finding tables"]
+    C --> E{"Zone configured?"}
+    E -->|Yes| F["Read three hostname-scoped datasets"]
+    E -->|No| G["Mark edge unavailable"]
+    D --> H["Mask, limit and label evidence"]
+    F --> H
+    G --> H
+    H --> I["Host removes finding identifiers"]
+    I --> J["Live wall"]
+    I --> K["Read-only replay"]
+    J -->|Eligible finding| L["Existing audited handover"]
+```
+
+## Implementation
+
+- [Operations entry](../../mobile/src/features/operations/OperationsScreen.tsx) mounts the [authenticated host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx). Changing modes remounts the reader. The [polling hook](../../mobile/src/features/operations/noc/useInsight.ts) keys replies by signed-in user and path, aborts on cleanup and accepts a one-shot interval.
+- The [surface](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) renders the [wall](../../mobile/src/features/operations/securityWall/SecurityBoard.tsx), [panels](../../mobile/src/features/operations/securityWall/panels.tsx) and [replay](../../mobile/src/features/operations/securityWall/Replay.tsx). No simulated events ship in the application.
+- [Projection and correlation](../../mobile/src/features/operations/securityWall/model.ts) retain the latest five marks on each of up to six account rows. Review opens the available sequence. Three or more password failures in the preceding 15 minutes followed by a successful sign-in on the same alias are highlighted only with complete audit coverage. A login, unlock or password change resets the sequence. This is a review cue and creates no enforcement rule.
+
+## Data model
+
+[The reader](../../backend/core/security_wall.py) projects existing PostgreSQL JSON documents using read-only transactions. No schema version, new table, retention change, write loop or separate Operations database is required.
+
+| Stream | Window field | Live cap | Replay cap | Evidence |
+| --- | --- | ---: | ---: | --- |
+| `audit_events` | ISO `at` | 400 | 2,000 | Auth outcomes, selected changes, 401/403 and successful document responses |
+| `security_events` | Extended JSON `at.$date` | 100 | 600 | Allowlisted signals, action category and closure |
+| `audit_findings` | ISO `first_seen` | 40 | 120 | Security rules, severity and acknowledgement |
+
+Queries order newest first, read one extra row to signal truncation and return a time-sorted projection. A closure or acknowledgement is added separately at its recorded time. A finding that opened before the window may be absent even if it closed within it. Use the full findings register for outstanding work. Independent source transactions do not provide a globally atomic history.
+
+## API and events
+
+[GET /api/operations/security/wall](../../backend/routes/security_ops.py) requires an administrator. Default duration is 900 seconds. `?replay=true` fixes a single 86,400-second window. Responses use `Cache-Control: private, no-store`. Integer UTC epoch bounds are start-inclusive and end-exclusive. Event times may include fractional seconds. Local time labels are SAST (UTC+02). The response contains bounds, replay flag, source statuses, records and optional edge samples. Only live reads include current process posture.
+
+| Source state | Meaning |
+| --- | --- |
+| available | Local query completed within its cap |
+| limited | Older, malformed or excess records may be missing |
+| unavailable | Query failed or access was denied |
+| not_configured / invalid_configuration | No usable optional connection |
+| sampled / empty | Provider observations available / no returned observations |
+
+The timeline shows the full recording with a 24-hour or one-hour scale. The log, related events and outcomes stop at the selected time. A provider minute is replayed at its end. The arrow keys step between distinct times. P advances through recorded times, skipping quiet gaps. A case and an account have different scopes. Neither proves that all activity belongs to a single session.
+
+## Configuration
+
+The [configuration register](../architecture/configuration-register.md) defines the three optional Railway API variables. Leave them absent for application-only operation.
+
+1. **#1055** verifies an active zone and a TradeAPP hostname that actually passes through it. Check benign requests in the dashboard. Direct origin URLs and a shared `workers.dev` address do not contribute to a separate custom zone. Get explicit approval before routing or DNS changes.
+2. **#1056** verifies the zone plan and query limits, provisions an analytics-read token restricted to the intended resources, and sets `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together in the intended API environment. The host is a single hostname without scheme, port or path. Keep credentials outside the repository, app and ticket. Check the [Cloudflare token instructions](https://developers.cloudflare.com/analytics/graphql-api/getting-started/authentication/api-token-auth/) and [dataset limits](https://developers.cloudflare.com/analytics/graphql-api/limits/). No DNS or firewall edit grant is needed.
+3. **#1057** compares the result with the dashboard for the same hostname and completed UTC minutes. Confirm freshness, partial data and optional alert delivery separately. No live change is part of #1053.
+
+## Security and privacy
+
+The API emits process-keyed HMAC aliases. It discards raw account IDs, emails, IP addresses, URLs, agents, provider payloads, titles, notes and request bodies. The live API includes the existing finding ID only for an eligible open security finding and a security operator. The host strips it before rendering. A restart or a different process can change aliases. A requested alias missing from replay is flagged. Avoid posting wall screenshots containing activity patterns outside the authorised audience.
+
+The host requires a fresh, unpaused and successful reading, complete finding coverage, a unique eligible case and a trimmed 3–500 character note. Acknowledgement uses [POST /api/admin/findings/{finding_id}/acknowledge](../../backend/routes/governance.py). The existing endpoint enforces administrator access and atomically checks open status. The wall's narrower operator presentation does not change the endpoint's general admin permission. Rejections are safe to recheck in the register. Existing step-up and approval controls for locking accounts, revoking sessions and releasing holds remain in the original console. No acknowledgement is offered in replay.
+
+## Performance and scale
+
+Live polling waits 60 seconds after the prior request completes. Hidden or paused views suspend reads and manual mode refreshes on demand. The replay fetches once, then filters and seeks locally. Per-source PostgreSQL statement timeout is 1,250 ms with an overall 4.5-second local budget. Row buffers are capped. High-volume scans can still time out. Inspect query costs under #1057 before adding indexes.
+
+[Zone analytics](../../backend/core/security_edge.py) makes up to three concurrent requests to a fixed endpoint over HTTPS, with a four-second overall deadline. The per-process cache separates live and replay, expires after 60 seconds and uses a configuration fingerprint. No credentials are sent to the client. Each dataset is capped at 1,000 returned rows. A busy 24-hour series can be limited. Extra replicas each have their own cache. No timer contacts the provider while the wall is closed.
+
+## Reliability and failure
+
+A failed feed leaves other readings visible. A failed live refresh marks the last reading stale and disables handover. A reading older than two minutes, or five minutes on manual monitoring, also blocks handover. If a source is missing, check its scope before interpreting an empty chart. The provider window ends on the last whole minute and can lag the application window.
+
+## Monitoring and operations
+
+- [Firewall events](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-firewall-events/) supply block and challenge actions and HTTP DDoS source markers. A DDoS observation can also be a block. Never sum those categories or treat observations as distinct attacks.
+- [HTTP analytics](https://developers.cloudflare.com/ai-crawl-control/reference/graphql-api/) supplies client requests and a separate user-agent hint for GPTBot, ClaudeBot, PerplexityBot and OAI-SearchBot. A user agent can be forged. A 403 or 429 alone cannot identify the responsible policy. No verified bot identity or complete AI detection coverage is claimed.
+- Compare failed sign-ins with normal dealership behaviour. Investigate access after a suspicious login. Confirm operator action with the audit trail. Acknowledgement alone cannot establish containment.
+- The scan timestamp, verification result, notice failure count, app mode and MFA exception flag describe the responding process. Verify actual delivery in the communications console when configured. An empty failure counter is insufficient.
+
+## Deployment and recovery
+
+Land #1052 first, refresh this change against main, then release the API before the corresponding clients. Until enabled, only zone evidence remains optional. To roll back the connection remove the three optional security variables, redeploy the API and revoke its dedicated token. Keep the Worker monitoring credentials intact. To roll back the screen, revert clients before the route. No migration or restoration of a replay store is needed.
+
+## Testing
+
+[API tests](../../backend/tests_docstore/test_security_wall.py) cover real isolated PostgreSQL documents, dealer denial, masking, caps, outcome boundaries, partial reads and a stubbed host-scoped provider. [App tests](../../mobile/__tests__/securityWall.test.tsx) cover sequence thresholds, completed minutes, handover eligibility, one-shot playback and manual operation. Confirm stale, unconfigured, paused and narrow layouts with synthetic samples. A successful export does not verify a real device or provider entitlement.
+
+## Known limitations and decisions
+
+This view supports triage. It cannot reconstruct records lost before ingestion, resolve cross-process aliases or replace a full forensic export. HTTP evidence is limited to one configured hostname. Separate host coverage, alert transport, plan decisions and activation belong to #1055–#1057.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-14 | 1.0 | Initial implementation and activation checks for #1053. In review. |

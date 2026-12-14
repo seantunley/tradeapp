@@ -20,7 +20,7 @@ export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number 
  * failing, so a view never goes blank when the server stops answering. `path` null: not polling. A reading belongs
  * to the signed-in user and the path it answers: after signing in as someone else nothing of the last user shows.
  */
-export function useInsight<T>(path: string | null, everyMs = 15000, meter?: MeterScope, paused = false): Insight<T> {
+export function useInsight<T>(path: string | null, everyMs: number | null = 15000, meter?: MeterScope, paused = false): Insight<T> {
   const { user } = useAuth();
   const inherited = useContext(ReadScope);
   const scope = meter ?? inherited;
@@ -50,7 +50,7 @@ export function useInsight<T>(path: string | null, everyMs = 15000, meter?: Mete
         if (!stopped) setState((s) => (s.key === key ? { ...s, failing: true } : { key, data: null, failing: true, receivedAt: null }));
       } finally {
         clearTimeout(timeout);
-        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, everyMs);
+        if (!stopped && everyMs !== null && !manualMonitoring()) timer = setTimeout(poll, everyMs);
       }
     }
     poll();

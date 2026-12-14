@@ -194,6 +194,12 @@ Check the timestamp and server identity before using a [wall reading](../../mobi
 
 Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
 
+## Recovering security monitoring (#1053, in review)
+
+Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -220,3 +226,4 @@ Verify the affected dealer journey from outside the affected service and confirm
 | 2026-12-14 | 3.13 | Reconciling deliveries with the outbox after a restore (#1038). Only this section was checked. |
 | 2026-12-14 | 3.14 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.15 | Last readings and independent recovery checks on the NOC wall (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |

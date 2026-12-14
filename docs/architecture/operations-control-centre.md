@@ -345,6 +345,12 @@ A solid path indicates requests in the last five minute buckets, including the c
 
 In a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
+## Security wall workflow (#1053, in review)
+
+Open Security → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Returning to Security restores the existing response tools. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -361,3 +367,4 @@ In a local synthetic run with eight source keys, 25 samples per key per minute a
 | 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.9 | Separated public rejections from delivery health and refreshed the local source benchmark (#1050). |
 | 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |
+| 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |

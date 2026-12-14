@@ -17,6 +17,7 @@ import { ProtectionView } from "./views/ProtectionView";
 import { RunbooksView } from "./views/RunbooksView";
 import { ScanView } from "./views/ScanView";
 import { SecurityView } from "./views/SecurityView";
+import { SecurityHost } from "./securityWall/SecurityHost";
 import { SystemView } from "./views/SystemView";
 import { ThresholdsView } from "./views/ThresholdsView";
 import { TopologyView } from "./views/TopologyView";
@@ -81,6 +82,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const theme = useTheme();
   const [view, setView] = useState<View_>("overview");
   const [wall, setWall] = useState(false);
+  const [secure, setSecure] = useState(false);
   const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
   const origin = React.useRef<View>(null);
@@ -90,15 +92,19 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   }, []);
   const [minutes, setMinutes] = useState(5);
   const [evidence, setEvidence] = useState<Investigation | null>(null);
-  const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:wall ? "wall" : view} : undefined, [ops.meter,view,wall]);
+  const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:secure ? "securityWall" : wall ? "wall" : view} : undefined, [ops.meter,view,wall,secure]);
   const [workflow, setWorkflow] = useState<string | null>(null);
   useEffect(() => {
-    ops.setScope?.(wall ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
-  }, [ops.setScope, view, minutes, wall, hold]);
+    ops.setScope?.(secure ? { view: "securityWall", minutes: 15, paused: true } :
+      wall ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
+  }, [ops.setScope, view, minutes, wall, hold, secure]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
+  if (secure) return <ReadScope.Provider value={measurement}>
+    <SecurityHost onExit={() => setSecure(false)} />
+  </ReadScope.Provider>;
   if (wall) return <ReadScope.Provider value={measurement}>
     <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {
       setHold(false);
@@ -156,7 +162,10 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       {view === "trends" ? <TrendsView /> : null}
       {view === "infrastructure" ? <SystemView ops={ops} /> : null}
       {view === "scans" ? <ScanView /> : null}
-      {view === "security" ? <SecurityView /> : null}
+      {view === "security" ? <>
+        <Button testID="ops-security-wall" label="Security NOC" icon="shield-checkmark-outline" primary onPress={() => setSecure(true)} />
+        <SecurityView />
+      </> : null}
       {view === "protection" ? <ProtectionView /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
       {view === "thresholds" ? <ThresholdsView /> : null}

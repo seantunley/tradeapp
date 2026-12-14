@@ -1,0 +1,147 @@
+"""The wall is a separate read model. Enforce its privacy boundary on the real database response."""
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import test_api_core
+from test_threat import as_dealer, strong, with_governance
+
+pytestmark = test_api_core.pytestmark
+PATH = "/api/operations/security/wall"
+
+
+def test_scopes_privacy_masks_and_replay(monkeypatch):
+    from core import log_scans, threat
+    import governance
+    monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        assert (await api.get(PATH, headers=as_dealer(tokens))).status_code == 403
+        assert (await api.get(PATH)).status_code in (401, 403)
+        for n, event in enumerate(["auth.login_failed", "auth.login_failed", "auth.login", "auth.locked"]):
+            await db[governance.AUDIT_COLLECTION].insert_one({
+                "id": "record-" + str(n), "collection": "users", "entity_id": "sensitive-user",
+                "at": (now - timedelta(minutes=6 - n)).isoformat(), "event": event,
+                "ip": "203.0.113.224", "details": {"email": "private@example.test"}})
+        for n in [2, 26]:
+            await db[threat.EVENTS].insert_one({
+                "id": "old-" + str(n), "at": now - timedelta(hours=n), "signal": "automation",
+                "action": "observed only (enforce mode would have: locked)", "severity": "low",
+                "user_id": "sensitive-user", "path": "/private-route", "user_agent": "private-browser",
+                "closed_at": (now - timedelta(minutes=8)).isoformat()})
+        await db[log_scans.FINDINGS].insert_one({
+            "id": "a" * 24, "rule": "signin_spray", "category": "security", "status": "open",
+            "first_seen": (now - timedelta(minutes=1)).isoformat(), "severity": "high", "title": "private-title"})
+        live = await api.get(PATH, headers=strong())
+        assert live.status_code == 200 and "no-store" in live.headers["cache-control"]
+        body = live.json()
+        assert set(body["sources"].values()) == {"available"}, body["sources"]
+        assert body["end"] - body["start"] == 900
+        assert body["edge"]["status"] == "not_configured"
+        assert any(e.get("finding_id") == "a" * 24 for e in body["records"])
+        assert not any(e["kind"] == "automation" for e in body["records"])
+        replay = await api.get(PATH + "?replay=true", headers=strong())
+        day = replay.json()
+        assert day["end"] - day["start"] == 86400 and day["replay"]
+        assert "current" not in day and "finding_id" not in replay.text
+        case = [e for e in day["records"] if e["kind"] in {"automation", "closed"}]
+        assert len(case) == 2 and case[0]["case"] == case[1]["case"]
+        assert case[0]["action"] == "observed" and "closed_at" not in case[0]
+        failures = [e for e in day["records"] if e["kind"] == "failure"]
+        assert len(failures) == 2 and failures[0]["account"] == case[0]["account"]
+        assert failures[0]["source"] == failures[1]["source"]
+        for value in ["private", "sensitive-user", "203.0.113.224", "old-2", "record-0"]:
+            assert value not in live.text and value not in replay.text
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": False}})
+        assert "finding_id" not in (await api.get(PATH, headers=strong())).text
+    with_governance(monkeypatch, scenario)
+
+
+def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch):
+    from core import security_wall
+    monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)
+
+    async def scenario(api, tokens, db):
+        original = security_wall._source
+
+        async def fail_one(conn, handle, name, *args):
+            if name == "threats":
+                raise TimeoutError()
+            return await original(conn, handle, name, *args)
+        monkeypatch.setattr(security_wall, "_source", fail_one)
+        now = datetime.now(timezone.utc) - timedelta(seconds=10)
+        await db.audit_events.insert_many([{"id": str(i), "event": "auth.login_failed", "at": now.isoformat()}
+                                          for i in range(401)])
+        data = (await api.get(PATH, headers=strong())).json()
+        assert data["sources"]["threats"] == "unavailable"
+        assert data["sources"]["audit"] == "limited"
+        assert len([r for r in data["records"] if r["feed"] == "audit"]) == 400
+    with_governance(monkeypatch, scenario)
+
+
+def test_firewall_samples_are_distinct_from_crawler_responses():
+    from core.security_edge import _decode
+    dt = "2026-12-13T17:52:00Z"
+    at = int(datetime.fromisoformat(dt.replace("Z", "+00:00")).timestamp())
+
+    def decode(kind, rows):
+        return _decode(kind, {"data": {"viewer": {"zones": [{"rows": rows}]}}}, at, at + 60)
+    row = {"action": "block", "source": "l7ddos", "datetime": dt}
+    assert decode("firewall", [row])["points"] == [[at, "ddos", 1], [at, "edge_block", 1]]
+    assert decode("firewall", [row] * 1000)["status"] == "limited"
+    assert decode("traffic", [])["status"] == "empty"
+    cr = {"count": 3, "dimensions": {"datetimeMinute": dt, "edgeResponseStatus": 403}}
+    assert decode("crawlers", [cr])["points"] == [[at, "crawler_denied", 3]]
+    with pytest.raises(ValueError):
+        decode("traffic", [{**cr, "count": -1}])
+    with pytest.raises(ValueError):
+        decode("firewall", [{**row, "datetime": "2026-12-13T17:53:00Z"}])
+
+
+def test_missing_zone_does_not_call_provider(monkeypatch):
+    from core import security_edge
+    monkeypatch.delenv("OPS_CF_ZONE_ID", raising=False)
+    monkeypatch.setattr(security_edge.httpx, "AsyncClient", lambda **kw: pytest.fail("unexpected client"))
+    assert asyncio.run(security_edge.read_edge(False, 100)) == {"status": "not_configured"}
+
+
+def test_zone_queries_are_host_scoped_bounded_and_cached_independently(monkeypatch):
+    from core import security_edge as edge
+    import httpx
+
+    requests = []
+    monkeypatch.setattr(edge, "_cache", {})
+    monkeypatch.setenv("OPS_CF_ZONE_ID", "1" * 32)
+    monkeypatch.setenv("OPS_CF_SECURITY_HOST", "DEV.EXAMPLE.TEST")
+    monkeypatch.setenv("OPS_CF_SECURITY_TOKEN", "fixture-only")
+
+    async def post(client, url, *, json, extensions):
+        requests.append(json)
+        assert url == edge._ENDPOINT and extensions["ops_analytics"]
+        assert client.headers.get("Authorization") == "Bearer fixture-only"
+        assert "clientRequestHTTPHost: $host" in json["query"]
+        assert json["variables"]["host"] == "dev.example.test"
+        if "userAgent_like" in json["query"]:
+            response = {"errors": [{"message": "provider message must stay private"}]}
+        else:
+            response = {"data": {"viewer": {"zones": [{"rows": []}]}}}
+        return httpx.Response(200, json=response, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(edge.httpx.AsyncClient, "post", post)
+
+    async def run():
+        at = 1800000005
+        live = await edge.read_edge(False, at)
+        assert len(requests) == 3 and live["end"] == at - 5 and live["start"] == live["end"] - 900
+        assert live["crawlers"]["status"] == "unavailable" and live["firewall"]["status"] == "empty"
+        assert "private" not in str(live) and "fixture-only" not in str(live)
+        assert live == await edge.read_edge(False, at + 10)
+        assert len(requests) == 3
+        daily = await edge.read_edge(True, at)
+        assert len(requests) == 6 and daily["start"] == daily["end"] - 86400
+        monkeypatch.setenv("OPS_CF_SECURITY_HOST", "https://dev.example.test/")
+        assert (await edge.read_edge(False, at))["status"] == "invalid_configuration"
+        assert len(requests) == 6
+    asyncio.run(run())
