@@ -101,8 +101,10 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         val = _sanitise_deal_int(payload.get("dealer_offer_zar"), "dealer_offer_zar")
         if payload.get("offer_if_absent") is True:
             # The Trust Report can add a missing offer. Recheck under the deal lock, including older records.
-            recorded = prev.get("dealer_offer_zar") or sub.get("dealer_offer_zar")
-            if type(recorded) is int and recorded > 0:
+            recorded = prev.get("dealer_offer_zar")
+            if recorded is None:
+                recorded = sub.get("dealer_offer_zar")
+            if recorded is not None:
                 raise HTTPException(409, "An offer was already recorded. Refresh the vehicle to see it.")
             if val is None or val <= 0:
                 raise HTTPException(400, "Enter an offer above R 0.")

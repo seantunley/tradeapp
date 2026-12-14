@@ -90,7 +90,9 @@ async def download_profit_analysis_pdf(
 
 def _saved_offer(sub: dict) -> tuple[int | None, str | None]:
     deal = sub.get("deal") or {}
-    amount = deal.get("dealer_offer_zar") or sub.get("dealer_offer_zar")
+    amount = deal.get("dealer_offer_zar")
+    if amount is None:
+        amount = sub.get("dealer_offer_zar")
     if type(amount) is not int or amount <= 0:
         return None, None
     return amount, deal.get("dealer_offer_at", sub.get("dealer_offer_at"))

@@ -56,6 +56,9 @@ def test_report_adds_a_missing_offer_once_and_never_overwrites_a_recorded_price(
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal.dealer_offer_zar": None}})
         assert (await add(170000)).status_code == 409
         assert _saved_offer(await db.submissions.find_one({"id": "sub-b"}))[0] == 160000
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal.dealer_offer_zar": 0}})
+        assert _saved_offer(await db.submissions.find_one({"id": "sub-b"}))[0] is None
+        assert (await add(170000)).status_code == 409
         cleared = await api.patch(path, headers=owner, json={"dealer_offer_zar": None})
         assert cleared.status_code == 200
         assert _saved_offer(await db.submissions.find_one({"id": "sub-b"}))[0] is None

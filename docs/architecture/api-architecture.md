@@ -598,7 +598,7 @@ the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover
 
 The builder sends `offer_if_absent: true` with a positive `dealer_offer_zar` to the existing
 [deal PATCH](../../backend/routes/submission_edits.py). Under the deal lock, the server checks the
-saved offer, including a legacy top-level price when the nested offer is null. An explicit price change or clear retires the legacy field in the same write. HTTP 409 means another
+saved offer, including R0 and a legacy top-level price when the nested offer is null. Only positive amounts can appear in the report. An explicit price change or clear retires the legacy field in the same write. HTTP 409 means another
 offer already exists. That request leaves the price and offer history intact. The vehicle page
 uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
 checks two simultaneous first offers and a later negotiated change.
@@ -633,3 +633,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-14 | 3.17 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
 | 2026-12-14 | 3.18 | Checked the conditional first-offer write (#1024). |
 | 2026-12-14 | 3.19 | Checked legacy offer fallback and explicit clearing (#1024). |
+| 2026-12-14 | 3.20 | Clarified R0 in the add-only offer check (#1024). Reviewed first offers only. |

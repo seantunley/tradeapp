@@ -131,7 +131,7 @@ Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopC
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
-| My offer to customer | Changes `dealer_offer_zar` only |
+| My offer to customer (**Place offer** without a saved offer, **Change offer** with one) | Changes `dealer_offer_zar` only |
 | View identifiers | Opens the remaining vehicle details and the valuation timeline |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
@@ -269,7 +269,7 @@ Pointer hover, keyboard focus and the open sheet pause rotation. Only linked veh
 
 `VehicleRedesign` mounts `OwnerTrustReport` above both layouts, keyed by vehicle. The report starts with both extras off. Readiness uses the current vehicle, condition, photos and ownership report. Covers use the existing count and, when the list is complete, the highest open cover by the vehicle page's own rule, so a declined or closed price is never shown as the highest. No report order or PDF request runs when options open or change. Waiting for ownership history blocks generation.
 
-Only users with the existing My Offer edit permission can add or change it here. Saving calls the same deal handler with only `dealer_offer_zar`. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
+Only users with My Offer edit permission can add a missing offer here. Saving sends `dealer_offer_zar` and `offer_if_absent` to the deal handler. Change an existing offer on the vehicle page. A saved R0 is read-only and cannot be included in a report until the amount is positive. A successful save selects Purchase Offer. A failed save preserves the draft. The buy-in never substitutes for My Offer.
 
 Generate PDF pins the chosen URL, filename and audience together in `TrustReportSheet`. Edit options discards the preview. On web, print, download and Email use the preview bytes. On a computer, Email downloads an Outlook-compatible .eml file with the customer PDF attached. In a phone or tablet browser it opens the device's share menu with the same PDF, or downloads the PDF when the browser can't share files. On native, the guarded viewer opens automatically and the device handles printing and saving. Email uses the device chooser for a mail app. Dealer Files disable Email. Give cover retains its own manual viewer and existing permissions.
 
@@ -432,7 +432,9 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
 | 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
 | 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
-| 2026-12-14 | 3.38 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
-| 2026-12-14 | 3.39 | Cover confirmation in both condition editors (#873). Checked this change only. |
-| 2026-12-14 | 3.40 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
-| 2026-12-14 | 3.41 | Updated condition confirmation and history wording (#873). Checked this section only. |
+| 2026-12-14 | 3.38 | The offer button's text (#1028). Only that row was checked. |
+| 2026-12-14 | 3.39 | Updated the Deals done filter and shared analytics read (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.40 | Cover confirmation in both condition editors (#873). Checked this change only. |
+| 2026-12-14 | 3.41 | Documented shared inspection tabs and how marked parts are counted (#1027). Checked this section only. |
+| 2026-12-14 | 3.42 | Updated condition confirmation and history wording (#873). Checked this section only. |
+| 2026-12-14 | 3.43 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
