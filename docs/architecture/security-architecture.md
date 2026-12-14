@@ -194,7 +194,7 @@ For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/retur
 
 ## Dealer sign-in feedback (#398)
 
-The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the session notice from `useAuth` above the fields. A failed sign-in or missing credentials takes priority and replaces the notice with an alert. Neither message grants access.
+The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the session notice from `useAuth` above the fields. A failed sign-in or missing credentials takes priority and replaces the notice with an alert. Neither message grants access. The links under the form (Forgot password, Request dealer access, Need help, Why TradeApp) only navigate; the keyboard focus ring round them (#1003) is styling and changes no sign-in step.
 
 On web, `securityCheck.tsx` continues to gate password submission by button and Enter when a site key is configured. The slow-check indicator changes presentation only. A token is reset after each attempt. Password and passkey requests share the in-flight guard. The existing second step handles authenticator setup, codes and recovery.
 
@@ -213,3 +213,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
+| 2026-12-14 | 3.7 | Noted that the sign-in links only gained room for the keyboard focus ring (#1003). Only that sentence was checked. |

@@ -289,6 +289,21 @@ The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a singl
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
+## Keyboard focus ring (#1003)
+
+One rule in [`public/index.html`](../../mobile/public/index.html) (`web-polish`) draws the ring for every web screen:
+white, 2 px, with a 2 px black edge inside it, so it shows on dark, light and mint. It appears for the keyboard only,
+except in text fields, where the browser also shows it after a click.
+
+- The ring is drawn inside the item, never outside it, so the next item or a scrolling panel cannot hide part of it.
+- `::after` draws it above the item's own photo or gradient. Text fields have no `::after` and use the outline.
+- An item without its own corner radius gets 8 px.
+- A text link or a row with no side padding spreads `FOCUS_ROOM` ([`redesign/ui.tsx`](../../mobile/src/redesign/ui.tsx)); its ring stands 6 px clear of the words.
+- A price field carries the ring on its frame, so the R is inside it ([`redesign/fonts.ts`](../../mobile/src/redesign/fonts.ts)).
+- A dialog title that takes focus for screen readers shows no ring.
+
+Do not add a separate outline to a component; this rule wins.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -322,3 +337,4 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 | 2026-12-13 | 3.24 | Added dealer sign-in panel (#398). Only this section was checked. |
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
+| 2026-12-14 | 3.27 | Added the keyboard focus ring (#1003). Only this section was checked. |

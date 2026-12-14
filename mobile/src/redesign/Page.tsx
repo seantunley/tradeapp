@@ -44,7 +44,7 @@ export function PageControls({ children, gap = 12, fraction = 0.5, testID }: {
   const { height } = useWindowDimensions();
   return (
     <ScrollRegion testID={testID} style={[s.controls, { maxHeight: Math.floor(height * fraction) }]}
-      contentContainerStyle={{ gap }} keyboardShouldPersistTaps="handled">
+      contentContainerStyle={{ gap, paddingHorizontal: 6 }} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollRegion>
   );
@@ -102,7 +102,8 @@ const s = StyleSheet.create({
   desk: { paddingHorizontal: LAYOUT.gutterDesk, paddingTop: LAYOUT.pageTop, gap: 16 },
   fit: { flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: LAYOUT.pageBottom },
   fitShort: { paddingTop: 12, paddingBottom: 12, gap: 10 },
-  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
+  // 6 wider on each side than its content, so it does not clip the focus ring of a link at its edge (FOCUS_ROOM).
+  controls: { flexGrow: 0, flexShrink: 1, minHeight: 0, marginHorizontal: -6 },
   phoneFrame: { flex: 1, backgroundColor: C.void },
   phone: { paddingHorizontal: LAYOUT.gutter, paddingTop: 8, gap: 16 },
   mhead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingVertical: 14, paddingHorizontal: LAYOUT.gutter },

@@ -129,6 +129,13 @@ idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, be
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Styles shipped in the page shell (#1003)
+
+`mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
+`web-polish` styles, which include the keyboard focus ring, therefore reach users with the next web deploy and need no
+backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
+bytes. To roll back, redeploy the previous web build.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -145,3 +152,4 @@ its session and is signed out one idle window after signing in.
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
+| 2026-12-14 | 3.10 | Added how styles in the page shell are released (#1003). Only this section was checked. |

@@ -11,7 +11,7 @@ import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
-import { Btn } from "../ui";
+import { Btn, FOCUS_ROOM } from "../ui";
 import { rand, signed } from "../format";
 import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
@@ -58,7 +58,7 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
     <View style={{ flex: 1, minWidth: 0 }}>
       {x.committed || x.stage === "await" ? <StateCallout x={x} /> : <>
         <Pressable accessibilityRole="button" accessibilityLabel="Refresh covers" disabled={refreshing || x.outcome.saving}
-          testID="refresh-covers" onPress={async () => {
+          testID="refresh-covers" {...FOCUS_ROOM} style={s.room} onPress={async () => {
             setRefreshing(true);
             try { await x.v.loadCoverOffers(true); } finally { setRefreshing(false); }
           }}>
@@ -109,7 +109,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
         <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
-        <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" onPress={() => setHistory({})}>
+        <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
         </Pressable>
       </View>
@@ -120,7 +120,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
           {columns.map(c => <TableHeading key={c.key} label={c.label} style={[ds.cell, c.style]} textStyle={[ds.th, large && s.largeCell]}
             dir={sort.key === c.key ? sort.dir : undefined}
             onSort={c.value ? () => setSort(previous => nextTableSort(previous, c.key)) : undefined}
-            testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} />)}
+            testID={`covers-head-${c.key}`} buttonID={`covers-sort-${c.key}`} buttonStyle={s.sort} />)}
         </View>
         <ScrollRegion style={{ maxHeight: large ? 246 : 216 }} role="rowgroup" testID="cover-comparison-scroll">
           {covers.map(c => {
@@ -177,6 +177,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
 const s = StyleSheet.create({
   title: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderColor: D.border },
   count: { ...body(600), fontSize: 15, color: D.text, backgroundColor: C.slate, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 3 },
+  room: { paddingVertical: 3, marginVertical: -3 }, // for the focus ring
+  sort: { paddingVertical: 3, marginVertical: -3, paddingLeft: 6, marginLeft: -6 },
   history: { marginLeft: "auto", flexDirection: "row", gap: 5, alignItems: "center", minHeight: 32 },
   summary: { flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderColor: D.border, paddingVertical: 4 },
   instrument: { flex: 1, alignItems: "center", paddingRight: 10 },
