@@ -44,13 +44,18 @@ export default function AdminNotificationsScreen() {
   const [checking, setChecking] = useState<Provider | null>(null);
   const loads = useRef(0);
 
-  const load = useCallback(async () => {
+  /** Reads the settings again. True only when this read's answer is now on screen (the panel relies on it after a 409). */
+  const load = useCallback(async (): Promise<boolean> => {
     const n = ++loads.current;
     try {
       const s = (await apiFetch(`${BASE}/settings`)) as SettingsView;
-      if (n === loads.current) { setSettings(s); setLoadError(null); }
+      if (n !== loads.current) return false;
+      setSettings(s);
+      setLoadError(null);
+      return true;
     } catch (e) {
       if (n === loads.current) setLoadError(errorText(e));
+      return false;
     }
   }, []);
   // The first read: state is set only when the answer arrives (useLoadOnOpen).

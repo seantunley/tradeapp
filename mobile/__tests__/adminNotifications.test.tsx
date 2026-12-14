@@ -28,6 +28,7 @@ const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", p
 let mockPutError: unknown = null;
 let mockPutErrorOnce = false;
 let mockSaved: any = null; // what another admin saved meanwhile: the settings view a later GET returns
+let mockGetFailures = 0; // settings re-reads (after the first) that fail before one works
 let mockPageError: { cursor: string; release: Promise<void> } | null = null;
 let mockRows: object[] | null = null;
 const mockHeld: Record<string, Promise<void> | undefined> = {};
@@ -38,7 +39,13 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     const p = path.replace("/api/admin/notifications", "");
-    if (p === "/settings" && method === "GET") return mockSaved || SETTINGS();
+    if (p === "/settings" && method === "GET") {
+      if (mockGetFailures > 0 && mockCalls.filter((c) => c.path.endsWith("/settings") && c.method === "GET").length > 1) {
+        mockGetFailures -= 1;
+        throw Object.assign(new Error("Network error"), { status: 503, data: { detail: "Try again shortly." } });
+      }
+      return mockSaved || SETTINGS();
+    }
     if (p === "/settings" && method === "PATCH") return { ...SETTINGS(), revision: 5, channels: { email: { enabled: true }, sms: { enabled: false } } };
     if (p === "/providers/smtp/credentials" && method === "PUT") {
       if (mockPutError) {
@@ -78,6 +85,7 @@ beforeEach(() => {
   mockPutError = null;
   mockPutErrorOnce = false;
   mockSaved = null;
+  mockGetFailures = 0;
   mockPageError = null;
   mockRows = null;
   for (const k of Object.keys(mockHeld)) delete mockHeld[k];
@@ -163,6 +171,30 @@ describe("channels and providers", () => {
     await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
     await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(2));
     expect(calls("PUT", "/providers/smtp/credentials")[1].body.revision).toBe(5);
+  });
+
+  test("after a 409, a failed re-read blocks saving until the current settings load", async () => {
+    const saved = SETTINGS();
+    saved.revision = 5;
+    saved.providers.smtp.host = "mail2.tradeapp.example";
+    mockPutError = Object.assign(new Error("stale"), { status: 409, data: { detail: "Changed meanwhile." } });
+    mockPutErrorOnce = true;
+    mockGetFailures = 1;
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    await fireEvent.changeText(await screen.findByTestId("notifications-smtp-password"), "typed-secret");
+    mockSaved = saved;
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    expect(await screen.findByText(/couldn't be read/)).toBeTruthy();
+    expect(screen.queryByText(/This shows what is saved now/)).toBeNull();
+    expect(screen.queryByTestId("notifications-sheet-save")).toBeNull(); // no save from the stale copy
+    expect(screen.getByTestId("notifications-smtp-password").props.value).toBe("");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-reload")); // this read works
+    expect(await screen.findByText(/This shows what is saved now/)).toBeTruthy();
+    expect(screen.getByTestId("notifications-smtp-host").props.value).toBe("mail2.tradeapp.example");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(2));
+    expect(calls("PUT", "/providers/smtp/credentials").map((c) => c.body.revision)).toEqual([4, 5]);
   });
 
   test("a step-up request shows the identity prompt instead of an error", async () => {

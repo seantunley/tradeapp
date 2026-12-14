@@ -27,8 +27,8 @@ type Props = {
   onSaved: (next: SettingsView, message: string) => void;
   /** Asks to remove the installed settings (a confirmed step of its own). */
   onRemove: (provider: Provider) => void;
-  /** Reads the settings again after a save was refused as made from an old copy (409). */
-  onStale: () => Promise<void>;
+  /** Reads the settings again after a save was refused as made from an old copy (409). True if the read worked. */
+  onStale: () => Promise<boolean>;
 };
 
 type Factors = { totp: boolean; passkeys: number };
@@ -69,24 +69,32 @@ export function ProviderSheet(props: Props) {
   const { provider, settings, onClose, onSaved, onStale } = props;
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  // True after a 409 whose re-read failed: the form is known to be out of date, so it can't save until a re-read works.
+  const [outdated, setOutdated] = useState(false);
   if (!provider || !settings.providers[provider]) return null;
   const stale = async () => {
-    await onStale();
-    setNotice(STALE_NOTE);
+    const fresh = await onStale();
+    setOutdated(!fresh);
+    setNotice(fresh ? STALE_NOTE : STALE_UNREAD);
     setRound((r) => r + 1);
+    return fresh;
   };
+  const reset = () => { setNotice(null); setOutdated(false); };
   return (
-    <ProviderForm key={`${provider}:${round}`} {...props} provider={provider} notice={notice} onStale={stale}
-      onClose={() => { setNotice(null); onClose(); }}
-      onSaved={(next, message) => { setNotice(null); onSaved(next, message); }} />
+    <ProviderForm key={`${provider}:${round}`} {...props} provider={provider} notice={notice} outdated={outdated}
+      onStale={stale}
+      onClose={() => { reset(); onClose(); }}
+      onSaved={(next, message) => { reset(); onSaved(next, message); }} />
   );
 }
 
 const STALE_NOTE = "Another admin changed these settings while you were editing. This shows what is saved now. "
   + "Check it, enter the password or token secret again if needed, and save.";
+const STALE_UNREAD = "Another admin changed these settings while you were editing, and the current settings couldn't "
+  + "be read. Load them before saving.";
 
-function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale, notice }:
-  Props & { provider: Provider; notice: string | null }) {
+function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale, notice, outdated }:
+  Props & { provider: Provider; notice: string | null; outdated: boolean }) {
   const { c } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
@@ -234,7 +242,12 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
                 style={{ color: c.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>
             ) : null}
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-              <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
+              {outdated ? (
+                <Button testID="notifications-sheet-reload" variant="primary" label="Load current settings" loading={busy}
+                  onPress={() => { setBusy(true); void onStale(); }} />
+              ) : (
+                <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
+              )}
               <Button testID="notifications-sheet-cancel" label="Cancel" onPress={onClose} />
               <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy}
                 onPress={() => onRemove(provider)} />
