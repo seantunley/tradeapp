@@ -211,7 +211,10 @@ def main():
         joke = sidebar.get_by_test_id("dad-joke").bounding_box()
         help_row = sidebar.get_by_role("button", name="Help & support").bounding_box()
         assert 0 <= help_row["y"] - joke["y"] - joke["height"] <= 14
-        assert sidebar.get_by_test_id("web-nav-settings").bounding_box()["y"] > help_row["y"]
+        settings_row = sidebar.get_by_test_id("web-nav-settings").bounding_box()
+        assert settings_row["y"] > help_row["y"]
+        sign_out = sidebar.get_by_role("button", name="Sign out").bounding_box()
+        assert sign_out["y"] == settings_row["y"] and sign_out["x"] >= settings_row["x"] + settings_row["width"]
         expect(page.get_by_test_id("web-nav-profile")).to_have_css("display", "flex")
         choose = page.get_by_test_id("home-choose-mock-car")
         give = page.get_by_test_id("home-give-mock-queue")
@@ -415,10 +418,11 @@ def main():
         page.get_by_role("button", name="Run search").click()
         expect(page.get_by_test_id("give-table-row-mock-queue")).to_be_visible()
         sidebar = page.get_by_test_id("dealer-sidebar")
-        expect(sidebar.get_by_role("link", name="VIN reports")).to_be_visible()
+        expect(sidebar.get_by_role("link", name="VIN reports")).to_have_count(0)
         expect(sidebar.get_by_role("link", name="Recent activity")).to_have_count(0)
-        sidebar.get_by_test_id("web-nav-vinReports").click()
-        expect(sidebar.get_by_test_id("web-nav-vinReports")).to_have_attribute("aria-current", "page")
+        sidebar.get_by_test_id("web-nav-settings").click()
+        page.get_by_test_id("dealer-setting-vin-reports").click()
+        expect(sidebar.get_by_test_id("web-nav-settings")).to_have_attribute("aria-current", "location")
         page.get_by_role("button", name="Order report", exact=True).click()
         expect(page.get_by_test_id("vin-form")).to_be_visible()
         expect(page.get_by_text("Order summary")).to_be_visible()

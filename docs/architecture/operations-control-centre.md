@@ -209,4 +209,4 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
-| 2026-12-14 | #962 | Sign-in timing evidence. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |

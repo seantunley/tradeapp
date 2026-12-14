@@ -130,4 +130,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
-| 2026-12-14 | #962 | Observing sign-in after recovery. Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Observing sign-in after recovery (#962). Reviewed the changed contract only. |

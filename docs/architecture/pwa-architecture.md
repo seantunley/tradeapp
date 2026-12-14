@@ -100,6 +100,8 @@ sequenceDiagram
 ```
 api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view an explicitly chosen record dealership can be sent for a write. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
+Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
+
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
 
 ### First sign-in and later launches (#962)
@@ -167,4 +169,5 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
-| 2026-12-14 | #962 | First sign-in and later launches. Reviewed the changed contract only. |
+| 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
