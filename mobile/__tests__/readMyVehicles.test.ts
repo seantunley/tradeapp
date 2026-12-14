@@ -1,17 +1,72 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { readDealerList } from "@/src/redesign/submissions/listThumbnails";
 import { readMyVehicles } from "@/src/redesign/submissions/readMyVehicles";
 
 let mockWriteVersion = 0;
-const mockRequests: { signal: AbortSignal; answer: (data: unknown) => void }[] = [];
+const mockRequests: { signal: AbortSignal; accept: string; answer: (data: unknown) => void }[] = [];
 jest.mock("@/src/api", () => ({
   get committedWriteVersion() { return mockWriteVersion; },
-  apiFetch: (_path: string, { signal }: { signal: AbortSignal }) =>
-    new Promise(resolve => mockRequests.push({ signal, answer: resolve })),
+  apiFetch: (_path: string, { signal, headers }: { signal: AbortSignal; headers: { Accept: string } }) =>
+    new Promise(resolve => mockRequests.push({ signal, accept: headers.Accept, answer: resolve })),
 }));
 
 beforeEach(() => { mockRequests.length = 0; bumpAuthGeneration(); });
 const read = () => readMyVehicles(new AbortController().signal, true);
+const desk = () => readDealerList("/api/trading-desk/receiving", "thumbnail", new AbortController().signal);
+const prefix = "application/json; thumbs=v1";
+const key = "a".repeat(32);
+const image = "data:image/jpeg;base64,YQ==";
+
+it("reuses only confirmed images, with fresh list fields and no image after removal", async () => {
+  const first = read();
+  expect(mockRequests[0].accept).toBe(prefix);
+  mockRequests[0].answer({ submissions: [{ id: "1", front_photo: image, thumbnail_key: key, cover_count: 1 }] });
+  expect((await first).submissions).toEqual([{ id: "1", front_photo: image, cover_count: 1 }]);
+  const next = read();
+  expect(mockRequests[1].accept).toBe(prefix + "." + key);
+  mockRequests[1].answer({ submissions: [{ id: "1", front_photo: null, thumbnail_key: key, cover_count: 2 }], change_version: "new" });
+  expect(await next).toEqual({ submissions: [{ id: "1", front_photo: image, cover_count: 2 }], truncated: false, changeVersion: "new" });
+  const removed = read();
+  mockRequests[2].answer({ submissions: [{ id: "1", front_photo: null }] });
+  expect((await removed).submissions).toEqual([{ id: "1", front_photo: null }]);
+});
+
+it("uses the offered images for a delayed desk page even after eviction and bounds the next header", async () => {
+  const first = desk();
+  mockRequests[0].answer({ submissions: [{ id: "1", thumbnail: image, thumbnail_key: key }] });
+  await first;
+  const delayed = desk();
+  const batch = read();
+  mockRequests[2].answer({ submissions: Array.from({ length: 96 }, (_, i) => ({
+    id: String(i + 2), front_photo: image, thumbnail_key: i.toString(16).padStart(32, "0"),
+  })) });
+  await batch;
+  const bounded = read();
+  expect(mockRequests[3].accept).toHaveLength(prefix.length + 96 * 33);
+  expect(mockRequests[3].accept).not.toContain(key);
+  mockRequests[3].answer([]);
+  await bounded;
+  mockRequests[1].answer({ submissions: [{ id: "1", thumbnail: null, thumbnail_key: key }], next: null });
+  expect(await delayed).toEqual({ submissions: [{ id: "1", thumbnail: image }], next: null });
+});
+
+it("rejects another row's key and clears images and late results on a scope switch", async () => {
+  const first = read();
+  mockRequests[0].answer({ submissions: [{ id: "1", front_photo: image, thumbnail_key: key }] });
+  await first;
+  const mismatch = read();
+  mockRequests[1].answer({ submissions: [{ id: "2", front_photo: null, thumbnail_key: key }] });
+  await expect(mismatch).rejects.toThrow("Unrecognised list thumbnail");
+  const late = desk();
+  bumpAuthGeneration();
+  mockRequests[2].answer({ submissions: [{ id: "1", thumbnail: image, thumbnail_key: key }] });
+  await expect(late).rejects.toMatchObject({ name: "AbortError" });
+  const switched = read();
+  expect(mockRequests[3].accept).toBe(prefix);
+  mockRequests[3].answer([]);
+  await switched;
+});
 
 it("serves a post-save reader from a separate request in the same session", async () => {
   const original = read();
@@ -23,6 +78,17 @@ it("serves a post-save reader from a separate request in the same session", asyn
   expect((await later).submissions).toEqual([{ id: "updated" }]);
   expect(await joined).toBe(await later);
   expect((await original).submissions).toEqual([{ id: "original" }]);
+});
+
+it("allows a board to join a complete read but never gives Home a partial board", async () => {
+  const page = () => readMyVehicles(new AbortController().signal, true, "/api/submissions/my?worklist=1");
+  const firstPage = page(), home = read(), joined = page();
+  expect(mockRequests).toHaveLength(2);
+  mockRequests[0].answer({ submissions: [{ id: "one" }], facets: { all: 41 }, next_offset: 40 });
+  mockRequests[1].answer({ submissions: [{ id: "one" }, { id: "two" }] });
+  expect((await firstPage).next).toBe(40);
+  expect((await home).submissions).toHaveLength(2);
+  expect(await joined).toBe(await home);
 });
 
 it("shares a simultaneous read, delivers large rows, and retains no completed response", async () => {

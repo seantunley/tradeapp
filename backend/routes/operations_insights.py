@@ -36,23 +36,32 @@ def _no_store(response: Response) -> None:
 
 @router.get("/endpoints")
 async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
-                    key: str | None = Query(None, max_length=300), _admin: dict = Depends(require_admin)):
+                    key: str | None = Query(None, max_length=300), _admin: dict = Depends(require_admin),
+                    market_timings: bool = False):
     """Every API route seen in the window: rate, 4xx, 5xx, error rate, p50/p95/p99, last server error. With `key`,
     that route's per-minute series for the drill-down."""
     _no_store(response)
-    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "minutes": minutes,
-            "rows": ops_telemetry.endpoints.summary(minutes),
-            "series": ops_telemetry.endpoints.series(key)}
+    result = {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "minutes": minutes,
+              "rows": ops_telemetry.endpoints.summary(minutes),
+              "series": ops_telemetry.endpoints.series(key)}
+    if market_timings and _admin.get("security_operator"):
+        from services import live_listings
+        result["market_timings"] = live_listings.stages.summary(minutes)
+    return result
 
 
 @router.get("/flows")
 async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
-                _admin: dict = Depends(require_admin)):
+                _admin: dict = Depends(require_admin), sign_in_timings: bool = False):
     """Data flows: clients -> API (all routes) -> database, and API -> each outside provider it called."""
     _no_store(response)
     api = ops_telemetry.endpoints.summary(minutes)
     total = sum(r["requests"] for r in api)
-    return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
+    timings = {}
+    if sign_in_timings and _admin.get("security_operator"):
+        from routes import auth
+        timings["sign_in_timings"] = auth.sign_in_timings.summary(minutes)
+    return {**timings, "scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": {"requests": total, "per_minute": round(total / minutes, 1),
                         "server_errors": sum(r["server_errors"] for r in api)},
             "outbound": ops_telemetry.outbound.summary(minutes),

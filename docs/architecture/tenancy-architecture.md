@@ -43,6 +43,10 @@ core.tenancy resolves admin scope None; ordinary dealer home; group manager scop
 Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/core/dealerships.py), [auth](../../backend/core/auth.py), [groups](../../backend/routes/dealer_groups.py). Update permission matrix and negative tests whenever new roles, endpoints or scope semantics land.
 
 
+### Dealerships available immediately after sign-in (#962)
+
+A new group session resolves the live membership with `attach_group` and starts at home. The switcher receives IDs, names and provinces in home-first order. A suspended member stays out. Restore uses the already validated acting context for the selected dealership, so changing dealership updates the province without changing home membership. The displayed list never grants access on a later request.
+
 ## 2. Detailed authorization semantics
 | Function | Source behavior |
 | --- | --- |
@@ -161,3 +165,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
 | 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |

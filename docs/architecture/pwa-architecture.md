@@ -114,6 +114,10 @@ Opening or refreshing the app at `/` passes the splash, then the [root layout](.
 
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
 
+### First sign-in and later launches (#962)
+
+A new web session requests the same compact dealer view as a restored session. The app adds the startup query at dispatch, so credential ordering, challenge handling and error reporting continue to use the original paths. The service worker still excludes the API. Test both a clean sign-in and a reload, including the group switcher and the province on a new submission.
+
 ## 6. Configuration and native/web separation
 | Variable | Location | Meaning |
 | --- | --- | --- |
@@ -177,3 +181,4 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
 | 2026-12-14 | 3.1.1 | Covered selected cookies, activity renewal and offline logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |

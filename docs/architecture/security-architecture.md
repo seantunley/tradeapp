@@ -55,6 +55,10 @@ sequenceDiagram
 
 Planned JWT rotation: overlap old verification key for valid token lifetime, then remove. Compromise: remove compromised key without overlap. Field-key rotation must preserve old decrypt keys until data and restore points are verified.
 
+## Account data returned to the client (#962)
+
+The locked account used to mint a session can contain credentials. The response builder selects public account fields, calculates role flags and includes a restricted dealership view. Password hashes, session internals, arbitrary account fields and dealership bank details stay out of both sign-in and restore. The startup parameter changes picture loading only. Factor requirements and server-side authorization apply to both views.
+
 ## Dealer list access and response minimisation (#914)
 
 In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
@@ -76,6 +80,12 @@ flowchart LR
 ```
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
+
+### Report and media integrity (#923 and #925, in review)
+
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+
+Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
 ## 4. Assurance and incident response
 Authentication, tenant/field authorization, input and upload validation, login guards, audit seals, incident logs and dependency review are separate layers. Audit chaining is tamper evidence, not an independent immutable archive. If compromise suspected, contain access, preserve redacted evidence, rotate relevant credentials, revoke affected sessions, validate restores and investigate audit records. Do not destroy needed decrypt keys. See [audit](audit-and-logging.md), [operations](operations-control-centre.md) and [privacy](../privacy-policy.md).
@@ -223,3 +233,5 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.5.1 | Updated rotation, origin checks and revocation boundaries (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.5.2 | Clarified exact cookie matching and failure behaviour for incomplete responses in #983. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
+| 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
+| 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |

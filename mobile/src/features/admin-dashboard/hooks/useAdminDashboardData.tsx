@@ -10,6 +10,7 @@ import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { type Submission, type SubmissionFull, type Bucket, type CockpitView } from "@/src/features/admin-dashboard/types";
 import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
 import { makeStyles } from "@/src/features/admin-dashboard/styles";
+import { type ListPage, useListPages } from "@/src/redesign/submissions/useListPages";
 import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
@@ -26,7 +27,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [ownView, setOwnView] = useState<CockpitView>("home");
   const view = nav?.view ?? ownView;
   const setView = nav?.setView ?? setOwnView;
-  const [subs, setSubs] = useState<Submission[]>([]);
+  const [first, setFirst] = useState<ListPage<Submission> | null>(null);
+  const [listError, setListError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [counts, setCounts] = useState<Record<Bucket, number>>({ incoming: 0, priced: 0, archived: 0 });
   // Public leads Pending count. Rendered inside the same "Incoming"
   // lighthouse tile on the cockpit home so an admin can't miss a
@@ -114,7 +117,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   // Intermittent horizontal wobble — see the attention-effect
   // useEffect below for the full choreography.
   const incomingWobble = useState(() => new Animated.Value(0))[0];
-  const [listRefreshing, setLoading] = useState(false);
   const [bucket, setBucket] = useState<Bucket>("incoming");
   const [search, setSearch] = useState("");
   const [analysing, setAnalysing] = useState(false);
@@ -132,10 +134,16 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     }
   }, [selectedId]);
   useLoadOnOpen(coversRequest, { apply: setCoverOffers });
-  const listRequest = useCallback(() => apiFetch("/api/admin/submissions"), []);
+  // Search covers the entire bucket, including cars outside the pages already fetched.
+  const queue = view === "submissions";
+  const listPath = queue ? `/api/admin/submissions?bucket=${bucket}${search ? "" : "&limit=40"}`
+    : "/api/admin/submissions?bucket=incoming&limit=4&recent=1";
+  const listQuery = useMemo(() => ({ path: listPath, revision }), [listPath, revision]);
+  const listRequest = useCallback(() => apiFetch(listQuery.path), [listQuery]);
   const applyList = useCallback((data: any) => {
     const items: Submission[] = data.submissions || [];
-    setSubs(items);
+    setFirst({ path: listPath, rows: items, next: queue && !search ? data.next_offset ?? null : null });
+    setListError(false);
     if (data.counts) {
       setCounts(data.counts);
     } else {
@@ -146,20 +154,15 @@ export function useAdminDashboardData(nav?: CockpitNav) {
       });
       setCounts(c);
     }
-  }, []);
-  const listOpening = useLoadOnOpen(listRequest, { apply: applyList, fail: (e) => console.log(e) });
-  const loadList = useCallback(async () => {
-    try {
-      applyList(await listRequest());
-    } catch (e) {
-      console.log(e);
-    } finally {
-      setLoading(false);
-    }
-    // Public leads piggy-back fetch intentionally removed: the /get-valuation flow is retired from the UI. Keep
-    // `publicPendingCount` at its initial 0 so the breakdown UI falls through to the dealer-only branch.
-  }, [listRequest, applyList]);
-  const loading = listRefreshing || listOpening;
+  }, [listPath, queue, search]);
+  const listOpening = useLoadOnOpen(listRequest, { apply: applyList, fail: () => {
+    setFirst(null);
+    setListError(true);
+  } });
+  const loadList = useCallback(() => setRevision(previous => previous + 1), []);
+  const pages = useListPages(first?.path === listPath && !listOpening ? first : null, loadList);
+  const subs = pages.rows;
+  const loading = listOpening;
   // Open the core record independently of photos and VIN matches. Each answer belongs to the selection
   // object (A -> B -> A creates a new one), and useLoadOnOpen drops responses from abandoned requests.
   const requests = useMemo(() => adminVehicleRequests(selection.id), [selection]);
@@ -232,18 +235,17 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     if (legacy.length === 0) return null;
     return legacy.reduce((a, b) => a + b, 0) / legacy.length;
   }, [selected]);
-  const filtered = subs.filter((s) => {
-    const b = (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) as Bucket;
-    if (b !== bucket) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      const hay = `${s.reference ?? ""} ${s.make_name} ${s.model_name} ${s.derivative_name} ${
-        s.dealer_name ?? ""
-      } ${s.company_name ?? ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
+  const matching = (items: Submission[]) => items.filter(s => {
+    const actual = s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming");
+    if (actual !== bucket) return false;
+    const hay = [s.reference, s.make_name, s.model_name, s.derivative_name, s.dealer_name, s.company_name].join(" ");
+    return !search || hay.toLowerCase().includes(search.toLowerCase());
   });
+  const filtered = matching(subs);
+  const exportRows = async (generation: number) => {
+    const result = await apiFetch(`/api/admin/submissions?bucket=${bucket}&omit_images=1`, { generation });
+    return matching(result.submissions);
+  };
 
   return {
     colors,
@@ -254,7 +256,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     view,
     setView,
     subs,
-    setSubs,
+    pages,
+    listError: listError || pages.denied,
+    exportRows,
     counts,
     setCounts,
     publicPendingCount,
@@ -276,7 +280,6 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     incomingSweep,
     incomingWobble,
     loading,
-    setLoading,
     bucket,
     setBucket,
     search,

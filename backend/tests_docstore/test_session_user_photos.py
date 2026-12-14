@@ -35,3 +35,78 @@ def test_a_user_without_photos_gets_none_back(monkeypatch):
 
     me = run(monkeypatch, scenario)
     assert me["id"] == "ua" and not set(PHOTOS) & set(me)  # as before: no keys, not nulls
+
+
+def test_compact_sign_in_matches_restore_for_dealer_and_group_manager(monkeypatch):
+    from test_passkeys_mfa import GOOD, _setup, code
+
+    async def scenario(api, tokens, db):
+        from routes import auth as routes
+
+        _setup(monkeypatch, db)
+
+        async def no_pictures(user):
+            raise AssertionError("dealer startup must not read original pictures")
+
+        monkeypatch.setattr(routes, "_own_pictures", no_pictures)
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Western Cape",
+                                                                 "bank_account_no": "private"}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+        await db.dealerships.insert_one({"id": "DC", "active": False})
+        await db.dealer_groups.insert_one({"id": "g", "name": "North", "dealership_ids": ["DA", "DB", "DC"]})
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PIC, "cover_photo": COVER,
+                                                           "referral_code": "DEALER", "private_note": "private"}})
+        for manager in (False, True):
+            if manager:
+                await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "g"}})
+            signed = (await api.post("/api/auth/login?startup=1",
+                                     json={"email": "a@example.com", "password": GOOD})).json()
+            if manager:
+                assert "user" not in signed and "token" not in signed
+                ticket = {"ticket": signed["ticket"]}
+                start = (await api.post("/api/auth/mfa/enrol/start", json=ticket)).json()
+                signed = (await api.post("/api/auth/mfa/enrol/confirm?startup=1",
+                                         json={**ticket, "code": code(start["secret"])})).json()
+            user = signed["user"]
+            restored = await api.get("/api/auth/me?startup=1", headers=auth(signed["token"]))
+            assert user == restored.json()["user"]
+            assert len(restored.content) < 2048
+            assert not {"password_hash", "private_note", "_session", "session_gen", *PHOTOS} & user.keys()
+            assert user["dealership"] == {"id": "DA", "name": "A Motors", "province": "Western Cape"}
+            if manager:
+                assert user["dealer_group"] == {"id": "g", "name": "North", "dealerships": [
+                    {"id": "DA", "name": "A Motors", "province": "Western Cape"},
+                    {"id": "DB", "name": "B Motors", "province": "Gauteng"}]}
+                switched = await api.get("/api/auth/me?startup=1",
+                                         headers={**auth(signed["token"]), "X-Dealership-Id": "DB"})
+                assert switched.json()["user"]["dealership"]["province"] == "Gauteng"
+            else:
+                assert "dealer_group" not in user and "dealership_ids" not in user
+
+    run(monkeypatch, scenario)
+
+
+def test_sign_in_timings_have_no_account_dimensions_and_require_operator_opt_in(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core.ops_telemetry import Meter
+        from routes import auth as route
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(route, "sign_in_timings", Meter())
+        assert (await login(api, "a@example.com")).status_code == 200
+        path = "/api/operations/flows"
+        opt_in = path + "?sign_in_timings=1"
+        assert (await api.get(opt_in, headers=auth(tokens["a"]))).status_code == 403
+        admin = auth(tokens["admin"])
+        assert "sign_in_timings" not in (await api.get(opt_in, headers=admin)).json()
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        assert "sign_in_timings" not in (await api.get(path, headers=admin)).json()
+        result = await api.get(opt_in, headers=admin)
+        assert "no-store" in result.headers["Cache-Control"]
+        rows = result.json()["sign_in_timings"]
+        assert {r["key"] for r in rows} == {"admission", "account_read", "password_check", "account_status",
+                                             "issue", "audit", "profile"}
+        assert all(r["requests"] == 1 for r in rows)
+        assert "a@example.com" not in str(rows)
+
+    run(monkeypatch, scenario)
