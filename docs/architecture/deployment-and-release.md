@@ -69,6 +69,22 @@ The hosted web build adds an aggregate size report after export and the existing
 
 ## 5. Exact CI execution and gating
 
+### Held mobile upgrades (#911 and #578)
+
+[The SDK 57 reference](https://docs.expo.dev/versions/v57.0.0/sdk/svg/) recommends the installed SVG library 15.15.4.
+Even [the newer parent manifest](https://github.com/software-mansion/react-native-svg/blob/main/package.json)
+reviewed on 14 December 2026 still requests `css-select` 5.x. The 5.2.2 lock entry allows `css-what` 6.x.
+[Selector 7](https://github.com/fb55/css-select/blob/master/package.json) requests
+[the corrected 8.1 series](https://github.com/fb55/css-what/blob/master/package.json). Both newer packages declare
+ES modules. Forcing those major versions would bypass the parent compatibility contract.
+
+Keep the existing lock until a compatible parent resolves the corrected parser. The test tooling separately needs a
+release that accepts the modern `glob` API. The callback-based 7.x consumers cannot assume compatibility with the
+14.x exports. Check the frozen install, SDK compatibility, mobile tests including coverage startup, web export and QR
+scanning on a phone before accepting an upgrade. Confirm resolution through the dependency update job. Review both
+holds by 11 January 2027 or earlier on an SDK upgrade. The [security reference](security-architecture.md) identifies
+the specific advisories and current mitigations.
+
 ```mermaid
 flowchart TD
   P[PR or main push] --> D[changes job]
@@ -96,7 +112,7 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 ### Desktop browser check (run by hand)
 
-[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. At phone widths it tabs through the filter strips and to the privacy link on Request access, and fails when a focused chip or its ring is cut off. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
 ### Home dashboard verification (#941)
 
@@ -122,6 +138,25 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+### Dealer startup verification (#990)
+
+Deploy the API target list before activating client diagnostics. With sampling off, client requests carry no new reporting traffic. Exercise the Home worklist with a slow queue and a prompt owned list. A real background return, session change or dealership switch must start a fresh Trading Desk access decision, while duplicate active events during one check should share it.
+
+### Database timing rollout (14 December 2026, #112 and #349)
+
+Release the backend without a migration or extra environment variables. The ordinary
+operations poll omits the new metrics. On a disposable system compare one request
+after pool expiry with a repeat request using the [operator view](operations-control-centre.md).
+Check that requests and readiness probes appear under separate labels. A rollback
+removes the counters and restores the previous unbounded first table checkout outside
+a transaction. Each restart clears all process readings.
+
+[Operations TLS tests](../../backend/tests_docstore/test_ops_store_tls.py) present a
+trusted certificate for the wrong host and an untrusted one for the expected host
+to the real driver through a loopback listener. This exercises handshake rejection
+without provisioning a separate store. Staging proxy and pooler verification remains
+open under #129.
+
 ## Vehicle condition release (#965)
 
 Ship the expanded server validation and report assets before enabling the new client. Build from the repository root. Check `condition-interior.webp` and `condition-dashboard.webp` alongside the exterior WebP and JSON in `/app/mobile/assets/images/`. Render a report with all three views and verify a second edit can add a private photo. Rolling back to a server with the old ID list can reject new findings.
@@ -129,9 +164,23 @@ Ship the expanded server validation and report assets before enabling the new cl
 ## Sliding sessions (#714, in review)
 
 Before the release, remove `ADMIN_SESSION_SECONDS` from the API's variables if it still holds the old 43200: it now means
-idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, because the server refuses to start with it on.
+idle time, so it would allow 12 idle hours. The optional cookie transport has a separate [release check](../deployment/web-session-cookie.md).
+Enable `WEB_SESSION_COOKIE` on the API before deploying the cookie-enabled web build. Verify the exact allowed origin and
+that the proxy preserves both rotation cookies and expiry headers. Validate idle expiry, two tabs, a fresh browser launch,
+logout retry and native bearer compatibility. Roll back the web build first. Activation requires separate environment evidence.
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
+
+## Styles shipped in the page shell (#1003)
+
+`mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
+`web-polish` styles, which include the keyboard focus ring, therefore reach users with the next web deploy and need no
+backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
+bytes. To roll back, redeploy the previous web build.
+
+## Role and audit rollout
+
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
 
 ## Revision history
 
@@ -148,5 +197,10 @@ its session and is signed out one idle window after signing in.
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-14 | 3.8.1 | Added rollout order and compatibility checks for cookie renewal (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.8.2 | Added parent-version and release checks for the held mobile updates (#911, #578). Review limited to mobile dependency controls. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
-| 2026-12-14 | 3.10 | Measuring initial web scripts (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
+| 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
+| 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.13 | Measuring initial web scripts (#989). Reviewed the changed contract only. |

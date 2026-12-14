@@ -85,3 +85,11 @@ def test_repeated_senders_leave_room_for_new_accounts(monkeypatch):
     for user in range(perf.FIRST_BATCH_RESERVE):
         assert perf.admit(str(user), now=60)
     assert not perf.admit("over-limit", now=60)
+
+
+def test_market_and_trading_desk_targets_allow_only_fixed_names():
+    for name in ("desk_access", "desk_receiving", "desk_giving", "market_search"):
+        row = {**event(), "kind": "api", "cohort": "network", "target": name}
+        assert perf.Event(**row).target == name
+        with pytest.raises(ValidationError):
+            perf.Event(**{**row, "target": name + "?id=private"})

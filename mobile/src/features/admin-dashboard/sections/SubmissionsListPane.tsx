@@ -9,6 +9,7 @@ import { _resolveSubMmCode } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Badge, ICON_STROKE, Tabs, formatRand, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { waited } from "@/src/features/admin-overview/tasks";
+import { endScroll } from "@/src/redesign/ScrollRegion";
 
 const EMPTY: Record<Bucket, string> = {
   incoming: "Nothing is waiting for a price.",
@@ -76,12 +77,16 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
 
       {loading ? (
         <TradeAppLoading style={{ marginTop: 40 }} color={c.textSecondary} />
-      ) : filtered.length === 0 ? (
+      ) : screen.listError ? (
+        <Pressable accessibilityRole="button" onPress={screen.loadList}>
+          <Text style={{ color: c.text, padding: 20 }}>Couldn’t load submissions. Retry</Text>
+        </Pressable>
+      ) : filtered.length === 0 && !screen.pages.more ? (
         <Text style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20, padding: 20 }}>
           {search ? "No submissions match “" + search + "”." : EMPTY[bucket]}
         </Text>
       ) : (
-        <ScrollView style={{ marginTop: -16 }}>
+        <ScrollView {...endScroll(screen.pages.onEnd)} style={{ marginTop: -16 }}>
           {filtered.map((s) => {
             const active = s.id === selectedId;
             const car = carName(s.year, s.make_name, s.model_name) || "Vehicle details missing";
@@ -191,6 +196,9 @@ export function SubmissionsListPane({ screen }: { screen: WebAdminDashboardVM })
               </Pressable>
             );
           })}
+          {screen.pages.more ? <Pressable accessibilityRole="button" onPress={screen.pages.more} testID="admin-queue-more">
+            <Text style={{ color: c.text, padding: 20 }}>{screen.pages.moreLabel}</Text>
+          </Pressable> : null}
         </ScrollView>
       )}
     </View>
