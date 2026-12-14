@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mockup: Profile, Notifications (dealer portal)</title>
+<style>
+@font-face{font-family:Antonio;font-weight:100 700;src:url(../prototype-car-feed/assets/fonts/antonio-latin.woff2) format("woff2")}
+@font-face{font-family:"Schibsted Grotesk";font-weight:400 900;src:url(../prototype-car-feed/assets/fonts/schibsted-grotesk-latin.woff2) format("woff2")}
+:root{--void:#0A0A0A;--ink:#121316;--slate:#1E2026;--mist:#2A2F39;--fog:#5A6472;--dusk:#8B857E;--sand:#C7B9A6;--paper:#E9E4DC;--white:#fff;--amber:#FFB86B;--red:#FF6B6B;--green:#7FD8A4;--gut:40px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--void);color:var(--white);font:400 16px/1.5 "Schibsted Grotesk",system-ui,sans-serif}
+.topbar{display:flex;position:sticky;top:0;z-index:3;height:56px;align-items:center;gap:28px;padding:0 var(--gut);background:var(--void);border-bottom:1px solid var(--mist)}
+.topbar img{height:28px}
+.topbar nav{display:flex;gap:2px;height:100%}
+.topbar nav a{display:flex;align-items:center;padding:0 10px;font-size:14px;font-weight:500;color:var(--dusk);text-decoration:none}
+.topbar .end{margin-left:auto;display:flex;gap:8px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:1px solid var(--mist);border-radius:999px;font-size:14px;font-weight:600;color:var(--white);background:transparent}
+.avatar{width:36px;height:36px;border-radius:50%;border:1px solid var(--mist);display:grid;place-items:center;font-size:14px;font-weight:700}
+.page{display:grid;grid-template-columns:260px 1fr;gap:40px;padding:24px var(--gut) 60px}
+.rail .who{display:flex;gap:14px;align-items:center;margin-bottom:22px}
+.rail .who .avatar{width:56px;height:56px;font-size:18px}
+.rail .who b{display:block;font-size:17px}
+.rail .who span{color:var(--sand);font-size:14px}
+.rail a{display:block;padding:9px 10px;color:var(--sand);font-size:14px;text-decoration:none;border-radius:8px}
+.rail a[aria-current]{color:var(--white);background:var(--slate)}
+main{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-content:start}
+.panel{background:var(--ink);border:1px solid var(--mist);border-radius:24px;padding:22px 24px}
+.panel h2{font:600 24px/1.1 Antonio,"Arial Narrow",sans-serif;text-transform:uppercase;letter-spacing:.01em;margin-bottom:6px}
+.panel .lead{color:var(--sand);font-size:14px;margin-bottom:16px}
+.wide{grid-column:1/-1}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;font-weight:600;color:var(--dusk);text-transform:uppercase;letter-spacing:.06em;text-align:center;padding:0 8px 10px;width:96px}
+th:first-child{text-align:left;width:auto}
+td{border-top:1px solid var(--mist);padding:14px 8px;vertical-align:middle;text-align:center}
+td:first-child{text-align:left}
+td .t{font-size:16px}
+td .d{color:var(--sand);font-size:13px}
+.tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;color:var(--void);background:var(--amber);vertical-align:2px}
+.toggle{position:relative;display:inline-block;width:52px;height:30px;border-radius:999px;background:var(--mist);border:0;vertical-align:middle}
+.toggle::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:var(--sand)}
+.toggle[aria-checked=true]{background:var(--white)}
+.toggle[aria-checked=true]::after{transform:translateX(22px);background:var(--void)}
+.toggle[aria-disabled=true]{opacity:.35}
+.lock{font-size:12px;color:var(--dusk);display:block;margin-top:4px}
+.callout{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--slate);font-size:14px;color:var(--sand)}
+.callout b{color:var(--white)}
+.callout.warn{border:1px solid rgba(255,184,107,.4)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--mist)}
+.row:first-of-type{border-top:0}
+.row .k{color:var(--dusk);font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:999px;font:600 14px "Schibsted Grotesk",sans-serif;border:1px solid var(--white);background:transparent;color:var(--white)}
+.btn.primary{background:var(--white);color:var(--void)}
+.code{display:flex;gap:8px;margin:12px 0}
+.code span{width:44px;height:52px;border-radius:14px;background:var(--void);border:1px solid var(--mist);display:grid;place-items:center;font:600 22px Antonio,sans-serif}
+.code span.on{border-color:var(--white)}
+.small{font-size:13px;color:var(--sand)}
+.ok{color:var(--green);font-weight:600}
+.bottomnav{display:none}
+@media (max-width:700px){
+  :root{--gut:18px}
+  .topbar nav,.topbar .pill{display:none}
+  .page{display:block;padding:12px var(--gut) 24px}
+  .rail{display:none}
+  main{display:block}
+  .panel{border:0;border-radius:0;background:transparent;padding:18px 0;border-bottom:1px solid var(--mist)}
+  .panel h2{font-size:26px}
+  table,thead,tbody,tr,td{display:block}
+  thead{display:none}
+  tr{padding:14px 0;border-top:1px solid var(--mist)}
+  td{border:0;padding:0;text-align:left}
+  td.c{display:inline-flex;flex-direction:column;align-items:center;gap:4px;width:32%;margin-top:10px;font-size:12px;color:var(--dusk)}
+  td.c::before{content:attr(data-ch)}
+  .lock{display:none}
+  .bottomnav{display:flex;position:relative;height:72px;background:var(--void);border-top:1px solid var(--mist);justify-content:space-around;align-items:center;font-size:12px;color:var(--dusk)}
+  .bottomnav b{color:var(--white)}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <img src="../prototype-car-feed/assets/brand/TradeApp-Primary-Transparent.svg" alt="TradeAPP">
+  <nav><a>Home</a><a>Get cover</a><a>Give cover</a><a>Submissions</a><a>History</a><a>VIN reports</a></nav>
+  <div class="end"><span class="pill">Help</span><span class="avatar">DN</span></div>
+</header>
+
+<div class="page">
+  <aside class="rail">
+    <div class="who"><span class="avatar">DN</span><div><b>Dave Naidoo</b><span>Northcliff Motors</span></div></div>
+    <a>Contact</a><a>Company invoice details</a><a>Banking</a><a>Security</a><a aria-current="page">Notifications</a><a>Your referral code</a><a>VIN reports</a><a>Support</a><a>Privacy policy</a>
+  </aside>
+
+  <main>
+    <section class="panel wide">
+      <h2>Notifications</h2>
+      <p class="lead">Choose how TradeAPP tells you about each thing. Push goes to this phone and browser, email to dave@northcliff.example.com, SMS to your verified mobile number.</p>
+      <table>
+        <thead><tr><th>What</th><th>Push</th><th>Email</th><th>SMS</th></tr></thead>
+        <tbody>
+          <tr><td><div class="t">New cover on my vehicles</div><div class="d">When a dealer places a binding cover on your vehicle.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">My cover was accepted<span class="tag">New</span></div><div class="d">When a dealer sells you a car you covered.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">Vehicles waiting for my cover</div><div class="d">When a new car matches one of your saved Give cover searches. Each search also picks its own channels.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">TradeAPP valuation ready</div><div class="d">When valuation checks are complete for a vehicle you sent for cover.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="false" aria-label="Email"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">Weekly trading summary</div><div class="d">Every Monday: last week's cars, covers and deals.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-label="Email"></button></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-disabled="true" aria-label="SMS"></button><span class="lock">Not by SMS</span></td></tr>
+          <tr><td><div class="t">Invoices and payment reminders</div><div class="d">Managers only. Tax invoices on the 1st, reminders on the 7th and 14th.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="false" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-disabled="true" aria-label="Email"></button><span class="lock">Always by email</span></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="true" aria-label="SMS"></button></td></tr>
+          <tr><td><div class="t">Sign-in and security</div><div class="d">New sign-ins, password changes and sign-in codes.</div></td>
+            <td class="c" data-ch="Push"><button class="toggle" role="switch" aria-checked="true" aria-label="Push"></button></td>
+            <td class="c" data-ch="Email"><button class="toggle" role="switch" aria-checked="true" aria-disabled="true" aria-label="Email"></button><span class="lock">Always by email</span></td>
+            <td class="c" data-ch="SMS"><button class="toggle" role="switch" aria-checked="false" aria-label="SMS"></button></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>SMS messages</h2>
+      <p class="lead">SMS is off until you verify your mobile number and say yes. Reply STOP to any TradeAPP SMS, or turn SMS off here, to stop them at once.</p>
+      <div class="row"><div><div class="k">Mobile number</div><div>082 555 0142</div></div><span class="ok">Verified 14 Dec 2026</span></div>
+      <div class="row"><div><div class="k">SMS from TradeAPP</div><div>Allowed for the items ticked above</div></div><button class="toggle" role="switch" aria-checked="true" aria-label="Allow SMS"></button></div>
+      <div class="callout"><div><b>Quiet hours</b><br>SMS waits until 07:00 if it would arrive between 20:00 and 07:00. Sign-in codes are always sent at once.</div></div>
+    </section>
+
+    <section class="panel">
+      <h2>Verify a new number</h2>
+      <p class="lead">Shown when the mobile number changes or SMS is switched on for the first time.</p>
+      <div class="k small">We sent a 6-digit code to 082 ••• 0142</div>
+      <div class="code"><span class="on">4</span><span class="on">8</span><span class="on">1</span><span></span><span></span><span></span></div>
+      <p class="small" style="margin-bottom:14px">The code works for 10 minutes. Didn't get it? Send again in 0:42.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn primary">Verify and allow SMS</button><button class="btn">Cancel</button></div>
+    </section>
+  </main>
+</div>
+<nav class="bottomnav"><span>Home</span><span>Submissions</span><span>Give cover</span><span>History</span><b>More</b></nav>
+</body>
+</html>
