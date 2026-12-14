@@ -23,7 +23,8 @@ import { useDeskBack } from "../trading-desk/useDeskBack";
 import { body, TYPE } from "../fonts";
 import { Page, PhoneHead } from "../Page";
 import { Sheet } from "../Sheet";
-import { C, LAYOUT, useDesk } from "../tokens";
+import type { FeedOpening } from "./AppDetail";
+import { C, LAYOUT, nativeApp, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Panel, Row, Rows, Tag } from "../ui";
@@ -135,7 +136,8 @@ function Title({ d, now }: { d: CarDetail; now: number }) {
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
  * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
  */
-export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDesk = false }: {
+export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDesk = false, feed }: {
+  feed?: FeedOpening;
   id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean; fromDesk?: boolean;
 }) {
   const desk = useDesk();
@@ -143,6 +145,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
   const d = useCarDetail(id, `${opening}#car`, true);
+  React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]); // Android hardware Back must honour the same write lock.
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
@@ -183,11 +186,11 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     return () => { active = false; };
   }, [sub, showTrust, openNativeTrustReport]);
   const at = queue.indexOf(id);
-  const go = (to: string) => router.replace(fromDesk
+  const go = (to: string) => feed ? feed.go(to) : router.replace(fromDesk
     ? { pathname: "/cover/[id]", params: { id: to, from: "trading-desk" } } : `/cover/${to}` as never);
-  const back = fromDesk ? backToDesk : () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
-  const done = (m: string) => { toast.success(m); d.retry(); }; // the page shows where the car stands now
-  const declined = (m: string) => { toast.success(m); router.replace("/cover" as never); };
+  const back = feed ? feed.back : fromDesk ? backToDesk : () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
+  const done = (m: string) => { toast.success(m); d.retry(); feed?.reload(); }; // the page shows where the car stands now
+  const declined = (m: string) => { toast.success(m); if (feed) { feed.back(); feed.reload(); } else router.replace("/cover" as never); };
   const navigation = at >= 0 && queue.length > 1 ? {
     previous: () => go(queue[(at - 1 + queue.length) % queue.length]),
     next: () => go(queue[(at + 1) % queue.length]),
@@ -214,7 +217,8 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}><PhoneHead /><View style={{ paddingHorizontal: LAYOUT.gutter, gap: 16 }}>{nav}{body}</View></SafeAreaView>
     );
   }
-  const cover = <CoverAction d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
+  const app = !desk && nativeApp();
+  const cover = <CoverAction app={app} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
       <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
@@ -237,6 +241,21 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   }
   const mine = d.mine;
   const again = mine?.status === "declined" || mine?.status === "cancelled";
+  if (Platform.OS === "ios" || Platform.OS === "android") {
+    const { AppDetail } = require("./AppDetail") as typeof import("./AppDetail");
+    const decline = d.canPlace && feed?.takes !== false && !feed?.declined && (!mine || again) ? () => {
+      void d.decline().then(ok => { if (ok) declined(`Declined · ${title}`); });
+    } : undefined;
+    return (
+      <>
+        <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
+          onTrust={() => setReportView("trust")} onReports={() => setReportView("vin")}
+          listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}
+          cover={cover} decline={decline} />
+        {sheets}
+      </>
+    );
+  }
   // The cover box is on the page, as on desktop (owner, 9 Dec 2026, #687): no bar fixed at the foot, no pop-up.
   return (
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }} testID="cover-car">

@@ -241,6 +241,7 @@ describe("Body panels", () => {
     await press("pstate-Scratches");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
     await press("add-panel-photo");
+    expect(screen.getByText("Parts R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Collapse panel controls"));
     expect(screen.queryByTestId("panel-cost")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Next panel"));
@@ -256,6 +257,7 @@ describe("Body panels", () => {
     expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: null, recon_zar: 2350 }]);
     await press("pstate-No damage");
     expect(screen.queryByTestId("panel-subtotal")).toBeNull();
+    expect(screen.queryByTestId("panel-map-total")).toBeNull();
     expect(last.markedPanels).toEqual([]);
     expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({});
   });
