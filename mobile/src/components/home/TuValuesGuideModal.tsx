@@ -29,7 +29,6 @@ import {
   Pressable,
   TextInput,
   StyleSheet,
-  Image,
   ScrollView,
   Platform,
   useWindowDimensions,
@@ -40,8 +39,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
 import { VIN_REGEX, fmtZar, fmtWhen, resolveState, noteFor, type LookupState, type LookupResponse } from "./tuGuide";
-
-const TU_WORDMARK = require("../../../assets/vendor-logos/transunion-wordmark.png");
+import { TransUnionLogo } from "@/src/redesign/TransUnionLogo";
 
 const MONO = Platform.select({
   ios: "Menlo",
@@ -338,12 +336,7 @@ export default function TuValuesGuideModal({ visible, onClose }: Props) {
         !isWeb && { paddingTop: Math.max(insets.top, 16) },
       ]}
     >
-      <Image
-        source={TU_WORDMARK}
-        style={styles.wordmark}
-        resizeMode="contain"
-        accessibilityLabel="TransUnion"
-      />
+      <TransUnionLogo height={25} color="#F5F5F5" />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.title}>Vehicle values guide</Text>
         <Text style={styles.subtitle}>Instant trade & retail values</Text>
@@ -444,15 +437,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: 1,
     borderBottomColor: "#232529",
-  },
-  wordmark: {
-    width: 100,
-    height: 32,
-    // Repaint TransUnion wordmark white on charcoal — same pattern
-    // as TuValuesCard (web uses CSS filter, native uses tintColor).
-    ...(Platform.OS === "web"
-      ? ({ filter: "brightness(0) invert(1)" } as any)
-      : { tintColor: "#F5F5F5" as any }),
   },
   title: {
     color: "#F5F5F5",

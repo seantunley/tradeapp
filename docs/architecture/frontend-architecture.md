@@ -325,6 +325,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## TransUnion logo (#1025)
+
+[TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
+
 ## Vehicle step: a car the list can't complete (#1019)
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
@@ -414,4 +418,5 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.33 | Described client handling of busy responses (#361). Review limited to this section. |
 | 2026-12-14 | 3.34 | Updated vehicle condition editor for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
-| 2026-12-14 | 3.36 | Added “Car names” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
+| 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
