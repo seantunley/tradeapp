@@ -57,6 +57,16 @@ sequenceDiagram
 Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
 
 
+### Protected data rollout and rollback (14 December 2026, #362)
+
+1. Deploy the dual reader with the existing keys. The default `RECORD_ENCRYPTION_V2=off` keeps new writes compatible. Confirm every reader, including maintenance processes, is ready. Verify separate key custody and test an isolated restore before enabling the new format.
+2. Explicitly set `RECORD_ENCRYPTION_V2=on` when ready. Format migration and changing keys are independent. To rotate a key, add an independent key last in its list, confirm every replica has both keys and then promote the new key to first position. Retain its predecessors and drain old writers. To roll back, keep the dual reader and put the previous key first with the new one still listed. Switching the flag off preserves upgraded records. An older single-key binary cannot read them.
+3. From `backend`, run `python -m core.key_rotation` in the intended environment. It verifies without writing. Use `--kind field`, `--kind mfa` or `--kind credentials` to narrow scope. Counts are before replacement, by position in each list, starting at one. Missing counters mean zero. Review invalid records privately before making changes.
+4. On an approved maintenance run, add `--apply --limit 250` to cap committed rows. The command refuses writes unless version two is explicitly enabled. Repeat until an unrestricted verification pass is clean. Exit 1 means changes were needed, including a partial batch. Exit 2 indicates invalid records or conflicts. Treat any interrupted run as incomplete. Never reset a factor or blank data to force a clean result.
+5. Require zero old-key counts, zero legacy values and a clean full verification after writers drain. Check separately for older objects, exports, retained backups, queued jobs and other copies. Keep the decryption keys available for all retained copies. Retirement needs an independently verified inventory, owner approval and a tested recovery procedure. This command never withdraws keys.
+
+For suspected compromise, restrict access, preserve incident evidence, involve the security owner and assess exposure of each affected credential. Re-encryption alone cannot revoke a credential or invalidate an existing session. Document replacement and containment decisions privately.
+
 ### Limiter preflight and staged rollout (14 December 2026, #361)
 
 Run the [candidate binding check](../../infrastructure/cloudflare/README.md) before
