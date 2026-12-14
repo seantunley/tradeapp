@@ -116,7 +116,7 @@ Paths relative to /api; each route must apply its own authorization.
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
 
-TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
+TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
 
 Resubmit allowed only priced owned record within 14 days of price date, not already retracted, no sold stock. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds next -vN reference; error path releases claim. Don't describe entire external workflow as one transaction. Review crash/recovery for intermediate claim state.
 
@@ -413,4 +413,5 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
 | 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
 | 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
+| 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
 | 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |

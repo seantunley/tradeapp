@@ -92,7 +92,7 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 ### Desktop browser check (run by hand)
 
-[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. At phone widths it tabs through the filter strips and to the privacy link on Request access, and fails when a focused chip or its ring is cut off. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
 ### Home dashboard verification (#941)
 
@@ -132,6 +132,13 @@ logout retry and native bearer compatibility. Roll back the web build first. Act
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Styles shipped in the page shell (#1003)
+
+`mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
+`web-polish` styles, which include the keyboard focus ring, therefore reach users with the next web deploy and need no
+backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
+bytes. To roll back, redeploy the previous web build.
+
 ## Role and audit rollout
 
 Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
@@ -154,3 +161,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.8.1 | Added rollout order and compatibility checks for cookie renewal (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
+| 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |

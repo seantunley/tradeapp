@@ -19,7 +19,7 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { TrustReportButton } from "../TrustReportButton";
 import { VehicleDetailHeader } from "../VehicleDetailHeader";
 import { useNow } from "../useNow";
-import { Tag } from "../ui";
+import { FOCUS_ROOM, Tag } from "../ui";
 import { MyOffer, OutcomeSheets } from "./parts";
 import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
@@ -45,7 +45,7 @@ function VehicleFacts({ x, now }: { x: VehicleScreen; now: number }) {
       <View style={ds.spec}><Fuel size={17} color={D.text} /><Text style={ds.fact}>{spec("Fuel")}</Text></View>
       <View style={ds.spec}><Palette size={17} color={D.text} /><Text style={ds.fact}>{spec("Colour")}</Text></View>
       <View style={ds.spec}><Wrench size={17} color={D.text} /><Text style={ds.fact}>{spec("Service history") === "—" ? "Service history —" : spec("Service history")}</Text></View>
-      <Pressable onPress={() => setExpanded(true)} accessibilityRole="button" testID="show-identifiers" style={ds.spec}>
+      <Pressable onPress={() => setExpanded(true)} accessibilityRole="button" testID="show-identifiers" {...FOCUS_ROOM} style={ds.spec}>
         <Text style={[ds.fact, { color: D.green }]}>View identifiers</Text><ChevronDown size={17} color={D.green} />
       </Pressable>
     </View>
@@ -113,7 +113,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
       <VehicleDetailHeader modelInTitle testID="vehicle-header" year={x.sub?.year_registered ?? x.sub?.year}
         make={x.sub?.make_name} model={x.sub?.model_name} derivative={x.sub?.derivative_name}
-        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
+        back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" {...FOCUS_ROOM} style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
         report={null}
         actions={<View style={ds.headerActions}>
           <TrustReportButton simple preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
