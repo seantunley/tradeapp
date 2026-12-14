@@ -142,6 +142,12 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 | Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
 | On | On | `valuation-dealer-file.pdf` | Internal |
 
+In the [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) a saved
+Purchase Offer is read-only. The switch controls inclusion in the PDF. When no positive offer
+is recorded, the switch explains why it is disabled. An authorised manager can choose **Add offer**.
+Saving records My Offer on the vehicle and switches it on for the report. Any further price changes
+belong on the vehicle page. A recorded buy-in remains separate from the offer.
+
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
 ## Vehicle condition in the Trust Report (#965, #1012)
@@ -180,3 +186,4 @@ Reports read a recon photo in the same way however it was sent. [The photo store
 | 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |
 | 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |

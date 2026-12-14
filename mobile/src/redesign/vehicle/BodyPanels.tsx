@@ -113,7 +113,7 @@ function CapturedPanels({ marks, editedAt, photoIds, photoSubId, desk }: {
 
   const openDash = () => { select(null); setView("dashboard"); };
   return <View style={s.stacked}>
-    <ViewSwitcher view={view} change={next => { select(null); setView(next); }} />
+    <ViewSwitcher marks={marks} view={view} change={next => { select(null); setView(next); }} />
     <View style={desk ? s.sideBySide : s.stacked}>
       {canView ? <InteractivePanelDiagram view={view} openDash={openDash} marks={marks} selected={selected} photoPanels={pins} centered={!desk}
         onSelect={choose} />

@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 # name -> (group, what it means). Groups order the admin filter.
 EVENTS: dict[str, tuple[str, str]] = {
+    "cover.cancelled": ("Covers", "A vehicle condition change cancelled a standing cover"),
     "cover.placed": ("Covers", "An agent placed a cover on a car"),
     "cover.raised": ("Covers", "An agent raised their cover"),
     "cover.reduced": ("Covers", "An agent reduced their cover"),
@@ -108,7 +109,7 @@ SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
-    "account.deleted", "auth.password_reset", "submission.condition_updated",
+    "account.deleted", "auth.password_reset", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
 })
 

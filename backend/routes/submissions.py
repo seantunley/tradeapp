@@ -394,7 +394,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
     "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
     "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
-    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at",
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
@@ -411,7 +411,7 @@ _LIST_VALUE_FIELDS = dict.fromkeys((
 
 # What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
 # (#556, review of #574). Exact by construction, whatever form a stored date is in.
-_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at",
+_BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "cover_relisted_at",
                                              "declined_at"), 1)}
 
 

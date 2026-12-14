@@ -66,6 +66,14 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
 
+## Condition and cover fields (#873)
+
+In `submissions`, `cover_revision` tracks the last change affecting a cover, and
+`cover_relisted_at` restarts the feed following a confirmed cancellation. The original
+`created_at` remains the age and reporting anchor. In `cover_offers`, status `cancelled`
+stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
+previous price's history. The independent audit event retains the closure after renewal.
+
 ## Recon photos in photo_uploads (#1029)
 
 `photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
@@ -86,3 +94,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.9 | Added “Vehicle catalogue rows” (#1019). Only that section was checked. |
 | 2026-12-14 | 3.10 | Added “Recon photos in photo_uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |

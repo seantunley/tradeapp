@@ -551,6 +551,10 @@ derives [My Valuations scope](../../backend/routes/submissions.py) from the sess
 returns the SAST day, month, current and previous periods, today's revisions and this month's
 five most requested makes. The selected period includes scoped vehicle headings, references
 and outcome dates and kinds for completed deals. No buyer identities or contact data are required.
+For offset zero, a complete response also includes `current.earlier_deals`. These rows have the
+same fields as `current.deals` and cover the interval from midnight SAST 29 days ago up to
+the start of this month, excluding that boundary. The list is empty on the 30th and 31st.
+Both lists use the same scoped query. Only calendar-month deals contribute to the monthly metrics.
 Revision rows contain the owned vehicle, time and amounts. Only aggregate make names and counts
 cross dealerships. A missing session returns 401, a non-dealer 403 and an invalid offset 422.
 
@@ -580,6 +584,25 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+## Confirming cover expiry on an inspection edit (#873)
+
+A material `PATCH /api/submissions/{sub_id}/condition` with active covers returns HTTP 409 with
+`detail.code = confirm_cover_cancellation`, a count and an opaque token before saving. On approval
+send the same patch and revision with `confirm_covers` set to that token. A new or repriced cover
+requires fresh consent. A stale inspection revision requires reopening the editor. Success includes
+the cancelled cover IDs and new feed deadline. When placing a cover, echo `cover_revision` from
+`GET /api/cover/submissions/{sub_id}` on the cover POST. A stale page receives HTTP 409.
+[API tests](../../backend/tests_docstore/test_submission_condition.py) cover changed prices, audit rollback and renewal.
+
+## First offer from a Trust Report (#1024)
+
+The builder sends `offer_if_absent: true` with a positive `dealer_offer_zar` to the existing
+[deal PATCH](../../backend/routes/submission_edits.py). Under the deal lock, the server checks the
+saved offer, including R0 and a legacy top-level price when the nested offer is null. Only positive amounts can appear in the report. An explicit price change or clear retires the legacy field in the same write. HTTP 409 means another
+offer already exists. That request leaves the price and offer history intact. The vehicle page
+uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
+checks two simultaneous first offers and a later negotiated change.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -607,3 +630,8 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
 | 2026-12-14 | 3.16 | Photo upload references on reconditioning lines (#1029). Only that row was checked. |
+| 2026-12-14 | 3.17 | Documented the extra Home deal rows for the rolling period (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Confirming cover expiry on an inspection edit (#873). Checked this change only. |
+| 2026-12-14 | 3.19 | Checked the conditional first-offer write (#1024). |
+| 2026-12-14 | 3.20 | Checked legacy offer fallback and explicit clearing (#1024). |
+| 2026-12-14 | 3.21 | Clarified R0 in the add-only offer check (#1024). Reviewed first offers only. |

@@ -173,7 +173,16 @@ export function HistoryTab({ history }: { history: any[] }) {
 export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
-  const owner = photoSubId && !x.sub.retracted ? { id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin } : undefined;
+  const owner = photoSubId && !x.sub.retracted ? {
+    id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin,
+    onCancelled: (ids: string[]) => {
+      // Remove old prices from the buyer picker immediately, even if the refresh fails.
+      const cancelled = new Set(ids);
+      x.v.setCoverOffers((rows: typeof x.covers) => rows.map(row =>
+        cancelled.has(row.id) && (!row.status || row.status === "active") ? { ...row, status: "cancelled" } : row));
+      void x.v.loadCoverOffers();
+    },
+  } : undefined;
   return <>
     {owner || heading ? <View style={s.reconActions}>
       {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}

@@ -27,6 +27,8 @@ import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMa
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
+// eslint-disable-next-line import/first
+import { EditConditionSheet } from "@/src/redesign/vehicle/ConditionEditor";
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
@@ -100,6 +102,7 @@ describe("Body panels", () => {
     expect(screen.getByLabelText("Bonnet: dents")).toBeTruthy();
     expect(screen.getByText("R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 1 marked");
     expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
   });
 
@@ -122,8 +125,14 @@ describe("Body panels", () => {
     await press("panel-steering_wheel");
     await press("pstate-Worn");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "950");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityLabel).toBe("Interior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("condition-Dashboard").props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("5 250");
     await press("panel-row-left_headlight");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByTestId("condition-Dashboard")).toBeNull();
     expect(screen.getByTestId("pstate-Cracked").props.accessibilityState.checked).toBe(true);
     expect(last.markedPanels.map((m: MarkedPanel) => m.panel)).toEqual([
       "left_headlight", "right_taillight", "right_front_seat", "steering_wheel",
@@ -152,6 +161,8 @@ describe("Body panels", () => {
     await type("panel-cost", "850");
     await press("add-panel-photo");
     expect(screen.getByText("Wheel total R 2 500")).toBeTruthy();
+    expect(screen.getByTestId("condition-Tyres & Rims").props.accessibilityLabel).toBe("Tyres & Rims, 2 marked");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical");
     await press("condition-Mechanical");
     for (const key of Object.keys(MECHANICAL)) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
     await press("pstate-No damage");
@@ -160,6 +171,7 @@ describe("Body panels", () => {
     await press("pstate-Other");
     await type("panel-other", "Loose mount");
     await type("panel-cost", "2450");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical, 1 marked");
     await press("add-panel-photo");
     expect(panelError(last.markedPanels)).toBeNull();
     expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("4 950");
@@ -262,10 +274,47 @@ describe("car pages", () => {
 
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
     expect(screen.getByText("Bonnet")).toBeTruthy();
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("keeps the R850 recon draft on cancel and confirms the current set of covers before closing", async () => {
+    const request = jest.mocked(apiFetch);
+    const close = jest.fn();
+    const setSub = jest.fn();
+    const onCancelled = jest.fn();
+    const prompt = (count: number, token: string) => ({ status: 409, data: {
+      detail: { code: "confirm_cover_cancellation", count, token },
+    } });
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 3, marked_panels: [],
+      reconditioning_items: [{ category: "Valet", amount_zar: 650 }] })
+      .mockRejectedValueOnce(prompt(1, "a")).mockRejectedValueOnce(prompt(1, "a"))
+      .mockRejectedValueOnce(prompt(2, "b"))
+      .mockResolvedValueOnce({ revision: 4, recon_sources: [0], reconditioning_items: [{ amount_zar: 850 }],
+        cancelled_covers: ["one", "two"] });
+    await render(<EditConditionSheet owner={{ id: "car-1", setSub, onCancelled }} onClose={close} />);
+    await fireEvent.changeText(await screen.findByLabelText("Estimated cost for item 1"), "850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    expect(await screen.findByText(/cancel 1 active cover/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("keep-covers"));
+    expect(close).not.toHaveBeenCalled();
+    expect(setSub).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Estimated cost for item 1").props.value).toBe("850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await fireEvent.press(await screen.findByTestId("cancel-covers"));
+    expect(await screen.findByText(/cancel all 2 active covers/)).toBeTruthy();
+    expect(onCancelled).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("cancel-covers"));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(onCancelled).toHaveBeenCalledWith(["one", "two"]);
+    const bodies = request.mock.calls.slice(1).map(call => JSON.parse(String(call[1]?.body)));
+    expect(bodies.map(b => b.confirm_covers)).toEqual([undefined, undefined, "a", "b"]);
+    expect(bodies[3].reconditioning_items).toEqual([{ index: 0, amount_zar: 850 }]);
   });
 
   it("saves a description-only change on existing exterior damage and blocks a blank description", async () => {
