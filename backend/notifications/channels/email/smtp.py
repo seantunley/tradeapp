@@ -175,11 +175,27 @@ def _quote(data: bytes) -> bytes:
 
 
 def _open(s: SmtpSettings, budget: "_Budget"):
-    """Resolve, connect, TLS and sign in. Every failure here is before the message, so never Uncertain."""
+    """Resolve, connect, TLS and sign in. Every failure here is before the message, so never Uncertain. A session
+    that fails part-way is closed at once, not left to the garbage collector."""
+    opened: list = []
+    try:
+        return _sign_in(s, budget, opened)
+    except BaseException:
+        for c in opened:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001  # silent-ok: closing a session that already failed
+                pass
+        raise
+
+
+def _sign_in(s: SmtpSettings, budget: "_Budget", opened: list):
     address = resolve(s.host, s.port)
+    budget.left()  # a slow name lookup counts against the same budget
     context = ssl.create_default_context()
     try:
         c = _client(s, address, context, timeout=budget.left())
+        opened.append(c)
         budget.step(c)
         c.ehlo()
         if s.security == "starttls":

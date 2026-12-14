@@ -32,6 +32,28 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _fp_key() -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    from core import field_crypto
+    return HKDF(hashes.SHA256(), 32, salt=None, info=b"tradeapp notification destination v1").derive(field_crypto.KEYS[0])
+
+
+def normalise(channel: str, to: str) -> str:
+    to = (to or "").strip()
+    if channel == "email":
+        return to.lower()
+    digits = "".join(c for c in to if c.isdigit())
+    return "27" + digits[1:] if digits.startswith("0") and len(digits) == 10 else digits
+
+
+def fingerprint(channel: str, to: str) -> str:
+    """A keyed fingerprint of the whole destination: compared at send time, so any change to the address or number
+    (not only one the mask would show) stops a queued message. Never reversible without the key."""
+    import hmac
+    return hmac.new(_fp_key(), f"{channel}:{normalise(channel, to)}".encode(), hashlib.sha256).hexdigest()
+
+
 def mask(channel: str, to: str) -> str:
     to = to or ""
     if channel == "email" and "@" in to:
@@ -42,12 +64,13 @@ def mask(channel: str, to: str) -> str:
 
 
 async def create(*, delivery_id: str, event: str, channel: str, provider: str, recipient_ref: str, to: str,
-                 expires_at: str, actor_id: Optional[str] = None) -> None:
+                 expires_at: str, actor_id: Optional[str] = None, pinned: Optional[str] = None) -> None:
     """Call inside the transaction that queued the outbox row."""
     now = _now()
     await db[COLL].insert_one({
         "_id": delivery_id, "id": delivery_id, "event": event, "channel": channel, "provider": provider,
-        "recipient_ref": recipient_ref, "destination": mask(channel, to), "status": "queued", "reason": None,
+        "recipient_ref": recipient_ref, "destination": mask(channel, to), "destination_fp": fingerprint(channel, to),
+        "status": "queued", "reason": None, "pinned": pinned,
         "attempts": 0, "created_at": now.isoformat(), "updated_at": now.isoformat(), "expires_at": expires_at,
         "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat(), "requested_by": actor_id,
         "history": [{"at": now.isoformat(), "status": "queued"}]})
@@ -89,7 +112,7 @@ async def page(filters: dict, cursor: Optional[str] = None) -> dict:
         if bound != key or not isinstance(created_at, str) or not isinstance(rid, str):
             raise ValueError("cursor_invalid")
         query["$or"] = [{"created_at": {"$lt": created_at}}, {"created_at": created_at, "id": {"$lt": rid}}]
-    rows = await db[COLL].find(query, {"_id": 0, "history": 0, "requested_by": 0}).sort(
+    rows = await db[COLL].find(query, {"_id": 0, "history": 0, "requested_by": 0, "destination_fp": 0}).sort(
         [("created_at", -1), ("id", -1)]).to_list(PAGE + 1)
     more = len(rows) > PAGE
     rows = rows[:PAGE]

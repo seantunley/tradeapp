@@ -48,7 +48,7 @@ async def _destination(row: dict, to: dict):
     if not user or user.get("deleted_at") or user.get("active") is False:
         return None
     dest = user.get("email") if row["channel"] == "email" else (user.get("dealer_info") or {}).get("phone")
-    if not dest or deliveries.mask(row["channel"], dest) != row.get("destination"):
+    if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
         return None  # changed since it was queued: the new address does not inherit the message
     return dest
 
@@ -94,6 +94,9 @@ async def handle(to, payload: dict) -> bool:
     cfg, state = settings.active(provider, doc)
     if cfg is None:
         await _wait(row, state)
+    if row.get("pinned") and row["pinned"] != settings.identity(provider, doc):
+        await deliveries.move(row, "skipped", reason="settings_changed")  # a test proves only the settings it was for
+        raise Failed("skipped: settings_changed")
 
     dest = await _destination(row, to)
     if dest is None:
@@ -109,6 +112,10 @@ async def handle(to, payload: dict) -> bool:
     try:
         outcome = await ADAPTERS[provider].send(cfg, message)
     except NotSubmitted as e:
+        if int(sending.get("attempts") or 0) >= notify_outbox.MAX_ATTEMPTS:  # the last try: the log says so too
+            await deliveries.move(sending, "dead", reason=e.code)
+            logger.error("notifications: %s gave up after %d attempts (%s)", row["id"], sending["attempts"], e.code)
+            raise Failed(f"dead: {e.code}") from None
         await deliveries.move(sending, "queued", reason=e.code)
         raise Retry(e.code) from None
     except ConfigError as e:

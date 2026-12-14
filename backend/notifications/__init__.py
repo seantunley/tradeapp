@@ -31,7 +31,7 @@ def enabled() -> bool:
 
 
 async def notify(event: str, *, user_id: str, channel: str, key: str, data: Optional[dict] = None,
-                 actor_id: Optional[str] = None) -> Optional[str]:
+                 actor_id: Optional[str] = None, pinned: Optional[str] = None) -> Optional[str]:
     """Queue one message. Returns its delivery id (the same one again for a repeated key), or None while the layer
     is switched off. The cockpit's test message is always allowed: it is how an admin proves the settings."""
     spec = catalogue.EVENTS[event]
@@ -50,5 +50,5 @@ async def notify(event: str, *, user_id: str, channel: str, key: str, data: Opti
                                        {"delivery_id": key, "event": event, "data": data or {}}):
             await deliveries.create(delivery_id=key, event=event, channel=channel,
                                     provider=settings.CHANNEL_PROVIDER[channel], recipient_ref=user_id, to=to,
-                                    expires_at=expires, actor_id=actor_id)
+                                    expires_at=expires, actor_id=actor_id, pinned=pinned)
     return key

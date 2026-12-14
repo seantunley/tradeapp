@@ -26,6 +26,7 @@ from notifications.channels.base import ConfigError, NotSubmitted, SendFailure
 
 router = APIRouter(prefix="/api/admin/notifications")
 TESTS_PER_HOUR = 5
+IDENTITY = {"smtp": ("host", "port", "security", "username"), "bulksms": ("token_id",)}  # where a stored secret may go
 MESSAGES = {  # admin-only wording for the fixed failure codes
     "server_unreachable": "The server could not be reached. On Railway, outbound mail needs the Pro plan or above.",
     "host_not_found": "That server name could not be found.",
@@ -80,6 +81,8 @@ async def patch_settings(body: SettingsPatch, request: Request, current: dict = 
             raise HTTPException(422, "The Railway settings for this provider are not a complete set.")
         if source == "cockpit" and not p.get(settings.SECRET[provider] + "_enc"):
             raise HTTPException(422, "No settings are installed in the cockpit for this provider.")
+        if settings.source_of(provider, doc) == source:
+            continue  # re-saving the same source changes nothing, and never lifts a suspension (only a check does)
         changes[f"providers.{provider}.source"] = source
         changes[f"health.{provider}"] = {"state": "unknown", "code": None, "at": _now()}  # check again after a switch
     trial = {**doc, "providers": {**(doc.get("providers") or {})}}
@@ -135,7 +138,11 @@ async def _install(provider: str, values: dict, secret: Optional[str], revision:
         raise HTTPException(409, "Someone else changed these settings. Reload and try again.")
     if not secret:  # "leave blank to keep": only the installed cockpit secret, never a Railway one
         installed, _ = settings.active(provider, doc) if settings.source_of(provider, doc) == "cockpit" else (None, "")
-        secret = getattr(installed, settings.SECRET[provider], None)
+        # Only for the same account on the same server: otherwise the stored secret would be sent to a server (or
+        # account) chosen in this request, and could be read there. Changing any of these needs the secret again.
+        same = installed is not None and all(
+            str(getattr(installed, k)) == str(values.get(k)) for k in IDENTITY[provider])
+        secret = getattr(installed, settings.SECRET[provider], None) if same else None
         if not secret:
             raise HTTPException(422, {"code": "secret_required", "detail": "Enter the password or token secret."})
     cfg = settings._build(provider, values, secret)
@@ -240,17 +247,25 @@ async def send_test(provider: Literal["smtp", "bulksms"], body: TestBody, reques
     if (ask := step_up(request)) is not None:
         return ask
     await _prepared()
+    await docstore.prepare(db, ["users"])
     channel = settings.PROVIDERS[provider]
-    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    recent = await db[deliveries.COLL].count_documents(
-        {"event": "admin_test", "requested_by": current["id"], "created_at": {"$gt": since}})
-    if recent >= TESTS_PER_HOUR:
-        raise HTTPException(429, "Five test messages an hour. Try again later.")
+    key = f"admin_test:{channel}:{body.request_id}"
     me = await db.users.find_one({"id": current["id"]}, {"_id": 0, "dealer_info": 1})
+    pinned = settings.identity(provider, await settings.load())  # the test proves these settings, not later ones
     try:
-        delivery_id = await notifications.notify(
-            "admin_test", user_id=current["id"], channel=channel, key=f"admin_test:{channel}:{body.request_id}",
-            data={"name": ((me or {}).get("dealer_info") or {}).get("first_name") or "there"}, actor_id=current["id"])
+        async with docstore.transaction(db):
+            # One admin's tests queue behind each other, so the count and the insert can't be raced (#866 review).
+            await docstore.lock(f"notifications:test:{current['id']}")
+            if await db[deliveries.COLL].find_one({"id": key}, {"_id": 0, "id": 1}):
+                return {"delivery_id": key}  # the same click again: the same message, not another one
+            since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            recent = await db[deliveries.COLL].count_documents(
+                {"event": "admin_test", "requested_by": current["id"], "created_at": {"$gt": since}})
+            if recent >= TESTS_PER_HOUR:
+                raise HTTPException(429, "Five test messages an hour. Try again later.")
+            delivery_id = await notifications.notify(
+                "admin_test", user_id=current["id"], channel=channel, key=key, actor_id=current["id"], pinned=pinned,
+                data={"name": ((me or {}).get("dealer_info") or {}).get("first_name") or "there"})
     except notifications.NotSendable:
         raise HTTPException(422, "Your account has no email address." if channel == "email"
                             else "Your profile has no mobile number.") from None
@@ -277,4 +292,5 @@ async def get_delivery(delivery_id: str, current: dict = Depends(require_admin))
     if row is None:
         raise HTTPException(404, "Not found")
     row.pop("requested_by", None)
+    row.pop("destination_fp", None)
     return row

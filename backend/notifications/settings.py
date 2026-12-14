@@ -180,3 +180,11 @@ async def record_health(provider: str, state: str, code: Optional[str] = None) -
 def suspended(provider: str, doc: dict) -> bool:
     """A configuration error suspends the provider until corrected settings pass a check."""
     return ((doc.get("health") or {}).get(provider) or {}).get("state") == "needs_attention"
+
+
+def identity(provider: str, doc: dict) -> str:
+    """Which bundle a message would use now: its source and generation. A test message is pinned to it, so a test
+    proves the settings the admin was looking at, not ones saved after it was queued."""
+    p = (doc.get("providers") or {}).get(provider) or {}
+    generation = int(p.get("generation") or 0)
+    return f"{source_of(provider, doc)}:{generation}"

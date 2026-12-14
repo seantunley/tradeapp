@@ -210,6 +210,7 @@ class Mail:
 
     async def check(self, s):
         self.checks += 1
+        self.checked = getattr(self, "checked", []) + [(s.host, s.password)]
         if isinstance(self.result, Exception):
             raise self.result
 
@@ -376,7 +377,7 @@ def test_worker_lost_mid_send_and_changed_address(monkeypatch):
         await db.notification_deliveries.update_one({"id": lost}, {"$set": {"status": "sending", "attempts": 1}})
         await _drain()
         moved = await _test_send(api)
-        await db.users.update_one({"id": "adm"}, {"$set": {"email": "new@example.com"}})
+        await db.users.update_one({"id": "adm"}, {"$set": {"email": "amy@example.com"}})  # same mask (a•••@example.com): only the fingerprint sees it
         await _drain()
         return [(await db.notification_deliveries.find_one({"id": d}, {"_id": 0})) for d in (lost, moved)]
 
@@ -407,3 +408,87 @@ def test_producers_are_off_by_default(monkeypatch):
     off, on, again, rows, waiting = with_governance(monkeypatch, scenario)
     assert off is None and on == again == "pilot:1" and rows == 1  # one row per key
     assert waiting["status"] == "deferred" and waiting["reason"] == "channel_off"  # email is still switched off
+
+
+@db_only
+def test_a_stored_password_never_goes_to_a_new_server_or_account(monkeypatch):
+    """Review of #1034: "leave blank to keep" only for the same host, port, security and username."""
+    mail = _mail(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        out = {}
+        for name, change in (("host", {"host": "mail.attacker.example"}), ("port", {"port": 465, "security": "tls"}),
+                             ("username", {"username": "other@tradeapp.example"})):
+            rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
+            r = await _install(api, revision=rev, password=None, **change)
+            out[name] = (r.status_code, (r.json().get("detail") or {}).get("code"))
+        rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
+        same = (await _install(api, revision=rev, password=None, from_name="TradeAPP Notices")).status_code
+        return out, same
+
+    out, same = with_governance(monkeypatch, scenario)
+    assert all(v == (422, "secret_required") for v in out.values()), out
+    assert all(host == "mail.tradeapp.example" for host, _ in mail.checked)  # never signed in anywhere else
+    assert same == 200
+
+
+@db_only
+def test_resaving_the_source_does_not_lift_a_suspension(monkeypatch):
+    mail = _mail(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        mail.result = ConfigError("auth_failed")
+        await _test_send(api)
+        await _drain()
+        rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
+        resave = (await api.patch(f"{BASE}/settings", headers=strong(),
+                                  json={"revision": rev, "sources": {"smtp": "cockpit"}})).status_code
+        view = (await api.get(f"{BASE}/settings", headers=strong())).json()
+        return resave, view
+
+    resave, view = with_governance(monkeypatch, scenario)
+    assert resave == 422  # nothing changed
+    assert view["providers"]["smtp"]["health"]["state"] == "needs_attention"
+
+
+@db_only
+def test_out_of_attempts_is_dead_in_the_log(monkeypatch):
+    mail = _mail(monkeypatch)
+    from core import notify_outbox
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        mail.result = NotSubmitted("server_unreachable")
+        delivery_id = await _test_send(api)
+        await db.notification_deliveries.update_one({"id": delivery_id},
+                                                    {"$set": {"attempts": notify_outbox.MAX_ATTEMPTS - 1}})
+        await _drain()
+        return (await db.notification_deliveries.find_one({"id": delivery_id}, {"_id": 0}),
+                await db.notify_outbox.find_one({"id": delivery_id}, {"_id": 0}))
+
+    row, box = with_governance(monkeypatch, scenario)
+    assert row["status"] == "dead" and row["reason"] == "server_unreachable"
+    assert box["status"] == "failed" and box["last_error"].startswith("dead")
+
+
+@db_only
+def test_test_limit_holds_under_parallel_requests_and_a_test_is_pinned(monkeypatch):
+    _mail(monkeypatch)
+    import uuid
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        rs = await asyncio.gather(*[api.post(f"{BASE}/providers/smtp/test", headers=strong(),
+                                             json={"request_id": str(uuid.uuid4())}) for _ in range(8)])
+        codes = sorted(r.status_code for r in rs)
+        first = next(r.json()["delivery_id"] for r in rs if r.status_code == 200)
+        rev = (await api.get(f"{BASE}/settings", headers=strong())).json()["revision"]
+        await _install(api, revision=rev, from_name="TradeAPP Notices")  # a new generation before the send
+        await _drain()
+        return codes, await db.notification_deliveries.find_one({"id": first}, {"_id": 0})
+
+    codes, row = with_governance(monkeypatch, scenario)
+    assert codes == [200] * 5 + [429] * 3
+    assert row["status"] == "skipped" and row["reason"] == "settings_changed"
