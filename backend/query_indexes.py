@@ -50,6 +50,8 @@ QUERY_INDEXES = {
     "scan_events": ["at"],
     "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
     "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
+    "notification_deliveries": ["created_at", "purge_at"],  # #866: the delivery log's keyset page and its daily purge
+    "notify_outbox": ["next_at"],  # the due-work read sorts by next_at (#866)
 }
 
 

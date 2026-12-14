@@ -458,6 +458,15 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+## Notification records (#866, stage 1)
+
+| Collection | Contract |
+|---|---|
+| `notification_settings` | One row, `id` "notifications". It holds the `revision` (compare-and-set on every change), `dispatch_paused`, the channel switches, and each provider's public fields and `source`. Secrets are stored only as `<secret>_enc`, sealed with `field_crypto` in the context `notification_settings:<provider>:<purpose>:g<generation>`, so a sealed value can't be moved to another provider or generation. `health` is written without a revision bump. |
+| `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
+
+Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
+
 ## Regional access and directory reads
 
 [Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
@@ -496,4 +505,5 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |
 | 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
 | 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
-| 2026-12-13 | 2.15 | Regional access and directory reads (#742). |
+| 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 2.16 | Regional access and directory reads (#742). |

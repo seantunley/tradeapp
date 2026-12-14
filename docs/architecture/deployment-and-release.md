@@ -228,6 +228,13 @@ bytes. To roll back, redeploy the previous web build.
 
 Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
 
+## Notification layer release (#866, stage 1)
+
+- **Off by default.** `NOTIFICATIONS_ENABLED` is false. No existing sender has moved, so no dealer message changes. Only an admin's test message can be sent, and only after settings are installed and checked.
+- **No migration.** The two new tables are created at start-up. The new B-trees are built concurrently in the background.
+- **Hosting.** Email through the owner's mail server needs outbound SMTP. Railway's docs (14 December 2026) allow it on the Pro plan and above, after a redeploy. "Check connection" proves the route.
+- **Rollback.** An older build has no `notify.v1` sender, so it would retry any queued test message as a failure until it is dead. Pause dispatch, or let pending test messages finish, before rolling back. Delivery rows and sealed settings are left untouched and are read again by the next build.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -256,4 +263,5 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.17 | Added how a new vehicle list reaches an existing database (#1019). Only that passage was checked. |
 | 2026-12-14 | 3.18 | Recorded client compatibility and list backfill for #873. Checked this rollout only. |
 | 2026-12-14 | 3.19 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
-| 2026-12-13 | 3.20 | Regional access and directory reads (#742). |
+| 2026-12-14 | 3.20 | Added the notification layer release notes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
