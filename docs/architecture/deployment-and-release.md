@@ -92,7 +92,7 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 ### Desktop browser check (run by hand)
 
-[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links, the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
+[check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
 
 ### Home dashboard verification (#941)
 
@@ -137,7 +137,6 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-14 | 3.9 | Mixed-version image rollout in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
@@ -149,3 +148,5 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
+| 2026-12-14 | 3.10 | Mixed-version image rollout in review for #609. Scope limited to this change. |
