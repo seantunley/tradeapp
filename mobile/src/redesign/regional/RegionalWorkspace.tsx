@@ -22,7 +22,8 @@ import { desktopViewport } from "../ScrollRegion";
 import { MainArea, SkipLink } from "../SkipLink";
 import { C, LAYOUT, useDesk } from "../tokens";
 import { Btn, Panel } from "../ui";
-import { RegionalOverview, RegionalPage } from "./RegionalOverview";
+import { RegionalPage } from "./parts";
+import { RegionalOverview } from "./RegionalOverview";
 
 const MENU = [{ key: "overview", label: "Overview", Icon: ChartColumn }, { key: "security", label: "Security", Icon: ShieldCheck }] as const;
 

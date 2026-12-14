@@ -24,7 +24,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
-from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
+from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
@@ -834,8 +834,9 @@ async def _submitter_pictures(sub: dict, sign, agent: bool) -> tuple[dict, dict]
 
 
 async def _agent_view(current: dict, sub: dict) -> bool:
-    """A cover agent from another dealership: they see the record through cover_view's allowlist."""
-    return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
+    """A cover agent from another dealership, or a regional manager (#1054): cover_view's allowlist."""
+    return is_regional(current) or (
+        current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub))
 
 
 @router.get("/submissions/{sub_id}")
@@ -983,7 +984,7 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
     ref = await photo_store.display_ref(sub_id, digest, agent=agent)
-    if not ref and sub.get("panel_photo_ids") and await owns(current, sub):
+    if not ref and not agent and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref and not agent and photo_store.refs_on() and photo_store.off_record():
         # Read recon only for a candidate outside the main and panel slots. Recheck the owner and
