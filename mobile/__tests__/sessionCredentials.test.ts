@@ -344,3 +344,15 @@ describe("credential commit receipts and failed storage", () => {
       String(c[0]).endsWith("/api/auth/logout") && c[1].headers.Authorization === "Bearer tokA")).toBe(true);
   });
 });
+
+test.each(["login", "mfa/verify", "mfa/enrol/confirm", "passkey/verify", "mfa/enrol/start", "renew"])(
+  "requests compact dealer data only on a sign-in result (%s)", async (step) => {
+    const path = "/api/auth/" + step;
+    const request = api.apiFetch(path, { method: "POST", body: "{}" });
+    await flush();
+    const end = ["mfa/enrol/start", "renew"].includes(step) ? path : path + "?startup=1";
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(expect.stringMatching(end.replace("?", "\\?") + "$"), expect.anything());
+    replies.shift()!(200);
+    await request;
+  },
+);

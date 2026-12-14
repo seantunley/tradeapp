@@ -9,10 +9,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { HeaderActions, Logo } from "./TopBar";
-import { ScrollRegion } from "./ScrollRegion";
+import { endScroll, ScrollRegion } from "./ScrollRegion";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
 type PageProps = {
+  onEnd?: () => void;
   children: React.ReactNode;
   /** Desktop: fill the window, no page scroll (Home, Give cover, Submissions, History, My car, Get cover, VIN reports). */
   fit?: boolean;
@@ -22,14 +23,14 @@ type PageProps = {
   testID?: string;
 };
 
-export function Page({ children, fit, head = true, style, testID }: PageProps) {
+export function Page({ children, fit, head = true, style, testID, onEnd }: PageProps) {
   const desk = useDesk();
   const { height } = useWindowDimensions();
   if (desk && fit) return <View testID={testID} style={[s.desk, s.fit, height < 640 && s.fitShort, style]}>{children}</View>;
   if (desk) return <ScrollRegion testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollRegion>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
-      <ScrollView testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScrollView testID={testID} {...endScroll(onEnd)} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
         {head ? <PhoneHead /> : null}
         <View style={[s.phone, style]}>{children}</View>
       </ScrollView>

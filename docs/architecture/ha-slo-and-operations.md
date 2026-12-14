@@ -40,6 +40,10 @@ Compare catalogue read counts against wait counts to see how many concurrent req
 **Escalation:** warn notifies the team channel. A page goes to on-call, then to the engineering lead after 15
 minutes without acknowledgement, then to the Client contact after 60 minutes **[CLIENT: names and channels]**.
 
+### Sign-in latency (#962)
+
+Separate admission and account reads from password processing, session creation, audit writes and the public profile. Phase timings use the current instance's bounded histograms and exclude time a person spends entering a second factor. Use the endpoint total for overall latency. A slow phase is a diagnostic signal and has no effect on authentication policy.
+
 ## 3. Recovery objectives and how they are measured
 
 | Objective | Initial target (from the brief) | Measured by |
@@ -91,3 +95,4 @@ This runbook addition was checked against the proposed code on 14 December 2026.
 | Date | Change |
 | --- | --- |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
+| 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
