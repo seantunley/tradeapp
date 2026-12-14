@@ -65,6 +65,8 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
+The condition editor updates `submissions.mechanical_condition`, `cosmetic_condition`, `interior_condition` and `history_condition` with `overall_condition`, and the weighted `condition` number that follows from them (#1037). Retention and access are unchanged.
+
 ## Regional access and directory reads
 
 Existing users hold reporting_group_id, reporting_mode, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
@@ -129,4 +131,5 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
 | 2026-12-14 | 3.18 | Registered the Operations acknowledgement index outside the collection store (#1043). |
-| 2026-12-14 | 3.19 | Added feed_days (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.19 | Area rating fields the condition editor updates (#1037). Only this section was checked. |
+| 2026-12-14 | 3.20 | Added feed_days (#1063). Only this change was reviewed. |

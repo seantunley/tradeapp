@@ -168,7 +168,7 @@ async def collect(*, background: bool = False):
     block = int(time.time() // 300)
     incidents, clear = ops_alerts.evaluate(
         db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
-        flows=ops_telemetry.outbound.summary(5, now=block * 300 - 1), minute=str(block - 1), th=th,
+        flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
     if "database" in raised and db["status"] == "healthy":
@@ -185,7 +185,7 @@ async def collect(*, background: bool = False):
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
             "economy": {"enabled": APP_ECONOMY_MODE, "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
-            "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
+            "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.gateway_rows(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy",
                           **({"note": "one slow minute, not repeated: degraded only after two in a row"}

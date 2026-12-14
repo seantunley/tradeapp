@@ -22,7 +22,7 @@ jest.mock("@/src/features/operations/wall/WallSurface", () => ({
     return <Pressable testID="wall-exit-action" onPress={() => props.onExit()} />;
   },
 }));
-const { buildWall } = require("@/src/features/operations/wall/readings");
+const { buildWall, nodeLabel, providerLabel, snapshotView } = require("@/src/features/operations/wall/readings");
 
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
@@ -191,6 +191,32 @@ describe("operations NOC views", () => {
     expect(screen.getByText(/connections against the maximum/)).toBeTruthy();
     await fireEvent.press(screen.getByText("Open the view"));
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
+  });
+
+  test("latency has its own label and successful calls stay local to their API instance", async () => {
+    const state:any = ops();
+    state.data.instance = {id:"one"};
+    const web = {id:"web",name:"Web app",status:"failed",source:"API p95 1190 ms",latency_only:true};
+    const peak = {route:"GET /api/live-listings",peak_ms:2150,status:200,at:state.data.observed_at};
+    const traffic = {...RESPONSES["/api/operations/flows"],provider_last_success:{TransUnion:"2026-12-01T09:30:00Z"},
+      sources:{web:{...row("web"),latency_only:true,slowest_routes:[peak]}}};
+    state.data.topology = {minutes:5, instance:"one", nodes:[web,{id:"vehicle_reports", providers:["TransUnion","Kredo"]}],
+      flows:[row("Kredo")], traffic, edges:[]};
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(nodeLabel(wall.node("web"))).toBe("Slow");
+    expect(nodeLabel({...web,latency_only:false})).toBe("failed");
+    expect(providerLabel(row("Kredo",{status:"failed",failures:0}))).toBe("Slow");
+    expect(providerLabel(row("Kredo",{status:"failed",failures:1}))).toBe("Critical");
+    expect(wall.traffic.sources.web.slowest_routes).toEqual([peak]);
+    expect(wall.quiet).toEqual(["TransUnion"]);
+    expect(wall.lastSuccess.TransUnion).toBe("2026-12-01T09:30:00Z");
+    expect(wall.providers).toHaveLength(1);
+    const frame = snapshotView({...state.data,instance:{id:"two"}}, "live");
+    const switched = buildWall({...mockWall.input,frame}, Date.now());
+    expect(switched.lastSuccess).toEqual({});
+    expect(switched.traffic).toBeUndefined();
   });
 
   test("the wall reuses unchanged readings and updates the display for fresh data", async () => {

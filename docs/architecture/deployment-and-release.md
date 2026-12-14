@@ -270,6 +270,11 @@ No setting or migration. On the first start, the existing `list_until` backfill 
 - Some: fix forward, or deploy a release that keeps the server part of #1063. If neither works, keep the API stopped until one does.
 
 The number stays on the car while an older server runs, unless the car is edited and re-submitted there: the new version of the car then gets 14. When this release returns, each car follows its own days again at once, including one the older server put back in the feed.
+## Security NOC release (#1053, in review)
+
+Release the administrator API route before the matching web and native clients. Confirm that a signed-out read of both wall modes returns 401. Check application events with an authorised test administrator and confirm that the optional zone feed remains visibly disconnected when the three sample settings are empty. The sample environment file contains names only. Keep all credentials in the API host's secret store.
+
+Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
 ## Revision history
 
@@ -303,4 +308,5 @@ The number stays on the car while an older server runs, unless the car is edited
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
-| 2026-12-14 | 3.24 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
+| 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |

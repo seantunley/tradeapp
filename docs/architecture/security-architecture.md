@@ -303,6 +303,12 @@ Only a security operator receives readiness settings and optional client measure
 
 [Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
 
+## Security wall trust boundary (#1053, in review)
+
+The administrator-only wall returns short process-keyed aliases, limited event kinds, coarsened actions and time-bounded counts. Raw credentials, IP addresses, notes, account IDs and request paths stay out of the display. The authenticated host retains the finding ID for an eligible live security operator and hands the renderer a capability flag. A fresh, complete finding read and a note are required before calling the existing administrator acknowledgement route. No replay action can trigger the write. Original step-up and approval checks for account interventions remain in the Security console. Crawler hints cannot authenticate a client.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -335,3 +341,4 @@ Only a security operator receives readiness settings and optional client measure
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
 | 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |
+| 2026-12-14 | 3.21 | Security wall trust boundary (#1053). Review limited to this change. |

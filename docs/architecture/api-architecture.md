@@ -576,6 +576,10 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+### The four area ratings (#1037)
+
+`PATCH /api/submissions/{sub_id}/condition` also accepts `mechanical_condition`, `cosmetic_condition`, `interior_condition` and `history_condition`, each a whole number from 1 to 10. A null, a string or a boolean gets 422. A vehicle submitted unseen holds placeholder ratings, so a rating edit on it gets 422. The same revision, cover confirmation and ownership checks apply as for `overall_condition`. GET returns the four ratings and `unseen`. An older app that sends only the overall word leaves the ratings as they are.
+
 ## Regional access and directory reads
 
 [Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
@@ -675,6 +679,19 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 ## Days in the live feed (#1063)
 
 `POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `feed_days`, a whole JSON number from 1 to 30. Anything else, such as `true`, `"7"` or `7.0`, returns 422. When it is missing, a new car gets 14 and a re-submitted one keeps the original's. Responses keep `feed_until` as the date to show. On `GET /api/admin/dealer-rating`, cars now fall due when their own time in the feed ends, and `due_by` is the time of the read. `GET /api/app-config` reports `features.feed_days: true`. It is not a switch: it tells the app that this server keeps a car's own days.
+## Security wall and frozen replay (#1053, in review)
+
+An administrator reads `GET /api/operations/security/wall` for the most recent 900 seconds. The optional `replay=true` query returns a fixed 24-hour history without current configuration or actionable finding IDs. Both are private, non-cacheable reads. Per-source status accompanies time-bounded masked records, even if the optional edge connection is missing. The route accepts no caller-supplied zone, hostname, time range or SQL filters. The existing finding acknowledgement remains the only write exposed through the wall.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Operations traffic details (#1060)
+
+Unmatched API requests remain in the overall endpoint meter under `(unmatched)` and are excluded from classified web traffic. The flows response groups outbound requests by product for display. The background collector groups them by host provider for alert evaluation. HTTP 401 responses from Kredo count against Kredo even on product paths.
+
+In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` lists up to five distinct routes ordered by their maximum duration in the requested window. Each entry carries `route` (method and registered template), `peak_ms`, HTTP `status` and UTC `at` for that same request. The [inbound meter](../../backend/core/ops_inbound.py) excludes raw paths, IDs, query strings, headers and bodies. A route peak can be available before there are enough samples for p95.
+
+The [topology builder](../../backend/routes/operations_insights.py) can mark an inbound node and its reading with `latency_only`. The existing `status` value and severity colours stay intact. A grouped reading can include `worst_peer_p95_ms` when the slowest platform or webhook exceeds the combined p95. The separate `traffic.provider_last_success` object maps known provider names to UTC strings on this instance. Clients can omit all these details when the server lacks the fields.
 
 ## Revision history
 
@@ -719,4 +736,7 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
 | 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
-| 2026-12-14 | 3.33 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.33 | Security wall and frozen replay (#1053). Review limited to this change. |
+| 2026-12-14 | 3.34 | Optional route peaks, latency flags and last provider successes (#1060). Review limited to this change. |
+| 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
+| 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |

@@ -417,6 +417,10 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+### Changing the overall condition (#1037)
+
+In **Edit condition & recon** the dealer picks the overall word, and the four areas fill in to match. The dealer can change any area before saving. Saving a changed word or area cancels active covers after confirmation, as other condition changes do, and the market estimate is out of date until it is run again. The next Trust Report prints the new word and areas.
+
 ## Regional invitation storage at startup
 
 The [regional invitation](../../backend/routes/regional_managers.py) writes a dedicated account and password setup token together. [Startup](../../backend/core/startup.py) prepares the token table in advance. The recipient chooses a password using the emailed link and completes MFA during sign-in.
@@ -511,4 +515,5 @@ flowchart TD
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
-| 2026-12-14 | 3.25 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
+| 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |

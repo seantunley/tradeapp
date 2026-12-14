@@ -1,0 +1,174 @@
+import React from "react";
+import { act, render } from "@testing-library/react-native";
+import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
+import {
+  type Dataset,
+  type Reading,
+  ackId,
+  accounts,
+  publicView,
+  edgeTotal,
+  events,
+  linked,
+  priority,
+  recordsAt,
+} from "@/src/features/operations/securityWall/model";
+
+type Props = React.ComponentProps<
+  typeof import("@/src/features/operations/securityWall/SecuritySurface").default
+>;
+let mockSurface: Props;
+const mockFetch = jest.fn<(path: string, opts?: { method?: string; body?: string }) => Promise<unknown>>();
+jest.mock("@/src/api", () => ({
+  apiFetch: (path: string, opts?: { method?: string }) => mockFetch(path, opts),
+}));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "admin" } }) }));
+jest.mock("@/src/features/operations/securityWall/SecuritySurface", () => ({
+  __esModule: true,
+  default: (p: Props) => {
+    mockSurface = p;
+    return null;
+  },
+}));
+const { SecurityHost } = require("@/src/features/operations/securityWall/SecurityHost");
+const id = "1234567890abcdef12345678";
+const finding: Reading = {
+  case: "A9",
+  at: 140,
+  kind: "signin_spray",
+  feed: "findings",
+  severity: "high",
+  finding_id: id,
+};
+const audit = (kind: string, at: number): Reading => ({
+  kind,
+  at,
+  feed: "audit",
+  account: "D1",
+  source: "B4",
+});
+const data: Dataset = {
+  replay: false,
+  start: 0,
+  end: 950,
+  sources: { audit: "available", threats: "available", findings: "available" },
+  edge: { status: "not_configured" },
+  records: [finding],
+};
+const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+beforeEach(() => {
+  jest.useFakeTimers();
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
+  mockFetch
+    .mockReset()
+    .mockImplementation(async (path) => (path.includes("?replay") ? { ...data, replay: true } : data));
+});
+afterEach(() => {
+  jest.useRealTimers();
+  if (original === undefined) delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+  else process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = original;
+});
+
+test("sequences only promote a success after three recent failures on this account with complete history", () => {
+  const failures = [10, 20, 30].map((at) => audit("failure", at));
+  const merged = (records: Reading[], ds: Dataset = data) => events({ ...ds, records });
+  const list = merged([...failures, audit("login", 40), audit("login", 50)]);
+  expect(list.map((r) => r.kind)).toEqual(["failure", "failure", "failure", "after", "login"]);
+  expect(priority(list)?.kind).toBe("after");
+  expect(accounts(list)[0]).toMatchObject({ sources: 1, failed: 3 });
+  expect(merged([...failures, audit("login", 930)])[3].kind).toBe("login");
+  expect(merged([...failures, { ...audit("login", 40), account: "D2" }])[3].kind).toBe("login");
+  expect(
+    merged([...failures, audit("login", 40)], { ...data, sources: { ...data.sources, audit: "limited" } })[3]
+      .kind,
+  ).toBe("login");
+});
+test("unknown feeds stay unknown, only completed edge minutes and past outcomes enter replay", () => {
+  expect(edgeTotal(data, "firewall")).toBeNull();
+  const frozen: Dataset = {
+    ...data,
+    replay: true,
+    records: [finding, { feed: "findings", kind: "ack", at: 210, case: "A9" }, audit("revoked", 300)],
+    edge: {
+      status: "connected",
+      firewall: {
+        status: "sampled",
+        points: [
+          [120, "edge_block", 7],
+          [900, "ddos", 1],
+        ],
+      },
+      crawlers: { status: "empty", points: [] },
+    },
+  };
+  const rows = events(frozen);
+  expect(edgeTotal(frozen, "crawlers")).toBeNull();
+  expect(edgeTotal(frozen, "firewall", ["challenge"])).toBe(0);
+  expect(rows.map((r) => r.kind)).toEqual(["signin_spray", "edge_block", "ack", "revoked"]);
+  expect(recordsAt(rows, 139)).toBe(-1);
+  expect(recordsAt(rows, 179)).toBe(0);
+  expect(recordsAt(rows, 180)).toBe(1);
+  expect(priority(rows.slice(0, recordsAt(rows, 209) + 1))?.case).toBe("A9");
+  expect(priority(rows.slice(0, recordsAt(rows, 210) + 1))).toBeUndefined();
+  expect(linked(rows[0], rows[2])).toBe(true);
+  expect(linked(rows[0], rows[1])).toBe(false);
+});
+test("no finding handle crosses the display boundary and acknowledgement fails closed", () => {
+  expect(JSON.stringify(publicView(data))).not.toContain(id);
+  expect(publicView({ ...data, replay: true }).records[0].can_ack).toBeUndefined();
+  const ack = (ds: Dataset) => ackId(ds, "A9", "verified", 10, false, false);
+  expect(ack(data)).toBe(id);
+  for (const dataset of [
+    { ...data, replay: true },
+    { ...data, records: [finding, finding] },
+    publicView(data),
+    { ...data, records: [{ ...finding, finding_id: "../unsafe" }] },
+  ])
+    expect(ack(dataset)).toBeNull();
+  expect(ackId(data, "A9", "ok", 10, false, false)).toBeNull();
+  expect(ackId(data, "A9", "verified", 10, true, false)).toBeNull();
+  expect(ackId(data, "A9", "verified", 120001, false, false)).toBeNull();
+  expect(ackId(data, "A9", "verified", 300001, false, true)).toBeNull();
+});
+test("changing from live to replay stops polling and cannot replay a write", async () => {
+  const root = await render(<SecurityHost onExit={() => {}} />);
+  await act(async () => {});
+  expect(mockSurface.input.data?.records[0].can_ack).toBe(true);
+  expect(await mockSurface.onAck(id, "Test note")).toBe(false);
+  await act(async () => {
+    await mockSurface.onToggle();
+  });
+  expect(await mockSurface.onAck("A9", "Test note")).toBe(false);
+  await act(async () => {
+    await mockSurface.onSwitch("A9");
+  });
+  expect(mockSurface.input.replay).toBe(true);
+  expect(mockSurface.input.data?.records[0].can_ack).toBeUndefined();
+  await act(async () => {
+    jest.advanceTimersByTime(300000);
+  });
+  expect(mockFetch.mock.calls.map((args) => args[0])).toEqual([
+    "/api/operations/security/wall",
+    "/api/operations/security/wall?replay=true",
+  ]);
+  expect(await mockSurface.onAck("A9", "Checked")).toBe(false);
+  await root.unmount();
+});
+test("manual monitoring reads once and uses only the existing acknowledgement route", async () => {
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "true";
+  const root = await render(<SecurityHost onExit={() => {}} />);
+  await act(async () => {});
+  await act(async () => {
+    jest.advanceTimersByTime(160000);
+  });
+  expect(mockFetch.mock.calls.length).toBe(1);
+  await act(async () => {
+    expect(await mockSurface.onAck("A9", " Checked ")).toBe(true);
+  });
+  expect(mockFetch.mock.calls[1]).toEqual([
+    "/api/admin/findings/" + id + "/acknowledge",
+    { method: "POST", body: JSON.stringify({ note: "Checked" }) },
+  ]);
+  expect(mockFetch.mock.calls[2][0]).toBe("/api/operations/security/wall");
+  await root.unmount();
+});

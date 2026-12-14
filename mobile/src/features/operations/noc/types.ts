@@ -28,18 +28,21 @@ export type SourceReading = {
   complete: boolean;
   status: string;
   last_at: string | null;
+  latency_only?: boolean;
   duplicates?: number;
   unverified_4xx?: number;
 };
 
 export type InboundSource = SourceReading & {
   breakdown?: Record<string, SourceReading>;
+  slowest_routes?: { route: string; peak_ms: number; at: string; status: number }[];
   history: (number | null)[];
   home?: { samples: number; p95_ms: number | null };
 };
 
 export type Flows = {
   sources?: Record<string, InboundSource>;
+  provider_last_success?: Record<string, string>;
   scope: string;
   accuracy: string;
   /** What outbound counting covers and how a failure is classed. */
@@ -55,6 +58,7 @@ export type TopologyNode = {
   name: string;
   group: "clients" | "edge" | "app" | "data" | "providers";
   status: string; // healthy | degraded | failed | unknown | planned
+  latency_only?: boolean;
   source: string;
   needs?: string;
   providers?: string[];

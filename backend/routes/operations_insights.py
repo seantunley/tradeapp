@@ -75,6 +75,7 @@ def traffic(now: float, minutes: int, outbound: list[dict], *, series_minutes: i
     """Use the same clock for every trace. The original flows route keeps its 15-minute chart."""
     return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": ops_telemetry.endpoints.combined(minutes, now),
+            "provider_last_success": ops_telemetry.provider_successes(),
             "series": {"api": ops_telemetry.endpoints.series(now=now, minutes=ops_telemetry.WINDOW if wall else series_minutes),
                        "providers": {
                 r["key"]: ops_telemetry.traffic_series(r["key"], now, series_minutes) for r in outbound}}}
@@ -114,14 +115,26 @@ def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool, wall: 
         n = row["requests"]
         state = row["status"]
         note = f"{n} API request{'s' if n != 1 else ''} in {minutes} min" if n else f"No traffic in {minutes} min"
+        if row.get("latency_only"):
+            critical = state == "failed"
+            limit = th["api_p95_ms"]["crit" if critical else "warn"]
+            level = "critical" if critical else "warning"
+            metric = "slowest source p95" if "worst_peer_p95_ms" in row else "API p95"
+            latency = row.get("worst_peer_p95_ms", row["p95_ms"])
+            note += f", {metric} {latency:g} ms ({level} limit {limit:g} ms)"
         if not row["complete"]:
             note += " (partial window)"
         probe = statuses.get(name, {})
         if probe.get("source") == "configured HTTPS probe":
             state = max((state, probe["status"]), key=lambda s: _RANK.get(s, 0))
             note += ", health probe " + probe["status"]
+            if probe["status"] in ("failed", "degraded"):
+                row.pop("latency_only", None)
         statuses[name] = {"status": state, "source": note}
     graph = build(statuses)
+    for node in graph["nodes"]:
+        if sources.get(node["id"], {}).get("latency_only"):
+            node["latency_only"] = True
     graph.update(flows=outbound, instance=snap["instance"]["id"], observed_at=snap["observed_at"],
                  database_ms=snap["database"].get("latency_ms"), minutes=minutes)
     if detail:

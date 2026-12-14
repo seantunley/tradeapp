@@ -458,6 +458,10 @@ The draft and submission document keep the ordered `marked_panels` array. A pric
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+### Area ratings (#1037)
+
+An edit to any of the four area ratings also rewrites `submissions.condition`, their weighted whole number (mechanical 30%, cosmetic 25%, interior 25%, general 20%), in the same transaction. Submission works it out the same way. The number is left alone when one of the four ratings is missing. There is no new field, index or migration.
+
 ## Notification records (#866, stage 1)
 
 | Collection | Contract |
@@ -531,4 +535,5 @@ No table or index changes. Each car row gains one small value, `feed_days`. The 
 | 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
 | 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
-| 2026-12-14 | 2.21 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |
+| 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
+| 2026-12-14 | 2.22 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |

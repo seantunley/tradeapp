@@ -348,6 +348,12 @@ The final inspection step follows Photos. `PanelMap.tsx` draws the selected view
 
 After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The cabin overview opens a right-hand-drive dashboard detail. The parts list provides a second way to reach small targets. The five tabs share one selection, ordered findings and a running subtotal. The existing editor stages additions locally and saves only new slots with the revision. Saved evidence stays locked. Signed links load when requested and only selected images render.
 
+### Overall condition and the four areas (#1037)
+
+**Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. The band an area was saved with always keeps its stored number, also after another band was tried, so an area that ends where it started is not sent and Save stays off. A vehicle submitted unseen does not show the areas.
+
+The deal log words these changes as Good, Fair or Poor, and leaves out the weighted number that follows from them.
+
 ## Dealer sign-in panel (#398)
 
 The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a single responsive tree. On wide web screens the vehicle photograph sits beside the form. On phones it sits above it. The brand mark, password reset, passkey option where supported, access request and help links belong to the form. Changing width preserves field values and the active verification step.
@@ -428,6 +434,11 @@ Overview selects a workflow. Its investigation links carry the original measurem
 [FeedDays](../../mobile/src/redesign/submit/Frame.tsx) draws the choice above “What happens next”: on Review and submit on a computer, and on the Recon step on a phone. It shows the date the car leaves the feed. Drafts, the unfinished form and Edit and re-submit keep the number. [carStatus.ts](../../mobile/src/redesign/carStatus.ts) holds the 1 to 30 check. Every other screen already shows the server's `feed_until`.
 
 The choice appears only when the server reports `features.feed_days` ([features.ts](../../mobile/src/utils/features.ts)). Without it, the text says 14 days and no number is sent, whatever a draft holds. A failed check keeps the last answer. Before a number other than 14 is sent, Submit asks the server once more. If the server can't confirm it, nothing is sent and the dealer is asked to check the days. The usual 14 adds no request.
+## Security monitoring surface (#1053, in review)
+
+The Operations Security view launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 ## Revision history
 
@@ -494,4 +505,6 @@ The choice appears only when the server reports `features.feed_days` ([features.
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
 | 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
-| 2026-12-14 | 3.55 | Added the days in the live feed choice on Submit (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.55 | Security monitoring surface (#1053). Review limited to this change. |
+| 2026-12-14 | 3.56 | Area ratings in the condition editor and the deal log (#1037). Only this section was checked. |
+| 2026-12-14 | 3.57 | Added the days in the live feed choice on Submit (#1063). Only this change was reviewed. |

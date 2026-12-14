@@ -1,5 +1,5 @@
 import React from "react";
-import { formatClock, formatSpan } from "../model";
+import { formatClock, formatDateTime, formatSpan, parseTime } from "../model";
 import { Icon, type Glyph } from "./Icon";
 import {
   colour,
@@ -180,7 +180,7 @@ function Providers({ w, open }: Props) {
         title="External services"
         icon="Waypoints"
         meta="5 min"
-        action={w.providers.length > 6 ? "All " + count(w.providers.length) : "All services"}
+        action="All services"
         onClick={() => open("providers")}
       />
       <div className="cols pcols">
@@ -223,7 +223,7 @@ function Providers({ w, open }: Props) {
             <button
               key={key}
               className="tbl pcols"
-              onClick={() => open("node:" + w.nodes.find((n) => n.providers?.includes(key))!.id)}
+              onClick={() => open("flow:" + key)}
             >
               <span className="name">
                 <Icon name={glyph(key)} />
@@ -231,9 +231,13 @@ function Providers({ w, open }: Props) {
                   {key === "File storage SDK" ? "File storage" : key === "Google (FCM)" ? "Google FCM" : key}
                 </span>
               </span>
-              <span>—</span>
-              <span>—</span>
-              <b>—</b>
+              {w.lastSuccess[key] ? (
+                <span className="last-ok clip" title={formatDateTime(parseTime(w.lastSuccess[key])) + " SAST"}>
+                  Last OK · {formatDateTime(parseTime(w.lastSuccess[key]))}
+                </span>
+              ) : (
+                <><span>—</span><span>—</span><b>—</b></>
+              )}
               <span className="tag grey">
                 <Dot tone="grey" />
                 No calls
@@ -262,7 +266,9 @@ function ServiceMap({ w, open }: Props) {
       lane === 0
         ? source
           ? source.requests
-            ? count(source.requests) + (source.complete ? " req" : " req*")
+            ? item?.latency_only
+              ? "Slow · " + count(source.requests) + (source.complete ? "" : "*")
+              : count(source.requests) + (source.complete ? " req" : " req*")
             : source.complete ? "No traffic" : "Collecting"
           : ""
         : lane === 1
