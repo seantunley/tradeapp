@@ -90,6 +90,50 @@ class RecoveryTests(unittest.TestCase):
         with patch.dict(os.environ, {"FIELD_ENCRYPTION_KEY": ""}):
             self.assertIn("invalid_stored_documents", self._run("objects")[1]["problems"])
 
+    def test_group_loader_can_submit_for_home_and_other_dealership(self):
+        self.docs["users"][0]["dealership_ids"] = ["other"]
+        self.docs["submissions"].append({"id": "car2", "dealership_id": "other", "dealer_id": "private-canary"})
+        status, result = self._run()
+        self.assertEqual(status, 0)
+        self.assertEqual(result["checked"]["loader_in_current_scope"], 2)
+        self.assertEqual(result["observations"], {})
+
+    def test_legacy_submission_has_no_tenant_to_compare(self):
+        del self.docs["submissions"][0]["dealership_id"]
+        status, result = self._run()
+        self.assertEqual(status, 0)
+        self.assertEqual(result["observations"], {"submission_without_tenant": 1, "document_parent_without_tenant": 1})
+        self.docs["stored_documents"][0]["dealership_id"] = "unknown"
+        self.assertEqual(self._run()[1]["problems"], {"document_owner": 1})
+
+    def test_missing_or_moved_loader_is_informational(self):
+        self.docs["users"][0]["dealership_id"] = "other"
+        status, result = self._run()
+        self.assertEqual(status, 0)
+        self.assertEqual(result["observations"], {"loader_outside_current_scope": 1})
+        self.docs["users"].clear()
+        status, result = self._run()
+        self.assertEqual(status, 0)
+        self.assertEqual(result["observations"], {"loader_missing": 1})
+
+    def test_missing_tenant_and_orphan_document_still_fail(self):
+        self.docs["submissions"][0]["dealership_id"] = "unknown"
+        self.docs["stored_documents"][0]["submission_id"] = "missing"
+        status, result = self._run()
+        self.assertEqual(status, 1)
+        self.assertEqual(result["problems"], {"orphan_tenant": 1, "document_owner": 1})
+
+    def test_order_files_match_live_sweep_without_a_type_discriminator(self):
+        report = {"id": "order", "result_data": {"pdf_key": "", "certificate_key": None}}
+        self.docs["vin_report_orders"] = [report]
+        self.assertEqual(self._run()[0], 0)
+        report["result_data"]["pdf_key"] = refs.blob_key("cartrust/pdf", b"missing")
+        self.assertEqual(self._run()[1]["problems"], {"missing_media": 1})
+        report["report_type"] = "legacy"
+        self.docs["vin_report_orders"] = []
+        self.docs["trash"] = [{"id": "bin", "bundle": [{"collection": "vin_report_orders", "documents": [report]}]}]
+        self.assertEqual(self._run()[1]["problems"], {"missing_media": 1})
+
     def test_cross_tenant_duplicate_missing_and_damaged_data(self):
         self.docs["submissions"][0]["dealership_id"] = "other"
         self.docs["users"].append(self.docs["users"][0])
@@ -97,7 +141,8 @@ class RecoveryTests(unittest.TestCase):
         self.docs["stored_documents"][0]["stored"]["pdf_b64"] = encoded(self.pdf + b"x")
         status, result = self._run(users=1)
         self.assertEqual(status, 1)
-        for reason in ("count_mismatch", "invalid_users", "submission_owner", "document_owner",
+        self.assertEqual(result["observations"], {"loader_outside_current_scope": 1})
+        for reason in ("count_mismatch", "invalid_users", "document_owner",
                        "invalid_stored_documents", "invalid_photo_blobs", "missing_media"):
             self.assertEqual(result["problems"][reason], 1)
 

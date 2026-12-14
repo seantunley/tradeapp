@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from core.config import FIELD_ENCRYPTION_KEYS, JWT_SECRET, logger
+from core.media_refs import open_file
 
 PREFIX = "fe1"
 MASK = "••••"
@@ -73,7 +74,6 @@ def seal_bytes(data: bytes, field: str) -> bytes:
 def open_bytes(sealed: bytes, field: str) -> bytes:
     """The file sealed by seal_bytes. Raises ValueError when it can't be opened (another name, a changed byte, an
     unknown key): a file is never half-trusted."""
-    from core.media_refs import open_file
     return open_file(sealed, field, KEYS, PREFIX)
 
 

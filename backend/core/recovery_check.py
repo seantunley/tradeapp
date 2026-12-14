@@ -64,6 +64,7 @@ class Check:
     def __init__(self, root: Path, media: str, keys: list[bytes]):
         self.root, self.media, self.keys = root, media, keys
         self.counts, self.problems = Counter(), Counter()
+        self.observations = Counter()
         self.required, self.available = set(), set()
         self.owners = {name: {} for name in ("dealerships", "users", "submissions")}
 
@@ -108,21 +109,45 @@ class Check:
     def _owner(self, collection: str, doc: dict) -> None:
         tenant = doc.get("dealership_id")
         if collection in self.owners:
-            self.owners[collection][doc["id"]] = tenant
+            if collection == "users":
+                # A live group scope can be attached at request time and absent from a raw export.
+                extra = doc.get("dealership_ids")
+                if extra is None:
+                    extra = []
+                if not isinstance(extra, list) or not all(isinstance(value, str) and value for value in extra):
+                    raise ValueError()
+                reach = set(extra)
+                if tenant:
+                    reach.add(tenant)
+                self.owners[collection][doc["id"]] = None if doc.get("role") == "admin" else reach
+            else:
+                self.owners[collection][doc["id"]] = tenant
             if collection != "dealerships" and tenant and tenant not in self.owners["dealerships"]:
                 self.problems["orphan_tenant"] += 1
         if collection == "submissions" and doc.get("dealer_id"):
             person = doc["dealer_id"]
-            if person not in self.owners["users"] or self.owners["users"][person] != tenant:
-                self.problems["submission_owner"] += 1
+            # An actor's current reach cannot prove what they could load at the time of the submission.
+            users = self.owners["users"]
+            if not tenant:
+                self.observations["submission_without_tenant"] += 1
+            elif person not in users:
+                self.observations["loader_missing"] += 1
+            elif users[person] is not None and tenant not in users[person]:
+                self.observations["loader_outside_current_scope"] += 1
+            else:
+                self.counts["loader_in_current_scope"] += 1
         if collection in (refs.MEDIA, refs.USER_MEDIA):
             table = "submissions" if collection == refs.MEDIA else "users"
             if doc["id"] not in self.owners[table]:
                 self.problems["orphan_manifest"] += 1
         if collection == "stored_documents":
             parent = doc["submission_id"]
-            if parent not in self.owners["submissions"] or self.owners["submissions"][parent] != tenant:
+            submissions = self.owners["submissions"]
+            if (parent not in submissions or (submissions[parent] and submissions[parent] != tenant)
+                    or (tenant and tenant not in self.owners["dealerships"])):
                 self.problems["document_owner"] += 1
+            elif not submissions[parent]:
+                self.observations["document_parent_without_tenant"] += 1
 
     def _row(self, collection: str, doc: dict, *, trashed: bool = False) -> None:
         if not isinstance(doc, dict):
@@ -155,11 +180,11 @@ class Check:
             self.required.update(refs.keys(doc.get(refs.ROW_REFS[collection]), strict=True))
         elif collection in ("submissions", "vin_report_orders"):
             report = ((doc.get("reports") or {}).get("kredo_cartrust") if collection == "submissions"
-                      else doc.get("result_data") if doc.get("report_type") == "kredo_cartrust" else None)
+                      else doc.get("result_data"))
             for slot, (folder, _) in REPORT_FILES.items():
                 key = (report or {}).get(slot)
-                if key is not None:
-                    if not key.startswith(folder + "/"):
+                if key is not None and key != "":
+                    if not isinstance(key, str) or not key.startswith(folder + "/"):
                         raise ValueError()
                     self.required.add(key)
 
@@ -200,7 +225,8 @@ class Check:
         if not self.required and not self.counts["pdfs_verified"]:
             self.problems["no_media_evidence"] += 1
         return {"result": "failed" if self.problems else "verified", "scope": "local media and selected references",
-                "rows": observed, "checked": dict(self.counts), "problems": dict(self.problems)}
+                "rows": observed, "checked": dict(self.counts), "observations": dict(self.observations),
+                "problems": dict(self.problems)}
 
 
 def main(argv=None) -> int:

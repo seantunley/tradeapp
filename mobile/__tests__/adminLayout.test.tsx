@@ -15,6 +15,7 @@ jest.mock("expo-router", () => {
     useRouter: () => mockRouter,
     usePathname: () => mockPath,
     useLocalSearchParams: () => mockParams,
+    useGlobalSearchParams: () => mockParams,
     Slot: () => <Text>governance screen</Text>,
     Tabs: Object.assign(() => null, { Screen: () => null }),
   };

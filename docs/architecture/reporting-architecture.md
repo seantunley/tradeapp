@@ -71,7 +71,7 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 ### Checking recovered documents (#277, 14 December 2026)
 
-`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
+`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. It reads non-empty `pdf_key` and `certificate_key` fields in `result_data` on every VIN order, including those in trash, regardless of the report type. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
 
 ## 4. Stored document version and build pipeline
 
@@ -152,3 +152,4 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 | 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |

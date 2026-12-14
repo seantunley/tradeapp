@@ -98,3 +98,4 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added “Panel photos” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition photos for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Documented local manifest, content and encrypted object verification (#277). Only this section was checked. |

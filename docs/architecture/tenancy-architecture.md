@@ -57,6 +57,8 @@ Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/c
 | require_owner | 403 on unauthorized |
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
 
+In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
+
 ```mermaid
 sequenceDiagram
  participant C as Group manager
@@ -127,7 +129,7 @@ WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_o
 
 ### Recovery copy relationships (#277, 14 December 2026)
 
-The offline checker compares live submission ownership with the recovered user's dealership, resolves live media manifests to their parent records and checks each stored document against its submission and dealership. It counts inconsistent references without printing the parties. A deleted parent may legitimately be absent from live tables, so the checker verifies the files in trash separately. It cannot certify authorisation. Repeat the negative access tests with synthetic users against the isolated application before accepting a recovery.
+The offline checker resolves live media manifests to their parents and checks each stored document against its submission and any recorded dealership. A missing parent, an unknown explicit dealership or a document inconsistent with its submission fails verification. A loader can act for several dealerships, move or leave. The checker compares the loader’s home and any exported `dealership_ids` for information only. A missing loader, a legacy submission without a dealership and a loader who no longer has access are counted as `observations`. The export may omit live group scope. No identities appear in the result. A deleted parent may legitimately be absent from live tables, so the checker verifies the files in trash separately. It cannot certify authorisation. Repeat the negative access tests with synthetic users against the isolated application before accepting a recovery.
 
 ### Negative-case acceptance matrix
 
@@ -155,3 +157,5 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
+| 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |

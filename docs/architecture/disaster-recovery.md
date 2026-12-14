@@ -86,14 +86,16 @@ For an authorised exercise, prepare a private, read-only directory outside the s
 
 | Collections | Minimum information to retain privately for this check |
 | --- | --- |
-| `dealerships`, `users`, `submissions` | Record ids, dealership and dealer links where present, and submission report file references |
+| `dealerships`, `users`, `submissions` | Record ids, `dealership_id` and `dealer_id` where present, user role, optional `dealership_ids` and submission report file references |
 | `submission_media`, `user_media`, `photo_uploads` | Ids, nested manifest entries and pending thumbnail keys |
-| `submission_drafts`, `advertising_slots`, `vin_report_orders` | Ids, server-managed media fields, report type and file references |
+| `submission_drafts`, `advertising_slots`, `vin_report_orders` | Ids, server-managed media fields and all `result_data` file references, including orders without a report type |
 | `stored_documents`, `trash`, `photo_blobs` | Stored PDF descriptors, sizes, hashes and owner references, recoverable bundles, and local blob bytes if present |
 
 Use `<collection>.jsonl` with one raw document per line or one `<collection>.json` array. Each line or complete array is limited to 128 MiB. Choose the line format for large collections. Omit unrelated personal fields. For private object copies retain the exact relative names under `objects/photos/` and `objects/documents/`. Individual object files are limited to 32 MiB. Symbolic links are refused. The checker reads `FIELD_ENCRYPTION_KEY` only from the process environment. Supply historical keys through approved secret handling when the copy includes encrypted files.
 
 From `backend`, run `python -m core.recovery_check COPY --counts COUNTS --media postgres` to verify the database media copy. Choose `--media objects` to verify local encrypted photo objects independently. Check both when both are required. Stored PDF pointers always require their matching local object, even in database mode.
+
+Review the aggregate `observations` separately. A former loader, a move between dealerships or an older submission without a dealership can prevent a historical comparison. Current group membership may also be missing from a raw export. None of these observations proves damage or grants access. Unknown explicit dealerships, missing document parents and conflicting document ownership still count as `problems`.
 
 Exit 0 covers only the selected counts, references, file authentication and hashes. Exit 1 reports mismatches or missing evidence. Exit 2 indicates an incomplete check, including unreadable input. Keep the aggregate result, source revision, chosen recovery point, measured times and remediation decisions in the private drill record. Investigate failures in isolation and repeat from the original evidence. The checker cannot establish database constraints, full application access, unreferenced object coverage, inline legacy content, signature trust, historical key custody or continuity of pending work. Complete the remaining acceptance checks below.
 
@@ -145,4 +147,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
-| 2026-12-14 | 3.4 | Added the local export contract and isolated media checks for #277. Operational proof remains outstanding. |
+| 2026-12-14 | 3.4 | Added the local export contract, isolated media checks and informational loader checks for #277. Operational proof remains outstanding. |
