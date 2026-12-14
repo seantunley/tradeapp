@@ -59,7 +59,7 @@ def test_scopes_privacy_masks_and_replay(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
-def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch):
+def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch, caplog):
     from core import security_wall
     monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)
 
@@ -68,7 +68,7 @@ def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch):
 
         async def fail_one(conn, handle, name, *args):
             if name == "threats":
-                raise TimeoutError()
+                raise TimeoutError("private-provider-payload")
             return await original(conn, handle, name, *args)
         monkeypatch.setattr(security_wall, "_source", fail_one)
         now = datetime.now(timezone.utc) - timedelta(seconds=10)
@@ -76,6 +76,8 @@ def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch):
                                           for i in range(401)])
         data = (await api.get(PATH, headers=strong())).json()
         assert data["sources"]["threats"] == "unavailable"
+        assert "Security wall source unavailable: threats" in caplog.text
+        assert "private-provider-payload" not in caplog.text
         assert data["sources"]["audit"] == "limited"
         assert len([r for r in data["records"] if r["feed"] == "audit"]) == 400
     with_governance(monkeypatch, scenario)

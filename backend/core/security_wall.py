@@ -4,12 +4,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 from datetime import datetime, timezone
 
 import docstore
 from core import audit_integrity, config, log_scans, security_edge, threat
+
+_log = logging.getLogger(__name__)
 
 # Per-process, non-reversible labels. Cross-window correlation is deliberately limited to one snapshot.
 _KINDS = {
@@ -150,10 +153,11 @@ async def _local(db, start, end, replay, operator):
                         status[name], values = await _source(conn, db, name, start, end, replay, operator)
                         result.extend(values)
                     except Exception:
-                        # A missing table or timeout only removes the affected source.
+                        # Never log query text, row content, handles or third-party exceptions.
+                        _log.warning("Security wall source unavailable: %s", name)
                         continue
     except Exception:
-        pass
+        _log.warning("Security wall local read interrupted")
     return status, sorted(result, key=lambda e: e["at"])
 
 
@@ -162,6 +166,7 @@ async def _edge(replay, end):
         async with asyncio.timeout(4):
             return await security_edge.read_edge(replay, end)
     except Exception:
+        _log.warning("Security wall zone read interrupted")
         return {"status": "unavailable"}
 
 

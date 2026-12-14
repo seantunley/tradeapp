@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { Head } from "../wall/parts";
 import type { Tone } from "../wall/readings";
@@ -285,8 +285,8 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
 }
 export function SecurityBoard(props: Props) {
   const { data: d, logo, manual, paused, stale, wide, full, onSwitch, onToggle, onExit, onRefresh } = props;
-  const rows = useMemo(() => events(d), [d]),
-    urgent = useMemo(() => priority(rows), [rows]);
+  const rows = events(d);
+  const urgent = priority(rows);
   const [detail, inspect] = useState<Detail | null>(null);
   const open = (target: Detail) => inspect({ ...target, at: d.end });
   const coverage = () =>
