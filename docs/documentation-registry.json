@@ -605,6 +605,8 @@
         "backend/core/ops_readiness.py",
         "backend/core/ops_reads.py",
         "backend/core/ops_telemetry.py",
+        "backend/core/ops_workflows.py",
+        "backend/core/ops_edge.py",
         "backend/core/ops_tls.py",
         "backend/routes/client_errors.py",
         "backend/routes/operations.py",

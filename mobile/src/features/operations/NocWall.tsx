@@ -43,13 +43,13 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
   const color = useLevelColor();
   const { th } = useThresholds();
   const ep = useInsight<Endpoints>("/api/operations/endpoints?minutes=5", 10000);
-  const topo = useInsight<Topology>("/api/operations/topology", 15000);
-  const db = useInsight<Database>("/api/operations/database", 15000);
-  const flows = useInsight<Flows>("/api/operations/flows?minutes=5", 15000);
   const [panel, setPanel] = useState(0);
+  const topo = useInsight<Topology>(panel === 0 ? "/api/operations/topology" : null, 15000);
+  const db = useInsight<Database>(panel === 1 ? "/api/operations/database" : null, 15000);
+  const flows = useInsight<Flows>(panel === 2 ? "/api/operations/flows?minutes=5" : null, 15000);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (paused) return;
+    if (paused || manualMonitoring()) return;
     const t = setInterval(() => setPanel((p) => (p + 1) % PANELS.length), ROTATE_MS);
     return () => clearInterval(t);
   }, [paused]);
@@ -133,10 +133,11 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
                 <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: i === panel ? c.text : c.border }} />
               </Pressable>
             ))}
-            <Pressable accessibilityRole="button" onPress={() => setPaused((x) => !x)} style={s.button}>
+            {!manualMonitoring() && <Pressable accessibilityRole="button" onPress={() => setPaused((x) => !x)} style={s.button}>
               <Text style={s.buttonText}>{paused ? "Rotate" : "Pause"}</Text>
-            </Pressable>
+            </Pressable>}
           </View>
+          {(ep.failing || topo.failing || db.failing || flows.failing) && <Text style={[s.bodyStrong,{color:c.warning}]}>One or more readings are unavailable. Last known values shown.</Text>}
           {panel === 0 ? (
             <Grid gap={10}>
               {(topo.data?.nodes ?? []).map((n) => {
@@ -167,16 +168,16 @@ function Wall({ ops, onExit }: { ops: OperationsData; onExit: () => void }) {
             <View style={{ gap: 6 }}>
               {(flows.data?.outbound ?? []).length ? flows.data!.outbound.map((r) => (
                 <View key={r.key} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                  <StatusMark level={levelFor(th, "provider_error_rate", r.error_rate) === "ok" ? levelFor(th, "provider_p95_ms", r.p95_ms) : levelFor(th, "provider_error_rate", r.error_rate)} size={10} />
+                  <StatusMark level={flows.failing ? "none" : ([levelFor(th, "provider_error_rate", r.error_rate),levelFor(th, "provider_p95_ms", r.p95_ms)].sort((a,b) => ["down","warn","ok","none"].indexOf(a) - ["down","warn","ok","none"].indexOf(b))[0])} size={10} />
                   <Text style={[s.bodyStrong, { flex: 1 }]}>{`API → ${r.key}`}</Text>
                   <Text style={[s.body, s.number]}>{`${fmt.count(r.per_minute)}/min · ${fmt.rate(r.error_rate)} failed · ${r.p95_ms == null ? "-" : fmt.ms(r.p95_ms)}`}</Text>
                 </View>
-              )) : <Text style={s.body}>No calls to outside providers in the last 5 minutes.</Text>}
+              )) : <Text style={s.body}>{flows.failing ? "Traffic unavailable" : flows.data ? "No calls to outside providers in the last 5 minutes." : "Reading traffic…"}</Text>}
             </View>
           )}
         </View>
         <Text style={s.meta}>
-          {`Health from the operations snapshot every 5 s; traffic from ${ep.data?.scope ?? "this instance"}. ${ep.data?.accuracy ?? ""}.`}
+          {`Health from the operations snapshot ${manualMonitoring() ? "on demand" : "every 5 s"}; traffic from ${ep.data?.scope ?? "this instance"}. ${ep.data?.accuracy ?? ""}.`}
         </Text>
       </ScrollView>
     </View>

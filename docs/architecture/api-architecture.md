@@ -643,6 +643,20 @@ offer already exists. That request leaves the price and offer history intact. Th
 uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
 checks two simultaneous first offers and a later negotiated change.
 
+## Operations reads (#1043)
+
+All routes below require an administrator and responses use private, no-store caching. No dealership identifier or arbitrary provider address is accepted. The generated [API inventory](../../API_REFERENCE.md) includes the new edge read.
+
+| GET under `/api/operations` | Contract |
+|---|---|
+| `snapshot` | Optional `workflows=true` adds completed 15-minute comparisons. Optional `topology_minutes` from 1 to 15 adds catalogue, measured edges, instance and matching traffic series to the existing collection. Unless requested, these sections are absent. Operator-only fields include configuration checks and enabled Home samples. |
+| `edge` | Server-scoped Worker totals and p99 CPU, or a bounded status. A disconnected integration is a successful status response with no figures. |
+| `endpoints` | `series_only=true` with `key` omits repeated route rows. Existing requests retain the route inventory. Instance identifies the server for each response. |
+| `flows` and `topology` | Existing callers retain the standalone reads. Flow series distinguish 5xx from refused and throttled calls. Storage SDK is a separate destination. |
+| `incidents` | Open or resolved keyset pages retain acknowledgement and delivery evidence. Use both fields in `next` for the next page. |
+
+The server remains authoritative for `POST /api/operations/incidents/acknowledge`. The client now sends the required `note` alongside `incident_id`. The existing retirement endpoints keep the separate `reason` contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -682,3 +696,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-13 | 3.26 | Dealer management centre (#745). |
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
+| 2026-12-14 | 3.29 | Admin telemetry and incident contracts (#1043). Only this change was reviewed. |

@@ -397,7 +397,7 @@ counter. No pool sizes, server settings or idle lifetimes change.
 | ops.snapshots | instance text | observed_at timestamptz, payload jsonb |
 | ops.history | instance, observed_at | payload jsonb; time index |
 | ops.incidents | id text | instance, service, severity, message, opened_at, last_seen, acknowledged_at, resolved_at, notified_at, last_attempt, handed_over_at, unconfirmed_since, host, successor; partial unique active instance/service |
-| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email |
+| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email. The partial index `ops_actions_ack` orders acknowledgement IDs newest first per incident. |
 | ops.alert_events | bigint identity | incident_id, kind, severity, service, instance, message, created_at, attempts, next_attempt, claim_token, sent_at, dead_at, replayed_at; due and incident indexes |
 | ops.operator_actions | action_id text | kind, actor_id, reason, result jsonb, at |
 | ops.meta | key text | value text; schema_version=5, stable namespace UUID |
@@ -526,3 +526,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-13 | 2.17 | Dealer management centre (#745). |
 | 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
+| 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
