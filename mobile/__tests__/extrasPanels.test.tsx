@@ -394,6 +394,24 @@ describe("car pages", () => {
     expect(await save()).toEqual({ history_condition: 3 });
   });
 
+  it("keeps the saved number when an area is changed and put back", async () => {
+    const save = await openRatings(rated);
+    const request = jest.mocked(apiFetch);
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Fair"));
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Good"));
+    await fireEvent.press(screen.getByText("Save changes")); // nothing differs, so it stays disabled
+    expect(request).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 }); // not cosmetic 9
+  });
+
+  it("keeps the saved numbers when two words are tried one after the other", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await pickWord("Excellent"); // Good everywhere: only interior (saved as Fair) changes
+    expect(await save()).toEqual({ overall_condition: "Excellent", interior_condition: 9 });
+  });
+
   it("doesn't show the placeholder ratings of a car submitted unseen", async () => {
     await openRatings({ ...rated, unseen: true });
     expect(screen.queryByTestId("edit-rate-mechanical-Good")).toBeNull();

@@ -191,14 +191,14 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
   const [condition, setCondition] = useState(initial.overall_condition);
   const recorded = recordedRatings(initial);
   const [ratings, setRatings] = useState(recorded);
-  // A rating already in the chosen band keeps its stored number, so picking what is there changes nothing.
-  const rated = (current: number | null, pill: PillName) => (pillOf(current) === pill ? current : PILL_SCORE[pill]);
+  // The band the car was saved with keeps its stored number, also after another band was tried, so undoing changes nothing.
+  const rated = (area: Area, pill: PillName) => (pillOf(recorded[areaKey(area)]) === pill ? recorded[areaKey(area)] : PILL_SCORE[pill]);
   /** A new overall word fills the four areas in, as Submit does; going back to the saved word brings its ratings back. */
   const pickCondition = (word: string | null) => {
     setCondition(word);
     if (word === initial.overall_condition) setRatings(recorded);
-    else if (word && PRESET[word]) setRatings(current => Object.fromEntries(AREAS.map(([area], i) =>
-      [areaKey(area), rated(current[areaKey(area)], PRESET[word][i])])) as AreaRatings);
+    else if (word && PRESET[word]) setRatings(Object.fromEntries(AREAS.map(([area], i) =>
+      [areaKey(area), rated(area, PRESET[word][i])])) as AreaRatings);
   };
   const [service, setService] = useState(initial.service_history);
   const [extras, setExtras] = useState(initial.extras_fitted ?? []);
@@ -243,7 +243,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
       <Grid cols={desk ? 2 : 1}>
         {AREAS.map(([area, label]) => <Box key={area} label={label}>
           <Pills label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
-            onChange={pill => setRatings(current => ({ ...current, [areaKey(area)]: rated(current[areaKey(area)], pill as PillName) }))} />
+            onChange={pill => setRatings(current => ({ ...current, [areaKey(area)]: rated(area, pill as PillName) }))} />
         </Box>)}
       </Grid>
       <Text style={s.note}>Choosing an overall condition fills these in. Change any that differ.</Text>

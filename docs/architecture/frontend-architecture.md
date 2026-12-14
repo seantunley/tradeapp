@@ -350,7 +350,7 @@ After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The
 
 ### Overall condition and the four areas (#1037)
 
-**Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. A rating that already falls in the chosen band keeps its stored number, so an untouched area is not sent. A vehicle submitted unseen does not show the areas.
+**Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. The band an area was saved with always keeps its stored number, also after another band was tried, so an area that ends where it started is not sent and Save stays off. A vehicle submitted unseen does not show the areas.
 
 The deal log words these changes as Good, Fair or Poor, and leaves out the weighted number that follows from them.
 
