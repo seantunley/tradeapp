@@ -129,6 +129,10 @@ idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, be
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Role and audit rollout
+
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). Leave all six anchor settings empty until the outside store is approved, locked and seeded. Rolling back the application must preserve the keys required to verify signed history.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -144,3 +148,4 @@ its session and is signed out one idle window after signing in.
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-14 | 3.9 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |

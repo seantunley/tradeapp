@@ -32,7 +32,7 @@ async def indexes(db) -> None:
 
 async def prepare(db) -> None:
     """Only an offline, owner-authenticated job can do this. No role creation or password handling."""
-    if db.runtime_only:
+    if db._runtime_only:
         raise RuntimeError("prepare requires DB_SCHEMA_MODE=manage")
     role = docstore._ident(runtime.app_role())
     schema = docstore._ident(db._schema)
@@ -71,7 +71,7 @@ async def prepare(db) -> None:
 
 async def check(db) -> dict:
     """Read-only verification through the runtime login. No owner impersonation or data returned."""
-    if not db.runtime_only:
+    if not db._runtime_only:
         raise RuntimeError("check requires DB_SCHEMA_MODE=runtime")
     await db._ensure_schema(await db.client._pool.get())
     await indexes(db)

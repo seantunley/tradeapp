@@ -65,6 +65,11 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             assert audit_integrity.STATE["app_role_can_change_rows"]
             async with pool.acquire() as conn:
                 await conn.execute(f'REVOKE UPDATE(raw) ON {db.audit_seal_checkpoint._tbl} FROM "{role}"')
+                fn = f'"{db._schema}".tradeapp_audit_advance(text)'
+                await conn.execute(f'GRANT EXECUTE ON FUNCTION {fn} TO "{role}" WITH GRANT OPTION')
+            assert any("can grant" in p for p in await audit_integrity.check_guard(db))
+            async with pool.acquire() as conn:
+                await conn.execute(f'REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION {fn} FROM "{role}"')
                 await conn.execute(f'GRANT CREATE ON SCHEMA "{db._schema}" TO "{role}"')
             async with app_pool.acquire() as app:
                 with pytest.raises(RuntimeError, match="unprivileged login"):

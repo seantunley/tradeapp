@@ -455,6 +455,7 @@ _FUNCTIONS_SQL = (
     "p.proowner = (SELECT c.relowner FROM pg_class c WHERE c.oid = to_regclass($3::text)) AS trusted_owner, "
     "pg_has_role(current_user, p.proowner, 'MEMBER') AS replaceable, "
     "has_function_privilege(current_user, p.oid, 'EXECUTE') AS callable, current_user::text AS me, "
+    "EXISTS (SELECT FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner AND a.is_grantable) AS can_regrant, "
     "ARRAY(SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END "
     "      FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a WHERE a.privilege_type = 'EXECUTE') AS executors "
     "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = ANY($2::text[])")
@@ -480,6 +481,8 @@ def _function_problems(plan: dict, functions: list) -> list[str]:
             problems.append(f"the {name} function does not run with search_path pg_catalog, pg_temp")
         if not f["trusted_owner"]:
             problems.append(f"the {name} function is owned by {f['owner']}, not by the audit table's owner")
+        if f["can_regrant"]:
+            problems.append(f"a caller can grant other roles access to {name}")
         extra = sorted(set(f["executors"] or []) - {f["owner"], f["me"], *([app_role] if app_role else [])})
         if "PUBLIC" in extra:
             problems.append(f"anyone (PUBLIC) may call {name}")
@@ -516,6 +519,12 @@ async def _permissions(db, conn):
         problems.append("excess table or column grants")
     if any(r["ddl"] for r in rows):
         problems.append("schema creation or ownership rights")
+    if db._runtime_only:
+        from docstore import runtime
+        try:
+            await runtime.check_role(conn)
+        except RuntimeError:
+            problems.append("the restricted login or its role memberships changed")
     return owned, any(r["changes"] for r in rows), problems
 
 
@@ -575,7 +584,7 @@ async def install_guard(db) -> bool:
     try:
         for name in (*GUARDED, CHECKPOINT):
             await db[name]._conn_pool()  # the table exists
-        if db.runtime_only:
+        if db._runtime_only:
             if (await check_guard(db) or STATE["app_role_can_change_rows"] or STATE["privilege_problems"]):
                 raise RuntimeError("Runtime audit guards or grants failed verification. Run the owner migration.")
             return True
@@ -615,13 +624,15 @@ async def install_guard(db) -> bool:
                                 for role in set(f["executors"] or []) - {"PUBLIC", f["owner"], f["me"], app_role}:
                                     await conn.execute(f"REVOKE ALL ON FUNCTION {sig} FROM {docstore._ident(role)}")
                         if app_role:  # under #325 this runs as the owner role; the app's role may only call them
+                            if any(f["proname"] == name and f["can_regrant"] for f in found):
+                                await conn.execute(f"REVOKE GRANT OPTION FOR EXECUTE ON FUNCTION {sig} FROM {docstore._ident(app_role)}")
                             await conn.execute(f"GRANT EXECUTE ON FUNCTION {sig} TO {docstore._ident(app_role)}")
                     problems = await check_guard(db, conn)
                     if problems:
                         raise RuntimeError("the triggers were created but do not check out: " + "; ".join(problems))
     except Exception as e:
         STATE["guard"] = f"failed: {type(e).__name__}"
-        if db.runtime_only:
+        if db._runtime_only:
             raise RuntimeError("The restricted runtime requires verified audit guards and grants") from e
         logger.exception("The audit trail's append-only trigger could not be installed: entries can be changed or deleted")
         if os.environ.get("AUDIT_GUARD_REQUIRED", "").strip().lower() in ("1", "true", "yes"):
@@ -852,7 +863,7 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
             new_cp = {"n": head_n, "entry_seq": docs[-1]["entry_seq"], "chain": chain, "at": now.isoformat(), "kid": kid,
                       "unkeyed_through": unkeyed_through}
             new_cp["mac"] = _checkpoint_mac(new_cp)
-            if db.runtime_only:
+            if db._runtime_only:
                 await conn.execute(f"SELECT {docstore._ident(db._schema)}.{_ADVANCE_FN}($1::text)",
                                    docstore.values._dump({"_id": "head", **new_cp}))
             else:

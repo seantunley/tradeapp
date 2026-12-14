@@ -10,7 +10,6 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-_SETTINGS = ("BUCKET", "OWNER", "REGION", "TRACK", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY")
 logging.getLogger("botocore").setLevel(logging.WARNING)
 
 
@@ -18,15 +17,21 @@ class Unconfirmed(RuntimeError):
     """A check failed. Messages are fixed, with no provider error, key or bucket name."""
 
 
+def _settings():
+    return (os.environ.get("AUDIT_ANCHOR_BUCKET", "").strip(), os.environ.get("AUDIT_ANCHOR_OWNER", "").strip(),
+            os.environ.get("AUDIT_ANCHOR_REGION", "").strip(), os.environ.get("AUDIT_ANCHOR_TRACK", "").strip(),
+            os.environ.get("AUDIT_ANCHOR_ACCESS_KEY_ID", "").strip(), os.environ.get("AUDIT_ANCHOR_SECRET_ACCESS_KEY", "").strip())
+
+
 def configured() -> bool:
-    return any(os.environ.get("AUDIT_ANCHOR_" + k, "").strip() for k in _SETTINGS)
+    return any(_settings())
 
 
 def open_store():
     from botocore.config import Config
     from botocore.session import get_session
 
-    values = [os.environ.get("AUDIT_ANCHOR_" + k, "").strip() for k in _SETTINGS]
+    values = _settings()
     bucket, owner, region, track, access, secret = values
     if (not all(values) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket)
             or not re.fullmatch(r"[0-9]{12}", owner) or not re.fullmatch(r"[a-z]{2}(-[a-z]+)+-[0-9]+", region)

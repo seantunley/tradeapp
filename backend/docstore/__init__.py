@@ -473,7 +473,7 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
     in SQL, not by the trigger, and the table is marked (reads use the flags, later start-ups skip it) only when all
     of them agree. Speed only: until then reads work the check out from `raw`. Anything that stops a table being
     marked is logged and tried again at the next start."""
-    if db.runtime_only:
+    if db._runtime_only:
         return 0  # the owner job maintains the column comments and triggers
     log = logging.getLogger(__name__)
     pool = await db.client._pool.get()
@@ -792,7 +792,7 @@ class Collection:
 
     async def _conn_pool(self):
         pool = await self._pool.get()
-        if not self._ready and self.database.runtime_only:
+        if not self._ready and self.database._runtime_only:
             from .runtime import COLLECTIONS
             await self.database._ensure_schema(pool)
             if self.name not in COLLECTIONS:
@@ -1394,7 +1394,7 @@ class Collection:
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
-            if self.database.runtime_only:
+            if self.database._runtime_only:
                 # A matching name alone could hide the wrong expression, filter or an interrupted build.
                 row = await conn.fetchrow(
                     "SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, "
@@ -1405,7 +1405,7 @@ class Collection:
 
                 def canonical(s):
                     # pg_get_expr adds explicit casts and grouping around these fixed, AND-only expressions.
-                    return re.sub(r"[()\s]", "", (s or "").replace("::text[]", "").replace("::text", ""))
+                    return re.sub(r"('(?:[^']|'')*')|::text(?:\[\])?|[()\s]", lambda m: m[1] or "", s or "")
 
                 if (not row or canonical(", ".join(row["keys"])) != canonical(exprs)
                         or canonical(row["pred"]) != canonical(" AND ".join(preds))):
@@ -1423,7 +1423,7 @@ class Collection:
         return name
 
     async def drop_index(self, name: str):
-        if self.database.runtime_only:
+        if self.database._runtime_only:
             raise RuntimeError("Runtime may not drop indexes")
         pool = await self._conn_pool()
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
@@ -1436,7 +1436,7 @@ class Collection:
     async def drop(self, **_ignored):
         """Remove the whole collection. With the audit hook installed the drop is recorded, with how many documents
         went, in the same transaction (#296); the governance stores themselves can't be dropped."""
-        if self.database.runtime_only:
+        if self.database._runtime_only:
             raise RuntimeError("Runtime may not drop collections")
         audited = AUDIT_HOOK is not None
         if audited and self.name in PROTECTED_FROM_DROP:
@@ -1467,7 +1467,7 @@ class Database:
         mode = os.environ.get("DB_SCHEMA_MODE", "manage").strip().lower()
         if mode not in ("manage", "runtime"):
             raise RuntimeError("DB_SCHEMA_MODE must be manage or runtime")
-        self.runtime_only = mode == "runtime"
+        self._runtime_only = mode == "runtime"
         self._schema = re.sub(r"[^a-z0-9_]", "_", name.lower())[:63] or "public"
         self._collections: dict[str, Collection] = {}
         self._ttl: dict[str, list] = {}
@@ -1476,7 +1476,7 @@ class Database:
     async def _ensure_schema(self, pool):
         if not self._schema_ready:
             async with _acquire(pool) as conn:
-                if self.runtime_only:
+                if self._runtime_only:
                     from .runtime import inspect_schema
                     async with conn.transaction(isolation="repeatable_read", readonly=True):
                         await inspect_schema(self, conn)
