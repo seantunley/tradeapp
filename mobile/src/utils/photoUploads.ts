@@ -2,7 +2,7 @@
  * #565: each vehicle photo goes up as soon as the dealer takes or picks it, in the background, as the image's own bytes
  * (not base64 inside the submission's JSON). A few go at once. Submit then names an
  * uploaded photo by its short `upload:<id>` reference, so it doesn't wait for photos; a photo still uploading (or
- * that couldn't be uploaded) is sent as before, so nothing is lost.
+ * that couldn't be uploaded) is sent as before, so nothing is lost. Recon line photos too (#1029).
  *
  * Every upload belongs to the session it was started in (#570 review): the session generation (a sign-in, sign-out,
  * account switch or group manager's dealership switch moves it on, src/context/authGeneration.ts). Work queued
@@ -15,7 +15,7 @@ import { authGeneration } from "@/src/context/authGeneration";
 const AT_ONCE = 3;
 const KEEP = 60; // photos remembered at most (a session's worth); the oldest are forgotten first
 
-type State = { status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<string | null> };
+type State = { status: "waiting" | "uploading" | "done" | "failed"; ref?: string; recon?: boolean; done: Promise<string | null> };
 const photos = new Map<string, State>(); // by `${session generation}|${data URL}`
 const queue: (() => void)[] = [];
 let running = 0;
@@ -28,13 +28,13 @@ function next() {
   }
 }
 
-async function send(dataUrl: string, generation: number): Promise<string> {
+async function send(dataUrl: string, generation: number): Promise<{ ref: string; recon?: boolean }> {
   const blob = await (await fetch(dataUrl)).blob();
   const r = await apiFetch("/api/photo-uploads", {
     method: "POST", body: blob, headers: { "Content-Type": blob.type || "image/jpeg" }, generation,
   });
   if (typeof r?.ref !== "string") throw new Error("upload answered without a reference");
-  return r.ref;
+  return r;
 }
 
 /** Start uploading a photo (a `data:image/...` URL) for the current session, if it isn't already. */
@@ -50,7 +50,9 @@ export function uploadInBackground(dataUrl: string): void {
     state.status = "uploading";
     if (authGeneration() === generation) {
       try {
-        state.ref = await send(dataUrl, generation);
+        const answer = await send(dataUrl, generation);
+        state.ref = answer.ref;
+        state.recon = answer.recon === true;
         state.status = "done";
       } catch {
         // A lost answer can already have created an upload reference. Keep the original
@@ -73,21 +75,37 @@ export function uploadStatus(dataUrl: string): State["status"] | undefined {
 /** Thrown when the session changed since a submit began: nothing more is sent (quiet, like apiFetch's SessionChanged). */
 const sessionChanged = () => Object.assign(new Error("The session changed, so this wasn't sent."), { cancelled: true, status: 0 });
 
+const RECON = "recon/";
+/** The name a recon photo is submitted under, beside the car's own photos (#1029). */
+export const reconSlot = (line: number, photo: number) => `${RECON}${line}/${photo}`;
+
 /** The photos to submit under session `generation`: each one uploaded in it by its reference, every other as it is.
- *  Waits up to `waitMs` for photos still uploading (a short wait beats sending megabytes again). Throws (cancelled)
- *  if the session changed meanwhile: a submit never goes on under another account or dealership (#570 review). */
+ *  Waits for photos still uploading as long as one finishes at least every `waitMs` (#1029): they are on their way,
+ *  and sending them all again from the start takes longer. A recon photo goes by reference only if the server that took
+ *  it said it can (an older one would drop it). Throws (cancelled) if the session changed meanwhile: a submit never goes
+ *  on under another account or dealership (#570 review). */
 export async function withUploadRefs(slots: Record<string, string>, waitMs = 0, generation = authGeneration()): Promise<Record<string, string>> {
-  const pending = Object.values(slots).map((v) => photos.get(keyOf(v, generation))?.done).filter(Boolean) as Promise<string | null>[];
-  if (waitMs > 0 && pending.length) await Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, waitMs))]);
+  const uploading = () => Object.values(slots).map((v) => photos.get(keyOf(v, generation)))
+    .filter((s): s is State => s?.status === "waiting" || s?.status === "uploading");
+  for (let left = uploading(); waitMs > 0 && left.length && authGeneration() === generation; left = uploading()) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = await Promise.race([...left.map((s) => s.done.then(() => true)),
+      new Promise<boolean>((r) => { timer = setTimeout(() => r(false), waitMs); })]);
+    clearTimeout(timer);
+    if (!finished) break;
+  }
   if (authGeneration() !== generation) throw sessionChanged();
-  return Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, photos.get(keyOf(v, generation))?.ref ?? v]));
+  return Object.fromEntries(Object.entries(slots).map(([k, v]) => {
+    const s = photos.get(keyOf(v, generation));
+    return [k, s?.ref && (s.recon || !k.startsWith(RECON)) ? s.ref : v];
+  }));
 }
 
 /** Send a submission whose photos may have been uploaded already (#565), all within session `generation`, begun when
  *  the dealer tapped Submit (#570 review). `send(photos)` posts it with that same generation (apiFetch refuses it under
  *  another). An upload the server no longer has gets the photos themselves, once, if the session is still the same. */
 export async function sendWithUploads<T>(slots: Record<string, string>, generation: number,
-  send: (photos: Record<string, string>) => Promise<T>, waitMs = 4000): Promise<T> {
+  send: (photos: Record<string, string>) => Promise<T>, waitMs = 15_000): Promise<T> {
   const refs = await withUploadRefs(slots, waitMs, generation);
   try {
     return await send(refs);

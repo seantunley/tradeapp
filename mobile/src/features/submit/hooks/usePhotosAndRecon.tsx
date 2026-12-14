@@ -170,6 +170,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           : { ...x, photos: [...(x.photos || []), b64].slice(0, MAX_RECON_PHOTOS) },
       ),
     );
+    uploadInBackground(b64); // as a car photo (#1029)
   };
   const removeReconPhoto = (i: number, pIdx: number) =>
     setReconItems((r) =>

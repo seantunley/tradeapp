@@ -340,6 +340,7 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 - [signInClearer.test.tsx](../../mobile/__tests__/signInClearer.test.tsx)
 - [sinceRoute.test.tsx](../../mobile/__tests__/sinceRoute.test.tsx)
 - [submitPhotoPreviews.test.tsx](../../mobile/__tests__/submitPhotoPreviews.test.tsx)
+- [submitReconPhotos.test.tsx](../../mobile/__tests__/submitReconPhotos.test.tsx)
 - [tuLatestAnswer.test.tsx](../../mobile/__tests__/tuLatestAnswer.test.tsx)
 - [tuQuote.test.ts](../../mobile/__tests__/tuQuote.test.ts)
 - [valueEstimate.test.ts](../../mobile/__tests__/valueEstimate.test.ts)
@@ -394,3 +395,4 @@ For visual checks, compare a phone and a desktop with passkeys available. Check 
 | 2026-12-13 | 3.3 | Added dealer sign-in regression checks (#398). Only this section was checked. |
 | 2026-12-14 | 3.4 | Added QR producer, consumer and test discovery checks (#911, #578). Review limited to mobile dependency controls. |
 | 2026-12-14 | 3.5 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.6 | Listed the recon photo submit test (#1029). Only that entry was checked. |

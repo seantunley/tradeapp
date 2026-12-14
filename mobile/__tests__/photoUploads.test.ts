@@ -97,6 +97,37 @@ describe("background photo uploads", () => {
   });
 });
 
+describe("recon photos and slow connections (#1029)", () => {
+  it("a recon photo goes by reference only when the server that took it said it can", async () => {
+    up.uploadInBackground(photo(30));
+    up.uploadInBackground(photo(31));
+    await flush();
+    mockCalls[0].resolve({ ref: "upload:new", recon: true });
+    mockCalls[1].resolve({ ref: "upload:old" }); // an older server: it would drop the photo
+    await flush();
+    expect(await up.withUploadRefs({ front: photo(31), [up.reconSlot(0, 0)]: photo(30), [up.reconSlot(0, 1)]: photo(31) }))
+      .toEqual({ front: "upload:old", "recon/0/0": "upload:new", "recon/0/1": photo(31) });
+  });
+
+  it("Submit waits while photos keep arriving, and stops waiting once none does", async () => {
+    jest.useFakeTimers();
+    [40, 41, 42].forEach((n) => up.uploadInBackground(photo(n)));
+    await jest.advanceTimersByTimeAsync(0);
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const submitting = up.sendWithUploads({ a: photo(40), b: photo(41), c: photo(42) }, authGeneration(), send, 1000);
+    await jest.advanceTimersByTimeAsync(900);
+    mockCalls[0].resolve({ ref: "upload:a" });
+    await jest.advanceTimersByTimeAsync(900); // past the first second, but a photo arrived in it
+    expect(send).not.toHaveBeenCalled();
+    mockCalls[1].resolve({ ref: "upload:b" });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(send).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await submitting).toEqual({ a: "upload:a", b: "upload:b", c: photo(42) }); // the stuck one is sent itself
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a submit stays in its session (#570 review)", () => {
   it("a switch while waiting for uploads sends nothing at all", async () => {
     up.uploadInBackground(photo(20));
