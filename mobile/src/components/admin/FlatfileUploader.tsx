@@ -24,6 +24,7 @@ export type Preview = {
   filename: string;
   summary: string;
   warnings: string[];
+  notes?: string[]; // to know, with nothing to acknowledge
   token: string;
 };
 
@@ -190,6 +191,9 @@ export default function FlatfileUploader({
           <Text testID="flatfile-preview-summary" style={{ color: colors.text, fontWeight: "600" }}>
             {preview.summary}
           </Text>
+          {preview.notes?.map((n) => (
+            <Text key={n} testID="flatfile-preview-note" style={{ color: colors.textSecondary }}>{n}</Text>
+          ))}
           {preview.warnings.map((w) => (
             <View key={w} style={{ flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
               <Ionicons name="warning-outline" size={14} color={colors.warning} style={{ marginTop: 2 }} />

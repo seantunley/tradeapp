@@ -314,6 +314,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Vehicle step: a car the list can't complete (#1019)
+
+[useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
+
 ## Vehicle condition editor (#965)
 
 The final inspection step follows Photos. `PanelMap.tsx` draws the selected view with SVG highlights. The phone layout stacks and collapses the controls. An optional whole-rand cost updates the panel subtotal and overall estimate. Selecting No damage clears the conditions and cost. Submit and the owner editor accept no new paint readings. An existing measurement appears as Previous reading with an option to remove it. Recon lists included costs read-only with a separate action for other repairs. The editor numbers findings in the same part order as the Trust Report, regardless of which part was marked first.
@@ -385,3 +389,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
 | 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.31 | Deferred administration modules (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.32 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |

@@ -407,7 +407,7 @@ Each source still reads the permitted submission fields and checks access. Appro
 
 ### Vehicle dropdown lists (#1019)
 
-`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes.
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
 
 ## 10. Change polling, health and lifecycle
 

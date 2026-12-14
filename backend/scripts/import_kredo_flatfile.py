@@ -272,6 +272,8 @@ def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:
         "skipped_vehicle_type": skipped_vehicle_type,
         "skipped_older_than_min_year": skipped_old,
         "skipped_duplicate_variants": skipped_dupes,
+        # kept as the file has them, never guessed: the picker can't finish with one (#1021 review)
+        "incomplete_variants": sum(not (r["fuel_type"] and r["transmission"]) for r in out),
         "min_year": MIN_YEAR,
     }
     return out, stats

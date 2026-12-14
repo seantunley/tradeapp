@@ -64,6 +64,17 @@ def _write_kredo_specs(rows: list) -> None:
 # /vehicles/options answers, keyed by the filters: the catalogue only changes on a reload or a visibility
 # edit, both of which clear this (CORE-12: every picker step used to read all the catalogue's rows).
 _VEHICLE_OPTIONS_CACHE: dict = {}
+_options_generation = 0  # moves on every such change: an answer read before one is never kept after it (#1021 review)
+
+
+def _forget_options() -> None:
+    """The catalogue or what an admin hides has changed (call it once that is committed): drop the kept picker
+    answers, and keep none that is still being worked out from what was read before."""
+    global _options_generation
+    _options_generation += 1
+    _VEHICLE_OPTIONS_CACHE.clear()
+
+
 # The only fields a picker answer is made from (#1019: the list holds 20 years of cars, ~54,000 rows).
 _PICKER_FIELDS = ["make", "model", "fuel_type", "year_of_production", "transmission"]
 
@@ -189,7 +200,7 @@ async def _swap_kredo_specs(rows: list[dict], generation: str, *, preview: bool,
         )
         if before_commit is not None:
             await before_commit(report)
-    _VEHICLE_OPTIONS_CACHE.clear()
+        docstore.after_commit(_forget_options)  # the start-up repair runs this inside its own transaction
     return deleted, inserted, report
 
 
@@ -252,6 +263,7 @@ async def vehicle_options(
     cache_key = (tuple(sorted(query.items())), is_admin)
     if cache_key in _VEHICLE_OPTIONS_CACHE:
         return _VEHICLE_OPTIONS_CACHE[cache_key]
+    generation = _options_generation  # before anything is read
     # No make or model holds a NUL character, and SQL can't look for one: the answer is simply empty.
     rows = [] if any("\x00" in str(v) for v in query.values()) else await db.vehicle_specs.distinct_rows(
         _PICKER_FIELDS + (["derivative", "mm_code"] if model or derivative else []), query)
@@ -283,14 +295,14 @@ async def vehicle_options(
     # derivative is shown (submit helper line, submissions / history /
     # cover lists, vehicle-detail Identity card) without having to add
     # a new endpoint. Strictly additive — existing fields unchanged.
-    # Same-derivative rows across years share the same mm_code; we keep
-    # the first non-empty value we encounter per name.
-    derivative_mm_codes: dict[str, str] = {}
+    # One name can have another code in another year (1,439 of them in the
+    # 20-year list), so a code is given only when every matching row has
+    # it; once the year is chosen there is one (#1021 review).
+    codes: dict[str, set] = {}
     for r, _ in rows:
-        d = r.get("derivative")
-        c = r.get("mm_code")
-        if d and c and d not in derivative_mm_codes:
-            derivative_mm_codes[d] = str(c)
+        if r.get("derivative"):
+            codes.setdefault(r["derivative"], set()).add(r.get("mm_code") or None)
+    derivative_mm_codes = {d: str(c) for d, (c, *more) in codes.items() if c and not more}
 
     result = {
         "makes": distinct_sorted("make"),
@@ -302,9 +314,10 @@ async def vehicle_options(
         "derivative_mm_codes": derivative_mm_codes,
         "count": sum(n for _, n in rows),
     }
-    if len(_VEHICLE_OPTIONS_CACHE) > 5000:  # bounded: filter combinations are finite but don't grow forever
-        _VEHICLE_OPTIONS_CACHE.clear()
-    _VEHICLE_OPTIONS_CACHE[cache_key] = result
+    if generation == _options_generation:  # nothing changed while it was read
+        if len(_VEHICLE_OPTIONS_CACHE) > 5000:  # bounded: filter combinations are finite but don't grow forever
+            _VEHICLE_OPTIONS_CACHE.clear()
+        _VEHICLE_OPTIONS_CACHE[cache_key] = result
     return result
 
 
@@ -440,7 +453,6 @@ async def admin_patch_makes_catalogue(
         if cleaned:
             disabled_models_clean[mk_clean] = cleaned
 
-    _VEHICLE_OPTIONS_CACHE.clear()  # visibility changed: picker answers must be rebuilt
     await db.catalogue_settings.update_one(
         {"_id": CATALOGUE_SETTINGS_ID},
         {"$set": {
@@ -451,6 +463,7 @@ async def admin_patch_makes_catalogue(
         }},
         upsert=True,
     )
+    docstore.after_commit(_forget_options)
     return {
         "status": "ok",
         "disabled_makes": disabled_makes,
@@ -541,6 +554,7 @@ async def admin_upload_flatfile(
                 current.get("id"), file.filename, len(payload) // 1024, len(rows), changes, len(warnings))
     return {"filename": file.filename, "file_size_bytes": len(payload), "conversion_stats": stats,
             "preview": preview, "summary": _summary_line(len(rows), changes), "warnings": warnings,
+            "notes": catalogue_notes(stats),
             "token": token, "expires_at": expires_at}
 
 
@@ -588,6 +602,13 @@ def catalogue_warnings(*, current_rows: int, changes: dict, newest_file: int, ne
             out.append(f"{changes['price_changed']:,} of the current {current_rows:,} vehicles "
                        f"({pct(changes['price_changed'])}%) would change price.")
     return out
+
+
+def catalogue_notes(stats: dict) -> list[str]:
+    """What an admin should know about a new file, with nothing to acknowledge."""
+    n = stats["incomplete_variants"]
+    return [f"{n:,} vehicles in this file have no fuel type or no transmission. They are loaded as they are; a dealer who "
+            "picks one is asked to type the car in."] if n else []
 
 
 class FlatfileConfirm(BaseModel):
