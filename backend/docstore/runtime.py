@@ -9,7 +9,7 @@ TX_COLLECTIONS = [
     "access_requests", "ai_result_claims", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
     "catalogue_previews", "catalogue_versions", "cover_offers", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
     "market_estimate_history", "market_listings",
-    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "photo_blobs", "photo_uploads", "r2_copies", "report_ai_jobs", "report_orders", "reward_ledger", "reward_redemptions", "saved_cars", "saved_searches", "scan_event_quota",
+    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "password_resets", "photo_blobs", "photo_uploads", "r2_copies", "report_ai_jobs", "report_orders", "reward_ledger", "reward_redemptions", "saved_cars", "saved_searches", "scan_event_quota",
     "scan_events", "scan_links", "security_approvals", "security_events", "session_families", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
     "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
     "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
@@ -21,7 +21,7 @@ TX_COLLECTIONS = [
 COLLECTIONS = frozenset(TX_COLLECTIONS) | {
     "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters", "cover_declines",
     "log_scan_known_errors", "log_scan_state", "market_searches", "outvin_vin_cache", "partner_api_calls",
-    "partner_api_rate", "password_resets", "public_submissions", "public_valuation_ocr_ratelimit",
+    "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit",
     "public_valuation_ratelimit", "push_events", "push_tokens", "stock_items", "suppliers", "tu_lookup_log",
     "billing_charges", "billing_clients", "billing_holds", "billing_invoices", "billing_items",
     "billing_payments", "billing_settings", "billing_state",

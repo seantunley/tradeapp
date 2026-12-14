@@ -64,6 +64,22 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
 
+## Regional access and directory reads
+
+Existing users hold reporting_group_id, reporting_mode, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
+
+## Dealer management centre
+
+The [directory](../../backend/routes/regional_managers.py) reads pending records in access_requests and counts archived users separately from archived dealerships. The index builder adds submission lookups by dealer_id and dealership_id and ledger lookups by user_id. List responses use named fields.
+
+## Regional invitations and account settings
+
+[Provisioning](../../backend/routes/regional_managers.py) writes scope_version zero and invitation_pending on the new users row. The password_resets entry marks the invitation. Password setup clears the pending flag. Session revocation and audit writes use the existing collections.
+
+## Regional reporting indexes
+
+The [query index builder](../../backend/query_indexes.py) adds a valuation date lookup and a dealership plus date lookup on submissions. Both use created_at with submitted_at as a fallback. They add no new collection or stored copy of a vehicle. The backend applies live membership before counting outcomes.
+
 ## Vehicle catalogue rows (#1019)
 
 `vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
@@ -103,3 +119,7 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |
 | 2026-12-14 | 3.12 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.13 | Added the notification records (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.14 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.15 | Dealer management centre (#745). |
+| 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.17 | Added valuation period indexes (#751). |

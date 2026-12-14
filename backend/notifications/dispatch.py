@@ -106,7 +106,9 @@ async def handle(to, payload: dict) -> bool:
     message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
                       html=content.get("html"))
 
-    sending = await deliveries.move(row, "sending", attempt=True)
+    # The outbox's attempt number for this try (#1038); outside the worker (a direct call) the next one.
+    sending = await deliveries.move(row, "sending",
+                                    attempt=notify_outbox.attempt() or int(row.get("attempts") or 0) + 1)
     if sending is None:
         raise Retry("changed_meanwhile")
     try:
@@ -152,4 +154,24 @@ async def wake_waiting() -> int:
     return res.modified_count
 
 
+async def gave_up(outbox_row: dict, error: str) -> None:
+    """The outbox gave up on a message (#1038), for example after tries that stopped before `sending`: its delivery is
+    closed too, so the log never shows a message waiting that will not be sent. Waiting means `dead`; a delivery
+    caught mid-send is held `uncertain`, since it may have gone. A closed delivery is left as it is. `outbox_row`
+    carries the count the last try ended on, so both records end on the same number."""
+    row = await deliveries.get((outbox_row.get("payload") or {}).get("delivery_id") or "")
+    if row is None or row["status"] in deliveries.FINAL:
+        return
+    attempt = int(outbox_row.get("attempts") or 0) or None
+    if row["status"] == "sending":
+        moved = await deliveries.move(row, "uncertain", reason="worker_lost", attempt=attempt)
+    else:
+        moved = await deliveries.move(row, "dead", reason="outbox_gave_up", attempt=attempt)
+    if moved is None:  # changed meanwhile: the support email about the outbox row is then the only signal
+        logger.error("notifications: %s could not be closed after the outbox gave up (%s)", row["id"], error)
+        return
+    logger.error("notifications: %s closed after the outbox gave up (%s)", row["id"], error)
+
+
 notify_outbox.SENDERS[CHANNEL] = handle  # registered on import, on every worker (server.py imports the package)
+notify_outbox.ON_DEAD[CHANNEL] = gave_up

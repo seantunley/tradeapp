@@ -180,6 +180,10 @@ Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1�
 
 Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
 
+## Regional invitations and account settings
+
+[Session bootstrap](../../mobile/src/context/AuthContext.tsx) keeps the reduced startup response, clears the acting dealer for regional users and skips push registration. Regional sessions ignore notification-driven vehicle navigation. Confirm both refresh and sign-out in a browser before rollout.
+
 ## Private image revalidation (#609, in review)
 
 The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing private browser policy on an exact ad image path with matching ETag. The same policy covers eligible vehicle photo links, including recon images. Each GET still reaches the API for authorization. CDN storage remains disabled and the service worker continues to exclude API responses. A response containing a cookie, unexpected variance or a mismatched validator falls back to no-store.
@@ -197,3 +201,4 @@ The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing pr
 | 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.5 | Explained why rate limit responses never enter the offline cache (#361). Review limited to this section. |
+| 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |

@@ -147,8 +147,13 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
     const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
+    if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
+      wasSignedIn.current = true;
+      router.replace("/(app)" as never);
+      return;
+    }
+    // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
     // The one navigation owner around signing in (#337, navigation/returnTo): to log in, then back to a texted scan
     // link opened while signed out (cold or warm), or home; the sign-in screens don't navigate themselves.
     const to = rootRedirect({
@@ -165,7 +170,7 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }

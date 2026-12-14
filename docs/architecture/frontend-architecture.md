@@ -353,6 +353,26 @@ The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a singl
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
+## Changes to dealer groups
+
+[Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview.
+
+## Dealer management centre
+
+The management screen retains the first-user form after creation. Empty dealership headers keep their edit, activation and add-user controls. Application dates use South African time. The advertising selector requests only brief records.
+
+The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
+
+## Regional invitations and account settings
+
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+
+The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+
+## Regional network performance
+
+The [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
+
 ## Recon photos in vehicle details (#609, in review)
 
 [Vehicle detail](../../mobile/src/features/vehicle/hooks/useVehicleData.ts) and the [admin record reader](../../mobile/src/features/admin-dashboard/hooks/adminVehicleRequests.ts) request recon links explicitly. [The URI helper](../../mobile/src/utils/vehicle-detail.ts) resolves the current car’s signed paths against the API origin before rendering the line or opening its gallery. It supports both single and multiple photos and preserves inline images from older servers. The form for editing and re-submitting continues to read originals separately.
@@ -453,4 +473,8 @@ Small thumbnails, the phone page's cover photo and body panel photos carry no na
 | 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
 | 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
-| 2026-12-14 | 3.47 | Added “The view's name on each photo” (#1036). Only that section and the photo block's sentence were checked. |
+| 2026-12-13 | 3.47 | Added group removal confirmation (#742). |
+| 2026-12-13 | 3.48 | Dealer management centre (#745). |
+| 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.50 | Regional network performance (#751). |
+| 2026-12-14 | 3.51 | Added “The view's name on each photo” (#1036). Only that section and the photo block's sentence were checked. |

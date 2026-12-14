@@ -417,6 +417,10 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+## Regional invitation storage at startup
+
+The [regional invitation](../../backend/routes/regional_managers.py) writes a dedicated account and password setup token together. [Startup](../../backend/core/startup.py) prepares the token table in advance. The recipient chooses a password using the emailed link and completes MFA during sign-in.
+
 ## Car names in messages (#1020)
 
 Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
@@ -448,6 +452,8 @@ flowchart TD
 ## Notification layer (#866, stage 1)
 
 No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
+
+A message has one attempt count, the outbox's, which its delivery copies (#1038). When the outbox gives up on a message, the delivery closes with it, so no workflow ever waits on a message that will not be sent.
 
 ## Submitting with recon photos (#1029)
 
@@ -485,3 +491,5 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
+| 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
