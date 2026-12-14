@@ -221,7 +221,7 @@ function Screen() {
 /** History's way in: a link under its title. */
 export function DealOutcomesLink() {
   const router = useRouter();
-  return <TextLink label="Deal outcomes · last 90 days" size={14} onPress={() => router.push("/deal-outcomes" as never)} testID="history-deal-outcomes" />;
+  return <TextLink label="Deal outcomes · last 90 days" size={14} onPress={() => router.push("/deal-outcomes" as never)} testID="history-deal-outcomes" style={{ alignSelf: "flex-start" }} />;
 }
 
 /** Keyed by user and acting dealership: a change starts afresh. */
