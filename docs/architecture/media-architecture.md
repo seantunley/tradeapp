@@ -48,6 +48,16 @@ sequenceDiagram
  A->>D: Persist manifest and submission
 ```
 
+### Upload backoff (14 December 2026, #361)
+
+[The background uploader](../../mobile/src/utils/photoUploads.ts) dispatches a
+photo POST once. A lost answer may already have created a reference, so the
+queue releases the slot and marks that attempt failed. The existing submission
+fallback can still include the original photo. This can enlarge the eventual
+submission when service is intermittent. A completed reference remains usable
+only by the session that requested it. The three concurrent upload slots and
+the server's ownership and size checks are unchanged.
+
 ## 3. Configuration and limits
 | Variable / constant | Default or requirement |
 | --- | --- |

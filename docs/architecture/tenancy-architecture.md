@@ -83,6 +83,17 @@ The session family is checked before any dealership scope is worked out (#714). 
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
+### Shared office limits (14 December 2026, #361)
+
+The dealer request budget uses the verified account ID and the dealership ID
+resolved by authentication. A group manager's selection is checked against
+live membership first. The all-dealership view retains the home dealership ID.
+Changing dealership never resets the account budget. Users without an assigned
+dealership keep an account budget. Neither a forwarded address nor a client
+identity header chooses a budget key. An invalid download grant is refused
+before any allowance is charged. An admitted request still requires the route's
+ordinary role and object authorization.
+
 ## 3. Authoritative access evaluation and database locking
 
 The inspected baseline does not contain the later proposed regional manager hierarchy; do not treat a proposed role or pending PR as deployed. Core tenancy currently works on role=admin or dealer, dealership_id, dealer_group_id and request-derived scope. Cover agent is a separate blind-read/offer rule. See [core/tenancy.py](../../backend/core/tenancy.py), [core/auth.py](../../backend/core/auth.py) and [core/dealerships.py](../../backend/core/dealerships.py).

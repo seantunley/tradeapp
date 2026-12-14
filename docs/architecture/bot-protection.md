@@ -81,6 +81,32 @@ hourly limits.
 - The thresholds above, and whether a honeypot hit should **lock** the account (today's design) or only hold it.
 - The rollout above, in particular enforce on development now.
 
+### Dealer workload budgets (14 December 2026, #361)
+
+[RequestBudgets](../../backend/core/read_budget.py) tracks each verified dealer's
+admitted work and the dealership aggregate within the current fixed minute.
+Both are checked before work begins. A refusal consumes no other allowance.
+At 50,000 keys the process preserves existing entries and records capacity
+pressure. Enforcement refuses work that needs a new key until the next minute.
+The counter needs no database queries. Restarting clears it. Multiple processes
+each have their own allowances and requests can straddle a minute boundary.
+
+| Kind | Charged alongside the general allowance |
+| --- | --- |
+| `pdf` | Document GETs including path-bound download grants |
+| `export` | CSV exports |
+| `ocr` | Signed-in licence disc decode POST |
+| `lookup` | Selected report orders, valuation requests, market analysis and refresh operations |
+
+Leave `REQUEST_BUDGETS_MODE=observe` until a representative period of ordinary
+dealer traffic and busy offices has been reviewed. The admin security overview
+reports peaks per minute since process start, over-limit attempts and capacity
+pressure without account or dealership labels. Test any proposed limits in
+observe mode, then review [the configuration contract](configuration-register.md).
+Returning to observe disables this layer's refusals. Admins, authentication,
+operations and billing routes stay outside this dealer policy. Existing hourly
+read limits, endpoint authorization and per-address edge controls remain independent.
+
 ## 2. Cloudflare bot settings (#898)
 
 ### Today

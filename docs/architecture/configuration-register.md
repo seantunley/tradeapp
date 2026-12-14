@@ -177,6 +177,20 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 
+### Authenticated work limits (14 December 2026, #361)
+
+Two non-secret backend settings are read at import. Restart the worker to apply them.
+`REQUEST_BUDGETS_MODE` accepts `observe` (default), `off` or `enforce`.
+`REQUEST_BUDGETS_PER_MINUTE` defaults to blank. When supplied, its JSON object
+must have exactly `all`, `pdf`, `export`, `ocr` and `lookup`, each mapped to
+two positive integers in account and dealership order. The dealership limit must
+be at least the account limit. Missing limits in enforce mode, malformed inputs
+or unknown modes stop startup. No numerical defaults are enforced.
+
+The [edge preflight](../../infrastructure/cloudflare/README.md) accepts a projected
+array in `TRADEAPP_LIMITER_PREFLIGHT` in the release test environment only. That
+input is separate from runtime Worker bindings and contains no secret material.
+
 ## Frontend and edge
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.

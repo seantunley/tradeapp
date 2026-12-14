@@ -224,6 +224,16 @@ flowchart TD
 
 [core/tenancy.py](../../backend/core/tenancy.py) resolves current group membership on ordinary authentication, filtering other dealerships by live state; group lookups capped at 500 returned rows. No longer valid group falls back to ordinary dealer reach; invalid explicit dealership ->403. The X-Dealership-Id header is a selector, not a credential. Group manager can read all eligible dealerships; acting "all" cannot write a group record. Client selects record dealership for a write from all view. owns() checks dealership_id, legacy rows without it use dealer_id ownership; in_scope() checks whole group for such rules as own-car cover exclusions. Admin's unrestricted scope in a helper does not authorize every operation; route role rules still apply. GET with side effect (vendor charge, lookup) must explicitly check write reach. Recheck relevant locked user/dealership and scope before committing; use write_guard where appropriate. Database RLS not observed; isolation relies on application correctness. See [tenancy](tenancy-architecture.md) and [Neon catalog](neon-live-catalog-2026-12-09.md).
 
+### Authenticated work admission (14 December 2026, #361)
+
+`current_session` and `get_user_flexible` call `_request_budget` after identity
+and scope checks. A request-local flag prevents another charge during session
+revalidation. A refused request stops before its handler and returns 429 with
+an integer `Retry-After` from 1 to 60 seconds. The default observes activity
+without refusing it. `GET /api/operations/security` adds `request_budgets` to
+its admin response with aggregate peaks and limits in account, dealership order.
+The existing `summary` and event pagination contracts stay unchanged.
+
 ## 6. Client transport and session-safe concurrency
 
 [mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession reads secure token, adds Bearer, optional cookie header and credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.

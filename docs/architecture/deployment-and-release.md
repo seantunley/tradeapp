@@ -57,6 +57,20 @@ sequenceDiagram
 Release gate: reviewed commit, CI green or documented accepted exception, migrations compatible with old and new builds, explicit dependency versions, provider config recorded, rollback revision, synthetic tests on actual URL, monitor logs. For schema changes use expand/backfill/contract, defer destructive steps until no old readers. If rollout fails, stop promotion, determine whether writes occurred and roll back only compatible code; if data changed use DR review. Record actual provider revisions and time. Verify build/runtime separately; no deployment was performed for this documentation PR.
 
 
+### Limiter preflight and staged rollout (14 December 2026, #361)
+
+Run the [candidate binding check](../../infrastructure/cloudflare/README.md) before
+switching Worker traffic. The ordinary CI fixtures exercise malformed bindings,
+invalid decisions, exceptions, IPv6 and coarse shared-address behavior. Only the
+private candidate check can compare the proposed version's binding metadata with
+the reviewed limits. Treat a configuration failure as a release blocker.
+
+Deploy the backend in observe mode. On staging verify two authenticated accounts
+behind one address, grant downloads, a dealership aggregate and recovery at the
+minute boundary. Review observed peaks before selecting limits. A rollback to
+observe mode leaves the independent edge policy and hourly budgets in place.
+The page for live and ready checks is insufficient evidence of a working limiter.
+
 ## 4. Build artefact and runtime contract
 
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.

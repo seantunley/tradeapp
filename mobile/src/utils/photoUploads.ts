@@ -1,19 +1,18 @@
 /**
  * #565: each vehicle photo goes up as soon as the dealer takes or picks it, in the background, as the image's own bytes
- * (not base64 inside the submission's JSON). A few go at once; each is retried on its own. Submit then names an
+ * (not base64 inside the submission's JSON). A few go at once. Submit then names an
  * uploaded photo by its short `upload:<id>` reference, so it doesn't wait for photos; a photo still uploading (or
  * that couldn't be uploaded) is sent as before, so nothing is lost.
  *
  * Every upload belongs to the session it was started in (#570 review): the session generation (a sign-in, sign-out,
- * account switch or group manager's dealership switch moves it on, src/context/authGeneration.ts). Work queued or
- * retrying under an older one is dropped before it is sent, a request is sent with its own session or not at all
+ * account switch or group manager's dealership switch moves it on, src/context/authGeneration.ts). Work queued
+ * under an older one is dropped before it is sent, a request is sent with its own session or not at all
  * (apiFetch's `generation`), and only uploads made in the current session are ever named on a submit.
  */
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 
 const AT_ONCE = 3;
-const TRIES = 3;
 const KEEP = 60; // photos remembered at most (a session's worth); the oldest are forgotten first
 
 type State = { status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<string | null> };
@@ -49,17 +48,16 @@ export function uploadInBackground(dataUrl: string): void {
   while (photos.size > KEEP) photos.delete(photos.keys().next().value as string);
   queue.push(async () => {
     state.status = "uploading";
-    for (let i = 0; i < TRIES && authGeneration() === generation; i += 1) {
+    if (authGeneration() === generation) {
       try {
         state.ref = await send(dataUrl, generation);
         state.status = "done";
-        break;
-      } catch (e: any) {
-        if (e?.cancelled || (e?.status >= 400 && e?.status < 500 && e?.status !== 408 && e?.status !== 429)) break;
-        if (i < TRIES - 1) await new Promise((r) => setTimeout(r, 1000 * 2 ** i)); // busy or offline: a moment, then again
+      } catch {
+        // A lost answer can already have created an upload reference. Keep the original
+        // for Submit's existing fallback without automatically repeating this POST.
+        state.status = "failed";
       }
-    }
-    if (state.status !== "done") state.status = "failed";
+    } else state.status = "failed";
     running -= 1;
     settle(state.ref ?? null);
     next();

@@ -71,6 +71,17 @@ Home, My Valuations, Current covers and History start empty lists immediately. T
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Busy responses (14 December 2026, #361)
+
+`apiFetch` reads `Retry-After` on HTTP 429 and 503 in seconds or HTTP date form.
+It reports the delay through `retryAfterMs` on the thrown error and suppresses
+repeat business requests with the same method and path until that time. Query
+changes cannot restart a poll early. Authentication and billing requests keep
+their own handling. At most 64 deadlines are kept in memory, cleared when
+`authGeneration` changes. A response from an older session cannot pause a new one.
+The helper never schedules a replay. Tests cover expiry and account changes in
+[sessionDispatch.test.tsx](../../mobile/__tests__/sessionDispatch.test.tsx).
+
 ## 4. Design and configuration
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
 

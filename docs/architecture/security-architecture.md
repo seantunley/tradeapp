@@ -11,9 +11,11 @@
 flowchart TD
   U[Untrusted client] -->|HTTPS| E[Cloudflare edge]
   E --> W[Vercel web shell]
-  E --> G[Railway origin guard]
+  E -->|API| Q[Coarse address limits except health reads]
+  Q --> G[Railway origin guard]
   G --> A[Authentication]
-  A --> T[Tenant and record authorization]
+  A --> B[Verified dealer work budgets]
+  B --> T[Tenant and record authorization]
   T --> S[Business services]
   S -->|TLS| D[(PostgreSQL)]
   S -->|TLS and sealed objects| R[(Private R2)]
@@ -23,6 +25,21 @@ flowchart TD
 ```
 
 Origin guard is optional and configuration-dependent; it is not a network firewall or user authentication. Exact GET/HEAD live and ready routes are exceptions in enforce mode. Hosted topology is a dated record, not current live validation.
+
+### Limiter failure boundary (14 December 2026, #361)
+
+The [Worker](../../infrastructure/cloudflare/worker.mjs) checks the general,
+authentication and sensitive limiter interfaces on every non-health API request.
+The relevant checks must each return a boolean success. A denial returns 429.
+Missing or malformed bindings emit `rate_limiter_misconfigured`, unexpected
+results emit `rate_limiter_invalid_response` and exceptions emit
+`rate_limiter_unavailable`. All three failures return a generic 503 before any
+origin work. No diagnostic contains the address, path or exception text.
+
+An office still shares its coarse address cap. [Backend limits](bot-protection.md)
+use authenticated identities to bound work independently across addresses.
+No read path bypasses a failed limiter. Test the separate controls before tuning
+either policy.
 
 ## 2. Identity and sessions
 

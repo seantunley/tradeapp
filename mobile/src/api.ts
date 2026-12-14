@@ -3,7 +3,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
-import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { markActivity } from "@/src/features/session/activity";
 import { SIGNED_OUT_ELSEWHERE } from "@/src/features/session/keeperRules";
 import { clearShared } from "@/src/features/session/sharedClock";
@@ -377,6 +377,19 @@ export async function renewSession(token: string | null | undefined, generation:
 // Signing in, step-up and renewing are not "work"; everything else the person sends is.
 const notWork = (path: string) => path.startsWith("/api/auth/");
 
+// Keep the server's wait for a repeated operation in this session. Never retain
+// the query string, body, token or response, and never replay a request on a timer.
+const cooldowns = new Map<string, { status: number; until: number }>();
+subscribeAuthGeneration(() => cooldowns.clear());
+
+function retryAfterMs(res: Response): number {
+  if (res.status !== 429 && res.status !== 503) return 0;
+  const value = res.headers?.get?.("Retry-After")?.trim();
+  if (!value) return 0;
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isSafeInteger(delay) && delay > 0 ? delay : 0;
+}
+
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
   const writing = (options.method || "GET").toUpperCase() !== "GET";
   const id = Symbol(path);
@@ -422,6 +435,17 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
   // System log whatever the calling screen does with it. Never the body or the query string.
   const action = `${method} ${path.split("?")[0]}`;
+  if (asked !== authGeneration()) throw new SessionChanged();
+  const wait = cooldowns.get(action);
+  if (wait) {
+    const remaining = wait.until - Date.now();
+    if (remaining > 0) {
+      const seconds = Math.ceil(remaining / 1000);
+      throw Object.assign(new Error(`Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`),
+        { status: wait.status, retryAfterMs: remaining });
+    }
+    cooldowns.delete(action);
+  }
   let target: ReturnType<typeof apiTarget> = null;
   let start = 0;
   let res: Response;
@@ -473,6 +497,16 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
       reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "", session: asked });
     }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
+    const delay = retryAfterMs(res);
+    if (delay) {
+      (err as any).retryAfterMs = delay;
+      if (asked === authGeneration() && !notWork(path) && !path.startsWith("/api/billing/")) {
+        const current = cooldowns.get(action);
+        const until = Date.now() + delay;
+        if (!current || current.until < until) cooldowns.set(action, { until, status: res.status });
+        if (cooldowns.size > 64) cooldowns.delete(cooldowns.keys().next().value!);
+      }
+    }
     (err as any).status = res.status;
     (err as any).data = data;
     // Asked with no session: signed out, or a screen reloading as its user signs out. The sign-in screen is already

@@ -41,6 +41,15 @@ Service worker v2 has separate shell and static caches. Static immutable cache i
 
 Offline shell availability is not offline trading. Server-backed drafts, submissions, valuations, offers and sessions need network access; no verified durable offline transaction queue or conflict-resolution protocol is established by this worker. Online status is browser connectivity, not proof API readiness. Preserve user feedback and prevent duplicate actions when connectivity returns.
 
+### API refusal and revalidation (14 December 2026, #361)
+
+The Worker checks limiter configuration before an API origin fetch. A denial
+or service failure returns a direct uncached 429 or 503 with `Retry-After`.
+Neither path consults the asset cache or the offline page. The JSON client
+retains only bounded in-memory wait deadlines for repeated business operations.
+The service worker caches no refusal or deferred write, and the client sends
+no automatic request when a deadline expires.
+
 ## 3. Sessions, updates and notifications
 
 ```mermaid
