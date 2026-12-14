@@ -31,6 +31,10 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 The rule itself is in [database architecture](database-architecture.md).
 
+### Cover history access paths
+
+The `cover_offers__agent_history` and `cover_offers__agent_legacy` indexes support the existing pricing agent history. The first provides stable page order. The second contains only rows that can require legacy ordering. Car lookup uses the string ID expression on `submissions`. These secondary indexes add no collection, field or retention rule.
+
 ## Source-only register boundary
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).
@@ -60,3 +64,4 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-12 | 3.4 | Added “Panel records” (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Registered the cover history index paths for #856. Source review only. |

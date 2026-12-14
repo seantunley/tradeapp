@@ -20,6 +20,11 @@ from docstore.query import NUL_ROWS, not_string, string_key
 
 logger = logging.getLogger(__name__)
 
+# The page and its legacy check share these exact expressions with the indexes (#856).
+HISTORY_AGENT = string_key("agent_user_id")
+HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')} DESC NULLS LAST, seq ASC"
+HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
+
 QUERY_INDEXES = {
     "submissions": ["created_at", "priced_at"],
     "users": ["created_at"],
@@ -61,6 +66,14 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__s_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key(f)} ASC NULLS FIRST)"),
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
+        ]
+    if coll == "cover_offers":
+        # The usual page reads in index order. The small partial index answers "can this agent use that order?"
+        specs += [
+            ("cover_offers__agent_history", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                            f"({HISTORY_AGENT}, {HISTORY_ORDER})"),
+            ("cover_offers__agent_legacy", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                           f"({HISTORY_AGENT}) WHERE {HISTORY_LEGACY}"),
         ]
     return specs
 

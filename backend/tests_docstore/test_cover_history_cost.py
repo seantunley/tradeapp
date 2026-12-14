@@ -7,7 +7,7 @@ import warnings
 
 import docstore
 from query_indexes import ensure_query_indexes
-from test_api_core import pytestmark, run  # noqa: F401
+from test_api_core import auth, pytestmark, run  # noqa: F401
 
 
 def _work(plan):
@@ -82,8 +82,60 @@ def test_history_page_cost(monkeypatch):
                 work += list(_work(plan["Plan"]))
                 milliseconds += plan["Execution Time"]
                 received += count
-        assert work
+        assert {w[0] for w in work} == {"cover_offers", "submissions"}
+        assert received <= 401  # 200 covers plus the next-page sentinel, at most 200 cars
         warnings.warn(f"History fixture #856: median {statistics.median(times[1:]):.2f} ms, "
                       f"database {milliseconds:.2f} ms, returned {received} SQL rows, plan {work}")
+
+    run(monkeypatch, scenario)
+
+
+def test_history_rejects_ambiguous_car_keys_and_preserves_the_agent_and_page_boundaries(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        headers = auth(tokens["a"])
+        await db.submissions.insert_many([
+            {"id": ["other"], "make_name": "unrelated"},
+            {"id": ["sub-b", "array-only"], "make_name": "array is never the car"},
+            {"id": "duplicate", "make_name": "first"},
+            {"id": "duplicate", "make_name": "second"},
+            {"id": "unrelated", "make_name": "a\x00b"},
+            {"id": "raw", "make_name": "A\x00B", "dealer_id": "ub", "dealership_id": "DB"},
+        ])
+        base = {"agent_user_id": "ua", "created_at": "2026-12-10", "price_zar": 12, "notes": "private"}
+        await db.cover_offers.insert_many([
+            {**base, "id": "z", "submission_id": "sub-b", "agent_user_id": ["ua", "ub"]},
+            {**base, "id": "y", "submission_id": "sub-b", "agent_user_id": "ub", "created_at": ["later"]},
+            {**base, "id": "g", "submission_id": "missing"},
+            {**base, "id": "f", "submission_id": "duplicate"},
+            {**base, "id": "e", "submission_id": "array-only"},
+            {**base, "id": "d", "submission_id": ["sub-b"]},
+            {**base, "id": "c", "submission_id": "sub-b"},
+            {**base, "id": "b", "submission_id": "raw"},
+        ])
+
+        async def page(n):
+            response = await api.get(f"/api/cover/mine?all=1&activity=1&limit=2&page={n}", headers=headers)
+            response.raise_for_status()
+            return response.json()
+
+        for index in (0, 1):
+            empty = await page(index)
+            assert empty["has_more"] and empty["submissions"] == []
+        last = await page(2)
+        assert not last["has_more"]
+        cards = last["submissions"]
+        assert [(c["id"], c["my_cover"]["id"]) for c in cards] == [("sub-b", "c"), ("raw", "b")]
+        assert cards[0]["make_name"] == "VW" and cards[1]["make_name"] == "A\x00B"
+        assert all("notes" not in c["my_cover"] and "dealer_id" not in c for c in cards)
+
+        # Exercise legacy ordering in this scope. NUL removal alone must not confer membership or shift the page.
+        await db.cover_offers.insert_many([
+            {**base, "id": "zz", "agent_user_id": "u\x00a", "submission_id": "sub-b"},
+            {**base, "id": "a", "submission_id": "sub-b", "created_at": 1},
+        ])
+        before_last = await page(2)
+        assert before_last["has_more"] and before_last["submissions"] == cards
+        assert [c["my_cover"]["id"] for c in (await page(3))["submissions"]] == ["a"]
 
     run(monkeypatch, scenario)
