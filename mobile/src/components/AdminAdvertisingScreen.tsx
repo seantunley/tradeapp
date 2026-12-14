@@ -116,7 +116,7 @@ export default function AdminAdvertisingScreen() {
   const [editing, setEditing] = useState<AdSlot | null>(null);
 
   const request = useCallback(
-    () => Promise.all([apiFetch("/api/admin/ads?light=1"), apiFetch("/api/admin/dealerships")]), []);
+    () => Promise.all([apiFetch("/api/admin/ads?light=1"), apiFetch("/api/admin/dealerships?brief=true")]), []);
   const apply = useCallback(([adsRes, dsRes]: any[]) => {
     setSlots(adsRes.slots || []);
     setSpec(adsRes.spec || null);

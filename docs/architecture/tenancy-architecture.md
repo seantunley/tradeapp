@@ -181,6 +181,20 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 [Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
 
+## Dealer management centre
+
+The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
+
+## Regional invitations and account settings
+
+The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
+
+[Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
+
+## Regional network performance
+
+The [regional report](../../backend/core/regional.py) intersects live dealerships with the same group, direct and province grants used by the directory. Only administrators can select the full live network. Empty assignments return zero counts. The read uses one PostgreSQL snapshot and excludes individual submissions and personal details.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -196,3 +210,6 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
 | 2026-12-13 | 3.7 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.8 | Dealer management centre (#745). |
+| 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.10 | Regional network performance (#751). |
