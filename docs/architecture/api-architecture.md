@@ -312,6 +312,14 @@ FastAPI/Pydantic validation before business handler; custom RequestValidationErr
 
 Do not assume 2xx means every downstream notification or vendor job completed; inspect response fields and persisted state. Do not blindly retry POST after timeout. Preserve idempotency key where supported and reconcile by domain ID. The client helper has no universal automatic retry contract.
 
+### Verification failures (14 December 2026, #362 and #363)
+
+While compatibility mode is active, a manager changing a bank number reads the current encrypted field to preserve its format. A masked submission needs no extra read. If a concurrent edit or key upgrade changes the stored value before the replacement lands, both manager and administrator updates return HTTP 409. Reload before attempting another change.
+
+The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
+
+`routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.
+
 ## 8. Submission and media request flows
 
 Source [routes/submissions.py](../../backend/routes/submissions.py), [submission model](../../backend/models/submission.py), [core/photo_store.py](../../backend/core/photo_store.py), [drafts](../../backend/routes/drafts.py).
@@ -414,6 +422,10 @@ Other integration routes (Kredo, TU, live listings, report suppliers, AI) are li
 ### Market request processing (#982)
 
 Each source still reads the permitted submission fields and checks access. Approved owner searches keep their existing bookkeeping. A disabled or link-only result skips the drive lookup. Overlapping search sources can join an active lookup for the same signed-in user, dealership, submission and catalogue identity. The result disappears when the last caller leaves.
+
+### Vehicle dropdown lists (#1019)
+
+`GET /api/vehicles/options` ([routes/vehicles.py](../../backend/routes/vehicles.py)) returns the choices left for each field after the filters sent. Postgres groups the rows (`distinct_rows`), so only the distinct combinations leave the database. `derivatives` and `derivative_mm_codes` are empty until a `model` or `derivative` is sent. A derivative name can have another M&M code in another year, so a code is sent only when every matching row has the same one; the name itself is always listed. `count` is the number of catalogue rows that match. Makes and models an admin has hidden are left out for everyone but an admin. Answers are kept in the process until the catalogue or the hidden list changes. Each such change, once committed, clears them and moves a counter; an answer read before the change is returned to its caller but not kept.
 
 ## 10. Change polling, health and lifecycle
 
@@ -593,3 +605,4 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
 | 2026-12-14 | 3.13 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |
 | 2026-12-14 | 3.14 | Updated vehicle condition inputs for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.15 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
