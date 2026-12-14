@@ -83,6 +83,9 @@ export const styles = `
 :where(.ops-noc) .cols{background:#ffffff03;border-top:1px solid var(--line2);height:1.89rem;flex:none;font-size:.77rem;color:#a5b2be}
 :where(.ops-noc) .cols>span:first-child{text-align:left}
 :where(.ops-noc) .wcols{grid-template-columns:minmax(0,1fr) 4rem 3.65rem 5.03rem 5.35rem}
+:where(.ops-noc) .last-ok{grid-column:2/5;color:var(--muted);font-size:.8rem;white-space:nowrap}
+:where(.ops-noc) .route-peaks :is(td,th){padding:.58rem .26rem;white-space:nowrap}
+:where(.ops-noc) .route-peaks td:first-child{overflow-wrap:anywhere;white-space:normal}
 :where(.ops-noc) .pcols{grid-template-columns:minmax(0,1fr) 3.6rem 4.02rem 5.5rem 6.85rem}
 :where(.ops-noc) .pcols>:last-child{justify-self:start;margin-left:1.3rem}
 :where(.ops-noc) .rows{display:grid;grid-template-rows:repeat(6,minmax(0,1fr));flex:1;min-height:0}

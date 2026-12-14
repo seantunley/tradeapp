@@ -120,6 +120,20 @@ Use the [wall](operations-control-centre.md#noc-wall-1050) to locate a problem, 
 
 The Worker panel uses its own 15 completed minutes. A missing or delayed provider reading does not change readiness. The database trend collects successive round trips on the current instance and starts again when that instance changes. The dashboard alone cannot certify an availability objective. See the [recovery checks](disaster-recovery.md#interpreting-the-wall-during-recovery-1050).
 
+## Interpreting security readings (#1053, in review)
+
+The security wall reports application evidence separately from sampled zone analytics. A late or denied feed cannot establish normal operation. Look at application availability, dealer workflows and origin errors separately when an HTTP DDoS signal appears. Compare identical UTC intervals, host filters and caps before drawing traffic conclusions. If a source repeatedly times out, measure the existing query plan and resource pressure before tuning. The four-second provider deadline and 4.5-second local deadline run concurrently.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Interpreting slow traffic (#1060)
+
+Use the [collector](../../backend/routes/operations.py) for incident counts. The NOC separates products for diagnostics, while the alert evaluator counts all HTTP attempts to Kredo together, including token rejections and retries. Distinct complete five-minute blocks still govern opening and clearing a gateway incident. Successful traffic to a separate supplier host cannot clear it.
+
+The [source grade](../../backend/core/ops_workflows.py) still uses the configured API thresholds. The map displays **Slow** when p95 crosses a warning or critical threshold while the error rate stays below its warning level. The indicator keeps the original severity. A failing configured probe or an error-driven grade on a contributing platform or webhook prevents a latency-only label. Paging thresholds and confirmation rules are unchanged.
+
+For a small window, inspect the request count first. With 38 observations, the 37th ordered duration determines the nearest-rank p95 before histogram approximation. Compare the five route maxima with their HTTP status and SAST times. A maximum by itself cannot identify the request at p95 or distinguish time in a database from time waiting on an external service. Correlate the times with API logs and traces for that instance.
+
 ## Revision history
 
 | Date | Change |
@@ -130,3 +144,5 @@ The Worker panel uses its own 15 completed minutes. A missing or delayed provide
 | 2026-12-14 | Added the signal for a message the outbox gives up on (#1038). Only this guidance was checked. |
 | 2026-12-14 | Service health and analytics window boundaries (#1043). Only this change was reviewed. |
 | 2026-12-14 | Reading scope, sample sufficiency and freshness on the NOC wall (#1050). Only this change was reviewed. |
+| 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
+| 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |

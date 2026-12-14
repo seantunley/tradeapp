@@ -307,6 +307,11 @@ flowchart TD
   C --> D["Topology and API traffic"]
   D --> N["Process-local source counters"]
   N --> O["Web and native API calls"]
+  O --> Q["Five peak web routes"]
+  D --> R["Product calls and last success"]
+  S["HTTP attempts"] --> R
+  S --> T["Host totals per complete block"]
+  T --> U["Provider incident evaluation"]
   N --> P["Registered callback attempts"]
   C --> E["Completed workflows"]
   C --> F["Shared incidents if available"]
@@ -343,7 +348,25 @@ Web app includes PWAs. Mobile separates iOS and Android using the updated native
 
 A solid path indicates requests in the last five minute buckets, including the current minute. Dashed paths have no measured traffic in that window. After a restart, counts appear immediately and rates wait for a full window. Blue indicates observed traffic with insufficient evidence for a health grade. The workflow sample rules suppress p95 below 20 requests. Callback health includes 5xx failures and 4xx responses after signature verification. The inspector retains unverified 4xx responses in request counts and history. It excludes them from the failure rate, latency and sample size. If all attempts are unverified refusals the health grade stays unknown. Check those counts when investigating a possible signing-key mismatch. The worst failing platform or provider remains visible even when a busy peer succeeds. These visual grades do not create pages.
 
-In a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
+Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
+
+## Web and supplier diagnostics (#1060)
+
+Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
+
+The [HTTP meter](../../backend/core/ops_telemetry.py) records each attempt once. On the wall, Kredo's `/public/tu_values` appears under TransUnion and `/public/cartrust_pdf` under CarTrust. Kredo keeps the manual `/public/vehicle_value/valuation/*` cascade, authentication and any HTTP 401 from its gateway. If the client refreshes a token and retries successfully, the failed attempt stays with Kredo and the successful retry appears under the product. Incoming CarTrust reports remain in Webhooks.
+
+The [collector](../../backend/routes/operations.py) groups the same counters by host provider before calculating rates and percentiles. Both the one-minute collector rows and complete five-minute alert blocks retain all Kredo attempts under Kredo. For example, two value failures, two report failures and one authentication failure in the same block reach the five-failure gate together. Direct TransUnion and CarTrust hosts stay independent for alerts and recovery. The [collector regression test](../../backend/tests_docstore/test_ops_flow_readings.py) exercises two failed blocks and two healthy blocks.
+
+**Last OK** tracks the latest HTTP 2xx or successful storage SDK operation for a recognised provider since this process started. It does not guarantee a usable valuation or completed report. An inactive provider remains grey and contributes no new calls.
+
+With ten synthetic web templates per minute added to the earlier eight-key workload, the source object occupied 1,931 JSON bytes (386 bytes compressed separately). Local recording averaged 3.6 microseconds over 100,000 calls and reading the sources took about 0.2 ms over 1,000 snapshots. These figures cover in-memory work only. Existing refreshes carry the extra fields without new polling, database writes or supplier requests.
+
+## Security wall workflow (#1053, in review)
+
+Open Security → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Returning to Security restores the existing response tools. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 ## Revision history
 
@@ -361,3 +384,5 @@ In a local synthetic run with eight source keys, 25 samples per key per minute a
 | 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.9 | Separated public rejections from delivery health and refreshed the local source benchmark (#1050). |
 | 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |
+| 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
+| 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |

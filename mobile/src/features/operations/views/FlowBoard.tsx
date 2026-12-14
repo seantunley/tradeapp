@@ -36,6 +36,7 @@ const ms = (v?: number | null) => (v == null ? "—" : fmt.ms(v));
 const failed = (r: MeterRow) => r.failures ?? r.server_errors;
 const count = (a: MeterRow[]) => a.reduce((n, r) => n + r.requests, 0);
 function state(n: TopologyNode) {
+  if (n.latency_only) return "Slow";
   if (n.status === "planned") return "Planned";
   if (n.status === "disabled") return "Off by design";
   if (n.status === "not_configured") return "Setup pending";

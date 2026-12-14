@@ -429,6 +429,12 @@ Overview selects a workflow. Its investigation links carry the original measurem
 
 [WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope. [NocWall](../../mobile/src/features/operations/NocWall.tsx) reuses its display input across parent renders until a reading or control changes. The display still checks freshness on its own clock. The webhook inspector includes rejected traffic in volume and excludes unverified refusals from the health calculation.
 
+## Security monitoring surface (#1053, in review)
+
+The Operations Security view launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -494,4 +500,5 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
 | 2026-12-14 | 3.53 | Incoming traffic on the service map (#1050). Review limited to this change. |
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
-| 2026-12-14 | 3.55 | Area ratings in the condition editor and the deal log (#1037). Only this section was checked. |
+| 2026-12-14 | 3.55 | Security monitoring surface (#1053). Review limited to this change. |
+| 2026-12-14 | 3.56 | Area ratings in the condition editor and the deal log (#1037). Only this section was checked. |

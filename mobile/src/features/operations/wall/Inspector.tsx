@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { formatBytes, formatClock, formatDateTime, parseTime } from "../model";
 import { tasks } from "../workflowTasks";
-import { colour, count, ms, names, providerLabel, providerName, providerTone, time, type Tone } from "./readings";
+import { colour, count, ms, names, nodeLabel, providerLabel, providerName, providerTitle, providerTone, time, type Tone } from "./readings";
 import { Icon, type Glyph } from "./Icon";
 import { glyph } from "./parts";
 import { InboundDetails } from "./InboundDetails";
@@ -13,18 +13,29 @@ function Directory({ id, w, open }: DetailProps) {
     [tab, setTab] = useState("All");
   const options =
     id === "providers"
-      ? w.providers.map((r) => ({
-          id: "flow:" + r.key,
-          name: providerName(r),
-          tone: providerTone(r),
-          detail: providerLabel(r) + " · " + r.requests + " calls · " + ms(r.p95_ms),
-          ic: glyph(r.key),
-        }))
+      ? [
+          ...w.providers.map((r) => ({
+            id: "flow:" + r.key,
+            name: providerName(r),
+            tone: providerTone(r),
+            detail: providerLabel(r) + " · " + r.requests + " calls · " + ms(r.p95_ms),
+            ic: glyph(r.key),
+          })),
+          ...w.inactive.map((key) => ({
+            id: "flow:" + key,
+            name: providerTitle(key),
+            tone: "grey" as const,
+            detail: w.lastSuccess[key]
+              ? "Last success · " + formatDateTime(parseTime(w.lastSuccess[key])) + " SAST"
+              : "No calls in 5 min",
+            ic: glyph(key),
+          })),
+        ]
       : w.nodes.map((n) => ({
           id: "node:" + n.id,
           name: n.name,
           tone: colour(n.status),
-          detail: n.status + " · " + n.source,
+          detail: nodeLabel(n) + " · " + n.source,
           ic: glyph(n.id),
         }));
   const list = options.filter(
@@ -370,7 +381,7 @@ function details(props: DetailProps) {
     const r = w.flows.find((row) => row.key === key);
     const parent = w.nodes.find((n) => n.providers?.includes(key));
     return page(
-      r ? providerName(r) : key,
+      providerTitle(key),
       glyph(key),
       colour(r?.status),
       <>
@@ -384,6 +395,16 @@ function details(props: DetailProps) {
           />
         ) : (
           <Note>No calls in the latest reading.</Note>
+        )}
+        {w.traffic?.provider_last_success && key !== "Other" && (
+          <p>Last success on this server · {w.lastSuccess[key]
+            ? formatDateTime(parseTime(w.lastSuccess[key])) + " SAST"
+            : "None recorded since startup"}</p>
+        )}
+        {(key === "CarTrust" || key === "TransUnion") && (
+          <p>{key === "CarTrust"
+            ? "Report orders via Kredo. Incoming deliveries appear under Webhooks."
+            : "Trade and retail value requests via Kredo."}</p>
         )}
         {w.traffic?.series.providers[key]?.length ? (
           <Part title="Five-minute call history · SAST">
@@ -436,7 +457,7 @@ function details(props: DetailProps) {
     const inbound = w.traffic?.sources?.[key];
     const grade = inbound && n?.status === "unknown"
       ? inbound.requests ? "Measured" : inbound.complete ? "No traffic" : "Collecting"
-      : n?.status || "unknown";
+      : nodeLabel(n);
     const pairs = w.t?.edges.filter((e) => e.from === key || e.to === key) ?? [];
     return page(
       n?.name || key,
