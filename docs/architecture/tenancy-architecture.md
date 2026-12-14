@@ -57,6 +57,8 @@ Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/c
 | require_owner | 403 on unauthorized |
 GET with side effect must explicitly specify write=True; not safe merely because method GET. X-Dealership-Id comes from api.ts; untrusted header never grants rights. All view is for read; client may explicitly select record dealership for a write, server checks it.
 
+In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
+
 ```mermaid
 sequenceDiagram
  participant C as Group manager
@@ -158,3 +160,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-13 | 3.1 | Added the session family check before scope (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.2 | Added the message after a change of access (#725). Only that sentence was checked. |
 | 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
