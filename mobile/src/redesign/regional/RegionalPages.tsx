@@ -1,11 +1,11 @@
 /**
  * Regional reporting in the dealer design (#972): the dealerships a person reports on, one dealership's team, and the
  * performance of the whole network. Read-only. Two people see them: a dealer who was given regional reporting
- * (/regional, beside the dealer menu) and a regional manager with a sign-in of their own (RegionalWorkspace).
+ * (RegionalRoute, beside the dealer menu) and a regional manager with a sign-in of their own (RegionalWorkspace).
  * The server decides which dealerships, and sends live ones only, from one dealer group.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -160,6 +160,11 @@ const TEAM: Col<Member>[] = [
 function Team({ site, onBack, dealer }: { site: Site; onBack: () => void; dealer?: boolean }) {
   const desk = useDesk();
   const d = useDirectory<Member>("/api/admin/dealer-directory/team?" + new URLSearchParams({ dealership_id: site.id, limit: "50" }), "users");
+  useFocusEffect(useCallback(() => { // the phone's own back button: to the list, not out of regional reporting
+    if (Platform.OS === "web") return;
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => { onBack(); return true; });
+    return () => handler.remove();
+  }, [onBack]));
   const empty = nothing(d, "Nobody has a TradeApp sign-in at this dealership.");
   const head = (
     <View style={{ gap: desk ? 4 : 8 }}>
@@ -259,12 +264,13 @@ function Performance({ title, tabs, onSite }: HeadProps & { onSite: (site: Site)
   );
 }
 
-/** The three screens. `tabs`: the two lists as tabs in the page, where no menu beside it names them. */
-export function RegionalPages({ view, go, tabs, title }: {
-  view: RegionalView; go: (view: RegionalView) => void; tabs?: boolean; title?: string;
+/** The three screens. `tabs`: the two lists as tabs in the page, where no menu beside it names them. `back`: from a team,
+ *  when it is not simply the list it was opened from. */
+export function RegionalPages({ view, go, back, tabs, title }: {
+  view: RegionalView; go: (view: RegionalView) => void; back?: () => void; tabs?: boolean; title?: string;
 }) {
   const { tab, site } = view;
-  if (site) return <Team key={site.id} site={site} dealer={tabs} onBack={() => go({ tab })} />;
+  if (site) return <Team key={site.id} site={site} dealer={tabs} onBack={back ?? (() => go({ tab }))} />;
   const bar = tabs ? <TabsBar label="Regional reporting" tabs={REGIONAL_TABS} value={tab} onChange={(k) => go({ tab: k as RegionalTab })} testID="regional-tabs" /> : null;
   const props = { title: title ?? (tab === "performance" ? "Performance" : "Dealerships"), tabs: bar, onSite: ({ id, name }: Site) => go({ tab, site: { id, name } }) };
   return tab === "performance" ? <Performance {...props} /> : <Dealerships {...props} />;

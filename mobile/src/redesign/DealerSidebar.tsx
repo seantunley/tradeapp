@@ -174,7 +174,7 @@ export const sidebar = StyleSheet.create({
   rail: { width: DEALER_SIDEBAR_WIDTH, flexShrink: 0, backgroundColor: C.ink, borderRightWidth: 1, borderColor: C.mist },
   menu: { flex: 1, minHeight: 0 },
   items: { flexGrow: 1, paddingHorizontal: 6, paddingBottom: 10, gap: 3 },
-  brand: { display: "flex", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
+  brand: { display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", paddingLeft: 9, height: 84, flexShrink: 0, textDecorationLine: "none" },
   profile: { display: "flex", paddingVertical: 7, paddingHorizontal: 9, borderRadius: radius.nav, marginBottom: 12, textDecorationLine: "none" },
   identity: { gap: 2, minWidth: 0 },
   greeting: { ...body(400), fontSize: 13, lineHeight: 18, color: C.paper },
