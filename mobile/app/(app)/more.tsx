@@ -3,7 +3,7 @@
  * icon and a chevron, then Sign out. On the desktop the same list sits in its own ink block.
  */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
@@ -41,6 +41,14 @@ function Item({ icon, label, onPress, chevron, desk, testID }: { icon: IconName;
 }
 
 export default function MoreScreen() {
+  if (Platform.OS === "ios" || Platform.OS === "android") {
+    const { MoreApp } = require("@/src/redesign/MoreApp") as typeof import("@/src/redesign/MoreApp");
+    return <MoreApp />;
+  }
+  return <WebMore />;
+}
+
+function WebMore() {
   const { logout } = useAuth();
   const router = useRouter();
   const features = useFeatures();

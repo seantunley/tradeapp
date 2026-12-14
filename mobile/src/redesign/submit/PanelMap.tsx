@@ -11,7 +11,7 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { C } from "../tokens";
+import { C, nativeApp } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
 import { rand } from "../format";
@@ -365,6 +365,8 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const { view, sel, select, change, collapsed, setCollapsed, listing, setListing } = navigation;
   const [width, setWidth] = useState<number>();
   const stacked = !desk || (width != null && width < 620);
+  const app = !desk && nativeApp();
+  const partsTotal = app ? panelCostTotal(marks) : 0;
   const choices = statesFor(sel);
   const options = [NONE, ...choices.filter(item => item !== CLEAR)];
   const idx = PANELS.findIndex(([id]) => id === sel);
@@ -413,6 +415,9 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     {!inSheet ? <View style={[s.section, { flexWrap: "wrap" }]}>
       <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
       <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
+      {partsTotal > 0 ? (
+        <Text style={[s.label, { color: C.green }]} testID="panel-map-total">Parts {rand(partsTotal)}</Text>
+      ) : null}
     </View> : null}
     {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} valet={valet} /> : null}
     {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
@@ -420,7 +425,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
         {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
           .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
-            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, (hovered || focused) && { borderColor: C.green }]}>
+            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, app && s.touch, (hovered || focused) && { borderColor: C.green }]}>
             <Badge marks={marks} panel={key} />
             <Text style={s.panelName}>{label}</Text>
           </Pressable>)}</View> :
@@ -438,12 +443,12 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           {sel === "right_front_seat" ? <Text style={s.hint}>Driver</Text> : null}
           {([-1, 1] as const).map(delta => <Pressable key={delta} accessibilityRole="button"
             accessibilityLabel={delta < 0 ? "Previous panel" : "Next panel"} onPress={() => step(delta)}
-            style={({ pressed, hovered }: any) => [s.arrow, (pressed || hovered) && { backgroundColor: C.mist }]}>
+            style={({ pressed, hovered }: any) => [s.arrow, app && s.touch, (pressed || hovered) && { backgroundColor: C.mist }]}>
             <NavIcon name={delta < 0 ? "back" : "chevron"} color={C.paper} size={19} />
           </Pressable>)}
           {stacked && sel ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: !collapsed }}
             accessibilityLabel={collapsed ? "Expand panel controls" : "Collapse panel controls"}
-            onPress={() => setCollapsed(!collapsed)} style={s.arrow}>
+            onPress={() => setCollapsed(!collapsed)} style={[s.arrow, app && s.touch]}>
             <NavIcon name={collapsed ? "down" : "chevUp"} size={17} color={C.white} />
           </Pressable> : null}
         </View>
@@ -545,6 +550,7 @@ const s = StyleSheet.create({
   title: { ...heading(700), fontSize: 21, lineHeight: 27, color: C.white },
   label: { ...body(700), fontSize: 15, lineHeight: 21, color: C.white },
   hint: { ...body(400), color: "#BEC1C6", fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  touch: { minWidth: 44, minHeight: 44 },
   arrow: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 8,
     borderWidth: 1, borderColor: C.fog, backgroundColor: C.slate },
   pair: { flexDirection: "row", gap: 8 },

@@ -2,6 +2,7 @@
  *  time per car in press order; only the newest press settles a car; a load in flight when a write answered can't undo
  *  it, and a load that started after can; nothing is ever sent as, or shown to, another user or dealership. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { Platform } from "react-native";
 import { act, renderHook } from "@testing-library/react-native";
 
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
@@ -67,16 +68,31 @@ beforeEach(() => {
 });
 
 describe("the Saved filter and the cars that are gone", () => {
-  it("counts and filters the saved cars of the tab, and Clear puts it back", async () => {
-    const { result } = await load(["b", "g"]);
-    expect(result.current.savedN).toBe(1); // b is in Waiting; g is in Given
-    expect(result.current.res.map((c: { id: string }) => c.id).sort()).toEqual(["a", "b", "c"]);
+  it("counts the same saved car once across app lists, including after an update", async () => {
+    const { result } = await load(["b", "g"], { waiting: [{ id: "b" }, { id: "g" }] });
+    expect(result.current.savedN).toBe(2);
     await act(async () => result.current.setSavedOnly(true));
-    expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["b"]);
+    expect(result.current.res.map(c => c.id).sort()).toEqual(["b", "g"]);
     await act(async () => result.current.setTab("given"));
-    expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["g"]); // saved cars found in their own tab
+    expect(result.current.res.map(c => c.id).sort()).toEqual(["b", "g"]);
     await act(async () => result.current.clear());
-    expect(result.current.savedOnly).toBe(false);
+    expect(result.current.res.map(c => c.id)).toEqual(["g"]);
+  });
+
+  it("counts saved cars per tab on narrow web and Clear puts it back", async () => {
+    const original = Platform.OS;
+    Platform.OS = "web";
+    try {
+      const { result } = await load(["b", "g"]);
+      expect(result.current.savedN).toBe(1); // b is in Waiting; g is in Given
+      expect(result.current.res.map((c: { id: string }) => c.id).sort()).toEqual(["a", "b", "c"]);
+      await act(async () => result.current.setSavedOnly(true));
+      expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["b"]);
+      await act(async () => result.current.setTab("given"));
+      expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["g"]); // saved cars found in their own tab
+      await act(async () => result.current.clear());
+      expect(result.current.savedOnly).toBe(false);
+    } finally { Platform.OS = original; }
   });
 
   it("says saved cars that are in no list, offers Remove, and never says it when a list was cut", async () => {

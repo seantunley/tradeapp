@@ -274,6 +274,14 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
   });
 
+  if (!desk) it("opens the saved customer offer on the installed app without opening an outcome", async () => {
+    await render(<VehicleRedesign view={view({ dealer_offer_zar: 215000 })} />);
+    await fireEvent.press(screen.getByText("My offer to customer"));
+    expect(screen.getByTestId("my-offer").props.value).toBe("215 000");
+    expect(screen.queryByTestId("sale-sheet")).toBeNull();
+    expect(patches()).toHaveLength(0);
+  });
+
   it("a done deal shows only My Offer, and no cover can be sold to or declined", async () => {
     await render(<VehicleRedesign view={view({ deal: { done: true, dealer_offer_zar: 270000, purchase_price_zar: 280000, sale_price_zar: 310000, buyer: { kind: "cover", cover_id: "a" } } })} />);
     if (desk) expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 270 000");

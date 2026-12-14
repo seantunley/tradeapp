@@ -98,7 +98,7 @@ export function MileageIndicator({ sub }: { sub: any }) {
   );
 }
 
-export function ConditionService({ sub, compact }: { sub: any; compact?: boolean }) {
+export function ConditionService({ sub, compact, section }: { sub: any; compact?: boolean; section?: "condition" | "service" }) {
   const t = useTokens();
   const cond = conditionLabel(sub) ?? "—";
   const idx = SCALE.indexOf(cond);
@@ -113,16 +113,18 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     ["Vehicle condition", panelsText(sub) || "—"],
   ];
   if (compact) {
-    const summary = details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
+    const rows = section === "service" ? details.slice(0, 3) : section === "condition" ? details.slice(3) : details;
+    const title = section === "service" ? "Service & plans" : section === "condition" ? "Condition" : "Condition & service";
+    const summary = rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
     return (
-      <Section title="Condition & service" compact right={cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
+      <Section title={title} compact right={section === "service" || cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
         {summary.map(([label, value]) => (
           <View key={label} style={s.summaryRow}>
             <Text style={s.summaryText}>{label}</Text>
             <Text style={[s.summaryText, s.summaryValue]}>{value === "—" ? "Not supplied" : value}</Text>
           </View>
         ))}
-        {rates.some(([, value]) => value != null) ? (
+        {section !== "service" && rates.some(([, value]) => value != null) ? (
           <View style={s.compactRates}>
             {rates.map(([label, value]) => value == null ? null : (
               <View key={label} style={s.compactRate}>

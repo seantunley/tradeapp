@@ -254,6 +254,26 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Dealer cover flows in the installed apps (#1062)
+
+After a scan from Get cover, Back from the first wizard step returns to Get cover. Opening the submitted valuation also leaves Get cover as the return screen. In Waiting, applying filters or removing a filter chip starts at the first match and scrolls to the top. Cancelling a filter edit keeps the current car.
+
+Dealer tabs follow visit history. In the installed apps the wizard header and Android Back both return to the preceding step, then the previous screen. They wait for a pending save or submission. Saving a draft, resetting the form or submitting successfully clears the Submit tab’s draft parameter so selecting the same draft loads it again.
+
+Waiting follows the selected ID across refreshes. If it leaves the list, the card at its position takes over, or the last remaining card. The open car keeps its original list of IDs for navigation only. The current feed and vehicle still determine whether a price can be confirmed. Leaving Give cover dismisses the car and filters, including during loading or an error. The loading and error header offers Back. Covers received shows outcome descriptions and readable labels for inactive covers.
+
+This section describes the proposed iOS and Android implementation. The switch uses the app platform. Browser width and installation as a PWA do not opt a browser into this layout. Home keeps its dashboard. `nav.ts` and `TabBar.tsx` select Home, Get cover, Give cover, Valuations and More. History is under More alongside VIN reports and recon suppliers. The profile opens from the dealer card, separately from sign-out. Support & FAQs uses the existing support route. The rewards flag still applies and the native menu omits Trading desk. Menu placement grants no additional access.
+
+| Surface | Read or action | State and failure handling |
+| --- | --- | --- |
+| Get cover | `GetCoverApp` reuses the scoped progress board and draft loader. Show up to three in-progress valuations and the link to the full list. | Loading, retry and empty states are independent of camera, photo and manual capture. Clear denied reads. |
+| Capture | `SubmitRedesign` keeps the four phone steps and saves the current wizard step. The phone maps desktop review step five to its final step. | Recheck all four steps and the catalogue before handing off to the existing submission flow. Photos precede the interactive panel editor. The panel subtotal uses the existing marks and pricing rules. |
+| Covers received | `VehicleMobile.native` and `ReceivedApp` use the owner vehicle screen model. Expand an offer to contact its dealer. The highest open figure excludes inactive covers. | Completed outcomes retain results and the edit permission gate. Deal actions open the existing outcome sheets. Keep history, reference figures, evidence, My offer and the Trust Report accessible. |
+| Give cover | `GiveMobile.native` pages through the existing Waiting list. Previous and Next stop at the ends. Horizontal swipes change vehicle. Skip car lives in Vehicle actions and never declines or writes. | Keep the selected vehicle by ID. Saved combines the loaded lists once per ID. Filter edits and counts are local until Apply. Closing the sheet discards edits. Limits and refresh failures remain visible. |
+| Cover detail | `AppDetail` reuses `CoverCar`, the agent detail endpoint, protected report delivery, and the price confirmation. The price stays in the scroll view. | A changed dealer or car gets a fresh opening. A car dropped from the loaded feed cannot be confirmed from that opening. A confirmed price uses the server revision when supplied. Refresh the feed after a write. |
+
+There is no new API, supplier integration, polling loop, persistence format or schema migration. The preview count reflects **loaded** vehicles subject to existing list caps. Test the native layout, gesture direction, draft resume, photo and repair ordering, confirmation and scope changes with the mobile tests. Compare the web layouts at narrow and desktop widths. On real devices verify the picker, camera permission, safe areas, keyboard, screen reader and report handoff.
+
 ## Dealer Home activity strip (#811)
 
 `mobile/src/redesign/home/PlatformActivity.tsx` sits below the dashboard on desktop and phone.
@@ -506,4 +526,7 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-14 | 3.54 | Stable wall inputs and webhook inspector (#1050). |
 | 2026-12-14 | 3.55 | Security monitoring surface (#1053). Review limited to this change. |
 | 2026-12-14 | 3.56 | Area ratings in the condition editor and the deal log (#1037). Only this section was checked. |
-| 2026-12-14 | 3.57 | Billing monitoring surface (#1066). Review limited to this change. |
+| 2026-12-14 | 3.57 | Installed dealer navigation, capture, cover review and outcome screens (#1062). Review limited to this change. |
+| 2026-12-14 | 3.58 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |
+| 2026-12-14 | 3.59 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |
+| 2026-12-14 | 3.60 | Billing monitoring surface (#1066). Review limited to this change. |
