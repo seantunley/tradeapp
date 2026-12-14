@@ -52,11 +52,21 @@ sequenceDiagram
   S->>B: Generic push and event ID
   B->>S: Notification tap
   S->>A: Focus or open app with event ID
-  A->>API: Fetch permitted details for current user
+  A->>API: Fetch permitted details with the selected session
   API-->>A: Authorized result
 ```
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
+
+Cookie builds share a non-authorizing selector between tabs. SessionKeeper runs across reloads while a selected cookie
+and the server family remain valid. The browser can apply an out-of-order response, but the app commits its selector
+only against the original generation and selection. With no selector the app skips the startup profile request and a
+signed-out read cannot raise an expiry notice. A failed sign-out retains the old selector for revocation retry while
+its cookie exists. Test paired flags, offline logout and account changes using the [browser checklist](../deployment/web-session-cookie.md).
+On a shared host the browser can send the API cookie even for a static asset. The
+[edge proxy](../../infrastructure/cloudflare/worker.mjs) checks cache eligibility on the original request, then removes
+the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
+the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
 A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
@@ -169,5 +179,6 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
+| 2026-12-14 | 3.1.1 | Covered selected cookies, activity renewal and offline logout (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
 | 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |

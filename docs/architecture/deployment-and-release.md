@@ -125,7 +125,10 @@ Ship the expanded server validation and report assets before enabling the new cl
 ## Sliding sessions (#714, in review)
 
 Before the release, remove `ADMIN_SESSION_SECONDS` from the API's variables if it still holds the old 43200: it now means
-idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, because the server refuses to start with it on.
+idle time, so it would allow 12 idle hours. The optional cookie transport has a separate [release check](../deployment/web-session-cookie.md).
+Enable `WEB_SESSION_COOKIE` on the API before deploying the cookie-enabled web build. Verify the exact allowed origin and
+that the proxy preserves both rotation cookies and expiry headers. Validate idle expiry, two tabs, a fresh browser launch,
+logout retry and native bearer compatibility. Roll back the web build first. Activation requires separate environment evidence.
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
@@ -155,6 +158,7 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-14 | 3.8.1 | Added rollout order and compatibility checks for cookie renewal (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
