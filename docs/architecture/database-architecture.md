@@ -501,6 +501,12 @@ audit write and a price change between preview and approval.
 
 A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
 
+## VIN match warning (#1044)
+
+`submissions` documents gain an optional `vin_mismatch` object: `problems` (a list of `field`, `vin_says`, `picked`), `warning_skipped`, `by` and `at`. It is absent on a car that fits its VIN. There is no new table, index or migration, and cars saved earlier are not checked again.
+
+A check that has a usable VIN reads at most ten `tu_lookup_log` rows (one column) and, when one of them names a vehicle code, one or two `vehicle_specs` rows (four columns).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -526,3 +532,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-13 | 2.17 | Dealer management centre (#745). |
 | 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
+| 2026-12-14 | 2.20 | Added “VIN match warning (#1044)”. Only this section was checked. |

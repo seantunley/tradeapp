@@ -184,6 +184,10 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+## VIN match warning (#1044)
+
+A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -195,3 +199,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
+| 2026-12-14 | 3.6 | Added “VIN match warning (#1044)”. Only this section was checked. |

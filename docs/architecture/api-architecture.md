@@ -643,6 +643,12 @@ offer already exists. That request leaves the price and offer history intact. Th
 uses the existing manager edit path. The [concurrency test](../../backend/tests_docstore/test_buy_in_lock.py)
 checks two simultaneous first offers and a later negotiated change.
 
+## VIN match warning (#1044)
+
+`POST /api/vehicles/vin-check` takes `vin`, `make`, `model`, `year_of_production` and `manual_entry` from a signed-in user and answers `{"problems": []}`, or one entry per difference with `field` (`make`, `year` or `model`), `vin_says`, `picked` and `text`. The VIN is in the body so that no access log keeps it. [vin_match.py](../../backend/core/vin_match.py) reads the catalogue and the caller's own TransUnion lookups; it never makes a lookup.
+
+`POST /api/submissions` and the re-submit route accept `vin_warning_skipped`. The server makes the comparison again itself, so a car is saved whether or not the app sent the flag, and a mismatch is recorded either way.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -682,3 +688,4 @@ checks two simultaneous first offers and a later negotiated change.
 | 2026-12-13 | 3.26 | Dealer management centre (#745). |
 | 2026-12-13 | 3.27 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.28 | Regional network performance (#751). |
+| 2026-12-14 | 3.29 | Added “VIN match warning (#1044)”. Only this section was checked. |

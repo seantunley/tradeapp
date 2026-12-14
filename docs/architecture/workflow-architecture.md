@@ -457,6 +457,20 @@ No trading workflow changes. Cover, deal and report notices still use their curr
 
 Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
 
+## VIN match warning (#1044)
+
+A dealer is warned when the car picked doesn't match its VIN. The warning can always be skipped, and a car is never refused because of it.
+
+| Checked | From | Warns when | Says nothing when |
+| --- | --- | --- | --- |
+| Make | The VIN's maker code | The code belongs to another make | The code is unknown, or more than one badge uses it |
+| Year | The VIN's year letter: 10th character, 11th for Ford | It is two or more years from the year picked | The maker is not known to write one, such as BMW, Mercedes-Benz, Toyota, Suzuki and Renault |
+| Model | The vehicle code in the dealer's own TransUnion lookup of that VIN | It names another model | No lookup was made, or it named no known car. A typed model needs one word in common |
+
+Make and year are compared when the dealer leaves the first step, before the TransUnion lookup is made with a wrong year. The model is compared at Submit, after the lookup. Every mismatch saved is logged, with whether the warning was skipped or never shown (an older app).
+
+Two years was the owner's choice on 14 December 2026: a car is often built in one year and sold as the next year's model. On the development server's 20 cars, 13 gave a year: 11 were the year picked and 2 were one year off. None would have been warned about.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -490,3 +504,4 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 | 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
 | 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.24 | Added “VIN match warning (#1044)”. Only this section was checked. |

@@ -100,6 +100,10 @@ previous price's history. The independent audit event retains the closure after 
 
 `photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
 
+## VIN match warning (#1044)
+
+[vin_match.py](../../backend/core/vin_match.py) reads `tu_lookup_log` and `vehicle_specs` and writes neither. Its result is stored on the `submissions` record as `vin_mismatch` and in `audit_events` as `submission.vin_mismatch`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -123,3 +127,4 @@ previous price's history. The independent audit event retains the closure after 
 | 2026-12-13 | 3.15 | Dealer management centre (#745). |
 | 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
+| 2026-12-14 | 3.18 | Added “VIN match warning (#1044)”. Only this section was checked. |

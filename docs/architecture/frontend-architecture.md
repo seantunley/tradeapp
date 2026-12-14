@@ -410,6 +410,10 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 
 [usePhotosAndRecon](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) starts a recon photo's upload when the dealer adds it. [useSubmitDrafts](../../mobile/src/features/submit/hooks/useSubmitDrafts.tsx) does the same when a draft or a re-submission opens. [useSubmitAction](../../mobile/src/features/submit/hooks/useSubmitAction.tsx) names each uploaded photo on its own line and keeps the order. The Submit for cover button stays on "Submitting…" while uploads are still arriving. [Media architecture](media-architecture.md) gives the waiting rule and the measurements.
 
+## VIN match warning (#1044)
+
+[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". The same difference is asked about once; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -471,3 +475,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-13 | 3.48 | Dealer management centre (#745). |
 | 2026-12-13 | 3.49 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.50 | Regional network performance (#751). |
+| 2026-12-14 | 3.51 | Added “VIN match warning (#1044)”. Only this section was checked. |
