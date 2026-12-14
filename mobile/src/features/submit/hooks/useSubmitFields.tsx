@@ -8,6 +8,7 @@ import { apiFetch } from "@/src/api";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
 import { FEED_DAYS } from "@/src/redesign/carStatus";
+import { isDesk } from "@/src/redesign/tokens";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
 
@@ -122,10 +123,11 @@ export function useSubmitFields() {
   const navigation = useNavigation<{ setParams: (params: { draft: undefined }) => void }>();
   // The tab survives a save, reset or submission. Clear only this tab's draft link
   // so opening that same ID again triggers a fresh read, even after switching tabs.
+  const phone = !isDesk(_winWidth);
   const clearDraft = useCallback(() => {
     setLoadedDraftId(null);
-    if (Platform.OS !== "web" && params.draft) navigation.setParams({ draft: undefined });
-  }, [navigation, params.draft]);
+    if (phone && params.draft) navigation.setParams({ draft: undefined });
+  }, [phone, navigation, params.draft]);
   const [savingDraft, setSavingDraft] = useState(false);
   // Edit & Re-submit — when present, the Submit form is pre-populated
   // from an existing priced submission and, on final submit, POSTs to

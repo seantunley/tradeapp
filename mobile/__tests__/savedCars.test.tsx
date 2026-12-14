@@ -79,18 +79,19 @@ describe("the Saved filter and the cars that are gone", () => {
     expect(result.current.res.map(c => c.id)).toEqual(["g"]);
   });
 
-  it("counts saved cars per tab on narrow web and Clear puts it back", async () => {
+  it("combines saved cars on phone web and Clear restores the chosen queue", async () => {
     const original = Platform.OS;
     Platform.OS = "web";
     try {
       const { result } = await load(["b", "g"]);
-      expect(result.current.savedN).toBe(1); // b is in Waiting; g is in Given
+      expect(result.current.savedN).toBe(2); // b is in Waiting, g is in Given
       expect(result.current.res.map((c: { id: string }) => c.id).sort()).toEqual(["a", "b", "c"]);
       await act(async () => result.current.setSavedOnly(true));
-      expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["b"]);
+      expect(result.current.res.map(c => c.id).sort()).toEqual(["b", "g"]);
       await act(async () => result.current.setTab("given"));
-      expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["g"]); // saved cars found in their own tab
+      expect(result.current.res.map(c => c.id).sort()).toEqual(["b", "g"]);
       await act(async () => result.current.clear());
+      expect(result.current.res.map(c => c.id)).toEqual(["g"]);
       expect(result.current.savedOnly).toBe(false);
     } finally { Platform.OS = original; }
   });

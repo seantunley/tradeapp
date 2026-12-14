@@ -1,13 +1,31 @@
-import { authGeneration } from "@/src/context/authGeneration";
+import type { ImagePickerResult } from "expo-image-picker";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
-// Only the Upload photo button can ask Scan to launch the picker. A deep link or a
-// restored route must never re-open it. No photo or vehicle data goes in the URL.
-let requested: { key: string; generation: number; expires: number } | null = null;
+// The browser needs a tap to open a file chooser. Carry its result to Scan in
+// memory once. Native opens the picker on Scan instead. Only the key may travel
+// in a URL, and a restored route has no pending request to replay.
+const lifetime = 30_000;
+let requested: { key: string; generation: number; expires: number; photo?: ImagePickerResult } | null = null;
 let sequence = 0;
+let cleanup: (() => void) | undefined;
 
-export function requestDiscPhoto() {
-  requested = { key: String(++sequence), generation: authGeneration(), expires: Date.now() + 30_000 };
-  return requested.key;
+function clearRequest() {
+  requested = null;
+  cleanup?.();
+  cleanup = undefined;
+}
+
+export function requestDiscPhoto(photo?: ImagePickerResult) {
+  clearRequest();
+  const key = String(++sequence);
+  requested = { key, generation: authGeneration(), expires: Date.now() + lifetime, photo };
+  if (photo) {
+    // Drop even an unclaimed image if navigation fails or the account or dealership changes.
+    const timer = setTimeout(clearRequest, lifetime);
+    const unsubscribe = subscribeAuthGeneration(clearRequest);
+    cleanup = () => { clearTimeout(timer); unsubscribe(); };
+  }
+  return key;
 }
 
 export function wantsDiscPhoto(key?: string) {
@@ -20,7 +38,8 @@ export function wantsDiscPhoto(key?: string) {
 }
 
 export function takeDiscPhotoRequest(key?: string) {
-  if (!wantsDiscPhoto(key)) return false;
-  requested = null;
-  return true;
+  if (!wantsDiscPhoto(key)) return null;
+  const visit = requested;
+  clearRequest();
+  return visit;
 }

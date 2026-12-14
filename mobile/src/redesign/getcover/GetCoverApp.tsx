@@ -1,6 +1,9 @@
-import React from "react";
-import { Pressable, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import React, { useCallback, useRef } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
+import { toast } from "@/src/components/feedback/toast";
+import { authGeneration } from "@/src/context/authGeneration";
 import { requestDiscPhoto } from "../scan/galleryRequest";
 import { useBoard } from "../submissions/useBoard";
 import { useScopedLoad } from "../useScopedLoad";
@@ -14,6 +17,27 @@ import { loadDrafts } from "./SavedDrafts";
 
 export function GetCoverApp() {
   const router = useRouter();
+  const selection = useRef(0);
+  useFocusEffect(useCallback(() => () => { selection.current++; }, []));
+  const upload = async () => {
+    const attempt = ++selection.current;
+    const generation = authGeneration();
+    const current = () => generation === authGeneration() && attempt === selection.current;
+    let photo: ImagePicker.ImagePickerResult | undefined;
+    if (Platform.OS === "web") {
+      // A browser allows the file chooser only during the original tap, before routing.
+      try {
+        photo = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9,
+        });
+      } catch (error) {
+        if (current()) toast.error("Couldn't open the photo", error);
+        return;
+      }
+      if (photo.canceled || !current()) return;
+    }
+    router.push({ pathname: "/scan", params: { gallery: requestDiscPhoto(photo) } });
+  };
   const drafts = useScopedLoad(loadDrafts, { clearOnDenied: true });
   const board = useBoard("progress");
   // A shared, in-flight Home read may include completed valuations.
@@ -44,7 +68,7 @@ export function GetCoverApp() {
             label="Upload photo"
             style={[p.btn, p.grow]}
             textStyle={{ flexShrink: 1 }}
-            onPress={() => router.push({ pathname: "/scan", params: { gallery: requestDiscPhoto() } })}
+            onPress={upload}
             testID="upload-disc"
           />
           <Btn

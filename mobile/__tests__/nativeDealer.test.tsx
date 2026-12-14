@@ -2,14 +2,22 @@ import { beforeEach, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 import { Platform } from "react-native";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { requestDiscPhoto, takeDiscPhotoRequest, wantsDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 import { TabBar } from "@/src/redesign/TabBar";
 import More from "@/app/(app)/more";
 import GetCover from "@/app/(app)/get-cover";
 import { SavedDrafts } from "@/src/redesign/getcover/SavedDrafts";
-import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile.native";
+import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
-import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile.native";
+import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile";
 import { CoverItem } from "@/src/redesign/vehicle/ReceivedApp";
+
+const mockChoose = jest.fn<() => Promise<any>>();
+jest.mock("expo-image-picker", () => ({
+  MediaTypeOptions: { Images: "Images" },
+  launchImageLibraryAsync: () => mockChoose(),
+}));
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), canGoBack: () => true, back: jest.fn() };
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
@@ -96,6 +104,7 @@ beforeEach(() => {
   mockRewards = false;
   mockDealer = "A";
   mockRouter.push.mockClear();
+  mockChoose.mockReset();
   mockFetch
     .mockReset()
     .mockImplementation(async (path) =>
@@ -120,34 +129,91 @@ function Feed() {
 }
 const press = (id: string) => fireEvent.press(screen.getByTestId(id));
 
-it("uses the two app-only tab sets correctly and leaves narrow browsers unchanged", async () => {
+it("uses the same tabs in the installed apps, PWA and phone browser", async () => {
   const os = Platform.OS;
   try {
     for (const device of ["ios", "android", "web"] as const) {
       Platform.OS = device;
       mockPath = "/get-cover";
       const v = await render(<TabBar />);
-      expect(!!screen.queryByTestId("tab-getCover")).toBe(device !== "web");
-      expect(!!screen.queryByTestId("tab-history")).toBe(device === "web");
-      expect(
-        screen.getByTestId(device === "web" ? "tab-more" : "tab-getCover").props.accessibilityState.selected,
-      ).toBe(true);
+      expect(screen.queryByTestId("tab-history")).toBeNull();
+      expect(screen.getByTestId("tab-getCover").props.accessibilityState.selected).toBe(true);
       mockPath = "/history";
       await v.rerender(<TabBar />);
-      expect(
-        screen.getByTestId(device === "web" ? "tab-history" : "tab-more").props.accessibilityState.selected,
-      ).toBe(true);
+      expect(screen.getByTestId("tab-more").props.accessibilityState.selected).toBe(true);
       mockPath = "/cover/one";
       await v.rerender(<TabBar />);
-      expect(!!screen.queryByTestId("tab-home")).toBe(device === "web");
+      expect(screen.queryByTestId("tab-home")).toBeNull();
+      await v.rerender(<GetCover />);
+      expect(screen.getByTestId("start-camera")).toBeTruthy();
+      await v.rerender(<SavedDrafts />);
+      expect(screen.getByTestId("resume-draft")).toBeTruthy();
+      await v.rerender(<More />);
+      expect(screen.getByTestId("more-history")).toBeTruthy();
+      expect(screen.queryByTestId("more-trading-desk")).toBeNull();
       await v.unmount();
     }
-    await render(<GetCover />);
-    expect(screen.getByText("/scan")).toBeTruthy();
   } finally {
     Platform.OS = os;
   }
 });
+
+it("chooses a disc on the browser tap and only carries the one-use key through the router", async () => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = "web";
+    const photo = { canceled: false, assets: [{ base64: "AAAA" }] };
+    mockChoose.mockResolvedValueOnce({ canceled: true }).mockImplementationOnce(async () => {
+      bumpAuthGeneration();
+      return photo;
+    }).mockResolvedValueOnce(photo);
+    await render(<GetCover />);
+    await press("upload-disc");
+    await press("upload-disc");
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await press("upload-disc");
+    expect(mockChoose).toHaveBeenCalledTimes(3);
+    expect(mockRouter.push).toHaveBeenCalledTimes(1);
+    const route = mockRouter.push.mock.calls[0][0] as { params: { gallery: string } };
+    expect(route).toEqual({ pathname: "/scan", params: { gallery: expect.stringMatching(/^\d+$/) } });
+    expect(takeDiscPhotoRequest(route.params.gallery)?.photo).toBe(photo);
+    expect(wantsDiscPhoto(route.params.gallery)).toBe(false);
+  } finally {
+    Platform.OS = os;
+  }
+});
+
+it("discards unclaimed browser photos on a dealership switch or expiry", () => {
+  const photo = { canceled: false as const, assets: [{ uri: "data:image/jpeg;base64,AAAA", width: 1, height: 1 }] };
+  jest.useFakeTimers();
+  try {
+    const first = requestDiscPhoto(photo);
+    bumpAuthGeneration();
+    expect(takeDiscPhotoRequest(first)).toBeNull();
+    const second = requestDiscPhoto(photo);
+    jest.advanceTimersByTime(30000);
+    expect(takeDiscPhotoRequest(second)).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("shows the web cover detail above the feed and keeps the chosen car when closed", async () => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = "web";
+    await render(<Feed />);
+    await press("details-one");
+    expect(await screen.findByTestId("cover-panel")).toBeTruthy();
+    await press("feed-detail-x");
+    expect(screen.queryByTestId("cover-car")).toBeNull();
+    expect(screen.getByTestId("card-one")).toBeTruthy();
+    expect(mockFetch.mock.calls.filter(([, args]) => args?.method === "POST")).toHaveLength(0);
+  } finally {
+    Platform.OS = os;
+  }
+});
+
 it("keeps support on the existing route, gates rewards and moves History alongside dealer tools", async () => {
   const v = await render(<More />);
   expect(screen.queryByTestId("more-trading-desk")).toBeNull();

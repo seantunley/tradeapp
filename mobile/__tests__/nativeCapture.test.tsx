@@ -43,15 +43,21 @@ beforeEach(() => {
 });
 const press = (id: string) => fireEvent.press(screen.getByTestId(id));
 
-it("saves the step where capture stopped and restarts with a blank vehicle", async () => {
-  await render(<SubmitRedesign />);
-  await press("continue");
-  await press("continue");
-  expect(screen.getByText("Step 3 of 4")).toBeTruthy();
-  await press("save-draft");
-  expect(mockVehicle.saveAsDraft).toHaveBeenCalledWith(3);
-  expect(screen.getByText("Step 1 of 4")).toBeTruthy();
-  expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
+it.each(["ios", "android", "web"] as (typeof Platform.OS)[])("saves the current step and starts a blank vehicle on %s", async device => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = device;
+    await render(<SubmitRedesign />);
+    await press("continue");
+    await press("continue");
+    expect(screen.getByText("Step 3 of 4")).toBeTruthy();
+    await press("save-draft");
+    expect(mockVehicle.saveAsDraft).toHaveBeenCalledWith(3);
+    expect(screen.getByText("Step 1 of 4")).toBeTruthy();
+    expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = os;
+  }
 });
 it("uses Android Back for each previous step before leaving the wizard", async () => {
   const os = Platform.OS;

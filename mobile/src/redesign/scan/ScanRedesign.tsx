@@ -208,14 +208,14 @@ export function ScanRedesign() {
   const web = Platform.OS === "web";
   const [reader, setReader] = useState<"loading" | "ok" | "failed">(web ? "loading" : "ok"); // the web barcode reader
   const [galleryVisit, setGalleryVisit] = useState<string | null>(null);
-  const request = nativeApp() && !params.link && !params.returnPath && !params.submissionId ? params.gallery : undefined;
+  const request = !params.link && !params.returnPath && !params.submissionId ? params.gallery : undefined;
   const gallery = !!request && (request === galleryVisit || wantsDiscPhoto(request));
   const possible = !gallery && cameraPossible();
   const [picking, setPicking] = useState(false); // the web's photo picker is open: the live camera is let go meanwhile
   const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok" && !picking;
   const ready = live && (!web || cam === "ready");
   const cameraReleased = useCameraRelease(live);
-  const note = !web || live ? null
+  const note = !web || live || gallery ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
     : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
@@ -313,7 +313,7 @@ export function ScanRedesign() {
     sending.current = false;
   }, [focused]);
   useEffect(() => {
-    if ((nativeApp() && !focused) || !possible || !permission || permission.granted || !permission.canAskAgain) return;
+    if (!focused || !possible || !permission || permission.granted || !permission.canAskAgain) return;
     if (web) { // a browser always says it can ask again: ask once per visit, never in a loop after a refusal
       if (asked.current) return;
       asked.current = true;
@@ -408,8 +408,8 @@ export function ScanRedesign() {
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
-  const upload = () => read("upload", async (current, auth) => {
-    const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
+  const upload = (selected?: ImagePicker.ImagePickerResult) => read("upload", async (current, auth) => {
+    const res = selected ?? await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
     return decodeIfCurrent(await photoFrom(res), current, auth);
   });
   /** The app (#334): a photo taken there and then with the phone's own camera, sent like an upload. The live camera
@@ -451,12 +451,13 @@ export function ScanRedesign() {
   useEffect(() => {
     if (!focused || !request || !wantsDiscPhoto(request)) return;
     const timer = setTimeout(() => {
-      if (!takeDiscPhotoRequest(request)) return;
+      const visit = takeDiscPhotoRequest(request);
+      if (!visit || (web && !visit.photo)) return;
       setGalleryVisit(request);
-      void upload();
+      void upload(visit.photo);
     }, 0);
     return () => clearTimeout(timer);
-  }, [focused, request]);
+  }, [focused, request, web]);
   const checkVin = !!disc?.vinCheck && !vinOk;
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current || checkVin) return;

@@ -94,14 +94,15 @@ describe("Give cover refresh", () => {
     expect(result.current.res).toEqual([]);
   });
 
-  it("keeps a narrow browser's saved filter scoped to the current list", async () => {
+  it("combines saved vehicles in the phone browser without additional list reads", async () => {
     const original = Platform.OS;
     Platform.OS = "web";
     try {
       const { result } = await renderHook(() => useGiveCover());
       await answer("first", { saved_ids: ["first-w", "first-g"] });
       await act(() => result.current.setSavedOnly(true));
-      expect(result.current.res.map(car => car.id)).toEqual(["first-w"]);
+      expect(result.current.res.map(car => car.id).sort()).toEqual(["first-g", "first-w"]);
+      expect(mockApiFetch).toHaveBeenCalledTimes(3);
     } finally { Platform.OS = original; }
   });
   it("loads on focus as a visit, and again on every return to the tab", async () => {
