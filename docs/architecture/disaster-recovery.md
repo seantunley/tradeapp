@@ -98,6 +98,10 @@ Record incident/drill date, start/restore/cutover times, chosen recovery point, 
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.
 
+## Restoring an independently anchored trail
+
+Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. No automated storage integration is active in this change. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
+
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
@@ -126,3 +130,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Added recovery checks for #325 and #641. The procedure requires a separate rehearsal. |

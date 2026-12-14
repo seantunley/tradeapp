@@ -141,6 +141,10 @@ sequenceDiagram
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
 
+### Startup before a trading workflow
+
+With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
+
 ## 4. Source-defined submission and valuation state
 
 [services/tu_valuation.py](../../backend/services/tu_valuation.py), [submission_builder.py](../../backend/services/submission_builder.py), [submissions route](../../backend/routes/submissions.py), [core/deals.py](../../backend/core/deals.py) define the current lifecycle. The old admin-priced workflow remains for legacy records; do not interpret current status=priced as proof an administrator priced the vehicle or a non-null valuation exists.
@@ -344,3 +348,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
