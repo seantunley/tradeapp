@@ -129,10 +129,15 @@ idle time, so it would allow 12 idle hours. Leave `WEB_SESSION_COOKIE` unset, be
 Everyone signs in once more after the release. Release the API and the web app together: an older web page does not renew
 its session and is signed out one idle window after signing in.
 
+## Mixed-version image rollout (#609, in review)
+
+Deploy the [API](../../backend/routes/submissions.py) before enabling newly built clients so every serving instance can revalidate a recon photo. Test both a legacy inline read and an opted-in read with synthetic media. Restore the previous app and Worker independently if needed. An older API ignores the new parameter. Refresh a page that still holds new links after an API rollback. No grant rotation or image migration is required. The [Worker tests](../../infrastructure/cloudflare/worker.test.mjs) use a simulated origin and do not establish deployment status.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.9 | Mixed-version image rollout in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

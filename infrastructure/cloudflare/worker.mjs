@@ -237,7 +237,8 @@ function allowEdgeCache(url, request) {
 
 // Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
 function privatePhotoPolicy(url, request, response) {
-  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname);
+  const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname)
+    || /^\/api\/ads\/images\/([0-9a-f]{40})$/.exec(url.pathname);
   if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
       response.headers.has("Set-Cookie") ||
       (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||

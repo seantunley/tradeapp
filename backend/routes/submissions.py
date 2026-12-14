@@ -771,14 +771,16 @@ async def _agent_view(current: dict, sub: dict) -> bool:
 
 
 @router.get("/submissions/{sub_id}")
-async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None):
+async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None,
+                         recon_links: bool = False):
     # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
     # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
     # before; once the photos are off the records it is light whatever is asked.
     sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
-    # Recon lines whose photos moved to the store show their display copies, to every app, old and new (#591); a cover
-    # agent's allowlist below checks each one.
-    sub = await photo_store.with_recon(sub)
+    # Older apps still need data URLs. Only a link-aware owner or admin opts in. A cover agent's copies
+    # continue through the image allowlist below, never through a signed recon link (#609).
+    sign = _photo_signer(current) if light and recon_links and await owns(current, sub) else None
+    sub = await photo_store.with_recon(sub, sign=sign)
     # Archived submissions stay readable by their own dealership (History links to them); `bucket` tells the
     # app it is archived so it shows the record read-only. (CORE-4: this used to return 404 to the owner.)
     sub["bucket"] = compute_bucket(sub)
@@ -911,9 +913,16 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
         raise HTTPException(404, "Photo not found")
-    ref = await photo_store.display_ref(sub_id, digest, agent=await _agent_view(current, sub))
+    agent = await _agent_view(current, sub)
+    ref = await photo_store.display_ref(sub_id, digest, agent=agent)
     if not ref and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
+    if not ref and not agent and photo_store.refs_on() and photo_store.off_record():
+        # Read recon only for a candidate outside the main and panel slots. Recheck the owner and
+        # current line binding before even a 304. A replacement or an older inline edit revokes the old link.
+        car = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, photo_store.RECON: 1})
+        if await owns(current, car) and (key := await photo_store.recon_display_key(car, digest)):
+            return await _kept_photo(request, key, digest)
     if not ref:
         raise HTTPException(404, "Photo not found")
     if ref["field"] == "license_disk_photo":

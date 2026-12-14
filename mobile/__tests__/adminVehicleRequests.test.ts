@@ -10,7 +10,7 @@ beforeEach(() => { mockFetch.mockReset(); });
 test("core vehicle opens without waiting for media or VIN", async () => {
   let finishMedia: (v: any) => void = () => {};
   let finishVin: (v: any) => void = () => {};
-  mockFetch.mockImplementation((path: string) => path.endsWith("?light=1")
+  mockFetch.mockImplementation((path: string) => path.endsWith("?light=1&recon_links=1")
     ? Promise.resolve({ submission: { id: "car", reference: "TA-1" } })
     : path.endsWith("/media") ? new Promise((r) => { finishMedia = r; })
       : new Promise((r) => { finishVin = r; }));
@@ -24,7 +24,7 @@ test("core vehicle opens without waiting for media or VIN", async () => {
 });
 
 test("optional failures do not fail the core record", async () => {
-  mockFetch.mockImplementation((path: string) => path.endsWith("?light=1")
+  mockFetch.mockImplementation((path: string) => path.endsWith("?light=1&recon_links=1")
     ? Promise.resolve({ submission: { id: "car" } }) : Promise.reject(new Error("offline")));
   const r = adminVehicleRequests("car");
   expect(await r.record()).toMatchObject({ id: "car" });

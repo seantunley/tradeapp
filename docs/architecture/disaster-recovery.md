@@ -114,10 +114,15 @@ until that row's own end, at most one idle window after the recovery point. If t
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
+## Recon link recovery (#609, in review)
+
+Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

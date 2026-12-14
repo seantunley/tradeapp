@@ -330,10 +330,25 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+## Opening photos on repair lines (#609, in review)
+
+For an owning dealership or admin, [the light detail read](../../backend/routes/submissions.py) can return links inside the existing repair lines. Each image loads on demand. The assignment and amount stay on the same line. An edit that changes a line’s binding displaces the old image. Original media still comes from the separate authenticated read during edit and re-submit. Existing apps and covering dealers retain the inline flow.
+
+```mermaid
+flowchart TD
+  A[Read authorized repair lines] --> B{Eligible client, viewer and storage phase}
+  B -->|No| C[Keep existing display values]
+  B -->|Yes| D{Matching stored display copy}
+  D -->|No| C
+  D -->|Yes| E[Return a signed photo link]
+  E --> F[Verify access and line binding on image request]
+```
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.9 | Opening photos on repair lines in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

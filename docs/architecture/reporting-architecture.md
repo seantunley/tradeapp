@@ -138,10 +138,15 @@ The server reads saved values and authorises the request. Dealer Files carry the
 
 The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
 
+## Recon images in exports (#609, in review)
+
+Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

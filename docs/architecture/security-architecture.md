@@ -194,10 +194,15 @@ The sign-in panel in `mobile/src/redesign/auth/SignInRedesign.tsx` shows the ses
 
 On web, `securityCheck.tsx` continues to gate password submission by button and Enter when a site key is configured. The slow-check indicator changes presentation only. A token is reset after each attempt. Password and passkey requests share the in-flight guard. The existing second step handles authenticator setup, codes and recovery.
 
+## Signed media revalidation (#609, in review)
+
+[The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.7 | Signed media revalidation in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
