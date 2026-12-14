@@ -22,6 +22,9 @@ flowchart TD
  Y[On-call status token] --> Q[Limited status route]
  Q --> S
  A --> G[Business DB admin and operator recheck]
+ A -->|Operator opt in| B[Local database timings]
+ J -->|Tracked workload| B
+ D -->|Existing probe waits| B
 ```
 
 Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. Do not enable HA based solely on dashboard. Shared-store deployment is not independently verified. No separate ops DB or receiver claimed.
@@ -95,6 +98,29 @@ Collector normal ~5s plus work, 20s stale heartbeat when another collector activ
 
 Not every warning/critical threshold pages; ALERTING set and evaluate function decide. Store business collection operations_settings id=thresholds, values map, revision, updated_at/by. Read cache 30s, query timeout1s, fallback last_known/defaults with age/revision. Economy allow_db=false does not refresh cache. PATCH requires operator with recent strong auth, finite levels, known names, ranges and correct warning/critical direction; reason >=5 max300, revision>=0; null resets one metric. Advisory operations.thresholds + locked operator confirm, compare revision 409 stale, update and governance event transaction. Return new revision and effective thresholds; other process cache refresh within30s. Do not assert live configured values.
 
+### Database timings (14 December 2026, #112, #129 and #926)
+
+For an authenticated security operator, request
+`GET /api/operations/snapshot?database_timings=true`. The route reads local memory
+after collection. The optional object stays out of ordinary polling and the shared
+store. The request itself still uses the existing admin and database checks.
+
+| Output | Meaning |
+| --- | --- |
+| `started_at`, `observed_at`, `last_at`, event `at` | Epoch seconds. A restart resets the meter. |
+| `rows` | One row per fixed workload and call over the current partial minute and previous 14 minutes. No row means no observed completion in that window. |
+| `attempts`, `timeouts`, `errors`, `cancelled` | All completions, client deadlines, other failures and task cancellations. Separate `query_cancelled` and `lock_unavailable` counters identify PostgreSQL states 57014 and 55P03. |
+| `p50_ms`, `p95_ms`, `p99_ms`, `total_ms`, `max_ms` | Log-bucket percentiles and elapsed client time across successful and unsuccessful calls. Sub-millisecond percentiles round to one decimal place. |
+| `returned_rows` | Audit candidates returned by the lookback or reconciliation query. The count excludes rows that PostgreSQL examined and discarded. |
+| `recent_connections`, `recent_acquire_failures` | Last 16 physical connection attempts and 16 unsuccessful pool or table checkouts since process start, potentially older than the histogram window. |
+| `dropped_since_start` | Observations lost to meter errors or invalid labels. An error in measurement leaves driver results and cleanup intact. |
+
+`connect` can overlap `acquire` or `table_acquire`. The `lookback` and `reconcile`
+fetches are also counted as `query`. Compare these with the [pool contract](database-architecture.md)
+and the [job schedule](background-processing.md). A connection attempt alone does
+not prove a provider cold start. No query logs, request identifiers or new database
+polls are needed.
+
 ## 4. Incident evidence and lifecycle
 
 MIN_CALLS=20 or MIN_FAILURES=5 for rate, MIN_FOR_LATENCY=5, MIN_TO_CLEAR=5 successful observations context; CONFIRM=2 distinct failing/good observations; freshness900s, cert7200s. Same observation never counts twice; stale resets confirmation. DB failure P1, DB latency P2, TLS policy fail P1, API/provider/job/probe failures evaluated by scope; unknown cannot resolve incident. Evidence state process-local. Collector produces candidate and clear maps, shared store persists confirmed transitions. Shared services can be adopted/closed by eligible successor; local services disk, database_pool, api, background_jobs restricted to same instance or successor on same host. Do not treat lack of traffic as recovery.
@@ -153,6 +179,10 @@ All below under /api/operations. Admin reads require current app session, except
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
+### Dealer timing dimensions (#990)
+
+The sampled client performance report now accepts desk_access, desk_receiving, desk_giving and market_search. The API timer includes response consumption. Search terms, submission IDs and pagination cursors never become dimensions. The existing server and client switches are still required, and samples remain local to the instance for the existing fifteen-minute window.
+
 ### Market timing access (#982)
 
 A security operator can add `?market_timings=1` to GET /api/operations/endpoints. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the selected one to fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
@@ -160,6 +190,10 @@ A security operator can add `?market_timings=1` to GET /api/operations/endpoints
 ## 6. UI and operational workflow
 
 OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
+
+### Operations module delivery (#989)
+
+On web the operations route can load the view separately from the initial dealer application. It continues to check the role and runs the existing operator data hook only with admin access enabled. The first view renders with current props. A failed code load offers a retry. The module cache contains no polling result or access decision.
 
 ## 7. Configuration and provisioning
 
@@ -215,3 +249,5 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
 | 2026-12-14 | #982 | Market timing access. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |

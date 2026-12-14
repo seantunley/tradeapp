@@ -137,6 +137,10 @@ sequenceDiagram
 
 WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_orders, report_orders, cover_offers. Prepare before acquiring transactional connection. Lock key dealership-write:<id> serializes cooperating writes for a dealer. Recheck reads current role/home before row locks, then locks target and home sorted by ID, locks user, then group for external reach. If role/home changed since initial read, 409 rather than checking wrong dealership. Locked user must be live, not security-locked, not under hold (429), and session iat, sv, pwv must still match. Missing dealership is 400 unless current locked role is admin. Group all writes fail 400. Invalid chosen reach, suspended target/home or removed group membership fail 403. Session revocation 401. A write that holds relevant locks commits before a cooperating revocation; if revocation wins first, write must refuse. This is not proof arbitrary ad hoc SQL or every route follows lock ordering; inventory all writers and tests when changing rules. Per-dealer serialization can be contention at scale; do not remove lock without equivalent invariant.
 
+### Recovery copy relationships (#277, 14 December 2026)
+
+The offline checker resolves live media manifests to their parents and checks each stored document against its submission and any recorded dealership. A missing parent, an unknown explicit dealership or a document inconsistent with its submission fails verification. A loader can act for several dealerships, move or leave. The checker compares the loader’s home and any exported `dealership_ids` for information only. A missing loader, a legacy submission without a dealership and a loader who no longer has access are counted as `observations`. The export may omit live group scope. No identities appear in the result. A deleted parent may legitimately be absent from live tables, so the checker verifies the files in trash separately. It cannot certify authorisation. Repeat the negative access tests with synthetic users against the isolated application before accepting a recovery.
+
 ### Negative-case acceptance matrix
 
 | Case | Expected invariant |
@@ -166,3 +170,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-14 | 3.2.1 | Clarified scope checks for selected browser sessions (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
 | 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |

@@ -20,7 +20,7 @@ class Event(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     platform: Literal["web", "ios", "android"]
     kind: Literal["screen", "api", "navigation", "paint_approx", "phase"]
-    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait", "history"]
+    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait", "history", "desk_access", "desk_receiving", "desk_giving", "market_search"]
     cohort: Literal["first", "warm", "network", "bootstrap", "js_startup", "document_fcp", "first_authenticated", "background", "optional", "visible_loading", "image_load", "list_started", "list_joined"]
     outcome: Literal["ok", "failed", "cancelled", "refused"]
     ms: float = Field(ge=0, le=120000, allow_inf_nan=False)

@@ -187,6 +187,10 @@ The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still de
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
 
+### Web export measurement (#989)
+
+The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
+
 ## Restore and change procedure
 
 1. Export a redacted inventory of names, scopes, source provider, environment, non-sensitive values and last verification date to the private operating record.
@@ -220,3 +224,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-14 | #982 | Market diagnostics and retrieval settings. Reviewed the changed contract only. |
 | 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |

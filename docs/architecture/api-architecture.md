@@ -176,6 +176,19 @@ flowchart TD
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
 
+### Database waits on a request (14 December 2026, #112 and #129)
+
+`server._operations_metrics` sets a task-local workload before admission. Requests to
+`/api/operations/ready` use `readiness`, other operations requests use `operations`, and
+ordinary HTTP requests use `api`. The middleware restores the previous value on exit,
+including failures. These three labels carry no path segments or account identifiers.
+
+`GET /api/operations/snapshot?database_timings=true` includes the optional
+[`database_timings` object](operations-control-centre.md) for a security operator who
+passes `require_admin`. Ordinary admins still get their existing snapshot. Responses
+remain private and uncached. A first table checkout outside a transaction can now
+reach the same retryable 503 as a regular checkout at the pool deadline.
+
 ## 4. Identity and authentication
 
 [core/auth.py](../../backend/core/auth.py), [routes/auth.py](../../backend/routes/auth.py), [MFA routes](../../backend/routes/mfa.py), [passkey routes](../../backend/routes/passkeys.py).
@@ -336,6 +349,10 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 
 At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflare v12 currently replaces all API Cache-Control with no-store, so do not promise identical browser caching through the edge. ETag can still be transmitted; test effective 304 behaviour on public route. Media encryption and recovery: [media architecture](media-architecture.md), [Cloudflare reference](cloudflare-live-configuration-2026-12-09.md).
 
+### File recovery boundary (#277, 14 December 2026)
+
+The application and the isolated recovery command share the authenticated file reader. Existing download handlers retain their access checks and storage selection. The recovery command exposes no HTTP route and cannot issue a download token. The operator still needs to verify authorised access, refusal across dealerships and the response content type in the isolated application. See [disaster recovery](disaster-recovery.md).
+
 ### Owner PDF downloads (#925 and #439, in review)
 
 [Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
@@ -417,6 +434,10 @@ The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facet
 GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
+
+### Dealer request measurements (#990)
+
+The existing opt-in client measurement endpoint accepts four additional fixed targets for Desk access, receiving, giving and Market. The client maps only exact paths after removing any query string. The original body limit, samples, session guard, rate limits and expiry still apply. Unknown routes and arbitrary fields remain excluded.
 
 ## 11. Settings and deployment dependencies
 
@@ -555,4 +576,6 @@ unchanged. See [the lookup route](../../backend/routes/market_values.py).
 | 2026-12-14 | 3.8 | Dealer sign-in response (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.9 | Where `trade` and `retail` in the TransUnion values reply come from (#1013). Only that section was checked. |
 | 2026-12-14 | 3.6.1 | Documented the cookie selector, guarded issuance and logout (#71, #320). Source review limited to session handling. |
-| 2026-12-14 | 3.10 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
+| 2026-12-14 | 3.10 | Dealer request measurements (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.11 | Explained the offline recovery boundary and remaining API access checks (#277). Only this section was checked. |
+| 2026-12-14 | 3.12 | Added how the vehicle dropdown lists are answered (#1019). Only that section was checked. |
