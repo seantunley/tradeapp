@@ -32,6 +32,8 @@ type Tab = "channels" | "log";
 type Ask = { title: string; message: string; confirmLabel: string; run: () => Promise<void> };
 
 const NOTE = "Changes need a passkey or authenticator code used in the last few minutes.";
+const OUT_OF_DATE = "Another admin changed these settings since this page read them. "
+  + "Load the current settings before changing anything.";
 
 export default function AdminNotificationsScreen() {
   const { c } = useAdminUi();
@@ -40,6 +42,8 @@ export default function AdminNotificationsScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // A save was refused as made from an old copy (409) and no read has worked since: provider settings can't be saved.
   const [outdated, setOutdated] = useState(false);
+  const stale = useRef(false); // the same, for a confirm dialog opened before it changed
+  const [reloading, setReloading] = useState(false);
   const [sheet, setSheet] = useState<Provider | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [testing, setTesting] = useState<Provider | null>(null);
@@ -53,6 +57,7 @@ export default function AdminNotificationsScreen() {
       const s = (await apiFetch(`${BASE}/settings`)) as SettingsView;
       if (n !== loads.current) return false;
       setSettings(s);
+      stale.current = false;
       setOutdated(false);
       setLoadError(null);
       return true;
@@ -68,20 +73,25 @@ export default function AdminNotificationsScreen() {
     fail: (e) => { if (loads.current === 0) setLoadError(errorText(e)); },
   });
 
-  /** A confirmed change: a refusal stays in the dialog; a stale copy (409) reloads what is saved now. */
+  /** Any write refused as made from an old copy (409): the copy is out of date until a read works, then read again. */
+  const markStale = useCallback(() => { stale.current = true; setOutdated(true); return load(); }, [load]);
+
+  /** A confirmed change: a refusal stays in the dialog; a stale copy (409) marks the settings out of date and reads
+   * them again. While they are out of date nothing is sent: the dialog says to load the current settings first. */
   const confirm = useCallback((title: string, message: string, confirmLabel: string, run: () => Promise<SettingsView>, done: string) =>
     setAsk({
       title, message, confirmLabel,
       run: async () => {
+        if (stale.current) throw new Error(OUT_OF_DATE);
         try {
           setSettings(await run());
           toast.success(done);
         } catch (e) {
-          if ((e as { status?: number })?.status === 409) void load();
+          if ((e as { status?: number })?.status === 409) void markStale();
           throw Object.assign(new Error(errorText(e)), { status: (e as { status?: number })?.status, data: (e as { data?: unknown })?.data });
         }
       },
-    }), [load]);
+    }), [markStale]);
 
   const actions: ChannelActions = {
     testing,
@@ -191,9 +201,18 @@ export default function AdminNotificationsScreen() {
           <Text style={{ color: c.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>No email or SMS goes out until an admin resumes it.</Text>
         </View>
       ) : null}
+      {outdated ? (
+        <View testID="notifications-outdated-banner" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10,
+          paddingHorizontal: 16, paddingVertical: 12, backgroundColor: c.warnBg, borderWidth: 1, borderColor: c.warn,
+          borderRadius: 10, marginBottom: 16 }}>
+          <Text style={{ color: c.textSecondary, fontSize: 14, flex: 1, minWidth: 200 }}>{OUT_OF_DATE}</Text>
+          <Button testID="notifications-outdated-reload" label="Load current settings" loading={reloading}
+            onPress={() => { setReloading(true); void load().finally(() => setReloading(false)); }} />
+        </View>
+      ) : null}
       {tab === "channels" ? <ChannelsTab settings={settings} actions={actions} /> : <DeliveryLogTab />}
       <ProviderSheet provider={sheet} settings={settings} onClose={() => setSheet(null)} onRemove={remove} outdated={outdated}
-        onStale={() => { setOutdated(true); return load(); }}
+        onStale={markStale}
         onSaved={(next, message) => { setSettings(next); setSheet(null); toast.success(message); }} />
       <ActionDialog visible={!!ask} title={ask?.title} message={ask?.message} confirmLabel={ask?.confirmLabel || "Confirm"}
         run={() => (ask ? ask.run() : Promise.resolve())} onClose={() => setAsk(null)} testPrefix="notifications" note={NOTE} />

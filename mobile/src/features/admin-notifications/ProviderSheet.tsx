@@ -257,7 +257,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
                 <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
               )}
               <Button testID="notifications-sheet-cancel" label="Cancel" onPress={onClose} />
-              <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy}
+              <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy || outdated}
                 onPress={() => onRemove(provider)} />
             </View>
           </ScrollView>

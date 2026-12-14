@@ -27,6 +27,7 @@ const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", p
 
 let mockPutError: unknown = null;
 let mockPutErrorOnce = false;
+let mockPatchError: unknown = null; // thrown once by the next PATCH
 let mockSaved: any = null; // what another admin saved meanwhile: the settings view a later GET returns
 let mockGetFailures = 0; // settings re-reads (after the first) that fail before one works
 let mockGetHold: Promise<void> | null = null; // a settings re-read that waits for the test to release it
@@ -51,6 +52,11 @@ jest.mock("@/src/api", () => ({
         await hold;
       }
       return mockSaved || SETTINGS();
+    }
+    if (p === "/settings" && method === "PATCH" && mockPatchError) {
+      const e = mockPatchError;
+      mockPatchError = null;
+      throw e;
     }
     if (p === "/settings" && method === "PATCH") return { ...SETTINGS(), revision: 5, channels: { email: { enabled: true }, sms: { enabled: false } } };
     if (p === "/providers/smtp/credentials" && method === "PUT") {
@@ -90,6 +96,7 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockPutError = null;
   mockPutErrorOnce = false;
+  mockPatchError = null;
   mockSaved = null;
   mockGetFailures = 0;
   mockGetHold = null;
@@ -245,6 +252,32 @@ describe("channels and providers", () => {
     await fireEvent.changeText(screen.getByTestId("notifications-bulksms-token-id"), "TOKEN-NEW");
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(screen.getByTestId("notifications-bulksms-token-id").props.value).toBe("TOKEN-NEW");
+  });
+
+  test("a confirmed change refused as stale blocks every write until the current settings load", async () => {
+    mockPatchError = Object.assign(new Error("stale"), { status: 409, data: { detail: "Changed meanwhile." } });
+    mockGetFailures = 1;
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-email-switch"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    expect(await screen.findByTestId("notifications-outdated-banner")).toBeTruthy(); // the re-read failed
+    // A second confirmed change sends nothing and says to load the current settings.
+    await fireEvent.press(screen.getByTestId("notifications-confirm"));
+    await waitFor(() => expect(screen.getByTestId("notifications-confirm-error").props.children).toMatch(/Load the current settings/));
+    expect(calls("PATCH", "/settings")).toHaveLength(1);
+    // The mail server panel can't save or remove from the old copy either.
+    await fireEvent.press(screen.getByText("Back"));
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    expect(await screen.findByTestId("notifications-sheet-reload")).toBeTruthy();
+    expect(screen.getByTestId("notifications-sheet-remove").props.accessibilityState?.disabled
+      ?? screen.getByTestId("notifications-sheet-remove").props.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId("notifications-sheet-cancel"));
+    // Loading the current settings clears it, and the next change names the new revision.
+    await fireEvent.press(screen.getByTestId("notifications-outdated-reload"));
+    await waitFor(() => expect(screen.queryByTestId("notifications-outdated-banner")).toBeNull());
+    await fireEvent.press(screen.getByTestId("notifications-email-switch"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    await waitFor(() => expect(calls("PATCH", "/settings")).toHaveLength(2));
   });
 
   test("a step-up request shows the identity prompt instead of an error", async () => {
