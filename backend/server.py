@@ -476,6 +476,8 @@ app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env(
 
 @app.on_event("startup")
 async def seed_data():
+    from core.keyrings import validate_keys
+    validate_keys()  # fail before any background work, database access or traffic
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))

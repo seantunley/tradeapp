@@ -29,6 +29,26 @@ async def _enrol(db, user):
     return secret
 
 
+def test_unreadable_factor_preserves_the_ticket_and_does_not_count_a_wrong_code(monkeypatch):
+    async def scenario(api, tokens, db):
+        _setup(monkeypatch, db)
+        from core import mfa
+        secret = await _enrol(db, {"id": "adm"})
+        ticket = (await login(api, "admin@example.com")).json()["ticket"]
+        original = (await mfa.get("adm"))["totp_secret"]
+        await db.user_mfa.update_one({"user_id": "adm"}, {"$set": {"totp_secret": "2:unavailable:example"}})
+        count = await db.login_failures.count_documents({})
+        error = await api.post("/api/auth/mfa/verify", json={"ticket": ticket, "code": "123456"})
+        assert error.status_code == 503 and "unavailable:example" not in error.text
+        assert await db.login_failures.count_documents({}) == count
+        assert await mfa.peek_challenge(ticket, "mfa_code")
+        await db.user_mfa.update_one({"user_id": "adm"}, {"$set": {"totp_secret": original}})
+        verified = await api.post("/api/auth/mfa/verify", json={"ticket": ticket, "code": code(secret)})
+        assert verified.status_code == 200
+
+    run(monkeypatch, scenario)
+
+
 def test_admin_and_manager_sessions_need_a_second_factor(monkeypatch):
     async def scenario(api, tokens, db):
         _setup(monkeypatch, db)
@@ -199,7 +219,7 @@ def test_totp_compare_and_set_and_ticket_binding(monkeypatch):
     assert r["raced"] is None  # the code was for the old secret
     assert r["ended"].status_code == 401
     assert r["suspended"].status_code == 403
-    assert r["stored"].startswith("1:")  # the key version is stored with the secret
+    assert r["stored"].startswith("2:")  # the key version is stored with the secret
 
 
 def test_challenge_and_verify_paths_are_rate_limited(monkeypatch):

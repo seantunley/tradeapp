@@ -83,6 +83,12 @@ The session family is checked before any dealership scope is worked out (#714). 
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
+### Record identity across moves (14 December 2026, #363)
+
+The identity number of a dealership user binds to the stored user id and home dealership. The bank number binds to the dealership id itself. Switching the active view or delegated access leaves the stored context unchanged. Restore preserves those ids. An import or export must keep both the original context and its authorised key custody.
+
+For a genuine transfer, authorise the source and destination independently, authenticate with the original context under a row lock and seal under the destination in the same audited transaction. A transfer without that procedure is unsupported. A decryption error must stop the move. Routine rotation never substitutes a different tenant to make a record open.
+
 ## 3. Authoritative access evaluation and database locking
 
 The inspected baseline does not contain the later proposed regional manager hierarchy; do not treat a proposed role or pending PR as deployed. Core tenancy currently works on role=admin or dealer, dealership_id, dealer_group_id and request-derived scope. Cover agent is a separate blind-read/offer rule. See [core/tenancy.py](../../backend/core/tenancy.py), [core/auth.py](../../backend/core/auth.py) and [core/dealerships.py](../../backend/core/dealerships.py).

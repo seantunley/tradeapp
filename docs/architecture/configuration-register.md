@@ -39,7 +39,8 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `ADMIN_PASSWORD` | Yes / protect | Private | Secret / withheld | At least 12 characters in production. |
 | `WEBAUTHN_RP_ID` | Review classification | Private | Blank | Passkeys (WebAuthn). Required in production: the domain passkeys belong to, and the comma-separated https:// addresses the web app is opened from. Empty in development means localhost. Changing the domain makes every registered passkey stop working. |
 | `WEBAUTHN_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `MFA_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Encrypts stored authenticator-app secrets (passkeys and MFA, PR #80). Required in production once #80 is merged. |
+| `MFA_ENCRYPTION_KEY` | Yes / protect | Private | Secret / withheld | Required in production. Comma-separated Fernet keys for enrolled and pending authenticator secrets. Put the writer first. All listed keys can read. |
+| `RECORD_ENCRYPTION_V2` | Optional / coordinate | Private | `on` | Use `off` only for the initial deployment of compatible readers. Enable after all instances can read the new format. It controls new identity, bank and authenticator writes. |
 | `APP_BASE_URL` | Review classification | Private | Blank | Public URLs Required in production: password-reset links point here and nowhere else (never taken from the request). |
 | `PUBLIC_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -176,6 +177,10 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `IMAGE_URL_HOSTS` | Review classification | Private | Blank | Extra https hosts whose image links may be stored and fetched for PDFs (comma-separated). Empty: legacy host only. |
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
+
+## Key separation checks (14 December 2026, #362)
+
+At service start and before a database verification pass, `core/keyrings.py` checks production signing, origin, PDF link, field, authenticator and optional credential keys together. Current and previous versions must be distinct. The check recognises common base64 and hex representations and the application's local derivations. It cannot establish how someone generated a key. Generate each independently. Resolve errors using the secret manager without pasting values into logs or tickets. See [release procedure](deployment-and-release.md).
 
 ## Frontend and edge
 

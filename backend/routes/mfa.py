@@ -50,6 +50,18 @@ async def _failed(user: dict, limit: tuple[str, str, str]) -> None:
     await login_guard.failed(key, ip, user, attempt, notify_email=user["email"])
 
 
+async def _factor_check(user: dict, limit: tuple[str, str, str], operation):
+    """A server-side verification failure must not charge a failed attempt or consume a challenge."""
+    try:
+        return await operation
+    except HTTPException as exc:
+        if exc.status_code >= 500:
+            await login_guard.done(limit[2])
+        else:
+            await _failed(user, limit)
+        raise
+
+
 async def renewed(session: tuple[dict, dict], mark: int) -> str:
     """A new token for this device after its own factor change moved the session generation to `mark` (the change
     checked, under the row lock, that this session was still live): same methods, same step-up time, and the same
@@ -93,7 +105,7 @@ async def verify_code(payload: TicketCode, request: Request):
     """Step two for an admin or manager: a code from their authenticator app, or a recovery code."""
     user, ticket = await _ticket_user(payload.ticket, "mfa_code")
     limit = await _limit(user, request)
-    kind = await mfa.check_code(user, payload.code)
+    kind = await _factor_check(user, limit, mfa.check_code(user, payload.code))
     if not kind:
         await governance.record("auth.mfa_code_failed", "Wrong sign-in code", entity_type="users", entity_id=user["id"])
         await _failed(user, limit)
@@ -121,12 +133,8 @@ async def forced_enrol_start(payload: Ticket, request: Request):
 async def forced_enrol_confirm(payload: TicketCode, request: Request):
     user, ticket = await _ticket_user(payload.ticket, "mfa_enrol")
     limit = await _limit(user, request)
-    try:
-        codes, mark = await mfa.confirm_totp(user, payload.code, _setup_owner(ticket=payload.ticket),
-                                             _ticket_claims(ticket))
-    except HTTPException:
-        await _failed(user, limit)
-        raise
+    codes, mark = await _factor_check(user, limit, mfa.confirm_totp(
+        user, payload.code, _setup_owner(ticket=payload.ticket), _ticket_claims(ticket)))
     if not await mfa.take_challenge(payload.ticket, "mfa_enrol"):
         raise HTTPException(401, mfa.EXPIRED)
     await login_guard.done(limit[2])
@@ -146,7 +154,7 @@ async def step_up(payload: StepUp, request: Request, session: tuple = Depends(cu
     limit = await _limit(user, request)
     rec = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1}) or {}
     if has_totp:
-        ok, method = bool(payload.code) and bool(await mfa.check_code(user, payload.code)), "otp"
+        ok, method = bool(payload.code) and bool(await _factor_check(user, limit, mfa.check_code(user, payload.code))), "otp"
     else:
         async with login_guard.hashing():
             ok = bool(payload.password) and await asyncio.to_thread(verify_password, payload.password, rec.get("password_hash"))
@@ -185,11 +193,8 @@ async def totp_confirm(payload: Code, request: Request, session: tuple = Depends
     """Sets up or replaces the app, from the session that started the set-up, after a recent step-up; every other
     session ends and this device gets a new token."""
     limit = await _limit(session[0], request)
-    try:
-        codes, mark = await mfa.confirm_totp(session[0], payload.code, _setup_owner(session[1]), session[1])
-    except HTTPException:
-        await _failed(session[0], limit)
-        raise
+    codes, mark = await _factor_check(session[0], limit, mfa.confirm_totp(
+        session[0], payload.code, _setup_owner(session[1]), session[1]))
     await login_guard.clear(limit[0], limit[2])
     return {"recovery_codes": codes, "token": await renewed(session, mark)}
 

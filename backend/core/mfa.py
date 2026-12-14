@@ -29,9 +29,7 @@ from typing import Optional
 
 import docstore
 import governance
-from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
@@ -40,6 +38,7 @@ from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
 from core import jwt_keys, session_family
+from core.keyrings import FactorKeys, Unreadable
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -237,31 +236,19 @@ def session_seconds(user: dict) -> int:
 
 # ----------------------------------------------------------------------------- TOTP secrets at rest
 
-KEY_VERSION = 1  # stored with each secret ("1:<token>"), so the key can be rotated later
-
-
-def _key() -> Fernet:
-    if MFA_ENCRYPTION_KEY:  # a Fernet key; standard base64 (+ and /) is accepted too
-        return Fernet(MFA_ENCRYPTION_KEY.replace("+", "-").replace("/", "_"))
-    # Local runs only (production refuses to start without MFA_ENCRYPTION_KEY).
-    return Fernet(base64.urlsafe_b64encode(
-        HKDF(hashes.SHA256(), 32, salt=None, info=b"tradeapp totp secret v1").derive(JWT_SECRET.encode())))
-
-
-_KEYS = {KEY_VERSION: _key()}
+_KEYS = FactorKeys(MFA_ENCRYPTION_KEY, JWT_SECRET)
 
 
 def _seal(raw: bytes) -> str:
-    return f"{KEY_VERSION}:{_KEYS[KEY_VERSION].encrypt(raw).decode()}"
+    return _KEYS.seal(raw)
 
 
-def _open(sealed: str) -> Optional[bytes]:
-    version, _, token = (sealed or "").partition(":")
+def _open(sealed: str) -> bytes:
     try:
-        return _KEYS[int(version)].decrypt(token.encode())
-    except (KeyError, ValueError, InvalidToken):
-        logger.error("mfa: an authenticator secret can't be decrypted (was MFA_ENCRYPTION_KEY changed?)")
-        return None
+        return _KEYS.read(sealed)[0]
+    except Unreadable:
+        logger.error("mfa: stored authenticator secret failed verification")
+        raise HTTPException(503, "Authenticator verification is temporarily unavailable.") from None
 
 
 def _totp(key: bytes) -> TOTP:

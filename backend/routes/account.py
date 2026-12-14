@@ -225,7 +225,7 @@ async def patch_my_dealership(
         updates = {k: v for k, v in updates.items() if k not in bank}
         if not updates:
             return {"dealership": stored}
-    unset = field_crypto.take(updates, "bank_account_no", last4=True)  # SEC-03: sealed, never stored plain
+    unset = field_crypto.take(updates, "bank_account_no", collection="dealerships", doc={"id": dealership_id}, last4=True)
     updates["updated_at"] = now_utc()
 
     result = await db.dealerships.update_one(
@@ -260,7 +260,10 @@ async def my_dealership_invoice_details_pdf(
     if not d:
         raise HTTPException(404, "Dealership not found.")
 
-    pdf_bytes = await asyncio.to_thread(_build_dealership_invoice_details_pdf, d)
+    try:
+        pdf_bytes = await asyncio.to_thread(_build_dealership_invoice_details_pdf, d)
+    except field_crypto.Unreadable:
+        raise HTTPException(503, "Bank details could not be verified. Please contact support.") from None
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -290,7 +293,11 @@ def _build_dealership_invoice_details_pdf(d: dict) -> bytes:
     from io import BytesIO
 
     # The dealer's own document: the full account number, opened only here (SEC-03).
-    d = {**d, "bank_account_no": field_crypto.reveal(d.get("bank_account_no_enc"), "bank_account_no")}
+    sealed = d.get("bank_account_no_enc")
+    if sealed is None and (d.get("bank_account_no_last4") or d.get("bank_account_no")):
+        raise field_crypto.Unreadable()
+    d = {**d, "bank_account_no": field_crypto.reveal_record(sealed, "dealerships", d, "bank_account_no")
+         if sealed is not None else None}
 
     def _v(*keys: str) -> str:
         """First non-empty stringified value from the doc for any of the

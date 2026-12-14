@@ -269,6 +269,12 @@ FastAPI/Pydantic validation before business handler; custom RequestValidationErr
 
 Do not assume 2xx means every downstream notification or vendor job completed; inspect response fields and persisted state. Do not blindly retry POST after timeout. Preserve idempotency key where supported and reconcile by domain ID. The client helper has no universal automatic retry contract.
 
+### Verification failures (14 December 2026, #362 and #363)
+
+The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
+
+`routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.
+
 ## 8. Submission and media request flows
 
 Source [routes/submissions.py](../../backend/routes/submissions.py), [submission model](../../backend/models/submission.py), [core/photo_store.py](../../backend/core/photo_store.py), [drafts](../../backend/routes/drafts.py).

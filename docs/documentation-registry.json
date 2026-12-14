@@ -690,6 +690,8 @@
         "backend/core/auth.py",
         "backend/core/field_crypto.py",
         "backend/core/jwt_keys.py",
+        "backend/core/key_rotation.py",
+        "backend/core/keyrings.py",
         "backend/core/login_guard.py",
         "backend/core/mfa.py",
         "backend/core/origin_guard.py",
