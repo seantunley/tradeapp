@@ -181,6 +181,10 @@ Location: backend runtime environment or isolated local environment; confirm sou
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
 
+### Web export measurement (#989)
+
+The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
+
 ## Restore and change procedure
 
 1. Export a redacted inventory of names, scopes, source provider, environment, non-sensitive values and last verification date to the private operating record.
@@ -210,3 +214,4 @@ can have price changes today. The existing list read budget applies to this endp
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
 | 2026-12-09 | 2.2 | Rechecked Cloudflare source and corroborated EU R2 destination; documented remaining permission and runtime gaps |
 | 2026-12-13 | 2.3 | Added the idle session settings and the cookie mode limit (#714). Only those rows were checked. |
+| 2026-12-14 | #989 | Web export measurement. Reviewed the changed contract only. |

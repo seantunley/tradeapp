@@ -63,6 +63,10 @@ Release gate: reviewed commit, CI green or documented accepted exception, migrat
 
 [mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
+### Measuring initial web scripts (#989)
+
+The hosted web build adds an aggregate size report after export and the existing scanner asset check. Compare the script references in the generated index with the exported files. A missing or incomplete mapping yields a null entry measurement. Verify direct administration and operations links, retry after an interrupted import, a fresh dealer launch and normal native navigation before release.
+
 ## 5. Exact CI execution and gating
 
 ```mermaid
@@ -144,3 +148,4 @@ its session and is signed out one idle window after signing in.
 | 2026-12-12 | 3.6 | Added “Body panel assets” (#948). Only this section was checked. |
 | 2026-12-13 | 3.7 | Added the release steps for sliding sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.8 | Updated vehicle condition release for #965. Review limited to this section. |
+| 2026-12-14 | #989 | Measuring initial web scripts. Reviewed the changed contract only. |

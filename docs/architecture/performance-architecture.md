@@ -70,6 +70,10 @@ Measure first dashboard auth/checking state separately from first dashboard data
 Capacity formula: replicas × worker processes × DB_POOL_SIZE plus scripts and other connections; provider pooled endpoint may multiplex. No current measured resource headroom. Doubling replicas also doubles in-process cache, locks and concurrency; live changes and threat counters require a shared architecture before scaling. For observed lag distinguish cold Neon compute, auth validation, sequential API waterfall, payload size, supplier IO and rendering. Never disable auth or expose private data through a cache to improve speed. Targets should be owner-approved after measured baseline. Tests: test_database_sleeps, test_db_limits, test_open_car_fast, test_car_reads, test_projection_pushdown, test_query_indexes, test_live_changes, client useScopedLoad/reloadGate coverage. No timings collected by this docs commit.
 
 
+### Initial and deferred web assets (#989)
+
+The web export report distinguishes local scripts linked by index.html from other scripts, with raw bytes and separate gzip and Brotli estimates. Fonts are listed at raw size. Compare the same entry measurement across builds and check actual browser transfers separately. Administration screens shift their code cost to their first visit on web, while cached code can serve subsequent visits.
+
 ## Edge performance verification
 
 Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligibility, versioned cache keys, nonfatal cache read/write errors, HTML/service-worker revalidation and API no-store. Actual cache hit ratios and timing not measured. Use X-Edge-Cache with anonymous synthetic asset requests; distinguish upstream latency from PWA and database latency. See detailed Cloudflare reference.
@@ -89,3 +93,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |
+| 2026-12-14 | #989 | Initial and deferred web assets. Reviewed the changed contract only. |

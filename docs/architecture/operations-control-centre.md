@@ -157,6 +157,10 @@ ops_operator uses admin + security_operator and strong authentication within600s
 
 OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
 
+### Operations module delivery (#989)
+
+On web the operations route can load the view separately from the initial dealer application. It continues to check the role and runs the existing operator data hook only with admin access enabled. The first view renders with current props. A failed code load offers a retry. The module cache contains no polling result or access decision.
+
 ## 7. Configuration and provisioning
 
 | Setting | Purpose / evidence |
@@ -205,3 +209,4 @@ Tests: schema version/grants, same DB alias and economy independence refusal, st
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
+| 2026-12-14 | #989 | Operations module delivery. Reviewed the changed contract only. |
