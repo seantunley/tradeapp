@@ -254,6 +254,12 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 
 New screen must declare route, auth/role and feature gating, active dealer context, loading/empty/error/stale states, cancel/fence rules, data contracts, component/theming reuse, accessible native/web layout, deep link/return behaviour and tests. Keep pricing/private fields out of cover-agent view on server, not hidden JSX. No browser screenshots or UI behaviour verified in this pass.
 
+## Desktop licence disc reader (#1071)
+
+[GetCoverDesktop](../../mobile/src/redesign/getcover/GetCoverDesktop.tsx) keeps four buttons in one labelled group. My phone starts selected. The tick, colour and pressed state reflect the same selection. Below 1160 px the desktop picker uses smaller artwork and gives the longer Upload photo label extra space alongside the dealer sidebar. The [illustrations](../../mobile/src/redesign/getcover/DiscMethodArt.tsx) are local decorative SVGs and require no network fetch.
+
+Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
+
 ## Dealer cover flows in the installed apps (#1062)
 
 After a scan from Get cover, Back from the first wizard step returns to Get cover. Opening the submitted valuation also leaves Get cover as the return screen. In Waiting, applying filters or removing a filter chip starts at the first match and scrolls to the top. Cancelling a filter edit keeps the current car.
@@ -536,3 +542,4 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-14 | 3.59 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |
 | 2026-12-14 | 3.60 | Added the days in the live feed choice on Submit (#1063). Only this change was reviewed. |
 | 2026-12-14 | 3.61 | Billing monitoring surface (#1066). Review limited to this change. |
+| 2026-12-14 | 3.62 | Checked the desktop licence disc method picker and action states (#1071). Review limited to this change. |
