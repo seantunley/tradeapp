@@ -118,6 +118,10 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+### Dealer startup verification (#990)
+
+Deploy the API target list before activating client diagnostics. With sampling off, client requests carry no new reporting traffic. Exercise the Home worklist with a slow queue and a prompt owned list. A real background return, session change or dealership switch must start a fresh Trading Desk access decision, while duplicate active events during one check should share it.
+
 ### Database timing rollout (14 December 2026, #112 and #349)
 
 Release the backend without a migration or extra environment variables. The ordinary
@@ -177,3 +181,4 @@ Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner jo
 | 2026-12-14 | 3.9 | The desktop browser check opens VIN reports through Settings and looks for Sign out (#974). Only that paragraph was checked. |
 | 2026-12-14 | 3.10 | Added separate role and audit release steps for #325 and #641. Live activation remains unverified. |
 | 2026-12-14 | 3.11 | Added how styles in the page shell are released (#1003). The desktop browser check also tabs at phone widths. Only those passages were checked. |
+| 2026-12-14 | 3.12 | Dealer startup verification (#990). Reviewed the changed contract only. |

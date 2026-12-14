@@ -179,6 +179,10 @@ All below under /api/operations. Admin reads require current app session, except
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
+### Dealer timing dimensions (#990)
+
+The sampled client performance report now accepts desk_access, desk_receiving, desk_giving and market_search. The API timer includes response consumption. Search terms, submission IDs and pagination cursors never become dimensions. The existing server and client switches are still required, and samples remain local to the instance for the existing fifteen-minute window.
+
 ### Market timing access (#982)
 
 A security operator can add `?market_timings=1` to GET /api/operations/endpoints. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the selected one to fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
@@ -241,3 +245,4 @@ A security operator can request GET /api/operations/flows?sign_in_timings=1 with
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
 | 2026-12-14 | #982 | Market timing access. Reviewed the changed contract only. |
 | 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |

@@ -82,6 +82,10 @@ Vehicle searches and alternative global sorts use the full bounded window so a m
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Trading Desk access on foreground (#990)
+
+The provider associates the access decision with both the current user and dealership and the session generation. While the same request is pending, another active event can reuse it. Leaving the foreground cancels that request. A new login, retry or change of scope starts a fresh request. A delayed reply from the previous session cannot replace the new decision.
+
 ## 4. Design and configuration
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
 
@@ -367,3 +371,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.27 | Initial dealership state (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.28 | Added the keyboard focus ring (#1003). Only this section was checked. |
 | 2026-12-14 | 3.29 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |
+| 2026-12-14 | 3.30 | Trading Desk access on foreground (#990). Reviewed the changed contract only. |
