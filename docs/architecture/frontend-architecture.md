@@ -366,7 +366,7 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ## Regional invitations and account settings
 
-[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional pages](../../mobile/src/redesign/regional/RegionalPages.tsx) from Profile, beside the dealer menu. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional page](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile, beside the dealer menu. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
 A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
 
@@ -421,14 +421,18 @@ Overview selects a workflow. Its investigation links carry the original measurem
 
 ## Regional reporting in the dealer design (#972)
 
-[RegionalPages](../../mobile/src/redesign/regional/RegionalPages.tsx) draws the list of dealerships, one dealership's team and the performance report from the same shared parts as the other dealer pages (Page, DTable, Chips, Card). Two people see them:
+[RegionalOverview](../../mobile/src/redesign/regional/RegionalOverview.tsx) is one read-only page in the look of Home. From the top: six totals with the figure for the period before, every dealership with its own results, the chosen dealership's outcomes and team, and three short lists (no valuations, outcomes missing, best conversion). On a computer the busiest dealership is chosen first and its details stand beside the table; on the phone a dealership opens in a dialog over the list. Two people see the page:
 
 | Person | Frame | Address |
 | --- | --- | --- |
-| A dealer with regional reporting | [RegionalRoute](../../mobile/src/redesign/regional/RegionalRoute.tsx), beside the dealer menu (under More on the phone) | `/regional`, `/regional/performance`, `/regional/team?id=` |
-| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), with a short menu of its own | One address: the page shown is held in memory, and a refresh opens Dealerships |
+| A dealer with regional reporting | The dealer menu stays beside it (under More on the phone) | `/regional`, opened from Profile |
+| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), a menu with Overview, Security and Sign out | Any app address |
 
-Each dealer page has its own address so that a refresh and the browser's Back keep the place. Anyone else who opens one is sent to Home. The server still decides what may be read: no route or permission changed. Lists are read 50 at a time when the page is shown, a newer request cancels the older one, and a failed first page clears the rows in case access was taken away. The earlier reporting views inside the Profile dialog and the regional branches of the admin screen were removed.
+Anyone else who opens `/regional` is sent to Home. The period, search, province, order and chosen dealership live in the page, which stays mounted behind a dealership and behind Security, so they are kept.
+
+[useRegional](../../mobile/src/redesign/regional/useRegional.ts) makes three kinds of read: the dealership directory (100 at a time until it ends; a dealer group holds at most 200), one performance report for the period, and the team of the dealership on show. Search, province and every column heading therefore work on the complete list, without another request. Reads run again when the page is shown, a newer one cancels the older one, what is on screen stays until the answer arrives, and a failed read clears it in case access was taken away.
+
+The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
 ## Revision history
 

@@ -32,7 +32,7 @@ import { type Days, type Member, type Site, useNetwork, useTeam } from "./useReg
 
 const TILES: { key: keyof Metrics; label: string; Icon: typeof Layers; color?: string }[] = [
   { key: "submissions", label: "Valuations", Icon: Layers },
-  { key: "priced", label: "With a trade value", Icon: BadgeDollarSign },
+  { key: "priced", label: "With a value", Icon: BadgeDollarSign },
   { key: "deals_done", label: "Deals done", Icon: CircleCheck, color: C.green },
   { key: "no_deal", label: "No deal", Icon: CircleX, color: C.amber },
   { key: "unanswered", label: "No outcome yet", Icon: Clock, color: C.sky },
@@ -80,7 +80,7 @@ function Tiles({ now, before, days }: { now?: Metrics; before?: Metrics; days: D
           <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 0.55, y: 1 }} />
           <View style={s.row}><Icon size={17} color={color ?? C.paper} strokeWidth={1.65} aria-hidden /><Text style={[s.label, s.fill]}>{label}</Text></View>
           <Text style={s.figure}>{now ? value(now, key) : "…"}</Text>
-          <Text style={s.note}>{before ? `${value(before, key)} in the ${days} days before` : " "}</Text>
+          <Text style={s.note}>{before ? `${days} days before: ${value(before, key)}` : " "}</Text>
         </View>))}
     </View>
   );
@@ -114,7 +114,7 @@ function Dealership({ site, ready }: { site: Site; ready: boolean }) {
         </View>
       </View>
       <View style={[s.row, s.rule, { paddingTop: 10 }]}>
-        {([["With a trade value", ready ? `${site.priced} of ${site.submissions}` : "…"], ["Conversion", ready ? percent(site.conversion_pct) : "…"]] as const).map(([label, text]) => (
+        {([["With a value", ready ? `${site.priced} of ${site.submissions}` : "…"], ["Conversion", ready ? percent(site.conversion_pct) : "…"]] as const).map(([label, text]) => (
           <View key={label} style={s.fill}><Text style={s.note}>{label}</Text><Text style={s.number}>{text}</Text></View>))}
       </View>
       <View style={[s.rule, { paddingTop: 10 }]}>
@@ -174,7 +174,7 @@ const COLUMNS = (top: number, ready: boolean): Col<Site>[] => {
       render: (d) => <View><Text style={s.label}>{d.name}</Text><Text style={s.note}>{d.province || "Province not set"}</Text></View> },
     { key: "submissions", label: "Valuations", flex: 2, sortValue: (d) => d.submissions,
       render: (d) => <View style={[s.row, { alignSelf: "stretch" }]}><Text style={[s.number, { minWidth: 26, textAlign: "right" }]}>{ready ? d.submissions : "…"}</Text><Bar share={d.submissions / top} /></View> },
-    n("deals_done", "Deals", 52), n("no_deal", "No deal", 64), n("unanswered", "No outcome", 84),
+    n("deals_done", "Deals", 52), n("no_deal", "No deal", 64), n("unanswered", "No outcome", 96),
     { key: "conversion", label: "Conversion", width: 84, align: "right", sortValue: (d) => d.conversion_pct, render: (d) => (ready ? percent(d.conversion_pct) : "…") },
     { key: "users", label: "Users", width: 50, align: "right", sortValue: (d) => d.active_users, render: (d) => d.active_users },
   ];

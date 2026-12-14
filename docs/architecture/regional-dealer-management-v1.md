@@ -113,7 +113,7 @@ The directory avoids eagerly loading the global legacy list. Established admin t
 
 The current [Users and permissions view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
 
-Regional users have a standalone read-only [workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) in the dealer design on mobile/web, including app deep links: Dealerships, Performance, Security and Sign out (#972). The admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
+Regional users have a standalone read-only [workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) in the dealer design on mobile/web, including app deep links: Overview, Security and Sign out (#972). The admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
 
 ### Assign a Regional Manager
 
@@ -136,7 +136,7 @@ Adjacent UTC valuation periods of 30, 60 or 90 days. Live authorised dealerships
 | Deals done / no deal | Recorded deal.done true / false |
 | No outcome recorded | Includes unanswered valuations even when marked as expired |
 | Conversion | Completed deals divided by explicit decisions. Excludes automatic expiries. Null if nobody answered. |
-| Network activity | Current live dealership and active dealer-user counts; inactive = no current-cohort submissions; top 20 by submissions |
+| Network activity | Current live dealership and active dealer-user counts; inactive = no current-cohort submissions; dealerships ranked by submissions: the top 20 for administrators, every one with activity (200 at most, the size of a dealer group) for regional reporting |
 
 Metrics do not represent a ledger of sales during a date range. One statement uses one database snapshot for counts, cohorts and rankings. No raw vehicle/report details returned, no vendor lookups, paid reports or outcome sweeps.
 
@@ -163,7 +163,7 @@ Use the checks on each current branch head for release decisions.
 | test_regional_managers.py | Union, paging, acting/role denial, masked data, read/write checks, empty scope and session revocation |
 | test_dealer_directory.py | Application projection, role denial, scoped dealership/legacy reads |
 | test_regional_workspace.py | Team scope, field minimisation, applications denial |
-| test_regional_analytics.py | Scoped cohorts, recorded outcomes, time boundaries, empty grants, 50,001 rows, top 20 ranking and dealer denial |
+| test_regional_analytics.py | Scoped cohorts, recorded outcomes, time boundaries, empty grants, 50,001 rows, the administrator's top 20, the whole group for regional reporting and dealer denial |
 
 Before activation: independent security review of authenticated and independent-auth routes, MFA test policy, assignment locks/revocation races, no-store and sensitive projections. Verify actual browser/native routes, zero scope, scope removal, factor management, failure/retry/logout and absence of admin components. Validate group-manager/admin regressions, legacy caps, p95/p99, DB load and index completion. Merge in sequence #742 → #745 → #748 → #751, retarget stacked bases after parents merge, re-run checks and deploy compatible API/frontend. Start with a dedicated test account. No production activation until review gates pass.
 
