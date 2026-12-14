@@ -235,6 +235,10 @@ can have price changes today. The existing list read budget applies to this endp
 
 The [submission reader](../../backend/routes/submissions.py) offers recon links only to a client opting in. Both `PHOTOS_OFF_RECORD` and the recorded stage-two sweep version must allow references. `PHOTO_GRANT_HOURS` continues to set the signing period, with a default of 12 hours. The [Worker change](../../infrastructure/cloudflare/worker.mjs) uses the existing bindings and adds no configuration or deployment action.
 
+## Recon photo uploads (#1029)
+
+The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is how long a dealer has to submit after adding one. `PHOTO_UPLOAD_SLOTS` limits how many the server processes at once, and each recon photo now takes a turn there when it is added. With `PHOTOS_OFF_RECORD` unset, or before the second cutover stage is recorded, the record keeps the uploaded photo itself on its line. No setting was added.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -250,3 +254,4 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |
+| 2026-12-14 | 2.8 | Added “Recon photo uploads” (#1029). Only this section was checked. |

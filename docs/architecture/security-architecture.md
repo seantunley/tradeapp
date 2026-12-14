@@ -273,6 +273,10 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 
 [The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.
 
+## Recon photo references (#1029)
+
+The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -298,3 +302,4 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.11 | Signed media revalidation in review for #609. Scope limited to this change. |
 | 2026-12-14 | 3.12 | Documented failure handling for missing or invalid limit decisions (#361). Review limited to this section. |
 | 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.14 | Added “Recon photo references” (#1029). Only this section was checked. |

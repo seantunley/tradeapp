@@ -372,6 +372,10 @@ Do not add a separate outline to a component; this rule wins.
 
 [carName.ts](../../mobile/src/utils/carName.ts) builds every car name, with the same rules as the server's [car_name.py](../../backend/core/car_name.py); both are tested on the cases in [car_names.json](../../backend/tests_docstore/fixtures/car_names.json). A catalogue model can list several generations or models ("GOLF 4 / 5 / 6/ 7/ 8"). The name says only the car's own model: "GOLF VII 1.4 TSI", "3 SERIES 320i (E90)". When the derivative names none of them, the list stays whole. `modelName` gives the model on its own, for headings and "Model" rows. It picks one model from a list only when the derivative says that model's whole name ("Z4 M40i" is "Z4"; "A3 35 TFSI" doesn't say whether it is the Sportback or the sedan, so the list stays). A generation on its own is never the model: "7 1.4 TSI" under that Golf list is "GOLF 7 1.4 TSI". `modelLabel` is unchanged and is what the listing searches use.
 
+## Recon photos while loading a car (#1029)
+
+[usePhotosAndRecon](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) starts a recon photo's upload when the dealer adds it. [useSubmitDrafts](../../mobile/src/features/submit/hooks/useSubmitDrafts.tsx) does the same when a draft or a re-submission opens. [useSubmitAction](../../mobile/src/features/submit/hooks/useSubmitAction.tsx) names each uploaded photo on its own line and keeps the order. The Submit for cover button stays on "Submitting…" while uploads are still arriving. [Media architecture](media-architecture.md) gives the waiting rule and the measurements.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -420,3 +424,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.35 | Added what the Vehicle step does when the list can't complete a car (#1019). Only that section was checked. |
 | 2026-12-14 | 3.36 | Added “TransUnion logo” (#1025). Only that section was checked. |
 | 2026-12-14 | 3.37 | Added “Car names” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.38 | Added “Recon photos while loading a car” (#1029). Only this section was checked. |
