@@ -134,6 +134,10 @@ The [source grade](../../backend/core/ops_workflows.py) still uses the configure
 
 For a small window, inspect the request count first. With 38 observations, the 37th ordered duration determines the nearest-rank p95 before histogram approximation. Compare the five route maxima with their HTTP status and SAST times. A maximum by itself cannot identify the request at p95 or distinguish time in a database from time waiting on an external service. Correlate the times with API logs and traces for that instance.
 
+## Billing reading health (#1066)
+
+An intentionally disabled billing module shows off. The wall distinguishes missing worker evidence from a reported failure, flags stale readings and stops automatic retry after an unavailable response. The enabled summary normally refreshes 60 seconds after a successful read. Manual economy mode and fixed registers make no repeated reads. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Change |
@@ -146,3 +150,4 @@ For a small window, inspect the request count first. With 38 observations, the 3
 | 2026-12-14 | Reading scope, sample sufficiency and freshness on the NOC wall (#1050). Only this change was reviewed. |
 | 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
 | 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |
+| 2026-12-14 | Billing reading health (#1066). Review limited to this change. |

@@ -509,6 +509,10 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 
 No table or index changes. Each car row gains one small value, `feed_days`. The end of a car's time in the feed is not stored. The Give cover query and the automatic no deal work it out from the car's own dates and `feed_days` as they are now, so a write by an older release can't leave a wrong end behind. `list_until` moves to rule `r3`, so the existing start-up backfill rewrites each car once, 200 at a time. Until it reaches a car, lists judge that car by its dates.
 
+## Billing read boundaries (#1066)
+
+The billing wall reads fixed business collections in one read-only repeatable-read transaction. It selects invoice and payment fields, group membership, plan, hold and service counts. Summary queries omit names and individual invoice numbers. Limits reject incomplete snapshots. There is no secondary ledger, Operations-store copy, DDL or migration. The optional delivery table is checked before reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -537,3 +541,4 @@ No table or index changes. Each car row gains one small value, `feed_days`. The 
 | 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
 | 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
 | 2026-12-14 | 2.22 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |
+| 2026-12-14 | 2.23 | Billing read boundaries (#1066). Review limited to this change. |

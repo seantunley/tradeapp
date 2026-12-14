@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import importlib.util
 import hmac
+import logging
 import math
 import os
 import re
@@ -27,12 +28,32 @@ from core.auth import require_admin
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/operations", tags=["operations"])
 _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
 
 
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get("/billing/wall")
+async def billing_wall(response: Response, months_ago: int = Query(0, ge=0, le=11),
+                       details: bool = False, _admin: dict = Depends(require_admin)):
+    """One admin-only snapshot. The off state never opens the ledger or starts a billing job."""
+    from fastapi.responses import JSONResponse
+    from core.billing_wall import snapshot
+    from core.db import db
+
+    _no_store(response)
+    try:
+        async with asyncio.timeout(5.5):
+            return await snapshot(db, months_ago, details)
+    except Exception as exc:
+        # No SQL, customer details, provider error messages or traceback in the warning.
+        logger.warning("Billing wall unavailable (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "Billing readings unavailable or beyond the display limit."},
+                            status_code=503, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/endpoints")

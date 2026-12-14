@@ -460,6 +460,10 @@ The Operations Security view launches its own local DOM surface. The authenticat
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+## Billing monitoring surface (#1066)
+
+Operations loads BillingHost on demand and suspends its parent poll. The authenticated host delivers a user-scoped aggregate or a deliberately requested register to BillingSurface. On phones the six panels stack. Web users can make the wall full screen and export a filtered register. The disabled view has no automatic refresh or sample records. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -531,3 +535,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 3.58 | Documented Back, draft reopening, queue position, focus changes and inactive cover labels after review of #1064. |
 | 2026-12-14 | 3.59 | Checked the scan handoff, submitted valuation return path and filter position for #1064. |
 | 2026-12-14 | 3.60 | Added the days in the live feed choice on Submit (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.61 | Billing monitoring surface (#1066). Review limited to this change. |

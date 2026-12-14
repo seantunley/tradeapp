@@ -693,6 +693,10 @@ In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` l
 
 The [topology builder](../../backend/routes/operations_insights.py) can mark an inbound node and its reading with `latency_only`. The existing `status` value and severity colours stay intact. A grouped reading can include `worst_peer_p95_ms` when the slowest platform or webhook exceeds the combined p95. The separate `traffic.provider_last_success` object maps known provider names to UTC strings on this instance. Clients can omit all these details when the server lacks the fields.
 
+## Billing wall API (#1066)
+
+The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -740,3 +744,4 @@ The [topology builder](../../backend/routes/operations_insights.py) can mark an 
 | 2026-12-14 | 3.34 | Optional route peaks, latency flags and last provider successes (#1060). Review limited to this change. |
 | 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
 | 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
