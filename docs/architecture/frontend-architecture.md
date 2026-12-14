@@ -300,6 +300,8 @@ except in text fields, where the browser also shows it after a click.
 - `::after` draws it above the item's own photo or gradient. Text fields have no `::after` and use the outline.
 - An item without its own corner radius gets 8 px.
 - A text link or a row with no side padding spreads `FOCUS_ROOM` ([`redesign/ui.tsx`](../../mobile/src/redesign/ui.tsx)); its ring stands 6 px clear of the words.
+- A link inside a sentence is a `TextLink` with `inline`: it stays on one line and its ring is the height of that line, so it is whole and clear of the line above.
+- Tab or an arrow key to a chip or tab that its sideways strip cuts off moves the strip until all of it shows. One handler in [`WebTooltips.tsx`](../../mobile/src/components/feedback/WebTooltips.tsx) does it for every strip on the web. A tap or click never moves one.
 - A price field carries the ring on its frame, so the R is inside it ([`redesign/fonts.ts`](../../mobile/src/redesign/fonts.ts)).
 - A dialog title that takes focus for screen readers shows no ring.
 
@@ -339,3 +341,4 @@ Do not add a separate outline to a component; this rule wins.
 | 2026-12-14 | 3.25 | "Signed in as" and a Sign out icon in the sidebar, VIN reports in Settings (#974); Home keeps its `view` on a direct visit (#978). Only those two sentences were checked. |
 | 2026-12-14 | 3.26 | Choosing another dealership clears the My Covers shortcut, and a dealer who gives no covers loses it on the way in (#978). Only those passages were checked. |
 | 2026-12-14 | 3.27 | Added the keyboard focus ring (#1003). Only this section was checked. |
+| 2026-12-14 | 3.28 | Keyboard focus: links inside a sentence, and strips that move to show the focused chip (#1003). Only that section was checked. |

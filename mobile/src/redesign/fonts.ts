@@ -79,6 +79,7 @@ const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
 [data-testid="enter-it"] input:focus-visible{caret-color:${C.void}}
 [data-money-field] input:focus-visible{outline:none!important;box-shadow:none!important}
 [data-money-field]:has(input:focus-visible){outline:2px solid ${C.white};outline-offset:-2px}
+[data-focus-room="inline"]:focus-visible::after{inset:7px -5px!important}
 ::selection{background:${C.sand};color:${C.void}}
 body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.white}}`;
 
