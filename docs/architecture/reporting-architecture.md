@@ -69,6 +69,10 @@ Admission wait 30 s, caller build timeout 120 s; build keeps slot until actually
 Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_trust_report_seal, test_trust_report_privacy, test_valuation_pdf_golden, test_report_transunion_values, mobile authedPdf/vinReportPdfGuard. Verify deployed cert validity/trust, R2 coverage, audience isolation and version invalidation after brand change. No real customer PDF downloaded.
 
 
+### Checking recovered documents (#277, 14 December 2026)
+
+`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
+
 ## 4. Stored document version and build pipeline
 
 [core/stored_documents.py](../../backend/core/stored_documents.py) stores versioned generated PDFs only when STORED_DOCUMENTS_ENABLED (off default, deployed variable present but value withheld). Not every vendor file is a generated PDF. kind valuation/report:<type>/reconditioning/profit; audience owner or agent:<id> determined by allowed view. Never reuse owner copy for agent, or one agent's for another. Fingerprint hash inputs and builder code; BUILDER_CODE SHA256 first16 of selected builder files/assets. Latest matching version only; verify stored SHA256 when reading. Report source changes require fingerprint input review, including branding/seal identity. When off, build admitted but no stored-path recheck from stored_pdf itself; route-specific auth remains required.

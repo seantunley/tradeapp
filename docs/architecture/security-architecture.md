@@ -77,6 +77,10 @@ flowchart LR
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
 
+### Offline file verification (#277, 14 December 2026)
+
+`core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
+
 ## 4. Assurance and incident response
 Authentication, tenant/field authorization, input and upload validation, login guards, audit seals, incident logs and dependency review are separate layers. Audit chaining is tamper evidence, not an independent immutable archive. If compromise suspected, contain access, preserve redacted evidence, rotate relevant credentials, revoke affected sessions, validate restores and investigate audit records. Do not destroy needed decrypt keys. See [audit](audit-and-logging.md), [operations](operations-control-centre.md) and [privacy](../privacy-policy.md).
 

@@ -48,6 +48,10 @@ sequenceDiagram
  A->>D: Persist manifest and submission
 ```
 
+### Local restoration checks (#277, 14 December 2026)
+
+The live sweep and the [offline checker](disaster-recovery.md) share manifest discovery and content addressing in `core/media_refs.py`. Originals, display copies and pending thumbnails use their existing kind and the first 40 hexadecimal characters of SHA-256. The offline path also validates the expected folder for each entry. It follows the server-owned media fields in drafts and adverts and the records inside trash bundles. Choosing encrypted object verification prevents an intact database copy from masking a missing object.
+
 ## 3. Configuration and limits
 | Variable / constant | Default or requirement |
 | --- | --- |

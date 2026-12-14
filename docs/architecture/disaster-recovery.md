@@ -78,6 +78,25 @@ flowchart TD
 - Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
 - Edge failure: verify origin route and protection, restore Worker version and rules; bypassing Cloudflare is a security decision requiring owner approval.
 
+### Checking an isolated media copy (#277, 14 December 2026)
+
+Recovery remains a go-live prerequisite. The development deferral stands. The following check works entirely on an existing local copy. It cannot create a backup, restore a service, send messages, change a store or authorise cutover. Synthetic test results do not establish actual recovery times or backup coverage.
+
+For an authorised exercise, prepare a private, read-only directory outside the source tree. Use one consistent recovery point. Provide one file per collection, including empty collections, with an independent trusted JSON object of expected counts. Its keys must exactly match the collection names below and each value must be a non-negative integer. Do not derive the expected counts from the copy under test.
+
+| Collections | Minimum information to retain privately for this check |
+| --- | --- |
+| `dealerships`, `users`, `submissions` | Record ids, dealership and dealer links where present, and submission report file references |
+| `submission_media`, `user_media`, `photo_uploads` | Ids, nested manifest entries and pending thumbnail keys |
+| `submission_drafts`, `advertising_slots`, `vin_report_orders` | Ids, server-managed media fields, report type and file references |
+| `stored_documents`, `trash`, `photo_blobs` | Stored PDF descriptors, sizes, hashes and owner references, recoverable bundles, and local blob bytes if present |
+
+Use `<collection>.jsonl` with one raw document per line or one `<collection>.json` array. Each line or complete array is limited to 128 MiB. Choose the line format for large collections. Omit unrelated personal fields. For private object copies retain the exact relative names under `objects/photos/` and `objects/documents/`. Individual object files are limited to 32 MiB. Symbolic links are refused. The checker reads `FIELD_ENCRYPTION_KEY` only from the process environment. Supply historical keys through approved secret handling when the copy includes encrypted files.
+
+From `backend`, run `python -m core.recovery_check COPY --counts COUNTS --media postgres` to verify the database media copy. Choose `--media objects` to verify local encrypted photo objects independently. Check both when both are required. Stored PDF pointers always require their matching local object, even in database mode.
+
+Exit 0 covers only the selected counts, references, file authentication and hashes. Exit 1 reports mismatches or missing evidence. Exit 2 indicates an incomplete check, including unreadable input. Keep the aggregate result, source revision, chosen recovery point, measured times and remediation decisions in the private drill record. Investigate failures in isolation and repeat from the original evidence. The checker cannot establish database constraints, full application access, unreferenced object coverage, inline legacy content, signature trust, historical key custody or continuity of pending work. Complete the remaining acceptance checks below.
+
 ## 4. Recovery acceptance and drill record
 | Test | Pass criterion |
 | --- | --- |
@@ -126,3 +145,4 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Added the local export contract and isolated media checks for #277. Operational proof remains outstanding. |

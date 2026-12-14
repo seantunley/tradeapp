@@ -73,14 +73,8 @@ def seal_bytes(data: bytes, field: str) -> bytes:
 def open_bytes(sealed: bytes, field: str) -> bytes:
     """The file sealed by seal_bytes. Raises ValueError when it can't be opened (another name, a changed byte, an
     unknown key): a file is never half-trusted."""
-    try:
-        prefix, kid, body = sealed.split(b":", 2)
-        key = next(k for k in KEYS if _kid(k) == kid.decode())
-        if prefix != PREFIX.encode():
-            raise ValueError("not sealed")
-        return AESGCM(key).decrypt(body[:12], body[12:], field.encode())
-    except (StopIteration, ValueError, UnicodeDecodeError, InvalidTag):
-        raise ValueError(f"a sealed {field.split('/', 1)[0]} file can't be opened") from None
+    from core.media_refs import open_file
+    return open_file(sealed, field, KEYS, PREFIX)
 
 
 # Supplier documents sealed in place (#466, services/cartrust_store): the field keeps its name and holds "fe1:…".

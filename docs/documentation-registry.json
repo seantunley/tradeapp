@@ -231,6 +231,8 @@
       "id": "disaster-recovery",
       "doc": "docs/architecture/disaster-recovery.md",
       "globs": [
+        "backend/core/media_refs.py",
+        "backend/core/recovery_check.py",
         "backend/core/*outbox.py",
         "backend/core/job_loop.py",
         "backend/core/ops_*.py",

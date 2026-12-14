@@ -125,6 +125,10 @@ sequenceDiagram
 
 WRITE_COLLECTIONS = users, dealer_groups, dealerships, submissions, vin_report_orders, report_orders, cover_offers. Prepare before acquiring transactional connection. Lock key dealership-write:<id> serializes cooperating writes for a dealer. Recheck reads current role/home before row locks, then locks target and home sorted by ID, locks user, then group for external reach. If role/home changed since initial read, 409 rather than checking wrong dealership. Locked user must be live, not security-locked, not under hold (429), and session iat, sv, pwv must still match. Missing dealership is 400 unless current locked role is admin. Group all writes fail 400. Invalid chosen reach, suspended target/home or removed group membership fail 403. Session revocation 401. A write that holds relevant locks commits before a cooperating revocation; if revocation wins first, write must refuse. This is not proof arbitrary ad hoc SQL or every route follows lock ordering; inventory all writers and tests when changing rules. Per-dealer serialization can be contention at scale; do not remove lock without equivalent invariant.
 
+### Recovery copy relationships (#277, 14 December 2026)
+
+The offline checker compares live submission ownership with the recovered user's dealership, resolves live media manifests to their parent records and checks each stored document against its submission and dealership. It counts inconsistent references without printing the parties. A deleted parent may legitimately be absent from live tables, so the checker verifies the files in trash separately. It cannot certify authorisation. Repeat the negative access tests with synthetic users against the isolated application before accepting a recovery.
+
 ### Negative-case acceptance matrix
 
 | Case | Expected invariant |
