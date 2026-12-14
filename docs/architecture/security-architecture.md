@@ -11,9 +11,11 @@
 flowchart TD
   U[Untrusted client] -->|HTTPS| E[Cloudflare edge]
   E --> W[Vercel web shell]
-  E --> G[Railway origin guard]
+  E -->|API| Q[Coarse address limits except health reads]
+  Q --> G[Railway origin guard]
   G --> A[Authentication]
-  A --> T[Tenant and record authorization]
+  A --> B[Verified dealer work budgets]
+  B --> T[Tenant and record authorization]
   T --> S[Business services]
   S -->|TLS| D[(PostgreSQL)]
   S -->|TLS and sealed objects| R[(Private R2)]
@@ -23,6 +25,21 @@ flowchart TD
 ```
 
 Origin guard is optional and configuration-dependent; it is not a network firewall or user authentication. Exact GET/HEAD live and ready routes are exceptions in enforce mode. Hosted topology is a dated record, not current live validation.
+
+### Limiter failure boundary (14 December 2026, #361)
+
+The [Worker](../../infrastructure/cloudflare/worker.mjs) checks the general,
+authentication and sensitive limiter interfaces on every non-health API request.
+The relevant checks must each return a boolean success. A denial returns 429.
+Missing or malformed bindings emit `rate_limiter_misconfigured`, unexpected
+results emit `rate_limiter_invalid_response` and exceptions emit
+`rate_limiter_unavailable`. All three failures return a generic 503 before any
+origin work. No diagnostic contains the address, path or exception text.
+
+An office still shares its coarse address cap. [Backend limits](bot-protection.md)
+use authenticated identities to bound work independently across addresses.
+No read path bypasses a failed limiter. Test the separate controls before tuning
+either policy.
 
 ## 2. Identity and sessions
 
@@ -224,7 +241,9 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
-## Inspection evidence access (#965)
+## Inspection evidence access (#965, #1012)
+
+Treat Other as report-visible vehicle information. The server limits each description to 120 printable characters and replaces angle brackets. The covering dealer projection applies `_label` with contact redaction and bounds tread depth to 0–50 mm. The Trust Report uses the same `redact_contacts` function before drawing plain text. This masks email addresses and runs of at least nine digits. It cannot detect every form of personal information. Only the authorised evidence endpoint exposes private images.
 
 The covering dealer projection restricts secondary conditions to known names, `body_panel` to panel IDs and `recon_zar` to the permitted range. Photo links still use the owner endpoint. Derived repair lines carry no private inspection photos. A condition revision cannot override a linked price through the manual recon editor.
 
@@ -267,3 +286,5 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-14 | 3.9 | Noted that the sign-in links only gained room for the keyboard focus ring (#1003). Only that sentence was checked. |
 | 2026-12-14 | 3.10 | Documented offline authentication and key access limits (#277). Only this section was checked. |
 | 2026-12-14 | 3.11 | Signed media revalidation in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.12 | Documented failure handling for missing or invalid limit decisions (#361). Review limited to this section. |
+| 2026-12-14 | 3.13 | Updated inspection evidence access for wheel and mechanical findings (#1012). Only this section was checked. |

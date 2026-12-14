@@ -71,7 +71,18 @@ describe("background photo uploads", () => {
     expect(mockCalls[3].generation).toBe(authGeneration());
   });
 
-  it("a retry waiting out a busy server isn't sent once the session has changed", async () => {
+  it.each([429, 503, 0])("never repeats a refused or uncertain POST (status %s)", async status => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(8));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status, retryAfterMs: 60_000 }));
+    await jest.advanceTimersByTimeAsync(90_000);
+    expect(mockCalls).toHaveLength(1);
+    expect(up.uploadStatus(photo(8))).toBe("failed");
+    expect(await up.withUploadRefs({ front: photo(8) }, 0)).toEqual({ front: photo(8) });
+  });
+
+  it("a refused upload belongs only to the session that sent it", async () => {
     jest.useFakeTimers();
     up.uploadInBackground(photo(9));
     await Promise.resolve();

@@ -179,6 +179,20 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 
+### Authenticated work limits (14 December 2026, #361)
+
+Two non-secret backend settings are read at import. Restart the worker to apply them.
+`REQUEST_BUDGETS_MODE` accepts `observe` (default), `off` or `enforce`.
+`REQUEST_BUDGETS_PER_MINUTE` defaults to blank. When supplied, its JSON object
+must have exactly `all`, `pdf`, `export`, `ocr` and `lookup`, each mapped to
+two positive integers in account and dealership order. The dealership limit must
+be at least the account limit. Missing limits in enforce mode, malformed inputs
+or unknown modes stop startup. No numerical defaults are enforced.
+
+The [edge preflight](../../infrastructure/cloudflare/README.md) accepts a projected
+array in `TRADEAPP_LIMITER_PREFLIGHT` in the release test environment only. That
+input is separate from runtime Worker bindings and contains no secret material.
+
 ### Market diagnostics and retrieval settings (#982)
 
 The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still decide whether retrieval can run. No additional environment variable enables a site. A security operator can request `market_timings=1` on the endpoint performance report for per-process stage metrics. This optional query triggers no external request, persistence or logging of search text.
@@ -230,3 +244,4 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | 2026-12-14 | 2.5 | TransUnion's estimated figures and the lookup limit (#1013). Only that row was checked. |
 | 2026-12-14 | 2.3.1 | Recorded the opt-in web transport pair and mismatch behavior (#71, #320). Source review limited to session handling. |
 | 2026-12-14 | 2.6 | Web export measurement (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 2.7 | Recorded the request budget modes, required limits and preflight input (#361). Review limited to this section. |

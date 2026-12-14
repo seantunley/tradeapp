@@ -89,6 +89,17 @@ The session family is checked before any dealership scope is worked out (#714). 
 live and belongs to this user; it grants no dealership. Role, home dealership and group are still read for each request,
 so a renewed session never carries an old scope. A change sent from a screen of an earlier sign-in is refused with 409.
 
+### Shared office limits (14 December 2026, #361)
+
+The dealer request budget uses the verified account ID and the dealership ID
+resolved by authentication. A group manager's selection is checked against
+live membership first. The all-dealership view retains the home dealership ID.
+Changing dealership never resets the account budget. Users without an assigned
+dealership keep an account budget. Neither a forwarded address nor a client
+identity header chooses a budget key. An invalid download grant is refused
+before any allowance is charged. An admitted request still requires the route's
+ordinary role and object authorization.
+
 In cookie mode [the middleware](../../backend/core/session_cookie.py) selects exactly the cookie named by the browser
 request before normal identity checks. The selector has no dealership authority. [api.ts](../../mobile/src/api.ts) sends
 the family and acting dealership for this transport as it does for a bearer. A dealership switch changes the local
@@ -171,3 +182,4 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 | 2026-12-14 | 3.3 | Added how the app changes the acting dealership (#978). Only that paragraph was checked. |
 | 2026-12-14 | 3.4 | Dealerships available immediately after sign-in (#962). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Separated current user reach from historical submission and document integrity (#277). Only this section was checked. |
+| 2026-12-14 | 3.6 | Explained the account and dealership limits for shared offices (#361). Review limited to this section. |
