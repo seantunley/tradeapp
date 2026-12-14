@@ -195,6 +195,10 @@ The user directory is restricted to administrators. A regional account remains d
 
 The [regional report](../../backend/core/regional.py) intersects live dealerships with the same group, direct and province grants used by the directory. Only administrators can select the full live network. Empty assignments return zero counts. The read uses one PostgreSQL snapshot and excludes individual submissions and personal details.
 
+## Regional reporting in the dealer design (#972)
+
+The regional pages moved to the dealer design without a change on the server. A dealer needs the `dealer_directory_read` capability to see them, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. [AdminDealersScreen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) is now for administrators only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -213,3 +217,4 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 | 2026-12-13 | 3.8 | Dealer management centre (#745). |
 | 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.10 | Regional network performance (#751). |
+| 2026-12-14 | 3.11 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |

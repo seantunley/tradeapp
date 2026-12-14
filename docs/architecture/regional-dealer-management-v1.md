@@ -113,7 +113,7 @@ The directory avoids eagerly loading the global legacy list. Established admin t
 
 The current [Users and permissions view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
 
-Regional users have a standalone read-only layout on mobile/web, including app deep links; the admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
+Regional users have a standalone read-only [workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) in the dealer design on mobile/web, including app deep links: Dealerships, Performance, Security and Sign out (#972). The admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
 
 ### Assign a Regional Manager
 
@@ -173,7 +173,8 @@ Before activation: independent security review of authenticated and independent-
 - `backend/core/tenancy.py`, `backend/core/auth.py`: scope, allowlist, session policy and write guards.
 - `backend/routes/regional_managers.py`: assignments, directory and analytics.
 - `backend/routes/dealer_groups.py`, `backend/query_indexes.py`: group cleanup and query performance.
-- `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalTeam, RegionalAnalytics.
+- `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalAnalytics (administrators).
+- `mobile/src/redesign/regional/`: the list, team and performance pages for dealers with reporting and for regional managers.
 - `backend/tests_docstore/`: four regression files above; `API_REFERENCE.md` for API contracts.
 
 The role uses existing provinces, live group membership and dedicated accounts. Keep application decisions separate from assignment changes. Any later access to raw submissions and reports requires review of scope and sensitive fields.

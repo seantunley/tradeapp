@@ -366,13 +366,13 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ## Regional invitations and account settings
 
-[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional pages](../../mobile/src/redesign/regional/RegionalPages.tsx) from Profile, beside the dealer menu. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
-The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
 
 ## Regional network performance
 
-The [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
+The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
 ## Recon photos in vehicle details (#609, in review)
 
@@ -418,6 +418,17 @@ The header reflects the highest severity across affected dealer workflows. A det
 `mobile/app/operations.tsx` mounts the console only for a focused administrator and keys it to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.
+
+## Regional reporting in the dealer design (#972)
+
+[RegionalPages](../../mobile/src/redesign/regional/RegionalPages.tsx) draws the list of dealerships, one dealership's team and the performance report from the same shared parts as the other dealer pages (Page, DTable, Chips, Card). Two people see them:
+
+| Person | Frame | Address |
+| --- | --- | --- |
+| A dealer with regional reporting | [RegionalRoute](../../mobile/src/redesign/regional/RegionalRoute.tsx), beside the dealer menu (under More on the phone) | `/regional`, `/regional/performance`, `/regional/team?id=` |
+| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), with a short menu of its own | One address: the page shown is held in memory, and a refresh opens Dealerships |
+
+Each dealer page has its own address so that a refresh and the browser's Back keep the place. Anyone else who opens one is sent to Home. The server still decides what may be read: no route or permission changed. Lists are read 50 at a time when the page is shown, a newer request cancels the older one, and a failed first page clears the rows in case access was taken away. The earlier reporting views inside the Profile dialog and the regional branches of the admin screen were removed.
 
 ## Revision history
 
@@ -482,3 +493,4 @@ Overview selects a workflow. Its investigation links carry the original measurem
 | 2026-12-13 | 3.50 | Regional network performance (#751). |
 | 2026-12-14 | 3.51 | Admin console navigation and refresh lifecycle (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.52 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
+| 2026-12-14 | 3.53 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
