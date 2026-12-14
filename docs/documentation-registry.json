@@ -76,6 +76,15 @@
       ]
     },
     {
+      "id": "billing-noc",
+      "doc": "docs/modules/billing-noc.md",
+      "globs": [
+        "backend/core/billing_wall.py",
+        "backend/core/billing_wall_store.py",
+        "mobile/src/features/operations/billingWall/**"
+      ]
+    },
+    {
       "id": "bot-protection",
       "doc": "docs/architecture/bot-protection.md",
       "globs": [

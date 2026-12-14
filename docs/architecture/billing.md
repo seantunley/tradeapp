@@ -126,9 +126,14 @@ All in the host's variables (`backend/.env.example` lists them):
 
 While billing is enabled, the [receiver](../../backend/billing/webhooks.py) marks acknowledged repeats on request state after the transaction finishes. The [NOC meter](../../backend/core/ops_inbound.py) counts each registered POST attempt once, including HTTP refusals and server errors. An acknowledged duplicate contributes one request and one repeat. The existing signature check, unique delivery record and invoice transaction determine whether an event applies. The NOC cannot enable the route, replay an event or change an invoice. Lago marks a verified signature before parsing JSON. Malformed signed content affects delivery health. Requests rejected before signature verification stay visible in the 4xx total only for diagnostics.
 
+## Operations view of billing (#1066)
+
+The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent Operations route while billing is off. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
 | 2026-12-14 | #1050 | Lago rejection classification. |
+| 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |

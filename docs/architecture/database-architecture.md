@@ -505,6 +505,10 @@ audit write and a price change between preview and approval.
 
 A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
 
+## Billing read boundaries (#1066)
+
+The billing wall reads fixed business collections in one read-only repeatable-read transaction. It selects invoice and payment fields, group membership, plan, hold and service counts. Summary queries omit names and individual invoice numbers. Limits reject incomplete snapshots. There is no secondary ledger, Operations-store copy, DDL or migration. The optional delivery table is checked before reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -532,3 +536,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-13 | 2.19 | Regional network performance (#751). |
 | 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
 | 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
+| 2026-12-14 | 2.22 | Billing read boundaries (#1066). Review limited to this change. |

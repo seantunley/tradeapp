@@ -309,6 +309,10 @@ The administrator-only wall returns short process-keyed aliases, limited event k
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+## Billing wall access boundary (#1066)
+
+Both aggregate and register requests require an administrator and return private no-store responses. Periodic reads omit names, invoice numbers and individual receipts. Closing the detail view drops the register. CSV export on the web quotes cells and guards formula prefixes. The display cannot change billing, inspect credentials or read payment references. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -342,3 +346,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |
 | 2026-12-14 | 3.21 | Security wall trust boundary (#1053). Review limited to this change. |
+| 2026-12-14 | 3.22 | Billing wall access boundary (#1066). Review limited to this change. |

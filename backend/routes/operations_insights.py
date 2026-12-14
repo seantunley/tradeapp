@@ -35,6 +35,24 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
 
 
+@router.get("/billing/wall")
+async def billing_wall(response: Response, months_ago: int = Query(0, ge=0, le=11),
+                       details: bool = False, _admin: dict = Depends(require_admin)):
+    """One admin-only snapshot. The off state never opens the ledger or starts a billing job."""
+    from fastapi.responses import JSONResponse
+    from core.billing_wall import snapshot
+    from core.db import db
+
+    _no_store(response)
+    try:
+        async with asyncio.timeout(5.5):
+            return await snapshot(db, months_ago, details)
+    except Exception:  # silent-ok: the wall reports an unavailable reading and stops polling on a 503
+        # No provider errors, SQL, invoice data or false zeroes in an error response.
+        return JSONResponse({"detail": "Billing readings unavailable or beyond the display limit."},
+                            status_code=503, headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/endpoints")
 async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_telemetry.WINDOW),
                     key: str | None = Query(None, max_length=300), _admin: dict = Depends(require_admin),

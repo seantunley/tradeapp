@@ -63,7 +63,9 @@ import Start from "lucide-react-native/icons/skip-back";
 import ShieldBan from "lucide-react-native/icons/shield-ban";
 import Bot from "lucide-react-native/icons/bot";
 import CloudLightning from "lucide-react-native/icons/cloud-lightning";
+import UsersRound from "lucide-react-native/icons/users-round";
 const glyphs = {
+  UsersRound,
   Activity,
   Timer,
   CircleAlert,

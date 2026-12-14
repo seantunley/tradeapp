@@ -23,8 +23,10 @@ import { ThresholdsView } from "./views/ThresholdsView";
 import { TopologyView } from "./views/TopologyView";
 import { TrendsView } from "./views/TrendsView";
 
+const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
+
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
-  | "scans" | "security" | "protection" | "runbooks" | "thresholds";
+  | "billing" | "scans" | "security" | "protection" | "runbooks" | "thresholds";
 
 const NAV: { group: string; items: [View_, string, IconName][] }[] = [
   { group: "Monitor", items: [["overview", "Overview", "grid-outline"], ["incidents", "Incidents", "alert-circle-outline"],
@@ -33,7 +35,7 @@ const NAV: { group: string; items: [View_, string, IconName][] }[] = [
     ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"],
     ["scans", "Disc scans", "scan-outline"]] },
   { group: "Protect", items: [["security", "Security", "shield-outline"], ["protection", "Encryption & backups", "lock-closed-outline"]] },
-  { group: "Operate", items: [["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
+  { group: "Operate", items: [["billing", "Billing NOC", "receipt-outline"], ["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
 ];
 
 /** "Live, updated 3 s ago". Ticks on its own timer so the rest of the screen does not re-render every second. */
@@ -95,13 +97,19 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:secure ? "securityWall" : wall ? "wall" : view} : undefined, [ops.meter,view,wall,secure]);
   const [workflow, setWorkflow] = useState<string | null>(null);
   useEffect(() => {
-    ops.setScope?.(secure ? { view: "securityWall", minutes: 15, paused: true } :
+    ops.setScope?.(view === "billing" ? { view: "billing", minutes: 5, paused: true } :
+      secure ? { view: "securityWall", minutes: 15, paused: true } :
       wall ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
   }, [ops.setScope, view, minutes, wall, hold, secure]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
+  if (view === "billing") return <ReadScope.Provider value={measurement}>
+    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setView("overview")} />}>
+      <BillingHost onExit={() => setView("overview")} />
+    </React.Suspense>
+  </ReadScope.Provider>;
   if (secure) return <ReadScope.Provider value={measurement}>
     <SecurityHost onExit={() => setSecure(false)} />
   </ReadScope.Provider>;
