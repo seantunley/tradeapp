@@ -81,6 +81,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const theme = useTheme();
   const [view, setView] = useState<View_>("overview");
   const [wall, setWall] = useState(false);
+  const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
   const origin = React.useRef<View>(null);
   const reveal = useCallback((target: View) => {
@@ -92,13 +93,19 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:wall ? "wall" : view} : undefined, [ops.meter,view,wall]);
   const [workflow, setWorkflow] = useState<string | null>(null);
   useEffect(() => {
-    ops.setScope?.({ view: wall ? "wall" : view, minutes });
-  }, [ops.setScope, view, minutes, wall]);
+    ops.setScope?.(wall ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
+  }, [ops.setScope, view, minutes, wall, hold]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
-  if (wall) return <ReadScope.Provider value={measurement}><NocWall ops={ops} onExit={() => setWall(false)} /></ReadScope.Provider>;
+  if (wall) return <ReadScope.Provider value={measurement}>
+    <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {
+      setHold(false);
+      setWall(false);
+      if (destination) { setEvidence(null); setView(destination); }
+    }} />
+  </ReadScope.Provider>;
 
   const item = ([id, label, icon]: [View_, string, IconName], chip: boolean) => {
     const active = view === id;

@@ -4,9 +4,9 @@ import type { MinutePoint } from "./types";
 import { useInsight } from "./useInsight";
 
 /** The shared warning and critical levels, from the server; the defaults until they arrive. */
-export function useThresholds(enabled = true) {
+export function useThresholds(enabled = true, paused = false) {
   const got = useInsight<{ thresholds: Thresholds; updated_at?: string; updated_by?: string }>(
-    enabled ? "/api/operations/thresholds" : null, 60000);
+    enabled ? "/api/operations/thresholds" : null, 60000, undefined, paused);
   return { th: got.data?.thresholds ?? DEFAULT_THRESHOLDS, meta: got.data, failing: got.failing };
 }
 

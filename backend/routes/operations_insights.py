@@ -66,11 +66,13 @@ async def flows(response: Response, minutes: int = Query(5, ge=1, le=ops_telemet
     return {**timings, **traffic(now, minutes, outbound), "outbound": outbound}
 
 
-def traffic(now: float, minutes: int, outbound: list[dict], *, series_minutes: int = ops_telemetry.WINDOW):
+def traffic(now: float, minutes: int, outbound: list[dict], *, series_minutes: int = ops_telemetry.WINDOW,
+            wall: bool = False):
     """Use the same clock for every trace. The original flows route keeps its 15-minute chart."""
     return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": ops_telemetry.endpoints.combined(minutes, now),
-            "series": {"api": ops_telemetry.endpoints.series(now=now, minutes=series_minutes), "providers": {
+            "series": {"api": ops_telemetry.endpoints.series(now=now, minutes=ops_telemetry.WINDOW if wall else series_minutes),
+                       "providers": {
                 r["key"]: ops_telemetry.traffic_series(r["key"], now, series_minutes) for r in outbound}}}
 
 
@@ -94,7 +96,7 @@ async def topology(response: Response, _admin: dict = Depends(require_admin)):
     return topology_reading(snap, th, 5, detail=False)
 
 
-def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool) -> dict:
+def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool, wall: bool = False) -> dict:
     from core.operations_catalogue import topology as build
     now = time.time()
     outbound = ops_telemetry.traffic_rows(minutes, now)
@@ -104,7 +106,7 @@ def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool) -> dic
     graph.update(flows=outbound, instance=snap["instance"]["id"], observed_at=snap["observed_at"],
                  database_ms=snap["database"].get("latency_ms"), minutes=minutes)
     if detail:
-        graph["traffic"] = traffic(now, minutes, outbound, series_minutes=minutes)
+        graph["traffic"] = traffic(now, minutes, outbound, series_minutes=minutes, wall=wall)
     return graph
 
 
@@ -177,7 +179,7 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int =
 
 
 @router.get("/database")
-async def database(response: Response, _admin: dict = Depends(require_admin)):
+async def database(response: Response, _admin: dict = Depends(require_admin), summary: bool = False):
     """Connections against the server limit, what is running and waiting, cache hit, deadlocks, the largest tables,
     replication, and size against the plan limit (OPS_DB_SIZE_LIMIT_GB). One run at a time for every admin, at
     most every DB_EVERY seconds, on one connection, within DB_DEADLINE seconds; a figure that didn't arrive in time
@@ -187,7 +189,12 @@ async def database(response: Response, _admin: dict = Depends(require_admin)):
     async with _db_lock:
         if _db_cache is None or time.monotonic() - _db_cache[0] >= DB_EVERY:
             _db_cache = (time.monotonic(), await _database_now())
-    return {**_db_cache[1], "age_seconds": round(time.monotonic() - _db_cache[0], 1)}
+    checked, reading = _db_cache
+    if summary:
+        # Same deadline and shared cache. No query identifiers, session details or table inventory on a wall.
+        fields = ("connections", "waiting_locks", "cache_hit_ratio", "deadlocks", "size", "complete")
+        reading = {key: reading.get(key) for key in fields}
+    return {**reading, "age_seconds": round(time.monotonic() - checked, 1)}
 
 
 DB_EVERY, DB_DEADLINE, TABLES_EVERY = 10, 4.0, 300

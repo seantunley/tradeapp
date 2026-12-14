@@ -290,11 +290,47 @@ The acknowledgement form posts `note` (3–500 trimmed characters), retains the 
 
 ### Traffic, failure and recovery
 
-The overview keeps a five-second snapshot cadence in automatic mode. Reuse the completed workflow window until the minute changes, and discard it on a server or sampling-grant change. The topology view asks for a single enriched snapshot every ten seconds. A legacy server uses separate five-minute topology and flow reads. History runs only for Overview and Performance. Web releases run only for Infrastructure. The wall reads the displayed rotating panel and its persistent traffic panels. Hidden views suspend recurring reads. Manual mode reads on opening a view or on request. A failed poll preserves the last observation with an unknown-current-health warning. A reading also expires after 30 seconds in automatic mode or five minutes in manual mode.
+The overview keeps a five-second snapshot cadence in automatic mode. Reuse the completed workflow window until the minute changes, and discard it on a server or sampling-grant change. The topology view asks for a single enriched snapshot every ten seconds. A legacy server uses separate five-minute topology and flow reads. History runs only for Overview and Performance. Web releases run only for Infrastructure. The wall reads a five-minute map and a 15-minute API series in one ten-second snapshot cycle. It reuses completed workflows like Overview. Hidden views suspend recurring reads. Manual mode reads on opening a view or on request. A failed poll preserves the last observation with an unknown-current-health warning. A reading also expires after 30 seconds in automatic mode or five minutes in manual mode.
 
-Open the Worker panel explicitly. `core/ops_edge.py` uses a fixed HTTPS endpoint, a four-second deadline and a process-local, single-flight 60-second cache keyed by a digest of the configuration. An empty integration, invalid settings, a rejected response and an empty result have separate states. The console receives no raw provider error, account identifier, token or event log. Worker analytics never participate in readiness, paging or the collector. See the [configuration register](configuration-register.md) for setup and the [release procedure](deployment-and-release.md) for removal.
+In Topology, open the Worker panel explicitly. The wall includes Worker analytics on entry. `core/ops_edge.py` uses a fixed HTTPS endpoint, a four-second deadline and a process-local, single-flight 60-second cache keyed by a digest of the configuration. An empty integration, invalid settings, a rejected response and an empty result have separate states. The console receives no raw provider error, account identifier, token or event log. Worker analytics never participate in readiness, paging or the collector. See the [configuration register](configuration-register.md) for setup and the [release procedure](deployment-and-release.md) for removal.
 
 Infrastructure shows configuration checks for operators. Verify actual alert receipt, backup restoration and external reachability independently. Optional Console traffic measures completed dashboard reads locally by view. It records counts, failures, elapsed time and an estimate of decoded JSON bytes where supported. It never retains response bodies or sends measurements elsewhere. Leave Operations to discard them.
+
+## NOC wall (#1050)
+
+The [Operations screen](../../mobile/src/features/operations/OperationsScreen.tsx) opens a single board with persistent panels. [NocWall](../../mobile/src/features/operations/NocWall.tsx) owns authenticated calls. It passes selected readings and bounded actions to the [display](../../mobile/src/features/operations/wall/WallSurface.tsx). The display runs as part of the web app or as a bundled local view on native platforms. It holds no session credentials.
+
+```mermaid
+flowchart TD
+  A["Operations admin"] --> B["Wall host"]
+  B --> C["Admin snapshot"]
+  C --> D["Topology and API traffic"]
+  C --> E["Completed workflows"]
+  C --> F["Shared incidents if available"]
+  B --> G["Database summary"]
+  G --> H["Cached diagnostics"]
+  B --> I["Worker analytics"]
+  I --> J["Optional provider cache"]
+  B --> K["Explicit acknowledgement"]
+  K --> L["Check freshness and permissions"]
+  L --> M["Server checks and audit write"]
+```
+
+### Investigate and hand over
+
+Open a panel to inspect evidence without losing the rest of the board. Use Monitoring to review all services, inspect sources, refresh or exit. On a keyboard, F requests full screen where supported, P pauses or resumes automatic reads and refreshes in manual mode, and Esc closes the current overlay or leaves the wall. Acknowledgement requires an eligible, open, unacknowledged shared incident, a fresh reading, an available store and permission. Enter a trimmed note of 3–500 characters. The host rejects overlapping submissions and waits for a fresh reading after success. The API remains responsible for authorisation. An acknowledgement records a handover and leaves the incident open.
+
+### Scope and polling
+
+[Snapshot polling](../../mobile/src/features/operations/useOperationsData.ts) requests the [compact wall shape](api-architecture.md#operations-wall-read-contracts-1050) every ten seconds in automatic mode. Workflow comparisons are requested on entry and at the change of completed minute. Reuse is scoped to the server and sampling permission. A missing interval stays a gap. Distinguish local observations from the shared open count. An absent store, disabled measurement or stale feed must remain visible. [Reading rules](../../mobile/src/features/operations/wall/readings.ts) apply the 30-second automatic or five-minute manual freshness limit.
+
+Worker analytics, thresholds and eligible database summaries have separate one-minute refreshes. The Worker read uses the existing optional integration. Database summaries share the full diagnostic cache. Manual mode and server economy mode defer detailed database reads until explicitly requested. The ordinary database round trip remains part of the snapshot. Hiding or pausing stops recurring reads. Manual monitoring only reads on entry or explicit request.
+
+### Evidence and cost
+
+The same display rendered with synthetic readings at [1440 × 900](../design/operations-1050/wall-1440.jpg), [1280 × 720](../design/operations-1050/wall-1280.jpg) and [390 × 844](../design/operations-1050/wall-390.jpg). See also the [open inspector](../design/operations-1050/detail-1440.jpg), [wall tests](../../mobile/__tests__/operationsNoc.test.tsx) and [manual monitoring tests](../../mobile/__tests__/economyMonitoring.test.tsx).
+
+A three-minute local comparison used 106 populated API route groups and two outbound providers at ideal cadence. The previous schedule used 36 basic snapshots, 18 endpoint reads, four maps and four flow reads. The wall used 18 snapshots, three including workflows. Serialised traffic for those calls fell from 693,292 to 142,500 bytes, or 45,670 to 31,917 bytes with independent gzip compression. This excludes database summaries, Worker analytics, thresholds, collector work, network latency and authentication. It measures a synthetic workload. Verify hosted cost and timing independently.
 
 ## Revision history
 
@@ -309,3 +345,4 @@ Infrastructure shows configuration checks for operators. Verify actual alert rec
 | 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |

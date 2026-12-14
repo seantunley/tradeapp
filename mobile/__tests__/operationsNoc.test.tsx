@@ -4,11 +4,25 @@
  * need a reason and are sent to the server.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+
+// Expo hosts "use dom" in a native WebView. Exercise the real host's readings and
+// actions at that boundary. The rendered wall has separate browser evidence.
+type Surface = React.ComponentProps<typeof import("@/src/features/operations/wall/WallSurface").default>;
+let mockWall: Surface;
+jest.mock("@/src/features/operations/wall/WallSurface", () => ({
+  __esModule: true,
+  default: (props: Surface) => {
+    mockWall = props;
+    const { Pressable } = require("react-native");
+    return <Pressable testID="wall-exit-action" onPress={() => props.onExit()} />;
+  },
+}));
+const { buildWall } = require("@/src/features/operations/wall/readings");
 
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
@@ -162,9 +176,56 @@ describe("operations NOC views", () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-wall"));
     expect(screen.getByTestId("noc-wall")).toBeTruthy();
-    expect(screen.getByText("TRADEAPP · NETWORK OPERATIONS")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("noc-exit"));
+    expect(mockWall.input.frame.phase).toBe("live");
+    await fireEvent.press(screen.getByTestId("wall-exit-action"));
     expect(screen.queryByTestId("noc-wall")).toBeNull();
+  });
+
+  test("the wall only acknowledges a fresh open record with an explicit grant and a valid note", async () => {
+    const state = ops();
+    state.act.mockImplementation(async () => true);
+    Object.assign(state.data, {
+      shared_status: "available", controls: { can_acknowledge: true },
+      shared: { open_total: 102, instances: [], incidents: [
+        {id: "rec", service:"api", message:"Slow requests", severity:"P2"},
+        {id: "old", service:"api", message:"Old", severity:"P2", resolved_at: "2026-12-13T09:00:00Z"},
+      ] },
+    });
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    expect(mockWall.input.frame.open).toBe(102);
+    const send=mockWall.onAcknowledge;
+    for(const [key,text] of [["missing","Checking"],["old","Closed"],["rec","  a "],["rec","x".repeat(501)]]){
+      expect(await send(key,text)).toBe(false);
+    }
+    expect(state.act).not.toHaveBeenCalled();
+    await act(async()=>{expect(await send("rec","  Investigating  ")).toBe(true)});
+    expect(state.act).toHaveBeenCalledWith("acknowledge","rec","Investigating");
+    expect(await mockWall.onAcknowledge("rec","Duplicate")).toBe(false);
+  });
+
+  test("on-demand wall does not wake database diagnostics until Inspect and shows missing readings neutrally",async()=>{
+    const mode=process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+    process.env.EXPO_PUBLIC_APP_ECONOMY_MODE="true";
+    try{
+      const state=ops();
+      Object.assign(state.data.database,{status:"unknown",latency_ms:null,measurement:"on_demand_only"});
+      await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+      mockApiFetch.mockClear();
+      await fireEvent.press(screen.getByTestId("ops-wall"));
+      const wall=buildWall(mockWall.input,Date.now());
+      expect(wall.dbTone).toBe("grey");
+      expect(wall.requestDB).toBe(true);
+      expect(wall.live).toBe(true);
+      expect(buildWall(mockWall.input,Date.now()+301000).live).toBe(false);
+      expect(await mockWall.onAcknowledge("missing","Test")).toBe(false);
+      expect(mockApiFetch.mock.calls.some(([url])=>/database|endpoints|flows|topology/.test(url))).toBe(false);
+      await act(async()=>{await mockWall.onInspectDB()});
+      expect(mockApiFetch.mock.calls.filter(([url])=>url==="/api/operations/database?summary=true")).toHaveLength(1);
+    }finally{
+      if(mode===undefined)delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+      else process.env.EXPO_PUBLIC_APP_ECONOMY_MODE=mode;
+    }
   });
 
   test("client TLS is visible on overview and wall and overdue jobs are visible", async () => {
@@ -177,8 +238,9 @@ describe("operations NOC views", () => {
     expect(screen.getByText("RunOverdue")).toBeTruthy();
     expect(screen.getByText("Needs attention")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ops-wall"));
-    expect(screen.getByText("Database TLS")).toBeTruthy();
-    expect(screen.getByText("Verified")).toBeTruthy();
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.status).toContainEqual(expect.objectContaining({name:"Database TLS",value:"Verified"}));
+    expect(wall.status).toContainEqual(expect.objectContaining({id:"jobs",tone:"red"}));
   });
 
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {

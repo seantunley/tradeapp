@@ -33,7 +33,7 @@ const REQUEST_TIMEOUT_MS = 8000;
 
 export type Notice = { tone: "ok" | "error"; text: string };
 
-export type ReadingScope = { view: string; minutes: number };
+export type ReadingScope = { view: string; minutes: number; paused?: boolean };
 export type OperationsData = {
   meter?: ReadMeter;
   setScope?: (scope: ReadingScope) => void;
@@ -67,7 +67,8 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const [meter] = useState(() => new ReadMeter());
   const measurement = useMemo(() => ({meter, view: scope.view}), [meter, scope.view]);
   const [expired, setExpired] = useState(false);
-  const snapshotPath = "/api/operations/snapshot" + (scope.view === "overview" ? "?workflows=true"
+  const snapshotPath = "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true&workflows=true"
+    : scope.view === "overview" ? "?workflows=true"
     : scope.view === "topology" ? "?topology_minutes=" + scope.minutes : "");
   const log = useInsight<{points: HistoryPoint[]}>(enabled && ["overview", "performance"].includes(scope.view)
     ? "/api/operations/history" : null, SLOW_POLL_MS, measurement);
@@ -78,7 +79,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || scope.paused) return;
     let stopped = false;
     // Workflow windows close on server minute boundaries. Reuse them only on
     // this view, in this polling run, and for the same server and sampling grant.
@@ -95,8 +96,8 @@ export function useOperationsData(enabled: boolean): OperationsData {
       const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const signal = controller.signal;
-        const reuse = scope.view === "overview" && cached && Date.now() < updateAt;
-        const path = reuse ? "/api/operations/snapshot" : snapshotPath;
+        const reuse = (scope.view === "overview" || scope.view === "wall") && cached && Date.now() < updateAt;
+        const path = reuse ? "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true" : "") : snapshotPath;
         const next: Snapshot = await meter.track(scope.view, () => apiFetch(path, { signal }));
         if (!stopped) {
           const sampling = next.client_performance?.enabled;
@@ -119,7 +120,8 @@ export function useOperationsData(enabled: boolean): OperationsData {
         if (!stopped) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, snapshotPath.includes("topology_minutes") ? 10000 : POLL_MS);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll,
+          scope.view === "wall" || scope.view === "topology" ? 10000 : POLL_MS);
       }
     }
     poll();
@@ -128,7 +130,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [enabled, refreshKey, snapshotPath, scope.view, meter]);
+  }, [enabled, refreshKey, snapshotPath, scope.view, scope.paused, meter]);
 
   useEffect(() => {
     if (receivedAt == null) return;

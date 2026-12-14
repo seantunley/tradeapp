@@ -51,6 +51,28 @@ test("normal mode restores the five-second snapshot poll", async () => {
   await root.unmount();
 });
 
+test("the wall retains five-minute traffic between workflow reads, stops on pause and refreshes on resume", async () => {
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
+  mockFetch.mockImplementation(async (path:string) => ({
+    instance:{id:"api-1"}, observed_at:"2026-12-14T10:00:01Z",
+    ...(path.includes("workflows=true")?{workflows:{end:Date.parse("2026-12-14T10:00:00Z")/1000,minutes:15,rows:[]}}:{})
+  }));
+  const root=await renderHook(()=>useOperationsData(true));
+  await act(async()=>{});
+  mockFetch.mockClear();
+  const wall={view:"wall",minutes:5};
+  await act(async()=>{root.result.current.setScope!(wall)});
+  await act(async()=>{await jest.advanceTimersByTimeAsync(10000)});
+  expect(mockFetch.mock.calls.map(([p])=>p)).toEqual(["/api/operations/snapshot?wall=true&workflows=true","/api/operations/snapshot?wall=true"]);
+  expect(root.result.current.data?.workflows?.minutes).toBe(15);
+  await act(async()=>{root.result.current.setScope!({...wall,paused:true})});
+  await act(async()=>{await jest.advanceTimersByTimeAsync(90000)});
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  await act(async()=>{root.result.current.setScope!(wall)});
+  expect(mockFetch.mock.calls[2][0]).toBe("/api/operations/snapshot?wall=true&workflows=true");
+  await root.unmount();
+});
+
 
 test("no snapshot, history or detail polls in background, then one read per visible source", async () => {
   process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
