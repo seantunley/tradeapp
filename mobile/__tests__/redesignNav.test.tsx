@@ -4,7 +4,7 @@ import { activeKey, activeTab, MENU, MORE_LIST, shownWith, TABS } from "@/src/re
 
 describe("redesign navigation", () => {
   it("has the design's desktop menu and five phone tabs, in order", () => {
-    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "History", "VIN reports", "Rewards"]);
+    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "Valuation History", "VIN reports", "Rewards"]);
     expect(TABS.map((i) => i.label)).toEqual(["Home", "My Valuations", "Give cover", "History", "More"]);
   });
 

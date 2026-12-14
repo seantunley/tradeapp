@@ -505,3 +505,4 @@ On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `
 | 2026-12-12 | 3.4 | Added Body panel inputs and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.5 | Added session renewal, the session family header and pending sign-outs (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition inputs for #965. Review limited to this section. |
+| 2026-12-14 | 3.7 | Documented how authenticated work is counted and when the API returns a retry time (#361). Review limited to this section. |

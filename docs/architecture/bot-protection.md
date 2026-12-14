@@ -86,6 +86,9 @@ hourly limits.
 [RequestBudgets](../../backend/core/read_budget.py) tracks each verified dealer's
 admitted work and the dealership aggregate within the current fixed minute.
 Both are checked before work begins. A refusal consumes no other allowance.
+A photo read through a signed grant counts once towards `all` for the
+verified dealer and for the acting dealership when present. The hourly
+photo counters remain separate. A PDF grant also uses the `pdf` allowance.
 At 50,000 keys the process preserves existing entries and records capacity
 pressure. Enforcement refuses work that needs a new key until the next minute.
 The counter needs no database queries. Restarting clears it. Multiple processes
@@ -160,3 +163,9 @@ genuine app; sign-in from a non-browser client without it is refused.
 
 Build it as one job **before the production app store release** of `za.co.tradeapp.app`, after #903 merges. Until
 then, rely on the read limits and the suspicious-activity watch, which stop copying whatever the client claims to be.
+
+## Revision history
+
+| Date | Change |
+| --- | --- |
+| 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
