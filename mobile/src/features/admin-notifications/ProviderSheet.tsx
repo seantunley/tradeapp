@@ -1,0 +1,229 @@
+/**
+ * The side panel where an admin installs a provider's settings (#866): the outgoing mail server (SMTP) or BulkSMS.
+ * "Check connection and save" signs in to the provider without sending anything; only settings that pass are saved,
+ * so a mistake leaves the working settings in place. The password or token secret is sealed on the server and never
+ * comes back: left blank, the installed one is kept, but only for the same server and account.
+ *
+ * Every change needs a recent passkey or authenticator sign-in. When the server asks for one, the panel shows the
+ * prompt where "Confirm your identity" stands, then saves again.
+ */
+import React, { useEffect, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
+import { PopupModal } from "@/src/components/PopupModal";
+import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
+import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
+import StepUpPrompt from "@/src/features/profile/StepUpPrompt";
+import { useThemeColors } from "@/src/theme/ThemeContext";
+import { sastLocaleDateString } from "@/src/utils/sast";
+import { errorText, formatFrom, parseFrom, send, type Provider, type SettingsView } from "./api";
+import { MONO, Note } from "./parts";
+
+type Props = {
+  provider: Provider | null;
+  settings: SettingsView;
+  onClose: () => void;
+  onSaved: (next: SettingsView, message: string) => void;
+  /** Asks to remove the installed settings (a confirmed step of its own). */
+  onRemove: (provider: Provider) => void;
+};
+
+type Factors = { totp: boolean; passkeys: number };
+
+function Input({ label, hint, mono, testID, ...input }: TextInputProps & { label: string; hint?: string; mono?: boolean }) {
+  const { c } = useAdminUi();
+  return (
+    <View style={{ gap: 5, marginBottom: 12 }}>
+      <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>{label}</Text>
+      <TextInput testID={testID} accessibilityLabel={label} placeholderTextColor={c.textDisabled} autoCapitalize="none"
+        autoCorrect={false} {...input}
+        style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
+          paddingVertical: 8, minHeight: 36, color: c.text, fontSize: mono ? 12.5 : 14, fontFamily: mono ? MONO : undefined }} />
+      {hint ? <Text style={{ color: c.textSecondary, fontSize: 12, lineHeight: 17 }}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+function Choice({ label, selected, onPress, testID }: { label: string; selected: boolean; onPress: () => void; testID?: string }) {
+  const { c } = useAdminUi();
+  return (
+    <Pressable testID={testID} accessibilityRole="radio" accessibilityState={{ selected }} onPress={onPress}
+      style={{ flex: 1, minWidth: 150, borderWidth: 1, borderColor: selected ? c.text : c.border, borderRadius: 8,
+        backgroundColor: selected ? c.cardElev : c.bg, paddingHorizontal: 10, paddingVertical: 8, minHeight: 36, justifyContent: "center" }}>
+      <Text style={{ color: selected ? c.text : c.textSecondary, fontSize: 14, fontWeight: selected ? "600" : "400" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function ProviderSheet({ provider, settings, onClose, onSaved, onRemove }: Props) {
+  const { c } = useAdminUi();
+  const colors = useThemeColors();
+  const { user } = useAuth();
+  const { width } = useWindowDimensions();
+  const p = provider ? settings.providers[provider] : null;
+  const installed = p?.source === "cockpit";
+
+  const [host, setHost] = useState("");
+  const [security, setSecurity] = useState<"starttls" | "tls">("starttls");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [from, setFrom] = useState("");
+  const [bounce, setBounce] = useState("");
+  const [tokenId, setTokenId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [stepUp, setStepUp] = useState<Factors | null>(null);
+
+  // Each opening starts from what is installed now (never a secret: the server doesn't send one).
+  useEffect(() => {
+    if (!provider || !p) return;
+    const mine = p.source === "cockpit";
+    setHost(mine ? p.host || "" : "");
+    setSecurity(mine && p.security === "tls" ? "tls" : "starttls");
+    setUsername(mine ? p.username || "" : "");
+    setFrom(mine ? formatFrom(p.from_name, p.from_address) : "");
+    setBounce(mine ? p.bounce_address || "" : "");
+    setTokenId("");
+    setPassword("");
+    setError(null);
+    setBusy(false);
+    setStepUp(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider]);
+
+  if (!provider || !p) return null;
+  const email = provider === "smtp";
+  const channel = email ? "Email" : "SMS";
+  const subtitle = installed
+    ? `${channel} · installed in the cockpit${p.installed_at ? ` ${sastLocaleDateString(p.installed_at, "en-ZA", { day: "numeric", month: "short", year: "numeric" })}` : ""}`
+    : p.source === "environment" || (p.source === "none" && p.environment_available)
+      ? `${channel} · using the Railway settings`
+      : `${channel} · not set up`;
+  const keep = installed && p.secret_set;
+  const domain = (parseFrom(from)?.address || p.from_address || "").split("@")[1] || "your domain";
+
+  const save = async () => {
+    if (busy) return;
+    setError(null);
+    let body: object;
+    if (email) {
+      const f = parseFrom(from);
+      if (!f) {
+        setError("Enter the from address as an address, or as a name and <address>.");
+        return;
+      }
+      body = {
+        revision: settings.revision, host: host.trim(), port: security === "tls" ? 465 : 587, security,
+        username: username.trim(), password: password || null, from_address: f.address, from_name: f.name || "TradeAPP",
+        reply_to: installed ? p.reply_to || null : null, bounce_address: bounce.trim() || null,
+      };
+    } else {
+      body = { revision: settings.revision, token_id: tokenId.trim(), token_secret: password || null };
+    }
+    setBusy(true);
+    try {
+      const next = (await send(`/providers/${provider}/credentials`, "PUT", body)) as SettingsView;
+      onSaved(next, email ? "Mail server checked and saved." : "BulkSMS checked and saved.");
+    } catch (e) {
+      setBusy(false);
+      if (needsStepUp(e)) {
+        try {
+          const f = await apiFetch("/api/auth/mfa");
+          setStepUp({ totp: !!f.totp, passkeys: Number(f.passkeys) || 0 });
+        } catch {
+          setError("Confirm with your passkey or authenticator code (in your security settings), then try again.");
+        }
+        return;
+      }
+      setError(errorText(e));
+    }
+  };
+
+  const narrow = width < 700;
+  return (
+    <PopupModal visible transparent onRequestClose={onClose}>
+      <Pressable onPress={onClose} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.55)",
+        flexDirection: "row", justifyContent: "flex-end" }}>
+        <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
+          accessibilityLabel={p ? (email ? "Outgoing mail server" : "BulkSMS") : undefined}
+          style={{ width: narrow ? "100%" : 480, height: "100%", backgroundColor: c.card, borderLeftWidth: 1, borderLeftColor: c.border }}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: narrow ? 18 : 24, paddingVertical: 22 }} keyboardShouldPersistTaps="handled">
+            <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>
+              {email ? "Outgoing mail server" : "BulkSMS"}
+            </Text>
+            <Text style={{ color: c.textSecondary, fontSize: 14 }}>{subtitle}</Text>
+            <Note style={{ marginVertical: 12 }}>
+              {email
+                ? "Mail keeps going through the current settings until the new ones pass \"Check connection\". The password is encrypted and can't be shown again."
+                : "Texts keep going through the current settings until the new ones pass \"Check connection\". The token secret is encrypted and can't be shown again."}
+            </Note>
+            {email ? (
+              <>
+                <Input testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
+                  placeholder="mail.example.co.za" />
+                <View style={{ gap: 5, marginBottom: 12 }}>
+                  <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Port and security</Text>
+                  <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                    <Choice testID="notifications-smtp-587" label="587 · STARTTLS" selected={security === "starttls"} onPress={() => setSecurity("starttls")} />
+                    <Choice testID="notifications-smtp-465" label="465 · TLS" selected={security === "tls"} onPress={() => setSecurity("tls")} />
+                  </View>
+                </View>
+                <Input testID="notifications-smtp-username" label="Username" mono value={username} onChangeText={setUsername}
+                  placeholder="notifications@example.co.za" />
+                <Input testID="notifications-smtp-password" label="Password" mono value={password} onChangeText={setPassword}
+                  secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Password"}
+                  hint={keep ? "Kept only while the server, port and username stay the same." : undefined} />
+                <Input testID="notifications-smtp-from" label="From name and address" value={from} onChangeText={setFrom}
+                  placeholder="TradeAPP <notifications@example.co.za>" />
+                <Input testID="notifications-smtp-bounce" label="Bounce mailbox (optional)" mono value={bounce} onChangeText={setBounce}
+                  placeholder="bounces@example.co.za"
+                  hint="Must be on the from address domain and allowed by your mail server. Only the test email proves it." />
+                <Note style={{ marginBottom: 12 }}>
+                  {`Publish SPF, DKIM and DMARC for ${domain}, or mail may land in spam. Railway must be on the Pro plan for the server to be reachable.`}
+                </Note>
+              </>
+            ) : (
+              <>
+                <Input testID="notifications-bulksms-token-id" label="Token ID" mono value={tokenId} onChangeText={setTokenId}
+                  placeholder={installed && p.token_id ? `${p.token_id} (enter it again to change)` : "Token ID"} />
+                <Input testID="notifications-bulksms-secret" label="Token secret" mono value={password} onChangeText={setPassword}
+                  secureTextEntry placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "Token secret"}
+                  hint={keep ? "Kept only while the token ID stays the same." : undefined} />
+              </>
+            )}
+            <View style={{ gap: 5, marginBottom: 12 }}>
+              <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500" }}>Confirm your identity</Text>
+              {stepUp ? (
+                <View testID="notifications-sheet-step-up" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 12 }}>
+                  <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
+                    onCancel={() => setStepUp(null)} onDone={() => { setStepUp(null); void save(); }} />
+                </View>
+              ) : (
+                <View style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
+                  paddingVertical: 8, minHeight: 36, justifyContent: "center" }}>
+                  <Text style={{ color: c.text, fontSize: 14 }}>Use a passkey or authenticator</Text>
+                </View>
+              )}
+            </View>
+            <Note tone="warn" style={{ marginBottom: 14 }}>
+              {email
+                ? "Removing these settings pauses email. Switching to the Railway settings is a separate, confirmed step."
+                : "Removing these settings pauses SMS. Switching to the Railway settings is a separate, confirmed step."}
+            </Note>
+            {error ? (
+              <Text testID="notifications-sheet-error" accessibilityRole="alert"
+                style={{ color: c.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <Button testID="notifications-sheet-save" variant="primary" label="Check connection and save" loading={busy} onPress={save} />
+              <Button testID="notifications-sheet-cancel" label="Cancel" onPress={onClose} />
+              <Button testID="notifications-sheet-remove" variant="danger" label="Remove settings" disabled={!installed || busy}
+                onPress={() => onRemove(provider)} />
+            </View>
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </PopupModal>
+  );
+}

@@ -1,0 +1,169 @@
+/**
+ * Cockpit > Notifications (#866): the settings view never shows a secret; the mail server panel sends the right body
+ * (port from the security choice, a blank password kept as null, the from field split into name and address); a
+ * failed check shows the server's reason and keeps the panel open; a step-up request shows the identity prompt; a
+ * channel switch goes through a confirmation with the settings revision; a test send carries one request id; and the
+ * delivery log reads one page, filters on the server and opens one row's history. Backend mocked.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import AdminNotificationsScreen from "@/src/features/admin-notifications/AdminNotificationsScreen";
+import { errorText, parseFrom } from "@/src/features/admin-notifications/api";
+
+const SETTINGS = () => ({
+  revision: 4, dispatch_paused: false, updated_at: "2026-12-14T07:12:00Z",
+  channels: { email: { enabled: false }, sms: { enabled: false } },
+  providers: {
+    smtp: { channel: "email", source: "cockpit", state: "ok", secret_set: true, installed_at: "2026-12-14T07:00:00Z",
+      checked_at: "2026-12-14T07:12:00Z", environment_available: false, health: { state: "ok", at: "2026-12-14T05:12:00Z" },
+      host: "mail.tradeapp.example", port: 587, security: "starttls", username: "notifications@tradeapp.example",
+      from_address: "notifications@tradeapp.example", from_name: "TradeAPP", reply_to: null, bounce_address: null },
+    bulksms: { channel: "sms", source: "none", state: "not_configured", secret_set: false, environment_available: false,
+      health: { state: "unknown" } },
+  },
+});
+const ROW = { id: "admin_test:email:1", event: "admin_test", channel: "email", provider: "smtp", destination: "a•••@example.com",
+  status: "uncertain", reason: "no_final_reply", attempts: 1, created_at: "2026-12-14T07:40:37Z" };
+
+let mockPutError: unknown = null;
+const mockCalls: { path: string; method: string; body?: any }[] = [];
+jest.mock("@/src/api", () => ({
+  apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
+    const method = opts.method || "GET";
+    const body = opts.body ? JSON.parse(opts.body) : undefined;
+    mockCalls.push({ path, method, body });
+    const p = path.replace("/api/admin/notifications", "");
+    if (p === "/settings" && method === "GET") return SETTINGS();
+    if (p === "/settings" && method === "PATCH") return { ...SETTINGS(), revision: 5, channels: { email: { enabled: true }, sms: { enabled: false } } };
+    if (p === "/providers/smtp/credentials" && method === "PUT") {
+      if (mockPutError) throw mockPutError;
+      return { ...SETTINGS(), revision: 5 };
+    }
+    if (p === "/providers/smtp/test") return { delivery_id: "admin_test:email:x" };
+    if (p.startsWith("/deliveries?") || p === "/deliveries") return { deliveries: [ROW], next_cursor: null };
+    if (p.startsWith("/deliveries/")) {
+      return { ...ROW, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" }, { at: "2026-12-14T07:40:38Z", status: "sending" },
+        { at: "2026-12-14T07:41:07Z", status: "uncertain", reason: "no_final_reply" }] };
+    }
+    if (p === "/api/auth/mfa" || path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
+    throw Object.assign(new Error(`unexpected ${method} ${path}`), { status: 500 });
+  }),
+}));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+jest.mock("@/src/features/profile/StepUpPrompt", () => () => null);
+
+const calls = (method: string, part: string) => mockCalls.filter((c) => c.method === method && c.path.includes(part));
+
+beforeEach(() => {
+  mockCalls.length = 0;
+  mockPutError = null;
+});
+
+async function open() {
+  await render(<AdminNotificationsScreen />);
+  await screen.findByTestId("notifications-channel-email");
+}
+
+describe("notification helpers", () => {
+  test("the from field takes a name and address, or an address alone", () => {
+    expect(parseFrom("TradeAPP <n@tradeapp.example>")).toEqual({ name: "TradeAPP", address: "n@tradeapp.example" });
+    expect(parseFrom('"Trade APP" <n@x.example>')).toEqual({ name: "Trade APP", address: "n@x.example" });
+    expect(parseFrom("n@x.example")).toEqual({ name: "", address: "n@x.example" });
+    expect(parseFrom("TradeAPP")).toBeNull();
+  });
+
+  test("refusals read as words, never as an object", () => {
+    expect(errorText(Object.assign(new Error("[object Object]"), { data: { detail: { code: "auth_failed", detail: "The server refused the sign-in. Check the username and password." } } })))
+      .toBe("The server refused the sign-in. Check the username and password.");
+    expect(errorText(Object.assign(new Error("x"), { data: { detail: { code: "port_security_invalid", codes: ["port_security_invalid", "from_invalid"], detail: "Some settings are not valid." } } })))
+      .toBe("Use 587 with STARTTLS or 465 with TLS. Enter a valid from address.");
+    expect(errorText(Object.assign(new Error("x"), { data: { detail: "Someone else changed these settings. Reload and try again." } })))
+      .toBe("Someone else changed these settings. Reload and try again.");
+  });
+});
+
+describe("channels and providers", () => {
+  test("shows the installed mail server without any secret, and BulkSMS as not set up", async () => {
+    await open();
+    expect(screen.getByText("mail.tradeapp.example:587 · STARTTLS")).toBeTruthy();
+    expect(screen.getByText("notifications@tradeapp.example · password •••• set")).toBeTruthy();
+    expect(screen.getByTestId("notifications-smtp-health")).toBeTruthy();
+    expect(screen.getByText("Not set up")).toBeTruthy();
+    expect(screen.getByTestId("notifications-bulksms-edit")).toBeTruthy();
+    expect(screen.queryByTestId("notifications-bulksms-test")).toBeNull(); // nothing to test until it is set up
+  });
+
+  test("saving the mail server sends 465 for TLS, keeps a blank password as null and splits the from field", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    await screen.findByTestId("notifications-sheet");
+    await fireEvent.press(screen.getByTestId("notifications-smtp-465"));
+    await fireEvent.changeText(screen.getByTestId("notifications-smtp-from"), "Trade Desk <desk@tradeapp.example>");
+    await fireEvent.changeText(screen.getByTestId("notifications-smtp-bounce"), "bounces@tradeapp.example");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    await waitFor(() => expect(calls("PUT", "/providers/smtp/credentials")).toHaveLength(1));
+    expect(calls("PUT", "/providers/smtp/credentials")[0].body).toEqual({
+      revision: 4, host: "mail.tradeapp.example", port: 465, security: "tls", username: "notifications@tradeapp.example",
+      password: null, from_address: "desk@tradeapp.example", from_name: "Trade Desk", reply_to: null,
+      bounce_address: "bounces@tradeapp.example",
+    });
+    await waitFor(() => expect(screen.queryByTestId("notifications-sheet")).toBeNull());
+  });
+
+  test("a failed check shows the reason and keeps the panel open", async () => {
+    mockPutError = Object.assign(new Error("[object Object]"), { status: 422,
+      data: { detail: { code: "auth_failed", detail: "The server refused the sign-in. Check the username and password." } } });
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    await fireEvent.press(await screen.findByTestId("notifications-sheet-save"));
+    expect(await screen.findByText("The server refused the sign-in. Check the username and password.")).toBeTruthy();
+    expect(screen.getByTestId("notifications-sheet")).toBeTruthy();
+  });
+
+  test("a step-up request shows the identity prompt instead of an error", async () => {
+    mockPutError = Object.assign(new Error("Confirm"), { status: 403, data: { step_up: "mfa", detail: "Confirm with your passkey or authenticator code" } });
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-edit"));
+    await fireEvent.press(await screen.findByTestId("notifications-sheet-save"));
+    expect(await screen.findByTestId("notifications-sheet-step-up")).toBeTruthy();
+    expect(screen.queryByTestId("notifications-sheet-error")).toBeNull();
+  });
+
+  test("switching email on is confirmed and names the revision it was made from", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-email-switch"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    await waitFor(() => expect(calls("PATCH", "/settings")).toHaveLength(1));
+    expect(calls("PATCH", "/settings")[0].body).toEqual({ revision: 4, channels: { email: true } });
+    expect(await screen.findByText("On")).toBeTruthy();
+  });
+
+  test("SMS can't be switched on before it is set up", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-sms-switch"));
+    expect(screen.queryByTestId("notifications-confirm")).toBeNull();
+  });
+
+  test("a test email carries one request id", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-smtp-test"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    await waitFor(() => expect(calls("POST", "/providers/smtp/test")).toHaveLength(1));
+    expect(calls("POST", "/providers/smtp/test")[0].body.request_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("delivery log", () => {
+  test("reads one page, filters on the server and opens one row's history", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-tab-log"));
+    expect(await screen.findByTestId(`notifications-row-${ROW.id}`)).toBeTruthy();
+    expect(calls("GET", "/deliveries")).toHaveLength(1);
+    expect(calls("GET", "/deliveries/")).toHaveLength(0); // no record is read until a row is opened
+    await fireEvent.press(screen.getByTestId("notifications-filter-uncertain"));
+    await waitFor(() => expect(calls("GET", "/deliveries?status=uncertain")).toHaveLength(1));
+    await fireEvent.press(await screen.findByTestId(`notifications-row-${ROW.id}`));
+    expect(await screen.findByTestId("notifications-detail-uncertain")).toBeTruthy();
+    expect(screen.getByText("Outcome unknown: no reply after the message was handed over")).toBeTruthy();
+  });
+});

@@ -233,9 +233,10 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | admin-ai | [feature](../../mobile/src/features/admin-ai/) |
 | admin-dashboard | [feature](../../mobile/src/features/admin-dashboard/) |
 | admin-dealers | [feature](../../mobile/src/features/admin-dealers/) |
+| admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866), see [notifications-architecture](notifications-architecture.md) |
 | admin-overview | [feature](../../mobile/src/features/admin-overview/) |
 | admin-rating | [feature](../../mobile/src/features/admin-rating/) |
-| admin-shell | [feature](../../mobile/src/features/admin-shell/) |
+| admin-shell | [feature](../../mobile/src/features/admin-shell/): the expanded cockpit menu scrolls when the window is too short for it; collapsed it stays a plain column so its hover labels are not clipped |
 | admin-users | [feature](../../mobile/src/features/admin-users/) |
 | auth | [feature](../../mobile/src/features/auth/) |
 | dealers | [feature](../../mobile/src/features/dealers/) |
@@ -447,3 +448,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
 | 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.47 | Added the admin-notifications feature and the scrolling cockpit menu (#866). Reviewed these two rows only. |
