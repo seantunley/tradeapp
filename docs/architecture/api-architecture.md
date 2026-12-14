@@ -176,6 +176,19 @@ flowchart TD
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
 
+### Database waits on a request (14 December 2026, #112 and #129)
+
+`server._operations_metrics` sets a task-local workload before admission. Requests to
+`/api/operations/ready` use `readiness`, other operations requests use `operations`, and
+ordinary HTTP requests use `api`. The middleware restores the previous value on exit,
+including failures. These three labels carry no path segments or account identifiers.
+
+`GET /api/operations/snapshot?database_timings=true` includes the optional
+[`database_timings` object](operations-control-centre.md) for a security operator who
+passes `require_admin`. Ordinary admins still get their existing snapshot. Responses
+remain private and uncached. A first table checkout outside a transaction can now
+reach the same retryable 503 as a regular checkout at the pool deadline.
+
 ## 4. Identity and authentication
 
 [core/auth.py](../../backend/core/auth.py), [routes/auth.py](../../backend/routes/auth.py), [MFA routes](../../backend/routes/mfa.py), [passkey routes](../../backend/routes/passkeys.py).

@@ -32,6 +32,15 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 The rule itself is in [database architecture](database-architecture.md).
 
+### Collection setup and measurements (14 December 2026, #129)
+
+`Collection._conn_pool` reports the first-use checkout under `table_acquire`. A wait
+that reaches its deadline before obtaining that connection leaves table creation
+pending for another attempt. The meter uses process memory and fixed workload names.
+It adds no collection, index, column or per-collection label. Audit scan row totals
+refer to returned candidates from `audit_events` after excluding matches in
+`audit_seals`. They cannot substitute for reading `audit_seal_checkpoint`.
+
 ## Source-only register boundary
 
 The owner migration uses the explicit [runtime collection list](../../backend/docstore/runtime.py) for both startup and lazy collections. In restricted mode an unlisted collection fails on first use. Add each new name before rollout and prepare it under the schema owner. The grant list treats `audit_events`, `audit_seals`, `audit_seal_checkpoint` and the SQL-only `tradeapp_audit_bypass` as append-only for the application. The checkpoint's one row advances through an owner function. No blanket grant reaches unrelated tables.
