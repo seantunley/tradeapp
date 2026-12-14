@@ -6,15 +6,16 @@ import os
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from core.auth import get_current_user, is_cover_agent
 from core.config import trading_desk_enabled
 from core.desk_cover_activity import cover_activity, valid_cover_price
-from core.cover_view import list_card
+from core.cover_view import list_cards
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import deal_open, listed_now
+from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope
 from core.util import parse_iso
 from routes.cover import GIVEN_CAP, _given_rows, cover_queue
@@ -110,6 +111,7 @@ async def receiving(
     before: str | None = Query(None, max_length=45),
     before_id: str | None = Query(None, max_length=128),
     current: dict = Depends(require_trading_desk),
+    accept: str | None = Header(None),
 ):
     cursor_time = parse_iso(before)
     if (before or before_id) and not (cursor_time and before_id):
@@ -141,15 +143,20 @@ async def receiving(
     photos_and_facts = {car["id"]: car for car in await db.submissions.find({"$and": [query, {"id": {"$in": ids}}]},
         {"_id": 0, **dict.fromkeys(IDENTITY, 1)}).to_list(len(ids))} if ids else {}
     await _attach_names([summary for key, _, summary in chosen if key[1] in photos_and_facts], cover_by_id)
+    # Keep image decoding off the event loop, with the same allowlist and bounded workers as the cover feed.
+    cleaned = await list_cards(list(photos_and_facts.values()))
+    for card, view in zip(photos_and_facts.values(), cleaned, strict=True):
+        card["thumbnail"] = view.get("thumbnail")
     rows = []
     for (_, car_id), listed, summary in chosen:
         if car_id in photos_and_facts:
             card = photos_and_facts[car_id]
-            rows.append({**card, "thumbnail": list_card(card).get("thumbnail"), "listed_at": listed.isoformat() if listed else None, **summary})
+            rows.append({**card, "listed_at": listed.isoformat() if listed else None, **summary})
     next_cursor = None
     if len(ranked) > limit:
         cutoff, last_id = chosen[-1][0]
         next_cursor = {"before": cutoff.isoformat(), "before_id": last_id}
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows, "next": next_cursor, "truncated": len(candidates) > MY_CAP}
 
 

@@ -81,6 +81,12 @@ flowchart LR
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
 
+### Report and media integrity (#923 and #925, in review)
+
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+
+Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
+
 ## 4. Assurance and incident response
 Authentication, tenant/field authorization, input and upload validation, login guards, audit seals, incident logs and dependency review are separate layers. Audit chaining is tamper evidence, not an independent immutable archive. If compromise suspected, contain access, preserve redacted evidence, rotate relevant credentials, revoke affected sessions, validate restores and investigate audit records. Do not destroy needed decrypt keys. See [audit](audit-and-logging.md), [operations](operations-control-centre.md) and [privacy](../privacy-policy.md).
 
@@ -217,4 +223,5 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 | 2026-12-13 | 3.4 | Updated inspection evidence access for #965. Review limited to this section. |
 | 2026-12-13 | 3.5 | Added dealer sign-in feedback (#398). Only this section was checked. |
 | 2026-12-14 | 3.6 | Added “Home views in the address” (#978). Only this section was checked. |
-| 2026-12-14 | 3.7 | Account data returned to the client (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Added report and media integrity checks in review for #923 and #925. |
+| 2026-12-14 | 3.8 | Account data returned to the client (#962). Reviewed the changed contract only. |
