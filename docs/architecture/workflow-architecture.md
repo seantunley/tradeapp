@@ -414,6 +414,10 @@ After Photos select the panel, conditions and an optional cost in whole rand. Th
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
 
+## Car names in messages (#1020)
+
+Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
+
 ## Opening photos on repair lines (#609, in review)
 
 For an owning dealership or admin, [the light detail read](../../backend/routes/submissions.py) can return links inside the existing repair lines. Each image loads on demand. The assignment and amount stay on the same line. An edit that changes a line’s binding displaces the old image. Original media still comes from the separate authenticated read during edit and re-submit. Existing apps and covering dealers retain the inline flow.
@@ -452,3 +456,4 @@ flowchart TD
 | 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
+| 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |

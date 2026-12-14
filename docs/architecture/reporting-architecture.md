@@ -156,6 +156,10 @@ The renderer groups marks by exterior, cabin and dashboard. It renders only view
 
 Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
 
+## The car's model in reports (#1020)
+
+The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -170,3 +174,4 @@ Only an opted-in vehicle detail read supplies display links. [The photo store](.
 | 2026-12-14 | 3.4 | Updated the owner report pipeline and disabled-storage checks in review for #925 and #439. |
 | 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |
 | 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |

@@ -2,7 +2,7 @@ import React from "react";
 import { Image, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { makeLogo } from "@/src/data/makeLogos";
-import { carNameParts, modelLabel } from "@/src/utils/carName";
+import { carNameParts, modelName } from "@/src/utils/carName";
 import { body } from "./fonts";
 import { C, radius } from "./tokens";
 
@@ -17,7 +17,7 @@ export function VehicleDetailHeader({ back, report, actions, year, make, model, 
   const { yearAndMake, modelAndDerivative } = carNameParts(year, make, model, derivative);
   // Move only a complete leading model to the first line. Catalogue derivatives can
   // repeat a make or contain a different model, so keep the canonical name intact.
-  const name = modelInTitle ? modelLabel(model, derivative, make) : "";
+  const name = modelInTitle ? modelName(model, derivative, make) : "";
   const split = name && (modelAndDerivative + " ").toLowerCase().startsWith(name.toLowerCase() + " ");
   const title = split ? [yearAndMake, name].filter(Boolean).join(" ") : yearAndMake || modelAndDerivative || "Vehicle";
   const subtitle = split ? modelAndDerivative.slice(name.length).trim() : yearAndMake ? modelAndDerivative : "";
