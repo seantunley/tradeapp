@@ -40,11 +40,17 @@ sequenceDiagram
   A->>D: Check idempotency
   A->>V: Resolve valuation
   A->>M: Prepare media
-  A->>D: Persist submission and related changes
+  A->>D: Guard dealership and insert submission
+  A->>M: Claim uploads and store new media under the sweep lock
+  A->>D: Commit manifest, submission and related events
   A-->>U: Authoritative submission result
 ```
 
 POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+### Submission timings (#923, in review)
+
+For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
 ## 3. States, time and exceptions
 
@@ -344,3 +350,4 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.8 | Documented save timing boundaries and media ordering in review for #923. |

@@ -207,7 +207,7 @@ async def _prefetch_pdf_images(sub: dict) -> dict:
 
 
 # Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
-VALUATION_PDF_VERSION = "2026-12-11"
+VALUATION_PDF_VERSION = "2026-12-14-media-v1"
 
 
 def _compute_valuation_pdf_etag(
@@ -238,4 +238,4 @@ def _compute_valuation_pdf_etag(
         sort_keys=True,
         default=str,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

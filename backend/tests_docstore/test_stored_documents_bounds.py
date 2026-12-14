@@ -34,7 +34,22 @@ def blocked_builder(gate: threading.Event, running: list):
     return build
 
 
-def test_timeouts_and_cancellations_never_start_more_builds_than_the_slots(sd):
+@pytest.fixture(params=("direct", "disabled"))
+def admit(request, monkeypatch, sd):
+    """#439: exercise the public entry point with storage off as well as the underlying queue."""
+    if request.param == "direct":
+        return sd._build
+    monkeypatch.delenv("STORED_DOCUMENTS_ENABLED", raising=False)
+
+    async def unchanged(user):
+        return "owner", "fp"
+
+    async def download(build):
+        return await sd.stored_pdf("car", "valuation", "owner", "fp", build, requested_by={}, recheck=unchanged)
+    return download
+
+
+def test_timeouts_and_cancellations_never_start_more_builds_than_the_slots(sd, admit):
     gate, running = threading.Event(), []
     build = blocked_builder(gate, running)
 
@@ -42,10 +57,10 @@ def test_timeouts_and_cancellations_never_start_more_builds_than_the_slots(sd):
         statuses = []
         for _ in range(3):  # repeated timeouts: the first build still runs, so no other may start
             try:
-                await sd._build(build)
+                await admit(build)
             except HTTPException as e:
                 statuses.append(e.status_code)
-        caller = asyncio.ensure_future(sd._build(build))  # a caller that goes away while it waits for the slot
+        caller = asyncio.ensure_future(admit(build))  # a caller that goes away while it waits for the slot
         await asyncio.sleep(0.01)
         caller.cancel()
         await asyncio.gather(caller, return_exceptions=True)
@@ -57,7 +72,7 @@ def test_timeouts_and_cancellations_never_start_more_builds_than_the_slots(sd):
             if not sd._slots[asyncio.get_running_loop()]["sem"].locked():
                 break
             await asyncio.sleep(0.01)
-        after = await sd._build(_quick)
+        after = await admit(_quick)
         return statuses, peak, held, after
 
     async def _quick():
@@ -69,18 +84,18 @@ def test_timeouts_and_cancellations_never_start_more_builds_than_the_slots(sd):
     assert after == b"%PDF-ok"           # once it ended, the slot was free again
 
 
-def test_the_queue_for_a_slot_is_bounded(sd, monkeypatch):
+def test_the_queue_for_a_slot_is_bounded(sd, monkeypatch, admit):
     monkeypatch.setattr(sd, "ADMISSION_WAIT", 1)
     monkeypatch.setattr(sd, "BUILD_TIMEOUT", 5)
     gate, running = threading.Event(), []
 
     async def scenario():
-        first = asyncio.ensure_future(sd._build(blocked_builder(gate, running)))
+        first = asyncio.ensure_future(admit(blocked_builder(gate, running)))
         await asyncio.sleep(0.05)                                    # it holds the only slot
-        waiters = [asyncio.ensure_future(sd._build(blocked_builder(gate, running))) for _ in range(2)]
+        waiters = [asyncio.ensure_future(admit(blocked_builder(gate, running))) for _ in range(2)]
         await asyncio.sleep(0.05)                                    # two wait: the queue is full
         with pytest.raises(HTTPException) as e:
-            await sd._build(blocked_builder(gate, running))
+            await admit(blocked_builder(gate, running))
         gate.set()
         done = await asyncio.gather(first, *waiters)
         return e.value.status_code, done
