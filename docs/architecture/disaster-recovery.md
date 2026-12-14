@@ -94,6 +94,15 @@ flowchart TD
 Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
 
 
+### Loss of database timing evidence (14 December 2026, #112)
+
+`DatabaseMeter` belongs to one API process. A replacement server starts with empty
+histograms and empty recent connection and acquisition failure lists. The operations
+collector never persists them, so a database restore cannot recover them. Record the
+observation and process start times privately before a planned restart. During an
+outage the operator endpoint may itself lose authentication. Use external probes and
+the readiness checks in the recovery drill to establish the time service returned.
+
 ## R2 recovery dependency
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.

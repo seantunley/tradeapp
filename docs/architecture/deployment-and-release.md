@@ -118,6 +118,21 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
+### Database timing rollout (14 December 2026, #112 and #349)
+
+Release the backend without a migration or extra environment variables. The ordinary
+operations poll omits the new metrics. On a disposable system compare one request
+after pool expiry with a repeat request using the [operator view](operations-control-centre.md).
+Check that requests and readiness probes appear under separate labels. A rollback
+removes the counters and restores the previous unbounded first table checkout outside
+a transaction. Each restart clears all process readings.
+
+[Operations TLS tests](../../backend/tests_docstore/test_ops_store_tls.py) present a
+trusted certificate for the wrong host and an untrusted one for the expected host
+to the real driver through a loopback listener. This exercises handshake rejection
+without provisioning a separate store. Staging proxy and pooler verification remains
+open under #129.
+
 ## Vehicle condition release (#965)
 
 Ship the expanded server validation and report assets before enabling the new client. Build from the repository root. Check `condition-interior.webp` and `condition-dashboard.webp` alongside the exterior WebP and JSON in `/app/mobile/assets/images/`. Render a report with all three views and verify a second edit can add a private photo. Rolling back to a server with the old ID list can reject new findings.

@@ -31,6 +31,15 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 The rule itself is in [database architecture](database-architecture.md).
 
+### Collection setup and measurements (14 December 2026, #129)
+
+`Collection._conn_pool` reports the first-use checkout under `table_acquire`. A wait
+that reaches its deadline before obtaining that connection leaves table creation
+pending for another attempt. The meter uses process memory and fixed workload names.
+It adds no collection, index, column or per-collection label. Audit scan row totals
+refer to returned candidates from `audit_events` after excluding matches in
+`audit_seals`. They cannot substitute for reading `audit_seal_checkpoint`.
+
 ## Source-only register boundary
 
 The startup and writer inventory above is not the observed physical catalog. Compare actual tables, indexes, triggers and grants in private operator evidence; no live catalog is published. See [database architecture](database-architecture.md).

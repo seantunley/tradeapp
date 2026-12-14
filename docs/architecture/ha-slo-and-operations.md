@@ -36,6 +36,16 @@ and the hosted server refuses a token with no session family. The probe must ren
 **Escalation:** warn notifies the team channel. A page goes to on-call, then to the engineering lead after 15
 minutes without acknowledgement, then to the Client contact after 60 minutes **[CLIENT: names and channels]**.
 
+### Investigating a slow minute (14 December 2026, #112 and #129)
+
+In the [operator diagnostics](operations-control-centre.md), compare acquisition
+timeouts with overlapping physical connection attempts and query p95 on the same
+instance. A spike confined to `readiness` or a scheduled scanner warrants a separate
+check of the `api` workload before attributing an outage to user requests. A cancelled
+connection under a checkout timeout is one incident with two observations. Stale
+events and an empty window provide no availability evidence. Keep these counters out
+of the external availability calculation.
+
 ## 3. Recovery objectives and how they are measured
 
 | Objective | Initial target (from the brief) | Measured by |

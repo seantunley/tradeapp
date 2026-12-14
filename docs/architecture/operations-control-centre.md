@@ -22,6 +22,9 @@ flowchart TD
  Y[On-call status token] --> Q[Limited status route]
  Q --> S
  A --> G[Business DB admin and operator recheck]
+ A -->|Operator opt in| B[Local database timings]
+ J -->|Tracked workload| B
+ D -->|Existing probe waits| B
 ```
 
 Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. Do not enable HA based solely on dashboard. Shared-store deployment is not independently verified. No separate ops DB or receiver claimed.
@@ -94,6 +97,29 @@ Collector normal ~5s plus work, 20s stale heartbeat when another collector activ
 | cert_days | 21 | 7 | lower; 1–365 |
 
 Not every warning/critical threshold pages; ALERTING set and evaluate function decide. Store business collection operations_settings id=thresholds, values map, revision, updated_at/by. Read cache 30s, query timeout1s, fallback last_known/defaults with age/revision. Economy allow_db=false does not refresh cache. PATCH requires operator with recent strong auth, finite levels, known names, ranges and correct warning/critical direction; reason >=5 max300, revision>=0; null resets one metric. Advisory operations.thresholds + locked operator confirm, compare revision 409 stale, update and governance event transaction. Return new revision and effective thresholds; other process cache refresh within30s. Do not assert live configured values.
+
+### Database timings (14 December 2026, #112, #129 and #926)
+
+For an authenticated security operator, request
+`GET /api/operations/snapshot?database_timings=true`. The route reads local memory
+after collection. The optional object stays out of ordinary polling and the shared
+store. The request itself still uses the existing admin and database checks.
+
+| Output | Meaning |
+| --- | --- |
+| `started_at`, `observed_at`, `last_at`, event `at` | Epoch seconds. A restart resets the meter. |
+| `rows` | One row per fixed workload and call over the current partial minute and previous 14 minutes. No row means no observed completion in that window. |
+| `attempts`, `timeouts`, `errors`, `cancelled` | All completions, client deadlines, other failures and task cancellations. Separate `query_cancelled` and `lock_unavailable` counters identify PostgreSQL states 57014 and 55P03. |
+| `p50_ms`, `p95_ms`, `p99_ms`, `total_ms`, `max_ms` | Log-bucket percentiles and elapsed client time across successful and unsuccessful calls. Sub-millisecond percentiles round to one decimal place. |
+| `returned_rows` | Audit candidates returned by the lookback or reconciliation query. The count excludes rows that PostgreSQL examined and discarded. |
+| `recent_connections`, `recent_acquire_failures` | Last 16 physical connection attempts and 16 unsuccessful pool or table checkouts since process start, potentially older than the histogram window. |
+| `dropped_since_start` | Observations lost to meter errors or invalid labels. An error in measurement leaves driver results and cleanup intact. |
+
+`connect` can overlap `acquire` or `table_acquire`. The `lookback` and `reconcile`
+fetches are also counted as `query`. Compare these with the [pool contract](database-architecture.md)
+and the [job schedule](background-processing.md). A connection attempt alone does
+not prove a provider cold start. No query logs, request identifiers or new database
+polls are needed.
 
 ## 4. Incident evidence and lifecycle
 

@@ -141,6 +141,15 @@ sequenceDiagram
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
 
+### Following a write into background work (14 December 2026, #112 and #926)
+
+The API work that persists an action and its audit event is timed under `api`.
+Later `job_loop.run_tracked` passes use their own task context, so a seal scan or
+log scan can be compared with request traffic over the same interval. These aggregate
+readings contain no submission ID and cannot establish which write caused a pass.
+Completion of a database call leaves the transaction, after-commit actions, job
+deadline and business state transitions under their existing owners.
+
 ## 4. Source-defined submission and valuation state
 
 [services/tu_valuation.py](../../backend/services/tu_valuation.py), [submission_builder.py](../../backend/services/submission_builder.py), [submissions route](../../backend/routes/submissions.py), [core/deals.py](../../backend/core/deals.py) define the current lifecycle. The old admin-priced workflow remains for legacy records; do not interpret current status=priced as proof an administrator priced the vehicle or a non-null valuation exists.

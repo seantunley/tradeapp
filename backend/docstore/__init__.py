@@ -39,12 +39,14 @@ import ssl
 import zlib
 from typing import Optional
 from collections import deque
+from functools import wraps
 
 import asyncpg
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, UpdateResult
+from core import ops_telemetry
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
@@ -90,6 +92,31 @@ class PoolTimeout(Exception):
 _ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
 
 
+def _timed_query(method):
+    name = method.__name__
+
+    @wraps(method)
+    async def measured(*args, **kwargs):
+        # Resolve at call time so the local query benchmarks can still instrument the driver.
+        return await ops_telemetry.database.wait("query", getattr(asyncpg.Connection, name)(*args, **kwargs))
+    return measured
+
+
+class _MeasuredConnection(asyncpg.Connection):
+    """Time public driver calls inline, without creating a query log or scheduling callbacks with SQL and values."""
+    __slots__ = ()
+    execute = _timed_query(asyncpg.Connection.execute)
+    executemany = _timed_query(asyncpg.Connection.executemany)
+    fetch = _timed_query(asyncpg.Connection.fetch)
+    fetchmany = _timed_query(asyncpg.Connection.fetchmany)
+    fetchrow = _timed_query(asyncpg.Connection.fetchrow)
+    fetchval = _timed_query(asyncpg.Connection.fetchval)
+
+
+async def _connect(*args, **kwargs):
+    return await ops_telemetry.database.wait("connect", asyncpg.connect(*args, **kwargs))
+
+
 async def close_loop_pools() -> None:
     """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
     several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
@@ -123,6 +150,7 @@ class _Pool:
             if pool is None or pool.is_closing():
                 from core.economy import pool_options
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 connect=_connect, connection_class=_MeasuredConnection,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -216,13 +244,20 @@ async def _acquire(pool):
             yield c
 
 
+async def _checkout(pool, *, table=False, in_tx=False):
+    timeout = TABLE_WAIT if in_tx else ACQUIRE_TIMEOUT
+    try:
+        return await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
+    except asyncio.TimeoutError:
+        if in_tx:
+            raise  # a first-use table needs its own connection here, with a specific diagnostic below
+        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+
+
 @contextlib.asynccontextmanager
 async def _pooled(pool):
     """A pooled connection within ACQUIRE_TIMEOUT, else PoolTimeout (a 503), never an endless wait."""
-    try:
-        conn = await pool.acquire(timeout=ACQUIRE_TIMEOUT)
-    except asyncio.TimeoutError:
-        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    conn = await _checkout(pool)
     try:
         yield conn
     finally:
@@ -796,7 +831,7 @@ class Collection:
             # this one), say so after a bounded wait instead of waiting forever. The fix is docstore.prepare().
             in_tx = _TX_CONN.get() is not None
             try:
-                acquired = await pool.acquire(timeout=TABLE_WAIT if in_tx else None)
+                acquired = await _checkout(pool, table=True, in_tx=in_tx)
             except asyncio.TimeoutError:
                 raise RuntimeError(f"docstore: '{self.name}' was first used inside a transaction and no connection was "
                                    f"free within {TABLE_WAIT} s to create its table; call docstore.prepare(db, "
