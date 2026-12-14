@@ -353,6 +353,10 @@ The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a singl
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
+## Changes to dealer groups
+
+[Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview.
+
 ## Recon photos in vehicle details (#609, in review)
 
 [Vehicle detail](../../mobile/src/features/vehicle/hooks/useVehicleData.ts) and the [admin record reader](../../mobile/src/features/admin-dashboard/hooks/adminVehicleRequests.ts) request recon links explicitly. [The URI helper](../../mobile/src/utils/vehicle-detail.ts) resolves the current car’s signed paths against the API origin before rendering the line or opening its gallery. It supports both single and multiple photos and preserves inline images from older servers. The form for editing and re-submitting continues to read originals separately.
@@ -447,3 +451,4 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 | 2026-12-14 | 3.44 | Aligned the report builder with saved offers including R0 (#1024, #1028). Reviewed this section only. |
 | 2026-12-14 | 3.45 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.46 | Recorded desktop and phone editor layouts and read-only Valet (#1033). Reviewed this section only. |
+| 2026-12-13 | 3.47 | Added group removal confirmation (#742). |

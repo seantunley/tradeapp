@@ -467,6 +467,10 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 
 Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
 
+## Regional access and directory reads
+
+[Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
+
 ## Atomic cover cancellation (#873)
 
 The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
@@ -502,3 +506,4 @@ A recon photo added on Submit is first a `photo_uploads` row with its stored cop
 | 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
 | 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 2.16 | Regional access and directory reads (#742). |

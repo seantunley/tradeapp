@@ -45,7 +45,7 @@ from core import login_guard, mfa, session_family, turnstile
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, WITHOUT_PHOTOS, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
-                       _resolve_user_from_token)
+                       _session_from_token)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
@@ -530,7 +530,7 @@ async def logout(authorization: Optional[str] = Header(None)):
     # before the request reaches a route, so a cookie-only sign-out is named like any other.
     if authorization and authorization.startswith("Bearer "):
         try:  # names who signed out on the audit trail, when the session can still say: BEFORE it is revoked
-            who = await _resolve_user_from_token(authorization[7:])
+            who, _ = await _session_from_token(authorization[7:], request_method="POST", request_path="/api/auth/logout")
             session = "valid"
         except HTTPException:  # expired, revoked or not a session: signing out is still allowed; recorded unnamed
             session = "expired or invalid"
@@ -617,15 +617,23 @@ async def renew_session(request: Request, response: Response, session: tuple = D
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user), startup: bool = False):
     """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
+    from core.tenancy import capabilities, is_regional
+    if is_regional(current):
+        from core.regional import scope_size
+        return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
+                         "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
+                         "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
     return {"user": await _session_user(current, startup)}
 
 
 async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None) -> dict:
     """One public view for sign-in and restore. The issuer sees a locked account including its credentials.
     Only explicit account fields and the live group context from attach_group may cross this boundary."""
+    from core.tenancy import capabilities
     current = {k: source.get(k) for k in ("id", "role", "email", "archived_at", "dealer_info", "company_info",
                                          "dealership_id", "referral_code")}
     current["active"] = source.get("active", True)
+    current["capabilities"] = capabilities(source)
     current["referred_by"] = None
     if source.get("role") == "dealer" and source.get("dealer_group_id") and source.get("dealership_ids"):
         current.update({k: source[k] for k in ("dealer_group_id", "dealer_group_name", "dealership_ids",
