@@ -120,7 +120,7 @@ DOWNLOADS = {
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
 
 _PROJECTION = {
-    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1,
+    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1, "details.reason": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
     "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
@@ -275,8 +275,9 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     changes = entry.get("changes") or {}
     if entry.get("event") == "cover.cancelled":
         who = names.cover(entry.get("entity_id"))
-        price = _value(_ZAR, (entry.get("details") or {}).get("price_zar"))
-        return [(f"Cover from {who} cancelled because the vehicle condition changed", price, "covers")]
+        details = entry.get("details") or {}
+        what = "details" if details.get("reason") == "vehicle details changed" else "condition"  # an edited vehicle, #1117
+        return [(f"Cover from {who} cancelled because the vehicle {what} changed", _value(_ZAR, details.get("price_zar")), "covers")]
     if entry.get("event") == "api.request":
         status = (entry.get("details") or {}).get("status")
         if status and int(status) >= 400:
