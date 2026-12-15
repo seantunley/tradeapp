@@ -359,8 +359,10 @@ document; whether each hosted variable is set shows on the screen of that enviro
 
 | Variable | Set by | Used for |
 | --- | --- | --- |
-| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. Any branch other than `main` is skipped. |
+| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. A named branch other than `main` is skipped. Blank: Vercel builds. |
 | `VERCEL_GIT_PREVIOUS_SHA` | Vercel | The last commit deployed for the branch. On `main` the build is skipped when `mobile/` is unchanged since it. Blank or unreachable: Vercel builds. |
+
+Vercel supplies both only while the project setting "Automatically expose System Environment Variables" is on (Project, Settings, Environment Variables). With it off both are blank and every push builds, on every branch: nothing breaks, but the saving is lost. Keep it on.
 
 See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
 
@@ -394,3 +396,4 @@ See [deployment and release](deployment-and-release.md) for the rule and how to 
 | 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
 | 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
 | 2026-12-16 | 2.22 | Vercel build skip: the two Vercel-supplied variables `ignoreCommand` reads (#1171). Only this section was reviewed. |
+| 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
