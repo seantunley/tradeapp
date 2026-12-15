@@ -86,3 +86,43 @@ def test_no_cover_email_while_the_layer_is_off(monkeypatch):
         return await db.notification_deliveries.count_documents({})
 
     assert with_governance(monkeypatch, scenario) == 0 and mail.sent == []
+
+
+@db_only
+def test_feed_ending_email_goes_once_the_day_before_the_car_leaves_the_feed(monkeypatch):
+    """sub-b was loaded a day ago with 14 days: not due. Loaded 13.5 days ago it leaves within the day: one email,
+    once, with its active cover counted and the time in South African time. A dealer who switched it off gets none;
+    a car whose feed restarts is due again only near its new end."""
+    from datetime import datetime, timedelta, timezone
+    from notifications import feed_ending
+    mail, cap = _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        await _switch_email_on(db)
+        none_due = await feed_ending.once()
+        loaded = (datetime.now(timezone.utc) - timedelta(days=13, hours=12)).isoformat()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": loaded}})
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "status": "active", "price_zar": 1})
+        first, again = await feed_ending.once(), await feed_ending.once()
+        await _drain()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_relisted_at": datetime.now(timezone.utc).isoformat()}})
+        restarted = await feed_ending.once()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_relisted_at": loaded}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"notification_preferences.feed_ending": False}})
+        await db.notification_deliveries.delete_many({})
+        switched_off = await feed_ending.once()
+        return none_due, first, again, restarted, switched_off
+
+    none_due, first, again, restarted, switched_off = with_governance(monkeypatch, scenario)
+    assert (none_due, first, again, restarted, switched_off) == (0, 1, 0, 0, 0)
+    [m] = cap.messages
+    assert m.to == "b@example.com" and m.subject == "2020 VW Polo leaves the live feed tomorrow"
+    assert "It has 1 active cover." in m.text and "stay valid" in m.text and " at " in m.text
+    assert "https://app.tradeapp.example/vehicle/sub-b" in m.html and not [w for w in BANNED if w in m.text]
+    assert "expire" not in m.text.lower()
+
+
+def test_feed_ending_time_is_south_african():
+    from notifications.feed_ending import when
+    assert when("2026-12-16T12:00:00+00:00") == "Wednesday 16 December at 14:00"

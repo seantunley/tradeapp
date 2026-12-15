@@ -100,6 +100,17 @@ EVENTS.update({
                           "cancelled. Check the vehicle again before giving a new cover.",
                   "button": "Review the car", "footer": _AGENT_FOOTER},
     },
+    # The day before a car leaves the live feed (notifications/feed_ending.py). Covers have no timer (#454), so
+    # this speaks of the car's place in the feed, never of covers expiring.
+    "feed_ending": {
+        "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app",
+        "variables": ("name", "car", "until", "covers"),
+        "email": {"subject": "{car} leaves the live feed tomorrow", "heading": "Your car leaves the live feed soon",
+                  "text": "Hello {name},\n\n{car} is in the live feed until {until}. {covers}\n\nAfter that it "
+                          "takes no new covers. The covers it already has stay valid, and you can still sell to any "
+                          "of them or record the outcome.",
+                  "button": "Open the car", "footer": _COVER_FOOTER},
+    },
 })
 
 # Template parts that are not wording to fill in.
