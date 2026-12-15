@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-313 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+316 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -138,6 +138,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/notifications/deliveries` | admin |  |
 | GET | `/api/admin/notifications/deliveries/{delivery_id}` | admin |  |
 | PUT | `/api/admin/notifications/providers/bulksms/credentials` | admin |  |
+| PUT | `/api/admin/notifications/providers/postmark/credentials` | admin |  |
 | PUT | `/api/admin/notifications/providers/smtp/credentials` | admin |  |
 | POST | `/api/admin/notifications/providers/{provider}/check` | admin |  |
 | DELETE | `/api/admin/notifications/providers/{provider}/credentials` | admin |  |
@@ -151,6 +152,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/onboarding` | admin | List submitted dealer applications awaiting review; never expose unfinished drafts. |
 | GET | `/api/admin/onboarding/{application_id}` | admin | Read a submitted dealer application after authorisation and record the access. |
+| POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
+| POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created and the applicant is not told here; the record is kept until its normal 180-day purge. |
 
 ## admin/partner-clients
 

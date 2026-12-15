@@ -259,8 +259,10 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` | No | Private | Blank | The owner's outgoing mail server, used only as a complete set, when no cockpit settings were ever installed or an admin switched to them. Port 587 with `starttls` or 465 with `tls`. |
 | `SMTP_PASSWORD` | Yes / protect | Private | Secret / withheld | Its password. Normally installed in the cockpit instead (sealed in the database). |
 | `SMTP_REPLY_TO`, `SMTP_BOUNCE_ADDRESS` | No | Private | Blank | Optional. The bounce address must be on the from address's domain. |
+| `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
+| `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
 
 ## Recon photo uploads (#1029)
 
