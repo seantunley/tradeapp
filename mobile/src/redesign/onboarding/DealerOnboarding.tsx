@@ -11,7 +11,8 @@ import { useSecurityCheck } from "../auth/securityCheck";
 import { ApplicationBar, ContinueButton, Progress, Showroom, s } from "./Showroom";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability } from "./draft";
+import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, type UploadedDocument } from "./draft";
+import { DocumentsStep } from "./DocumentsStep";
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
 import { OnboardingStep } from "./steps";
 
@@ -47,6 +48,9 @@ function Wizard() {
   const [reveal, setReveal] = useState(false);
   const [touched, setTouched] = useState<Set<Key>>(new Set());
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [documents, setDocuments] = useState<UploadedDocument[]>([]);
+  const [documentsAvailable, setDocumentsAvailable] = useState(false);
+  const [uploading, setWorking] = useState(false);
   const inFlight = useRef(false);
   const initialised = useRef(false);
   const scroll = useRef<ScrollView>(null);
@@ -59,6 +63,7 @@ function Wizard() {
     scroll.current?.scrollTo({ y: 0, animated: false });
     setToken("");
     setForm(initialForm(""));
+    setDocuments([]);
     await forgetCapability();
   }
   async function load(offerResume = false) {
@@ -73,10 +78,11 @@ function Wizard() {
       setToken(stored);
       scroll.current?.scrollTo({ y: 0, animated: false });
       setRevision(d.revision); setForm(d.data); setStep(d.step);
+      setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
       setSnapshot(JSON.stringify({ form: d.data, step: d.step })); setSaveError(""); setReveal(false); setTouched(new Set()); setResumeChoice(offerResume);
     } catch (e: any) {
       if (e?.status === 404) {
-        await forgetCapability(); setToken(""); setForm(initialForm(referral)); setStep(0);
+        await forgetCapability(); setToken(""); setForm(initialForm(referral)); setStep(0); setDocuments([]);
         setConflict(false); setResumeChoice(false); setConfirmDiscard(false); setSaveError(""); setEditing(false);
         setError("Your previous draft expired. You can start a new application.");
       } else { setLoadBlocked(true); setError(errorMessage(e)); }
@@ -96,6 +102,7 @@ function Wizard() {
       if (!d.token) throw new Error("A draft could not be created.");
       setEditing(false); setConflict(false);
       setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
+      setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
       setSnapshot(JSON.stringify({ form: d.data, step: d.step }));
       setResumeWarning(!(await keepCapability(d.token)));
     } catch (e) { actionError(e); }
@@ -141,7 +148,7 @@ function Wizard() {
     animation.start(); return () => animation.stop();
   }, [step, reduceMotion, opacity]);
   async function navigate(n: number, returning = false) {
-    if (busy || saving || transitioning || inFlight.current || conflict) return;
+    if (busy || saving || transitioning || uploading || inFlight.current || conflict) return;
     setTransitioning(true);
     try { if (await save(n)) { setEditing(returning); go(n); } } finally { setTransitioning(false); }
   }
@@ -158,12 +165,12 @@ function Wizard() {
     setError(errorMessage(e));
   }
   async function send() {
-    if (busy || saving || inFlight.current || !token || !check.ready || conflict) return;
+    if (busy || saving || uploading || inFlight.current || !token || !check.ready || conflict) return;
     const first = firstInvalidStep(problems);
     if (first >= 0) { setEditing(true); go(first); setReveal(true); setError("Complete the highlighted fields before submitting."); return; }
     inFlight.current = true; setBusy(true); setError("");
     try {
-      const result = await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify(submission(form, token, revision)) });
+      const result = await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify(submission(form, token, revision, documents.map((d) => d.id))) });
       if (!result?.reference) throw new Error("The application reference is missing. Please retry.");
       await finish(result.reference);
     } catch (e) { actionError(e); }
@@ -177,6 +184,7 @@ function Wizard() {
       if (d.submitted && d.reference) { await finish(d.reference); return; }
       await forgetCapability();
       setToken(""); setForm(initialForm(referral)); setStep(0); setConfirmDiscard(false); setResumeChoice(false); setSaveError(""); setReveal(false); setTouched(new Set());
+      setDocuments([]);
     } catch (e) { actionError(e); }
     finally { inFlight.current = false; setBusy(false); }
   }
@@ -192,7 +200,7 @@ function Wizard() {
   const alert = (text: string) => <Text accessibilityRole="alert" style={[TYPE.textSm, { color: C.red }]}>{text}</Text>;
   const active = !!token && !resumeChoice && !reference;
   const last = step === STEPS.length - 1;
-  const locked = busy || saving || transitioning;
+  const locked = busy || saving || transitioning || uploading;
   const compact = !wide || height < 800;
   const pad = wide ? Math.min(width * 0.034, compact ? 30 : 54) : 18;
   const reload = <Btn small label="Reload saved draft (discard unsaved edits)" disabled={locked} onPress={() => { void load(resumeChoice); }} />;
@@ -241,7 +249,10 @@ function Wizard() {
                 <Text style={[wide ? TYPE.textMd : TYPE.textSm, { color: "#cbd2d6" }]}>{DESCRIPTIONS[step]}</Text>
               </View>
               <OnboardingStep key={step} form={form} set={set} step={step} problems={problems} touched={touched} mark={mark} reveal={reveal}
-                disabled={busy || transitioning || conflict} wide={wide} edit={(n) => { void navigate(n, true); }} openPrivacy={() => router.push("/privacy" as never)} />
+                disabled={busy || transitioning || conflict} wide={wide} edit={(n) => { void navigate(n, true); }} openPrivacy={() => router.push("/privacy" as never)}
+                documentsStep={<DocumentsStep token={token} documents={documents} setDocuments={setDocuments} available={documentsAvailable}
+                  disabled={busy || transitioning || conflict} setWorking={setWorking} />}
+                documentSummary={documentSummary(documents, documentsAvailable)} />
             </Animated.View>
             {last && check.widget}
             {error ? alert(error) : null}
