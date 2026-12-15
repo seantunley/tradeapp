@@ -166,6 +166,7 @@
       "doc": "docs/modules/dealer-onboarding.md",
       "globs": [
         "backend/core/onboarding.py",
+        "backend/core/onboarding_documents.py",
         "backend/models/onboarding.py",
         "backend/routes/access_requests.py",
         "backend/routes/onboarding.py",

@@ -617,7 +617,7 @@ export const listImageUri = (x: { image_url?: string | null; image_base64?: stri
  * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
  * share sheet on iOS and Android. Handles the Bearer-token auth that `window.open()` can't attach.
  */
-export async function openAuthedPdf(path: string, filename?: string): Promise<void> {
+export async function openAuthedPdf(path: string, filename?: string, mimeType = "application/pdf"): Promise<void> {
   const session = await withSession();
   if (Platform.OS !== "web") {
     // Native (APP-7): there is no window to open a blob in. Download with the sign-in header into the cache,
@@ -628,7 +628,7 @@ export async function openAuthedPdf(path: string, filename?: string): Promise<vo
     });
     if (dl.status !== 200) throw new Error(`Failed to fetch PDF (HTTP ${dl.status})`);
     if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't open PDFs from the app.");
-    await Sharing.shareAsync(dl.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: name });
+    await Sharing.shareAsync(dl.uri, { mimeType, UTI: mimeType === "application/pdf" ? "com.adobe.pdf" : "public.jpeg", dialogTitle: name });
     return;
   }
   const res = await fetch(buildAssetUrl(path), session);

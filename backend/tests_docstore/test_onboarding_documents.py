@@ -1,0 +1,281 @@
+"""Supporting documents on a dealer application (#728): what a file may be, where it is kept (sealed in private R2,
+against the fake S3 server of test_r2_storage), who can add, remove and read one, and how long it is kept (the
+owner's choice, 15 Dec 2026: with the application, except an accepted one's, which stay on the dealership's file
+until an admin removes them)."""
+import io
+import os
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import docstore
+from test_api_core import URL, auth, run  # noqa: F401
+from test_r2_storage import fake  # noqa: F401  (the fixture)
+
+needs_db = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+DRAFT = "/api/access-requests/draft"
+DOCS = DRAFT + "/documents"
+APPLICATION = {
+    "first_name": "Test", "surname": "Dealer", "dealership": "Example Motors", "email": "dealer@example.com",
+    "mobile": "0821234567", "province": "Western Cape", "role": "Dealer principal",
+    "onboarding": {"registered_name": "Example Motors Pty Ltd", "entity_type": "company",
+                   "company_reg_no": "2020/123456/07", "vat_registered": "no", "address": "1 Test Road",
+                   "regions": ["Western Cape"], "notifications": "email", "privacy_acknowledged": True,
+                   "application_declaration": True},
+}
+
+
+def _pdf(text="Proof of address: 1 Test Road", **kw) -> bytes:
+    from reportlab.pdfgen import canvas
+    out = io.BytesIO()
+    c = canvas.Canvas(out, **kw)
+    c.drawString(72, 720, text)
+    c.save()
+    return out.getvalue()
+
+
+def _active_pdf(name=b"/JavaScript", key=b"/JS") -> bytes:
+    return (b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R /OpenAction 3 0 R >> endobj\n"
+            b"2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\n"
+            b"3 0 obj << /S " + name + b" " + key + b" (app.alert(1)) >> endobj\n"
+            b"trailer << /Root 1 0 R >>\n%%EOF\n")
+
+
+def _png(secret=b"taken-at -33.92,18.42") -> bytes:
+    from PIL import Image, PngImagePlugin
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Comment", secret.decode())
+    out = io.BytesIO()
+    Image.new("RGB", (3000, 1500), (200, 30, 30)).save(out, "PNG", pnginfo=info)
+    return out.getvalue()
+
+
+# ----------------------------------------------------------------------------- what a file may be (no database)
+
+def test_a_plain_pdf_is_kept_as_it_is():
+    from core.onboarding_documents import inspect
+    pdf = _pdf()
+    assert inspect(pdf) == (pdf, "application/pdf")
+
+
+@pytest.mark.parametrize("raw", [
+    _active_pdf(), _active_pdf(name=b"/Launch", key=b"/F"), _active_pdf(name=b"/GoTo", key=b"/J#53"),
+    _active_pdf(name=b"/Java#53cript", key=b"/D"), _active_pdf(name=b"/GoTo", key=b"/AA"),
+])
+def test_a_pdf_with_active_content_is_refused(raw):
+    from core.onboarding_documents import Refused, inspect
+    with pytest.raises(Refused, match="active content"):
+        inspect(raw)
+
+
+def test_a_password_protected_pdf_is_refused():
+    from core.onboarding_documents import Refused, inspect
+    with pytest.raises(Refused, match="password"):
+        inspect(_pdf(encrypt="secret"))
+
+
+def test_an_image_is_saved_again_as_a_plain_smaller_jpeg():
+    from PIL import Image
+    from core.onboarding_documents import IMAGE_EDGE, inspect
+    raw = _png()
+    out, typ = inspect(raw)
+    assert typ == "image/jpeg" and out[:3] == b"\xff\xd8\xff"
+    assert b"taken-at" not in out and b"Exif" not in out
+    with Image.open(io.BytesIO(out)) as im:
+        assert max(im.size) == IMAGE_EDGE and im.format == "JPEG"
+
+
+@pytest.mark.parametrize("raw, message", [
+    (b"", "No file"), (b"GIF89a" + os.urandom(100), "PDF, JPEG or PNG"), (b"<html><script>", "PDF, JPEG or PNG"),
+    (b"MZ" + os.urandom(100), "PDF, JPEG or PNG"), (b"\xff\xd8\xff" + os.urandom(500), "couldn't be read"),
+    (b"%PDF-1.7\n" + os.urandom(200), "couldn't be read"),
+])
+def test_anything_else_is_refused_by_its_own_bytes(raw, message):
+    from core.onboarding_documents import Refused, inspect
+    with pytest.raises(Refused, match=message):
+        inspect(raw)
+
+
+def test_a_file_over_the_limit_is_refused(monkeypatch):
+    from core import onboarding_documents as documents
+    monkeypatch.setattr(documents, "MAX_BYTES", 1000)
+    with pytest.raises(documents.Refused, match="larger than"):
+        documents.inspect(b"%PDF-" + b"0" * 1000)
+
+
+# ----------------------------------------------------------------------------- the API, with a database
+
+def _quiet(monkeypatch, db):
+    import governance
+    from core import notify_outbox
+    monkeypatch.setattr(governance, "_db", db)
+    monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+    return docstore.prepare(db, ["access_requests", "notify_outbox", "audit_events", "users", "dealerships"])
+
+
+async def _draft(api):
+    start = await api.post(DRAFT, json={"action": "start"})
+    assert start.status_code == 200, start.text
+    return start.json()
+
+
+def _upload(api, token, data, kind="address"):
+    return api.post(DOCS + "?kind=" + kind, content=data,
+                    headers={"X-Draft-Token": token, "Content-Type": "application/octet-stream"})
+
+
+async def _submit(api, token, revision=0):
+    sent = await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token, "draft_revision": revision})
+    assert sent.status_code == 201, sent.text
+    return sent.json()["reference"]
+
+
+@needs_db
+def test_without_r2_the_step_stays_informational(monkeypatch):
+    for k in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_ENDPOINT"):
+        monkeypatch.delenv(k, raising=False)
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        start = await _draft(api)
+        assert start["documents_available"] is False and start["documents"] == []
+        refused = await _upload(api, start["token"], _pdf())
+        assert refused.status_code == 503 and "continue without" in refused.text
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_upload_is_sealed_private_bounded_and_fixed_once_sent(monkeypatch, fake):  # noqa: F811
+    from core import onboarding_documents as documents
+    monkeypatch.setattr(documents, "MAX_FILES", 2)
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        start = await _draft(api)
+        token = start["token"]
+        assert start["documents_available"] is True
+        # The capability travels only in its header; anything else is the same as no draft.
+        assert (await api.post(DOCS + "?kind=address", content=_pdf())).status_code == 404
+        assert (await _upload(api, "a" * 64, _pdf())).status_code == 404
+        assert (await _upload(api, token, _pdf(), kind="passport")).status_code == 400
+        assert (await _upload(api, token, _active_pdf())).status_code == 422
+        pdf = _pdf()
+        first = await _upload(api, token, pdf)
+        assert first.status_code == 201, first.text
+        assert "no-store" in first.headers["cache-control"]
+        doc = first.json()["document"]
+        assert set(doc) == {"id", "kind", "label", "type", "size", "uploaded_at"}
+        assert doc["kind"] == "address" and doc["type"] == "application/pdf" and doc["size"] == len(pdf)
+        row = await db.access_requests.find_one({"status": "draft"})
+        name = f"applications/{row['id']}/{doc['id']}"
+        stored = fake.objects[name][0]
+        assert stored.startswith(b"fe1:") and b"%PDF" not in stored and b"Test Road" not in stored  # sealed
+        assert token not in str(fake.requests)  # the capability never reaches storage
+        image = await _upload(api, token, _png(), kind="registration")
+        assert image.status_code == 201 and image.json()["document"]["type"] == "image/jpeg"
+        full = await _upload(api, token, pdf)
+        assert full.status_code == 409 and "hold 2" in full.text
+        assert len(fake.objects) == 2  # a refused upload leaves nothing behind
+        read = await api.post(DRAFT, json={"action": "read", "token": token})
+        assert [d["id"] for d in read.json()["documents"]] == [doc["id"], image.json()["document"]["id"]]
+        # Remove one: the record now, the file too.
+        gone = await api.post(DOCS + "/delete", json={"token": token, "id": doc["id"]})
+        assert gone.status_code == 200 and [d["kind"] for d in gone.json()["documents"]] == ["registration"]
+        assert name not in fake.objects
+        assert (await api.post(DOCS + "/delete", json={"token": token, "id": doc["id"]})).status_code == 404
+        # Once sent, the documents can't change.
+        ref = await _submit(api, token)
+        assert (await _upload(api, token, pdf)).status_code in (404, 409)
+        kept = image.json()["document"]["id"]
+        assert (await api.post(DOCS + "/delete", json={"token": token, "id": kept})).status_code in (404, 409)
+        final = await db.access_requests.find_one({"id": ref})
+        assert [d["id"] for d in final["documents"]] == [kept]
+        # Admins only, from the application under review; every read audited.
+        path = f"/api/admin/onboarding/{ref}/documents/{kept}"
+        assert (await api.get(path)).status_code == 401
+        assert (await api.get(path, headers=auth(tokens["a"]))).status_code == 403
+        detail = await api.get(f"/api/admin/onboarding/{ref}", headers=auth(tokens["admin"]))
+        assert [d["id"] for d in detail.json()["documents"]] == [kept]
+        assert "sha256" not in detail.text
+        got = await api.get(path, headers=auth(tokens["admin"]))
+        assert got.status_code == 200 and got.content[:3] == b"\xff\xd8\xff"
+        assert got.headers["content-type"] == "image/jpeg" and got.headers["content-disposition"].startswith("attachment")
+        assert "no-store" in got.headers["cache-control"] and "sandbox" in got.headers["content-security-policy"]
+        assert (await api.get(f"/api/admin/onboarding/{ref}/documents/{'0' * 32}", headers=auth(tokens["admin"]))).status_code == 404
+        assert await db.audit_events.count_documents({"event": "onboarding.document_viewed"}) == 1
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_discard_deletes_the_files_at_once(monkeypatch, fake):  # noqa: F811
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        start = await _draft(api)
+        assert (await _upload(api, start["token"], _pdf())).status_code == 201
+        assert len(fake.objects) == 1
+        out = await api.post(DRAFT, json={"action": "discard", "token": start["token"], "revision": 0})
+        assert out.json() == {"discarded": True}
+        assert fake.objects == {}
+        assert "documents" not in await db.access_requests.find_one({"id": {"$exists": True}})
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_accepted_dealers_keep_their_documents_and_the_rest_go_with_the_application(monkeypatch, fake):  # noqa: F811
+    from routes import access_requests
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        refs = {}
+        for who in ("accepted", "declined"):
+            start = await _draft(api)
+            assert (await _upload(api, start["token"], _pdf(), kind="registration")).status_code == 201
+            payload = {**APPLICATION, "email": f"{who}@example.com", "dealership": f"{who.title()} Motors"}
+            sent = await api.post("/api/access-requests", json={**payload, "draft_token": start["token"], "draft_revision": 0})
+            assert sent.status_code == 201, sent.text
+            refs[who] = sent.json()["reference"]
+        accepted = await api.post(f"/api/admin/onboarding/{refs['accepted']}/accept", headers=admin, json={})
+        assert accepted.status_code == 200, accepted.text
+        site_id = accepted.json()["dealership"]["id"]
+        declined = await api.post(f"/api/admin/onboarding/{refs['declined']}/decline", headers=admin, json={"reason": "Not a dealer"})
+        assert declined.status_code == 200
+        # The accepted dealership's file lists it; admins only.
+        listing = f"/api/admin/dealerships/{site_id}/verification-documents"
+        assert (await api.get(listing, headers=auth(tokens["a"]))).status_code == 403
+        filed = (await api.get(listing, headers=admin)).json()["documents"]
+        assert [d["kind"] for d in filed] == ["registration"]
+        got = await api.get(f"{listing}/{filed[0]['id']}", headers=admin)
+        assert got.status_code == 200 and got.content.startswith(b"%PDF")
+        # A daily purge of both applications: the declined one's file goes, the accepted one's stays on file.
+        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        await db.access_requests.update_many({}, {"$set": {"purge_at": past}})
+        fake.objects["applications/" + refs["declined"] + "/" + "f" * 32] = (b"fe1:orphan", "application/pdf")
+        await access_requests.purge_expired()
+        assert await db.access_requests.count_documents({}) == 0
+        assert [k.split("/")[1] for k in fake.objects] == [refs["accepted"]]
+        assert (await api.get(f"{listing}/{filed[0]['id']}", headers=admin)).status_code == 200
+        # Until an admin removes it.
+        removed = await api.post(f"{listing}/{filed[0]['id']}/delete", headers=admin)
+        assert removed.status_code == 200 and removed.json()["documents"] == []
+        assert fake.objects == {}
+        assert await db.audit_events.count_documents({"event": "dealership.document_removed"}) == 1
+        assert (await api.get(f"{listing}/{filed[0]['id']}", headers=admin)).status_code == 404
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_sweep_leaves_an_open_draft_alone(monkeypatch, fake):  # noqa: F811
+    from core import onboarding_documents as documents
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        start = await _draft(api)
+        row = await db.access_requests.find_one({"status": "draft"})
+        # An upload still being recorded: in R2, not yet on the row.
+        fake.objects[f"applications/{row['id']}/{'a' * 32}"] = (b"fe1:x", "application/pdf")
+        fake.objects[f"applications/{'0' * 8}-0000-0000-0000-{'0' * 12}/{'b' * 32}"] = (b"fe1:x", "application/pdf")
+        assert await documents.sweep(db) == 1
+        assert list(fake.objects) == [f"applications/{row['id']}/{'a' * 32}"]
+        assert start["token"]
+    run(monkeypatch, scenario)

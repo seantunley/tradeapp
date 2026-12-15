@@ -134,17 +134,32 @@ async def purge_expired() -> int:
         # Do not race promotion of a draft to a submitted request at its expiry boundary.
         async with docstore.transaction(db):
             await docstore.lock("access-requests:all")
-            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
+            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}},
+                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1}).to_list(None)
             ids = [r["id"] for r in gone]
             keys = [OUTBOX_PREFIX + i for i in ids]
             if ids:
                 await db.access_requests.delete_many({"id": {"$in": ids}})
                 await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        # Supporting documents (#728) go with their application, once its row is gone, except an accepted one's: those
+        # are on its dealership's file until an admin removes them (owner, 15 Dec 2026). Then any file that nothing
+        # names any more (a delete that failed earlier, an upload whose record didn't commit).
+        from core import onboarding_documents
+        for r in gone:
+            if r.get("status") != "accepted":
+                await onboarding_documents.delete_objects(r["id"], [d["id"] for d in r.get("documents") or []])
+        try:
+            if swept := await onboarding_documents.sweep(db):
+                logger.info("access requests: %d unnamed application document(s) deleted", swept)
+        except Exception as e:  # tomorrow's run tries again; the rows' own deletion above has committed
+            logger.warning("access requests: the application document sweep failed (%s)", type(e).__name__)
         from core import audit_integrity
         await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
             {"path": "/api/access-requests", "at": {"$lt": cutoff}},
-            {"path": "/api/access-requests/draft", "at": {"$lt": (now - timedelta(days=7)).isoformat()}}]},
+            {"path": {"$in": ["/api/access-requests/draft", "/api/access-requests/draft/documents",
+                              "/api/access-requests/draft/documents/delete"]},
+             "at": {"$lt": (now - timedelta(days=7)).isoformat()}}]},
             f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")

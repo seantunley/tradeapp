@@ -94,6 +94,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
 | partner.client_created | Partner API | A partner API client was created | Yes |
 | partner.key_rotated | Partner API | A partner API key was replaced | Yes |
 | partner.client_revoked | Partner API | A partner API client was switched off | Yes |

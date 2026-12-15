@@ -11,11 +11,11 @@ import { C } from "../tokens";
 import { TYPE, body } from "../fonts";
 import { Select } from "../submit/controls";
 import { Form, Key, LABELS, Problems, PROVINCES, ROLES, ENTITY_LABELS, VAT_LABELS, CONTACT_LABELS, STEP_KEYS, STEPS, displayValue, formatCipc, mobileForDisplay, mobileForDraft } from "./model";
-import { onboardingDocuments } from "./draft";
 
 type Props = { form: Form; set: <K extends Key>(k: K, value: Form[K]) => void; step: number;
   problems: Problems; touched: Set<Key>; mark: (key: Key) => void; reveal: boolean; disabled: boolean;
-  wide: boolean; edit: (step: number) => void; openPrivacy: () => void };
+  wide: boolean; edit: (step: number) => void; openPrivacy: () => void;
+  documentsStep: React.ReactNode; documentSummary: string | null };
 type TextKey = { [K in Key]: Form[K] extends string ? K : never }[Key];
 type BoolKey = { [K in Key]: Form[K] extends boolean ? K : never }[Key];
 
@@ -34,7 +34,7 @@ function CountryPrefix() {
   </View>;
 }
 
-export function OnboardingStep({ form: f, set, step, problems, touched, mark, reveal, disabled, wide, edit, openPrivacy }: Props) {
+export function OnboardingStep({ form: f, set, step, problems, touched, mark, reveal, disabled, wide, edit, openPrivacy, documentsStep, documentSummary }: Props) {
   const [optionalOpen, setOptionalOpen] = useState(false);
   const [showReferral, setShowReferral] = useState(!!f.referral_code);
   const { width, fontScale } = useWindowDimensions();
@@ -132,14 +132,7 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
     {field("accounts_contact_name", 120)}
     {pair(field("accounts_contact_phone", 30, { keyboardType: "phone-pad" }), field("accounts_contact_email", 254, { keyboardType: "email-address", autoCapitalize: "none" }))}</View>}
   </>;
-  if (step === 3) return <>
-    {onboardingDocuments.required.map((doc, i) => <View key={doc} style={{ borderBottomWidth: 1, borderColor: C.mist, paddingVertical: 12, gap: 6 }}>
-      <Text style={[TYPE.textMd, { color: C.white }]}>{doc}</Text>
-      {note(["Confirms the registered business and its legal identity.", "Confirms the location from which your dealership trades.", "TradeAPP will explain any additional requirements during verification."][i])}
-      {note("Prepare for verification · no upload required now")}
-    </View>)}
-    {note("You can continue without uploading documents. Do not email identity documents, banking information or tax certificates unless TradeAPP provides a verified secure channel.")}
-  </>;
+  if (step === 3) return <>{documentsStep}</>;
   if (step === 4) return <>
     {choices("notifications", CONTACT_LABELS)}
     {check("privacy_acknowledged", "I have read the privacy policy and understand how my application information is processed.")}
@@ -167,6 +160,13 @@ export function OnboardingStep({ form: f, set, step, problems, touched, mark, re
       {problems[k] ? <Text style={[TYPE.textSm, { color: C.red }]}>{problems[k]}</Text> : null}
     </View>)}
   </View> : null)}
+    {documentSummary !== null && <View style={{ gap: 10, borderWidth: 1, borderRadius: 12, borderColor: C.mist, padding: 14 }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+        <Text style={[body(700), { color: C.white, fontSize: 16, flex: 1 }]}>{STEPS[3]}</Text>
+        <Btn small label="Edit" accessibilityLabel={"Edit " + STEPS[3]} disabled={disabled} onPress={() => edit(3)} />
+      </View>
+      <Text style={[TYPE.textSm, body(600), { color: C.white }]}>{documentSummary}</Text>
+    </View>}
     <View style={{ gap: 6 }}>
       <Text style={[body(700), { color: C.white, fontSize: 16 }]}>What happens next</Text>
       {note("1. Application review")}{note("2. Business and document verification")}{note("3. Account activation after approval")}

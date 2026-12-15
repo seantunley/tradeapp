@@ -6,7 +6,7 @@ export const DESCRIPTIONS = [
   "Who should we contact about this application?",
   "Use the details registered for your business.",
   "Tell us where you trade and how your dealership operates.",
-  "Prepare the documents needed for verification. We will request them through a secure channel.",
+  "Add the documents that help us verify your dealership, or prepare them for later.",
   "Choose how we contact you and confirm your application.",
   "Check your details before sending your application to TradeAPP.",
 ];

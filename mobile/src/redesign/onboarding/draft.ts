@@ -3,7 +3,8 @@ import { storage } from "@/src/utils/storage";
 import { emptyForm, Form } from "./model";
 
 const KEY = "tradeapp.dealer-onboarding.capability.v1";
-type Draft = { token?: string; revision: number; step: number; data: Form; submitted?: boolean; reference?: string };
+type Draft = { token?: string; revision: number; step: number; data: Form; submitted?: boolean; reference?: string;
+  documents?: UploadedDocument[]; documents_available?: boolean };
 type Command = { action: "start" | "read" | "save" | "discard"; token?: string; data?: Form; step?: number; revision?: number };
 
 export function draftCommand(command: Command, headers?: Record<string, string>): Promise<Draft> {
@@ -20,11 +21,30 @@ export function errorMessage(e: unknown) {
   return "We couldn't complete that action. Check your details and connection, then try again.";
 }
 
-/** Verification uploads require an approved, scoped document grant and quarantine pipeline.
- * No public storage URL or arbitrary file bytes are accepted by the current onboarding API.
- * The verification step can enable its document picker once that service is implemented.
- */
-export const onboardingDocuments = {
-  available: false,
-  required: ["Company registration documents (where applicable)", "Proof of dealership trading address", "Other verification documents requested by TradeAPP"],
-} as const;
+/** Supporting documents (#728): each file goes up on its own, as its bytes, with the draft's capability in a header
+ * (never the URL). The server checks it, seals it in private storage and lists it on the draft. The applicant never
+ * reads a file back; admins open them from the application review. Off (informational only) without private storage. */
+export type DocumentKind = "registration" | "address" | "other";
+export type UploadedDocument = { id: string; kind: DocumentKind; label: string; type: string; size: number; uploaded_at: string };
+export const DOCUMENT_KINDS: { kind: DocumentKind; title: string; note: string }[] = [
+  { kind: "registration", title: "Company registration documents (where applicable)", note: "Confirms the registered business and its legal identity." },
+  { kind: "address", title: "Proof of dealership trading address", note: "Confirms the location from which your dealership trades." },
+  { kind: "other", title: "Other verification documents", note: "Anything else that helps us verify your dealership." },
+];
+export const MAX_DOCUMENTS = 8;
+export const MAX_DOCUMENT_MB = 10;
+
+export async function uploadDocument(token: string, kind: DocumentKind, body: Blob): Promise<UploadedDocument> {
+  const r = await apiFetch(`/api/access-requests/draft/documents?kind=${kind}`, {
+    method: "POST", body, headers: { "Content-Type": body.type || "application/octet-stream", "X-Draft-Token": token },
+  });
+  if (!r?.document?.id) throw new Error("The upload finished without a reference. Please try again.");
+  return r.document;
+}
+export async function removeDocument(token: string, id: string): Promise<UploadedDocument[]> {
+  const r = await apiFetch("/api/access-requests/draft/documents/delete", { method: "POST", body: JSON.stringify({ token, id }) });
+  return r.documents;
+}
+export function documentSize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
