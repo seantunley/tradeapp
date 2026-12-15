@@ -478,7 +478,7 @@ Overview selects a workflow. Its investigation links carry the original measurem
 The choice appears only when the server reports `features.feed_days` ([features.ts](../../mobile/src/utils/features.ts)). Without it, the text says 14 days and no number is sent, whatever a draft holds. A failed check keeps the last answer. Before a number other than 14 is sent, Submit asks the server once more. If the server can't confirm it, nothing is sent and the dealer is asked to check the days. The usual 14 adds no request.
 ## Security monitoring surface (#1053, in review)
 
-The Operations Security view launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
+The Operations header groups the Operations, Security and Billing NOC buttons. They move to a separate row on narrower screens. The selected wall is separate from the current tab, so closing it restores that tab and its polling scope. The Security NOC shortcut follows the same availability flag as the Security tab and launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
@@ -591,3 +591,4 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 | 2026-12-15 | 3.71 | Shared page fails closed: a failed or slow check hides the car, focus covers it until checked (#1092 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
 | 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
+| 2026-12-15 | 3.74 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |

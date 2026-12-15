@@ -88,7 +88,7 @@ export default function SecuritySurface({ input, dom: _, ...actions }: Props) {
                 else void actions.onExit();
               }}
             >
-              {replay ? "Security wall" : "Security console"}
+              {replay ? "Security wall" : "Back to Operations"}
             </button>
           </div>
         </div>
