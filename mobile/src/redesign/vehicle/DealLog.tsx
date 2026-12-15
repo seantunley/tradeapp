@@ -68,6 +68,22 @@ export function DealLogButton({ sub }: { sub?: any }) {
   </>;
 }
 
+/** The desktop vehicle page's Deal log row, at the foot of the details block (#1101). Same log, same managers-only check. */
+export function DealLogRow({ sub }: { sub?: any }) {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  if (!sub?.id || !canSeeDealLog(user)) return null;
+  const vehicle = [[sub.year, sub.make_name, sub.model_name, sub.derivative_name].filter(Boolean).join(" "), sub.reference].filter(Boolean).join(" · ");
+  return <View style={s.logRow} testID="deal-log-row">
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={s.what}>Deal log</Text>
+      <Text style={s.meta}>Every change to this car, who made it and when</Text>
+    </View>
+    <Btn small kind="graphite" icon="history" label="Open" onPress={() => setOpen(true)} testID="deal-log-open" accessibilityLabel="Open the deal log" />
+    {open ? <DealLogSheet subId={sub.id} vehicle={vehicle} onClose={() => setOpen(false)} /> : null}
+  </View>;
+}
+
 function DealLogSheet({ subId, vehicle, onClose }: { subId: string; vehicle: string; onClose: () => void }) {
   const [state, setState] = useState<{ entries?: DealLogEntry[]; truncated?: boolean; error?: string }>({});
   useEffect(() => {
@@ -113,4 +129,5 @@ const s = StyleSheet.create({
   what: { ...body(600), fontSize: 14, lineHeight: 20, color: C.white },
   detail: { ...body(400), color: C.sand },
   meta: { ...TYPE.textXs, color: C.sand, marginTop: 2 },
+  logRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.mist },
 });
