@@ -347,6 +347,10 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 
 A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -391,3 +395,5 @@ A dealer's choices only stop messages to themselves: the preferences route write
 | 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
 | 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
 | 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.34 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.35 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |

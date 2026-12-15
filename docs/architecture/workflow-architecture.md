@@ -519,6 +519,20 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+## Admin looking at one car (#1126, in review)
+
+```mermaid
+flowchart TD
+  L[Submissions list] --> C[Car page: one detail read]
+  C --> T[Summary, Vehicle, Photos, Reports, Covers: from that read]
+  C --> D[Documents: read when opened]
+  C --> H[History: read when opened]
+  C --> E[Earlier valuations card, on request]
+  E --> C
+```
+
+Staff open a car, see its values by source, and move between tabs without reloading. Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -564,3 +578,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.33 | Stock transfer, untransfer, sale and edit take the dealership and car locks and refuse a car being replaced; the edit trashes only its car's unsold, locked stock row (#1117 second review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |
 | 2026-12-15 | 3.35 | Admin queue states (#1126, in review). Only this section was checked. |
+| 2026-12-15 | 3.36 | Admin looking at one car (#1126). Only this change was reviewed. |

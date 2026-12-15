@@ -11,6 +11,8 @@ export function buildWhatsappUrl(phone: string, message: string): string {
   return `https://wa.me/${intl}?text=${encodeURIComponent(message)}`;
 }
 
+/** TradeAPP staff to the dealer who loaded a car: a greeting naming the car. TradeAPP makes no offer of its own and
+ * prices nothing (#331), so the message carries no price (#1126). */
 export function buildDealerMessage(opts: {
   dealerFirstName?: string;
   reference?: string;
@@ -18,19 +20,9 @@ export function buildDealerMessage(opts: {
   make: string;
   model: string;
   derivative: string;
-  price?: number | null;
-  priceNotes?: string | null;
 }): string {
   const name = opts.dealerFirstName ? `Hi ${opts.dealerFirstName},` : "Hi,";
   const ref = opts.reference ? `${opts.reference} — ` : "";
   const car = `${ref}${opts.year} ${opts.make} ${opts.model} ${opts.derivative}`.trim();
-  const parts = [name, `regarding ${car}.`];
-  if (opts.price != null) {
-    parts.push(`Our offer is R ${opts.price.toLocaleString()}.`);
-    if (opts.priceNotes) parts.push(opts.priceNotes);
-  } else {
-    parts.push("We're finalising a price for you shortly.");
-  }
-  parts.push("— TradeAPP");
-  return parts.join(" ");
+  return [name, `regarding ${car}.`, "— TradeAPP"].join(" ");
 }
