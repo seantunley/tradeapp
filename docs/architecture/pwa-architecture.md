@@ -75,6 +75,8 @@ sequenceDiagram
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
 
+Dealer application documents (#728) and the admin's copies of them are fetched with the sign-in and opened from memory (`openAuthedPdf` now takes the file's MIME type); neither the upload nor the download is cached by the worker, and the draft capability is sent only as a request header.
+
 Cookie builds share a non-authorizing selector between tabs. SessionKeeper runs across reloads while a selected cookie
 and the server family remain valid. The browser can apply an out-of-order response, but the app commits its selector
 only against the original generation and selection. With no selector the app skips the startup profile request and a

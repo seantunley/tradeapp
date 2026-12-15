@@ -98,6 +98,8 @@ flowchart LR
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
 
+Dealer application documents (#728) are sealed per object in the R2 `applications` namespace before upload. The applicant's capability travels in `X-Draft-Token`, never in a URL, and can add or remove files only while the draft is open; it can't read one back. Files are recognised by their bytes: images are decoded and saved again, PDFs that are encrypted or carry scripts, launch, submit, embedded files, media, XFA or automatic actions are refused. No virus scanner runs. Admin downloads are attachments with `nosniff`, `no-store` and a sandbox policy. On the web the cockpit saves them through a download link ([authedDownload](../../mobile/src/utils/authedDownload.ts)) and never opens one in a tab, where a blob URL would drop those headers. Each read is recorded in its own transaction before any byte is sent.
+
 ### Offline file verification (#277, 14 December 2026)
 
 `core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
@@ -144,7 +146,7 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
-| Password reset | 30 min; max 3 requests/hour/email |
+| Password reset | 30 min; max 3 requests/hour/email. A new dealer's welcome email (#1130) carries a separate set-up grant (token type `pwsetup`, purpose `dealer_setup`) of 3 days, made by the notification sender when it sends and never stored in the queue. It is issued and used under the account's row lock, only while the account is live, has the same email and still has the unknown password it was accepted with (`password_setup.credential_fp`); issuing revokes older set-up grants, use revokes all of them, and any reset or admin reset ends it. Reset and set-up grants are never interchangeable. Use records `auth.password_setup` in the same transaction (fail closed). Links are made only from a plain https `APP_BASE_URL` origin (no user info, query or fragment) |
 | MFA | TOTP step 30 s; 10 recovery codes; sign-in challenge 300 s, forced enrollment 900 s, setup 600 s |
 | Passkey | 180 s challenge, 120000 ms prompt, max 20 credentials/user |
 
@@ -329,6 +331,22 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
 
+## Notification email links (#1130)
+
+Every button in a notification email is built by the sender at send time from a plain https `APP_BASE_URL` origin (the same check as the welcome link) and a path queued with the message. The path must match a fixed pattern (a leading slash, then letters, digits and `/_?=&.-`, at most 200 characters). A path that does not match skips the message; no usable origin leaves it waiting as `no_app_url`. Neither sends a link elsewhere. Cover and feed emails carry no token: the app asks the dealer to sign in as usual. The dealer's own switches stop an email both when it is queued and when it is sent.
+
+**Dealer binding (review of PR 1138).** A cover or feed email names the dealership whose trading it is about: the car's dealership for its owner, the cover's `agent_dealership_id` for the covering dealer. `notifications.email()` requires it, and it is kept with the recipient in the queued row. `recipients.reaches()` checks it when the email is queued and again just before it is sent, with the same checks as a request and a saved-search alert: a dealer account that is live (not switched off, archived or deleted), not locked or on a security hold, with a live home dealership and no dealership made on the fly; then the request's own reach (`tenancy.attach_group`, `tenancy.dealership_scope`: home plus the group's live dealerships) must include it. Otherwise nothing is queued, or the queued email is skipped as `recipient_moved`. Every trading event (`catalogue.TRADING`: the cover emails and the feed email) must carry the binding: `notify()` refuses one without it, and dispatch skips a queued one without it as `no_scope`. A dealer who moved keeps their address, so an address check alone would not catch it, and a sign-in can't protect what is in the body. A missing dealership sends nothing.
+
+## Notification template editing (#1130)
+
+An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
+
+**Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
+
+## Dealer notification choices (#1130)
+
+A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
+
 ## Two-factor test switch: start time per account (#1129, in review)
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
@@ -370,4 +388,11 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 | 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
-| 2026-12-15 | 3.26 | Test switch start time per account (#1129). Only that row was reviewed. |
+| 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.28 | Cover and feed emails bound to the dealership they are about, checked at queueing and sending (review of PR 1138). Only this row was reviewed. |
+| 2026-12-15 | 3.29 | Trading emails: the request's own reach check and a required binding (re-review of PR 1138). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
+| 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.33 | Test switch start time per account (#1129). Only that row was reviewed. |
