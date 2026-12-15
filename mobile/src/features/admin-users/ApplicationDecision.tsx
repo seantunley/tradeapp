@@ -163,7 +163,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
       <Toggle label="Give Cover" hint="Give cover on other dealerships' cars for this dealership." value={cover}
         set={setCover} disabled={busy} testID="accept-cover" />
       <Text style={[s.note, { color: c.textSecondary }]}>
-        When email is set up, they get a welcome email with a link to choose their password. If it isn't, you get a
+        When email is set up, they get a welcome email with a link to choose their password. If it is not, you get a
         password to give them. Their details and permissions can be changed later on their page.
       </Text>
       {error ? <Text style={[s.note, { color: c.danger }]} role="alert" testID="accept-error">{error}</Text> : null}
