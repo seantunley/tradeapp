@@ -22,7 +22,7 @@ CATALOGUE: tuple[dict, ...] = (
     {"id": "secondary_host", "name": "Secondary API host (HA)", "group": "app", "depends_on": ["database"],
      "enabled_by": "OPS_HA_ENABLED", "needs": "A second API instance in another zone behind the edge"},
     {"id": "backups", "name": "Backups and restore checks", "group": "data", "depends_on": ["database"],
-     "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Connect the private recovery reader and complete a verified restore"},
+     "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Connect the read-only recovery account and verify a restore"},
     {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage", "File storage SDK"]},
     {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
     {"id": "webhooks", "name": "Inbound webhooks", "group": "providers", "depends_on": ["api"]},

@@ -151,6 +151,10 @@ def test_stage_advice_is_allowlisted(reports):
     assert "Database capture" in failure["source"] and "SELECT" in failure["recovery"]["action"]
     docs["copy"]["stage"] = "private-provider-message"
     assert "private-provider-message" not in json.dumps(status.report(now))
+    docs.clear()
+    missing = status.report(now)
+    assert missing["status"] == "failed" and missing["source"] == "No valid backup report"
+    assert "private" not in json.dumps(missing)
 
 
 @pytest.mark.asyncio

@@ -145,6 +145,7 @@ def mirror(name, keys):
 
 
 def report(now):
+    from botocore.exceptions import BotoCoreError, ClientError
     details = {}
     with _lock:
         details.update(_meter, enabled=fallback_enabled())
@@ -156,7 +157,7 @@ def report(now):
     def load(kind):
         try:
             return record(kind, now)
-        except Exception:
+        except (BotoCoreError, ClientError, KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
             return None  # unavailable evidence must not clear an incident
 
     def failed(doc, title, action):

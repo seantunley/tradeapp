@@ -241,9 +241,10 @@ class R2Blobs:
                 or not recovery_status.eligible(name)):
             got = await self.read(key)
             return got and got[:2]
+        from botocore.exceptions import BotoCoreError, ClientError
         try:
             got = await self._run(self._read, key, True)
-        except Exception as error:
+        except (BotoCoreError, ClientError) as error:
             if not recovery_status.transient(error):
                 raise
             return await self._run(recovery_status.mirror, name, field_crypto.KEYS)
