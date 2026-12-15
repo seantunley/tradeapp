@@ -45,6 +45,9 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
     out = with_governance(monkeypatch, scenario)
     first = out["first"]
     assert first["email"] == {"cover_offer_received": True}  # follows the push switch until chosen
+    assert first["email_follows"] == {"cover_offer_received": True}
+    assert out["put"]["email_follows"] == {"cover_offer_received": False}  # set now: no longer follows
+    assert first["catalog"]["cover_wanted"]["linked"] is True  # one switch for every saved-search alert
     assert first["catalog"]["cover_offer_received"]["channels"] == ["push", "email"]
     assert first["catalog"]["cover_outcome"] == {**first["catalog"]["cover_outcome"], "channels": ["email"], "always": ["push"]}
     assert first["catalog"]["weekly_summary"]["linked"] is True
@@ -53,3 +56,40 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
     assert out["stored"] == {"notification_email": {"cover_offer_received": False}}
     assert cap.messages == [], [m.subject for m in cap.messages]  # neither email went
     assert any(t == "New Cover Offer" for _, t in pushes)  # the owner's push still went
+
+
+@db_only
+def test_an_unset_email_switch_moves_with_push_and_a_set_one_stays(monkeypatch):
+    """PR 1140 review. Push off with the email switch never set: the email is off too, and the reply says it follows.
+    Email set on, push still off: the email goes and the push doesn't. Push on again: the set email choice stays."""
+    mail, cap = _on(monkeypatch)
+    pushes = []
+
+    async def scenario(api, tokens, db):
+        import push_direct
+
+        async def fake_send(_db, users, data, tokens=None):
+            pushes.append(data.get("title"))
+            return {"delivered": len(users)}
+        monkeypatch.setattr(push_direct, "send", fake_send)
+        await _install(api)
+        await _switch_email_on(db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        off = (await api.put(URL, headers=b, json={"preferences": {"cover_offer_received": False}})).json()
+        await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})
+        await _drain()
+        sent_while_following = len(cap.messages)
+        email_on = (await api.put(URL, headers=b, json={"email": {"cover_offer_received": True}})).json()
+        await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 110000})
+        await _drain()
+        push_on = (await api.put(URL, headers=b, json={"preferences": {"cover_offer_received": True}})).json()
+        return off, sent_while_following, email_on, push_on
+
+    off, sent_while_following, email_on, push_on = with_governance(monkeypatch, scenario)
+    assert off["email"]["cover_offer_received"] is False and off["email_follows"]["cover_offer_received"] is True
+    assert sent_while_following == 0
+    assert email_on["preferences"]["cover_offer_received"] is False and email_on["email"]["cover_offer_received"] is True
+    assert [m.subject for m in cap.messages] == ["Cover raised on 2020 VW Polo"]  # email on, push off
+    assert pushes == []
+    assert push_on["email"]["cover_offer_received"] is True and push_on["email_follows"]["cover_offer_received"] is False

@@ -149,6 +149,49 @@ describe("Profile notification switches", () => {
     expect(h.result.current.shown).toEqual({ "main:a": false });
   });
 
+  const both = { catalog: { a: { label: "A" } }, preferences: { a: true }, email: { a: true }, email_follows: { a: true } };
+
+  it("moves an email switch that follows push with it, and back again when the push save fails (PR 1140 review)", async () => {
+    const h = await renderHook(() => usePrefs());
+    await reply(mockCalls[0], both);
+    await act(async () => { h.result.current.flip("main:a"); });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false }); // shown at once, one save only
+    expect(puts()).toHaveLength(1);
+    expect(JSON.parse(puts()[0].init.body)).toEqual({ preferences: { a: false } });
+    await reply(puts()[0], { preferences: { a: false }, email: { a: false }, email_follows: { a: true } });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false });
+    await act(async () => { h.result.current.flip("main:a"); });
+    await fail(puts()[1]);
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false }); // both back to what was saved
+    expect(puts()).toHaveLength(2);
+  });
+
+  it("leaves an email switch the dealer set alone when push changes", async () => {
+    const h = await renderHook(() => usePrefs());
+    await reply(mockCalls[0], { ...both, email_follows: { a: false } });
+    await act(async () => { h.result.current.flip("main:a"); });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": true });
+    await reply(puts()[0], { preferences: { a: false }, email: { a: true }, email_follows: { a: false } });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": true });
+    expect(h.result.current.following).toEqual({ a: false });
+  });
+
+  it("stops following once the email switch is set, and a reply never undoes a change still on its way", async () => {
+    const h = await renderHook(() => usePrefs());
+    await reply(mockCalls[0], both);
+    await act(async () => { h.result.current.flip("email:a"); }); // set: no longer follows
+    expect(h.result.current.following).toEqual({ a: false });
+    await act(async () => { h.result.current.flip("main:a"); });  // push off: the set email stays off as chosen
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false });
+    // The email save answers with the server's view from before the push save landed: the push switch, still on its
+    // way, keeps the dealer's choice.
+    await reply(puts()[0], { preferences: { a: true }, email: { a: false }, email_follows: { a: false } });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false });
+    await reply(puts()[1], { preferences: { a: false }, email: { a: false }, email_follows: { a: false } });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false });
+    expect(puts()).toHaveLength(2);
+  });
+
   it("saves an email switch on its own, leaving the push switch alone (#1130)", async () => {
     const h = await renderHook(() => usePrefs());
     await reply(mockCalls[0], { catalog: { a: { label: "A" } }, preferences: { a: true }, email: { a: true } });

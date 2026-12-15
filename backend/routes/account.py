@@ -45,9 +45,11 @@ NOTIFICATION_PREF_KEYS = {
     },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
-        "description": "When a new car matches one of your saved Give cover searches. Your search settings also apply.",
+        "description": "When a new car matches one of your saved Give cover searches, by push, email or WhatsApp as "
+                       "each search is set. Off stops them all.",
         "roles": ["dealer"],
-        "channels": ["push"],
+        "channels": ["push", "email"],
+        "linked": True,  # one switch for every channel a saved search alerts by (core/saved_searches.PREF)
     },
     "vehicle_priced": {
         "label": "TradeAPP valuation ready",
@@ -168,9 +170,12 @@ def _effective(stored: Optional[dict]) -> Dict[str, bool]:
 def _view(user: dict) -> dict:
     main = _effective(user.get("notification_preferences"))
     email = user.get("notification_email") or {}
+    own = [k for k in NOTIFICATION_PREF_KEYS if _own_email(k)]
+    # `email_follows`: the email switches not set yet, which move with the push switch (PR 1140 review). The app
+    # shows them following, and changes them with the push switch until the dealer sets one.
     return {"preferences": main,
-            "email": {k: email[k] if isinstance(email.get(k), bool) else main[k]
-                      for k in NOTIFICATION_PREF_KEYS if _own_email(k)}}
+            "email": {k: email[k] if isinstance(email.get(k), bool) else main[k] for k in own},
+            "email_follows": {k: not isinstance(email.get(k), bool) for k in own}}
 
 
 class NotificationPreferencesUpdate(BaseModel):
