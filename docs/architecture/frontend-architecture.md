@@ -482,6 +482,10 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 Operations loads BillingHost on demand and suspends its parent poll. The authenticated host delivers a user-scoped aggregate or a deliberately requested register to BillingSurface. On phones the six panels stack. Web users can make the wall full screen and export a filtered register. The disabled view has no automatic refresh or sample records. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## My Valuations opens on In Progress (#1093)
+
+[My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) starts on the In Progress chip (`DEFAULT_FILTER` in [board.ts](../../mobile/src/redesign/submissions/board.ts)), on desktop and phone. A car with Deal Done or No Deal recorded needs nothing more there. All, Deal Done and No Deal stay one press away. Turning off Check submission returns to In Progress. The first read asks the server for `outcome=progress`, so decided cars are not sent until a dealer picks their chip, and the facet counts still cover every chip. [List tests](../../mobile/__tests__/dealerVehicleLists.test.tsx) check the default and both chips.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -559,3 +563,4 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-15 | 3.64 | Recon part photos offer Take photo and Choose photo tiles on touch screens (#1076). Review limited to this change. |
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
+| 2026-12-15 | 3.67 | My Valuations opens on In Progress (#1093). Review limited to this change. |
