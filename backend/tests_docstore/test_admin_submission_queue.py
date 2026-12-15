@@ -26,6 +26,7 @@ def test_each_queue_state_has_its_cars_and_its_count(monkeypatch):
             {**car, "id": "declined", "status": "declined"},                       # no outcome, "Check valuation"
             {**car, "id": "done", "deal": {"done": True, "buyer": {"kind": "outside"}, "sale_price_zar": 1}},
             {**car, "id": "lost", "deal": {"done": False, "no_deal_reason": "price"}},
+            {**car, "id": "done-no-tu", "tu_values_trade": None, "deal": {"done": True}},  # finished: no attention
             {**car, "id": "old", "created_at": "2000-01-01T00:00:00+00:00"},      # archived
             {**car, "id": "old-no-tu", "created_at": "2000-01-01T00:00:00+00:00", "tu_values_trade": None},
             {**car, "id": "withdrawn", "retracted": True},
@@ -51,9 +52,9 @@ def test_each_queue_state_has_its_cars_and_its_count(monkeypatch):
         return counts, page, ids, by_bucket, both, bad, paged
 
     counts, page, ids, by_bucket, both, bad, paged = run(monkeypatch, scenario)
-    assert ids == {"live": ["live", "live30", "no-tu"], "no_outcome": ["declined", "out"], "done": ["done"], "nodeal": ["lost"],
+    assert ids == {"live": ["live", "live30", "no-tu"], "no_outcome": ["declined", "out"], "done": ["done", "done-no-tu"], "nodeal": ["lost"],
                    "archived": ["old", "old-no-tu"], "attention": ["declined", "no-tu"]}
-    assert counts["state_counts"] == {"live": 3, "no_outcome": 2, "done": 1, "nodeal": 1, "archived": 2, "attention": 2}
+    assert counts["state_counts"] == {"live": 3, "no_outcome": 2, "done": 2, "nodeal": 1, "archived": 2, "attention": 2}
     # The old buckets are as they were: the same keys, the same meaning.
     assert set(counts["counts"]) == {"incoming", "priced", "archived", "retracted"}
     assert counts["counts"]["archived"] == 2 and counts["counts"]["retracted"] == 1
@@ -141,17 +142,18 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
         ("valuation", "dealer-file", "owner", "A Motors", 1, 1),
         ("valuation", "customer-offer", "owner", "A Motors", 1, 1),
         ("valuation", "standard", "owner", "A Motors", 2, 2)]
-    assert all(set(d) == {"kind", "edition", "audience", "for_name", "version", "versions", "created_at", "sealed", "size_bytes"}
-               and d["size_bytes"] == 1234 and isinstance(d["sealed"], bool) for d in docs)
+    assert all(set(d) == {"kind", "edition", "audience", "for_name", "version", "versions", "created_at", "size_bytes"}
+               and d["size_bytes"] == 1234 for d in docs)
 
     charges = body["charges"]
-    assert [(c["item"], c["payer_name"], c["amount_zar"]) for c in charges] == [
-        ("Accident and claims history report", "A Motors", None), ("TradeAPP Trust Report", "A Motors", None),
-        ("Ownership history report", "Group One", None)]
+    assert [(c["item"], c["payer_name"]) for c in charges] == [
+        ("Accident and claims history report", "A Motors"), ("TradeAPP Trust Report", "A Motors"),
+        ("Ownership history report", "Group One")]
+    assert all(set(c) == {"item", "at", "payer_name"} for c in charges)
 
     shares = body["shares"]
-    assert [s["status"] for s in shares] == ["active", "expired"] and all(s["opened"] is None for s in shares)
-    assert all(set(s) == {"created_at", "expires_at", "status", "opened"} for s in shares)
+    assert [s["status"] for s in shares] == ["active", "expired"]
+    assert all(set(s) == {"created_at", "expires_at", "status"} for s in shares)
 
     lookups = body["tu_lookups"]
     assert [(x["by"], x["mm_used"], x["result"], x["trade_zar"], x["who"]) for x in lookups] == [

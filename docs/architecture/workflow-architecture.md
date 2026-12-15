@@ -236,7 +236,7 @@ The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, 
 | `done` / `nodeal` | not archived, and `deal.done` is true / false |
 | `live` | not archived, no outcome, and `open_for_cover` (inside its days in the live feed) |
 | `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
-| `attention` | overlaps the others: not archived, and no TransUnion trade value, or declined ("Check valuation") with no outcome |
+| `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
 
 Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
 

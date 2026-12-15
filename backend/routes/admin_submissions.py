@@ -196,14 +196,15 @@ def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
     """The admin queue's state for a car, and whether it needs attention (#1126). One state per car, from the dealer app's
     model (mobile/src/redesign/carStatus.ts): `archived` (the bucket), `done` / `nodeal` (the recorded outcome), `live`
     (no outcome and still taking covers: the server's own rule, core.deals.open_for_cover) or `no_outcome`. A car
-    withdrawn for an edit (`retracted`) has none. `attention` overlaps them: a car not archived that has no TransUnion
-    trade value, or was declined ("Check valuation") with no outcome."""
+    withdrawn for an edit (`retracted`) has none. `attention` overlaps live and no_outcome: a car not archived, with no
+    outcome recorded, that has no TransUnion trade value or was declined ("Check valuation"). A finished car is past
+    acting on, so it never needs attention."""
     if bucket == "retracted":
         return None, False
     if bucket == "archived":
         return "archived", False
     done = (sub.get("deal") or {}).get("done")
-    attention = sub.get("tu_values_trade") is None or (sub.get("status") == "declined" and done is None)
+    attention = done is None and (sub.get("tu_values_trade") is None or sub.get("status") == "declined")
     if done is True:
         return "done", attention
     if done is False:
@@ -497,7 +498,6 @@ async def _names(collection: str, ids) -> dict:
 async def _record_documents(sub: dict) -> list:
     """The latest stored copy of each PDF kind and audience, with how many versions are kept. Metadata only: the
     `stored` field (the PDF, or its pointer) is never read, a projection trimmed in Postgres."""
-    from core import pdf_seal
     rows = await db.stored_documents.find(
         {"submission_id": sub["id"]}, {"_id": 0, "kind": 1, "audience": 1, "version": 1, "created_at": 1, "size_bytes": 1},
     ).to_list(300)  # at most MAX_PER_CAR (80) are kept per car
@@ -519,15 +519,14 @@ async def _record_documents(sub: dict) -> list:
         out.append({"kind": base, "edition": (edition or "standard") if base == "valuation" else (edition or None),
                     "audience": "agent" if (audience or "").startswith("agent:") else "owner", "for_name": for_name,
                     "version": latest.get("version"), "versions": len(versions), "created_at": _text(latest.get("created_at")),
-                    # The server's seal setting now: stored rows don't record it (a copy is rebuilt when it changes).
-                    "sealed": pdf_seal.configured(), "size_bytes": latest.get("size_bytes")})
+                    "size_bytes": latest.get("size_bytes")})  # no seal state: stored rows don't record it
     return _newest(out, "created_at")
 
 
 async def _record_charges(sub: dict) -> list:
     """Billing charges for this car. A charge row names no car, so they are found by their keys: `trust:<car>` and
     `report:<order>` for the car's report orders and its ownership order (billing/capture.py). A repeat lookup of a
-    supplier history report is keyed `report:<order>:<time>` and is not found. Amounts live in Lago: always null."""
+    supplier history report is keyed `report:<order>:<time>` and is not found. No amounts: prices live in Lago."""
     from billing import items
     guid = ((((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ack")) or {}).get("client_guid")
     orders = await db.report_orders.find({"submission_id": sub["id"]}, {"_id": 0, "id": 1}).to_list(200)
@@ -537,17 +536,17 @@ async def _record_charges(sub: dict) -> list:
     pay = lambda r: (r.get("payer") or "")  # noqa: E731
     dealerships = await _names("dealerships", [pay(r)[4:] for r in rows if pay(r).startswith("dlr-")])
     groups = await _names("dealer_groups", [pay(r)[4:] for r in rows if pay(r).startswith("grp-")])
-    return _newest([{"item": items.ITEMS.get(r.get("item"), r.get("item")), "at": _text(r.get("at")), "amount_zar": None,
+    return _newest([{"item": items.ITEMS.get(r.get("item"), r.get("item")), "at": _text(r.get("at")),
                      "payer_name": (dealerships if pay(r).startswith("dlr-") else groups).get(pay(r)[4:])} for r in rows], "at")
 
 
 async def _record_shares(sub: dict) -> list:
     """Shared links (#1092) for the car: when made, when they end, and whether they still work. A link's id is its
     secret's hash: never returned. Expired rows are deleted by the TTL, so older ones are gone; links aren't revoked or
-    counted when opened, so `opened` is null."""
+    counted when opened."""
     rows = await db.share_links.find({"submission_id": sub["id"]}, {"_id": 0, "created_at": 1, "expires_at": 1}).to_list(300)
     now = datetime.now(timezone.utc)
-    return _newest([{"created_at": r.get("created_at"), "expires_at": r.get("expires_at"), "opened": None,
+    return _newest([{"created_at": r.get("created_at"), "expires_at": r.get("expires_at"),
                      "status": "active" if (parse_iso(r.get("expires_at")) or now) > now else "expired"} for r in rows], "created_at")
 
 
@@ -583,7 +582,7 @@ async def _record_tu_lookups(sub: dict) -> list:
 async def admin_submission_records(sub_id: str, current: dict = Depends(require_admin)):
     """What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the
     stored Trust Report copies, billing charges, shared links and TransUnion lookups, each newest first, at most 100.
-    Metadata only: never a PDF, a seal, a link's secret, an ID number or a contact detail. One small read of the car
+    Metadata only: never a PDF, a link's secret, an ID number or a contact detail. One small read of the car
     and one small read of each source; nothing is fetched from a supplier."""
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
