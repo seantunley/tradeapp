@@ -36,6 +36,8 @@ TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant
 | Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal/profit details | Restricted role/scope; no complete SaaS billing currently |
 | Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
+Dealer applications (#724, in review): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
+
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
 ## 2. Governance capture and accountability

@@ -535,6 +535,8 @@ The docstore TTL deletes a row at `purge_at`, the moment it ends. Rows last at m
 
 The [dealer application](../modules/dealer-onboarding.md) uses the existing access request collection. Start, draft commands, promotion and retention serialize on `access-requests:all`. Browser verification finishes before this lock is acquired. Promotion reuses the ID, replaces the sealed draft with the submitted record, and enqueues the support notification in one transaction. The separate encryption contexts bind each payload to its record and stage. A retry can recover the reference without creating another notification.
 
+Accepting or declining an application (#724, in review) takes `onboarding-decision:<id>` and reads the row only while it is still new, pending or under review. Acceptance then checks the email against users (the unique email index is the final guard), takes `dealership-name:<lower-case name>` before its case-insensitive name check, and inserts the dealership, the user, the status change and the three named events in one transaction. No table or index is added.
+
 ## Revision history
 
 | Date | Version | Change |

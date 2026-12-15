@@ -197,7 +197,7 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 
 ## Pre-membership applications (#968, in review)
 
-An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue under Cockpit > Accounts > Applications, marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. Only the existing manual verification and invitation process can create a dealership or membership.
+An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue under Cockpit > Accounts > Applications, marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. A dealership or membership is created only by a platform admin: by hand in the dealer network, or by accepting the application (#724, in review). Acceptance is explicit, admin-only and once per application (it takes the application's lock and needs it undecided). It creates a dealer account in one dealership only, with the Manager and Give Cover switches the admin chose, and never joins a dealer group or gives regional reach. Adding the person to an existing dealership needs the admin to pick it after a name clash, and that dealership must be live.
 
 ## Revision history
 

@@ -22,7 +22,7 @@ flowchart LR
 
 ## Implementation
 
-[DealerOnboarding](../../mobile/src/redesign/onboarding/DealerOnboarding.tsx) manages step transitions, resets one-use verification state and serializes saves in one window. [Draft commands](../../backend/routes/onboarding.py) and [submission](../../backend/routes/access_requests.py) use the same database lock to protect against simultaneous requests from separate windows. Admin review is read-only in this module.
+[DealerOnboarding](../../mobile/src/redesign/onboarding/DealerOnboarding.tsx) manages step transitions, resets one-use verification state and serializes saves in one window. [Draft commands](../../backend/routes/onboarding.py) and [submission](../../backend/routes/access_requests.py) use the same database lock to protect against simultaneous requests from separate windows. Admins accept or decline an application in the cockpit (#724).
 
 ## Data model
 
@@ -30,17 +30,17 @@ The same PostgreSQL docstore access_requests collection holds draft and submitte
 
 Submitted contact details retain the existing access-request schema; additional business/consent fields are encrypted with core.field_crypto and are returned only from admin-authorized detail reads. The existing 180-day application retention mechanism purges submitted applications, their queued email and entity audit entries. Expired draft payloads and audit entries are purged by that same job. Draft command audit paths use a 7-day retention cutoff. Review the privacy policy for the new draft and tax information processing before public launch.
 
-| Wizard field | Current destination at verified admin activation |
+| Wizard field | Destination when an admin accepts the application |
 | --- | --- |
 | first_name, surname, mobile, role | dealer_info.first_name, last_name, phone, job_title |
-| email, referral_code | user.email, referred_by_code |
+| email, referral_code | user.email, referred_by_code (kept only when it matches a dealer) |
 | dealership, address, province | dealerships.name, address, province |
 | company_reg_no, vat_no | dealerships.company_reg_no, vat_no |
 | website, accounts_contact fields | dealership website and accounts_contact |
 | registered_name, entity_type, tax_no, registered_address, regions, additional_sites | retained in encrypted application until explicit verified mapping/schema is agreed |
 | notification choice, privacy acknowledgement, application declaration, marketing | versioned application record; not automatically copied into user preferences |
 
-Admins find submitted applications in Cockpit > Accounts > Applications, beside ordinary access requests. A full application carries a "Full application" badge (the directory read returns `full_application`) and a Review application button that opens its details. The dealership and its people are then created from the dealer network as before. SA identity number and password are handled only at the existing admin activation stage. Bank details are deliberately not requested anonymously.
+Admins find submitted applications in Cockpit > Accounts > Applications, beside ordinary access requests. A full application carries a "Full application" badge (the directory read returns `full_application`) and a Review application button that opens its details. Accept (on the open application, or on the row for a short request) creates the dealership from the application and the applicant's dealer account in one transaction, with the Manager and Give Cover switches the admin chose (Manager is preset for a dealer principal or used car manager). When a live dealership with the same name already exists, the admin may add the person to it instead; a switched-off one must be renamed first. The account gets a generated password, returned once for the admin to give the applicant privately: nothing is emailed. Decline needs a one-line reason, kept on the application, and creates nothing. Either decision marks the application `accepted` or `declined` with the admin and time, so it leaves the list; a second decision finds it decided (404). An email that already has an account is refused. The SA identity number is still added on the person's page. Bank details are deliberately not requested anonymously.
 
 ## API and events
 
@@ -64,7 +64,7 @@ sequenceDiagram
     API-->>UI: Existing record ID as reference
 ```
 
-The cockpit lists applications through `/api/admin/dealer-directory/applications`, which pages, searches and leaves out drafts. GET `/api/admin/onboarding` still lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. Neither response may be cached.
+The cockpit lists applications through `/api/admin/dealer-directory/applications`, which pages, searches and leaves out drafts. GET `/api/admin/onboarding` still lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`, and returns the dealership, the user and the one-time password; a name clash returns 409 with `dealership_id` and `dealership_name` when that dealership can be used. POST `/api/admin/onboarding/{application_id}/decline` takes `reason`. Both lock the application first and record `dealership.created`, `user.created`, `application.accepted` or `application.declined` in the same transaction as the change. No response may be cached.
 
 ## Configuration
 
@@ -98,7 +98,7 @@ See the [deployment checklist](../architecture/deployment-and-release.md). Keep 
 
 - Supporting documents step identifies required documents; file upload is intentionally disabled until a verified, scoped upload grant, quarantine/malware scanning, private encrypted R2 namespace, authorized download and retention/reconciliation are implemented. Never route these documents through anonymous uploads or public R2 links.
 - Platform trading terms are not present in the existing public registration flow. Current declaration concerns the application only; publish approved terms and versioned consent evidence before activation.
-- Add admin workflow state (verified, needs information, rejected, activated), pagination, explicit approved application-to-dealership mapping and notifications to the applicant.
+- Accept and decline are built (#724). Still open there: a "needs information" state, document checks and notifications to the applicant.
 - Confirm Cloudflare rate limits for /api/access-requests/draft, test public route across PWA/native and deployed environments, review draft expiry and security tests (API tests now exercise capability, replay, revision, expiry, discard, admin access and encryption), and run full CI. No production deployment or origin/CSP changes in this PR.
 
 ### Dealer-facing experience upgrade (PR #701)
@@ -112,3 +112,5 @@ No infrastructure changes. Admin workflow enhancements are tracked in #724. Cros
 ## Revision history
 
 13 December 2026 — #968 / PR #701. Registered the module, documented quota and retention decisions, and added first-step verification and stale autosave recovery. This describes the branch implementation.
+
+15 December 2026 — #724. Accept and decline in Cockpit > Accounts > Applications: one step creates the dealership and the dealer account from the application, with a one-time password.
