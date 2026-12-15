@@ -53,7 +53,7 @@ export function SharedValuation({ token }: { token: string }) {
   }, [token]);
   useGuard(data);
   if (gone) return <Expired />;
-  if (!data) return <View style={s.page}><PublicBar signedOut /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
+  if (!data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
   return <Valuation data={data} />;
 }
 
@@ -61,7 +61,7 @@ function Expired() {
   const router = useRouter();
   return (
     <View style={s.page}>
-      <PublicBar signedOut />
+      <PublicBar signedOut back={false} />
       <Panel style={{ margin: LAYOUT.gutter, maxWidth: 520 }} testID="share-expired">
         <View style={{ gap: 12 }}>
           <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>This link has expired</Text>
@@ -132,15 +132,16 @@ function Valuation({ data }: { data: Shared }) {
 
   return (
     <View style={s.page}>
-      <PublicBar signedOut />
+      <PublicBar signedOut back={false} />
       <ScrollView contentContainerStyle={{ padding: pad, paddingBottom: desk ? 40 : 110, gap: 18 }}>
         <View style={[s.cols, desk && { flexDirection: "row", alignItems: "flex-start" }]}>
           <View style={{ flex: desk ? 1 : undefined, gap: 14 }}>
+            {desk ? null : expiry}
             <View style={s.head}>
               <View style={{ flex: 1, minWidth: 220 }}>
                 <Text style={s.eyebrow}>Valuation details</Text>
                 <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }, desk && { fontSize: 44, lineHeight: 48 }]}>{name}</Text>
-                <Text style={s.sand}>{[car.year_registered ?? car.year, car.mileage != null ? km(car.mileage) : null, car.dealership_province].filter(Boolean).join(" · ")}</Text>
+                <Text style={[s.sand, s.meta]}>{[car.year_registered ?? car.year, car.mileage != null ? km(car.mileage) : null, car.dealership_province].filter(Boolean).join(" · ")}</Text>
               </View>
               {car.reference ? (
                 <View>
@@ -149,7 +150,6 @@ function Valuation({ data }: { data: Shared }) {
                 </View>
               ) : null}
             </View>
-            {desk ? null : expiry}
             <View style={s.gallery}><Photos sub={car} height={desk ? 520 : 260} /></View>
             <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
             <MileageIndicator sub={car} />
@@ -239,6 +239,7 @@ const s = StyleSheet.create({
   gallery: { borderRadius: 14, overflow: "hidden" },
   head: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
   eyebrow: { ...body(600), fontSize: 13, lineHeight: 18, letterSpacing: 1.2, color: C.green, textTransform: "uppercase" },
+  meta: { marginTop: 6 },
   exp: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   sand: { ...body(400), fontSize: 15, lineHeight: 22, color: C.sand },
   sandSm: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
