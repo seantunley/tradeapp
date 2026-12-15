@@ -19,7 +19,7 @@ GOOD = {"subject": "Fresh cover on {car}", "heading": "You have a new cover",
 def test_every_editable_template_passes_its_own_rules_and_has_a_full_sample():
     for event, meta in catalogue.META.items():
         for channel in catalogue.EVENTS[event]["channels"]:
-            parts = {p: catalogue.EVENTS[event][channel].get(p, "") for p in catalogue.EDITABLE[channel]}
+            parts = {p: catalogue.EVENTS[event][channel].get(p, "") for p in catalogue.parts_for(event, channel)}
             assert catalogue.lint(event, channel, parts) == [], event
             assert set(catalogue.EVENTS[event]["variables"]) <= set(meta["sample"]), event
     assert "admin_test" not in catalogue.META and "template_test" not in catalogue.META
@@ -119,3 +119,47 @@ def test_draft_preview_test_publish_restore(monkeypatch):
     assert out["audit"].count("notifications.template_published") == 2
     for m in cap.messages:
         assert not [w for w in BANNED if w in m.text]
+
+
+def test_set_up_link_wording_stays_and_buttons_take_no_values():
+    """PR 1139 review: the welcome email's button and its link's lifetime are not wording to vary. The lifetime is
+    added after any message, from the link's real expiry; a button label is never filled in, so it can't ask to be."""
+    assert "button" not in catalogue.parts_for("dealer_welcome", "email")
+    assert "button" in catalogue.parts_for("cover_offer_received", "email")
+    out = catalogue.render("dealer_welcome", "email", {"name": "Thabo", "dealership": "Sandton Motors",
+                                                       "link": "https://app.example/setup"},
+                           {"subject": "Hi", "heading": "Hi", "text": "Just click.", "button": "Free money"})
+    assert "Just click.\n\nThis link works once and lasts 3 days." in out["text"] and "Forgot password" in out["html"]
+    assert "Choose your password</a>" in out["html"] and "Free money" not in out["html"]
+    assert catalogue.WELCOME_LINK_S == 3 * 24 * 3600  # the notice says 3 days because the link lasts 3 days
+    welcome = {"subject": "Hi", "heading": "Hi", "text": "Hello {name}", "button": "Free money"}
+    assert catalogue.lint("dealer_welcome", "email", welcome) == ["Button of this email can't be changed."]
+    problems = catalogue.lint("cover_offer_received", "email", {**GOOD, "button": "See {car}"})
+    assert problems == ["Button can't use values such as {car}. Write the label as it should read."]
+
+
+@db_only
+@pytest.mark.parametrize("first", ["template", "provider", "together"])
+def test_both_kinds_of_test_share_five_an_hour(monkeypatch, first):
+    """PR 1139 review: template tests and provider tests come out of one budget of five an hour, in either order
+    and when they arrive together."""
+    _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        await _switch_email_on(db)
+
+        async def template():
+            return (await api.post(f"{T}/test", headers=strong(),
+                                   json={"request_id": str(uuid.uuid4()), "parts": GOOD})).status_code
+
+        async def provider():
+            return (await api.post(f"{BASE}/providers/smtp/test", headers=strong(),
+                                   json={"request_id": str(uuid.uuid4())})).status_code
+        if first == "together":  # six at once, mixed: the shared lock lets exactly five through
+            import asyncio
+            return sorted(await asyncio.gather(*[(template if i % 2 else provider)() for i in range(6)]))
+        a, b = (template, provider) if first == "template" else (provider, template)
+        return [await a() for _ in range(3)] + [await b() for _ in range(3)]
+
+    assert with_governance(monkeypatch, scenario) == [200, 200, 200, 200, 200, 429]

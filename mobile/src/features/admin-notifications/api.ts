@@ -80,6 +80,7 @@ export type TemplateSummary = {
 export type TemplateVersion = { parts: TemplateParts; version: number; published_at: string; published_by: string };
 export type TemplateDetail = TemplateSummary & {
   variables: string[]; has_button: boolean; editable: TemplatePart[]; limits: Record<string, number>; footer: string;
+  notice?: string; // fixed wording after the message (the set-password link's lifetime), never editable
   standard: TemplateParts; draft: { parts: TemplateParts; saved_at: string; restored_from?: number } | null;
   published: TemplateVersion | null; versions: TemplateVersion[];
 };

@@ -339,6 +339,8 @@ Every button in a notification email is built by the sender at send time from a 
 
 An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
 
+**Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -380,3 +382,4 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 | 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.28 | Cover and feed emails bound to the dealership they are about, checked at queueing and sending (review of PR 1138). Only this row was reviewed. |
 | 2026-12-15 | 3.29 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.30 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
