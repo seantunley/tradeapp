@@ -3,13 +3,15 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
+import { Platform } from "react-native";
 
 import { ASK_TIMEOUT_MS, leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockUser: object | null = null;
+let mockFocused = true;
 
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => true }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => mockFocused }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/api", () => ({ buildAssetUrl: (p: string) => `https://api.test${p}` }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
@@ -160,6 +162,34 @@ describe("the shared valuation page", () => {
       await act(async () => { answerRetry(res(200, soon)); await flush(); });
       expect(screen.getByTestId("share-expired")).toBeTruthy();
       expect(screen.queryByText("Thandi Mokoena")).toBeNull();
+    });
+
+    it("on the web, coming back while a check is on its way hides the details until that check answers", async () => {
+      const os = jest.replaceProperty(Platform, "OS", "web" as never);
+      const g = global as { window?: unknown; document?: unknown };
+      const keep = { window: g.window, document: g.document };
+      const win = new EventTarget(), doc = Object.assign(new EventTarget(), { hidden: false });
+      g.window = win; g.document = doc;
+      mockFocused = false; // the screenshot guard needs a real page; this test is about the checks
+      try {
+        let answerCheck: (v: unknown) => void = () => {};
+        const f = jest.fn((url: string) => url.includes("/status")
+          ? new Promise((r) => { answerCheck = r; })
+          : Promise.resolve(res(200, shared)));
+        await open(f as never);
+        await tick(RECHECK_MS); // the minute's check is now on its way
+        const calls = f.mock.calls.length;
+        await act(async () => { win.dispatchEvent(new Event("focus")); await flush(); });
+        expect(screen.getByTestId("share-checking")).toBeTruthy();
+        expect(screen.getByTestId("share-details", { includeHiddenElements: true }).props["aria-hidden"]).toBe(true);
+        expect(f.mock.calls.length).toBe(calls); // one check at a time
+        await act(async () => { answerCheck(res(200, { expires_at: shared.expires_at })); await flush(); });
+        expect(screen.queryByTestId("share-checking")).toBeNull();
+        expect(screen.getByTestId("share-details").props["aria-hidden"]).toBe(false);
+        await act(async () => { await screen.unmount(); }); // while the fake page still exists, for its listeners
+      } finally {
+        os.restore(); g.window = keep.window; g.document = keep.document; mockFocused = true;
+      }
     });
 
     it("a check that hangs counts as failed after the time limit", async () => {

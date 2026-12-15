@@ -107,9 +107,10 @@ export function useShared(token: string) {
     let live = true;
     const check = (cover: boolean) => {
       setNow(Date.now());
-      if (busy.current || (typeof document !== "undefined" && document.hidden)) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (cover) setState("checking"); // before the busy return: a check already on its way settles the cover
+      if (busy.current) return;
       busy.current = true;
-      if (cover) setState("checking");
       ask<{ expires_at: string }>(`/api/share/status?${q}`).then((r) => {
         busy.current = false;
         if (!live || over.current) return;
@@ -150,14 +151,19 @@ export function SharedValuation({ token }: { token: string }) {
     );
   }
   if (!x.data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
+  const checking = x.state === "checking";
+  // While checking, the details are taken out of the page (display none: unseen, unreachable by keyboard or screen
+  // reader), not covered; they stay mounted so an open sheet or photo position survives the check.
   return (
     <View style={s.page}>
-      <Valuation data={x.data} now={x.now} />
-      {x.state === "checking" ? (
+      {checking ? (
         <View style={s.veil} testID="share-checking">
           <Text style={s.sand}>Checking the link is still live…</Text>
         </View>
       ) : null}
+      <View style={[s.page, checking && s.gone]} aria-hidden={checking} testID="share-details">
+        <Valuation data={x.data} now={x.now} />
+      </View>
     </View>
   );
 }
@@ -340,7 +346,8 @@ body.shr-hidden .shr-away{display:flex}
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.void },
-  veil: { ...StyleSheet.absoluteFillObject, backgroundColor: C.void, alignItems: "center", justifyContent: "center", padding: 24 },
+  veil: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  gone: { display: "none" },
   cols: { gap: 18 },
   gallery: { borderRadius: 14, overflow: "hidden" },
   head: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
