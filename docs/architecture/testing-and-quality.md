@@ -389,6 +389,10 @@ For visual checks, compare a phone and a desktop with passkeys available. Check 
 
 Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_api.py) in the isolated PostgreSQL harness. Cover rejected browser starts before persistence, reserved capacity, revision conflicts, draft expiry and replay. Submit one application and leave another in draft, then assert the administrator receives only the submitted ID and dealers receive 403. The [mobile model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover conditional fields and contact normalization. In the [wizard](../modules/dealer-onboarding.md), simulate a stale autosave and check that further writes stop until Reload. Verify a separate web check at final submission.
 
+## Backup NOC release receipts (#1176)
+
+The frontend receipt test uses a simulated read-only S3 client to reject stale verification, mismatched builds, invalid counts, timestamps and malformed reports. The Backup NOC model test checks that two exports sharing the same Git commit require separate digest evidence. The UI never asserts successful failover based on those bytes.
+
 ## Revision history
 
 | Date | Version | Change |

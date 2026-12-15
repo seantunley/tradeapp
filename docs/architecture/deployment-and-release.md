@@ -363,6 +363,10 @@ Apply the standalone owner migration to the independent store and verify restric
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Backup NOC release receipts (#1176)
+
+Apply the web archive and identity stacks, attach WebReportsPolicy only to the dedicated reader and configure `BACKUP_WEB_BUCKET`. Deploy the collector after the Backup NOC dependencies. Verify the matching release and test digest under Frontend recovery. Remove the optional bucket mapping and grant to stop these reads without deleting evidence.
+
 ## Revision history
 
 | Date | Version | Change |

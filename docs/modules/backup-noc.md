@@ -16,7 +16,8 @@ flowchart TD
     D --> E
     F[Neon branches] --> E
     G[Railway volumes] --> E
-    H[Vercel deployments] --> E
+    H[Legacy Vercel deployments] --> E
+    W[Frontend archive reports] --> E
     E --> I[Backup journal and state]
     I --> J[Admin API]
     I --> K[Redacted outage status]
@@ -38,7 +39,8 @@ flowchart TD
 | Optional AWS spend | 6 h | USD account estimate using AWS/Billing EstimatedCharges in us-east-1. This is distinct from backup cost and remaining credits. |
 | Neon | 15 min | Separate project and branch for the application and monitoring database. The project history window and non-expired native branch snapshots are independent. Unknown schedules remain unconfirmed. |
 | Railway | 15 min | [Read-only inventory](../../backend/core/backup_providers.py) checks two named volume instances for retained snapshots and schedules. A stateless API needs deployment configuration and source control, not a volume snapshot. |
-| Vercel | 15 min | Read the assigned production target in the configured project, even when that project serves a development environment. Show the preceding READY build in 20 production results and its [rollback candidate flag](https://vercel.com/docs/rest-api/deployments/list-deployments). An absent or negative flag needs review. Verify domain history, plan eligibility, environment and API compatibility before any rollback. |
+| Frontend | 15 min | Read the archive, verification and isolated deployment receipts separately. Compare both commit and digest before showing a test result. |
+| Legacy Vercel | 15 min | Read the assigned production target in the configured project, even when that project serves a development environment. Show the preceding READY build in 20 production results and its [rollback candidate flag](https://vercel.com/docs/rest-api/deployments/list-deployments). An absent or negative flag needs review. Verify domain history, plan eligibility, environment and API compatibility before any rollback. |
 | Recovery kit | 1 h | An optional external configuration backup writer can provide a sealed-copy receipt. Without a writer there is no configuration backup claim. |
 
 ## Data model
@@ -91,6 +93,7 @@ AWS permission for the optional operator is restricted to a single Lambda invoca
 | --- | --- |
 | OPS_DATABASE_URL | Existing separate operations connection, with validated TLS and runtime grants. |
 | RECOVERY_BUCKET, RECOVERY_ACCESS_KEY_ID, RECOVERY_SECRET_ACCESS_KEY | Existing development reader. Add the NocReaderPolicy output to the existing ApiReaderPolicy. CloudWatch metric reads are regional and cannot be scoped to just one bucket by that policy. |
+| BACKUP_WEB_BUCKET | Development archive bucket for read-only frontend reports. |
 | BACKUP_LOG_GROUP | RecoveryJobLogGroup output. |
 | BACKUP_S3_FILTER_ID | Optional exact S3 request filter ID. The stack does not enable charged request metrics. |
 | BACKUP_AWS_BILLING, BACKUP_SPEND_LIMIT_USD | Optional enabled switch and positive integer alert threshold. Requires billing alerts and OptionalBillingPolicy. Confirm account-wide visibility is appropriate first. |
@@ -121,3 +124,13 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | Date | Change |
 | --- | --- |
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
+
+## Frontend archive collection and alerts (#1176)
+
+The web collector reads a dedicated Cape Town S3 bucket every 15 minutes when `BACKUP_WEB_BUCKET` is set. The AWS archive is the frontend recovery row. Vercel represents only a legacy deployment and is optional when disabled. The pinned overview includes the configuration kit and the new frontend row. No frontend action is sent to the database verifier.
+
+Use the WebReportsPolicy output of the development web identity stack for the existing dedicated reader. It lists only `reports/` and gets only `archive.json`, `verify.json` and `deploy.json` under that prefix. The role needs no access to ZIP files, site assets, write operations or the release pointer. The provider reads at most ten listings and three 2 KiB receipts per poll. A truncated listing, unexpected action, invalid source time, oversized body, impossible count or malformed identifier leaves evidence unavailable.
+
+The collector stores the last reported release count, commit, digest and file count with distinct test and deployment outcomes. Receipts are snapshots. Several runs between polls can replace one another. The journal records observed events with deterministic identity keys. The last deployment attempt may describe a failed candidate. It does not identify the current live site. Compare against GitHub job history after missing or cancelled workflows.
+
+An archive error, failed verification or deployment, or a job left started beyond 20 minutes raises a critical alert. Older than eight days, a different release, or an absent verification generates a warning. An operator can open the fixed GitHub Actions workflow through frontend details, choose main and run verify on latest. GitHub separately enforces run permissions. Confirm a matching digest at the next poll. A passed archive test verifies files only. Test authentication and API access separately in the isolated site before directing users there.

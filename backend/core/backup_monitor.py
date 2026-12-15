@@ -7,9 +7,9 @@ import time
 from core import backup_aws, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
-            "db": 900, "ops": 900, "billing": 900, "redis": 900, "vercel": 900, "kit": 3600, "spend": 21600}
+            "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "vercel": 900, "kit": 3600, "spend": 21600}
 DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [60, 120], "task": [15, 20]}
-OPTIONAL = {"spend", "requests", "kit"}
+OPTIONAL = {"spend", "requests", "kit", "vercel"}
 _log = logging.getLogger(__name__)
 _last = None
 
@@ -74,6 +74,23 @@ def issues(values, now):
                         "Confirm that automatic snapshots cover this workload and that you can read its schedule.", "warning")
         elif key == "points" and not data.get("points"):
             add(key, "No retained points", "Check the vault lifecycle and the copy task before attempting verification.")
+        elif key == "web":
+            operations = ("archive", "verify", "deploy")
+            failed = [op for op in operations if data.get(op+"_status") == "failed"]
+            running = [op for op in operations if data.get(op+"_status") == "started"]
+            if failed:
+                add(key, "Frontend " + ", ".join(failed) + " failed",
+                    "Inspect the failed GitHub run and prior release. Confirm the API origin before retrying deployment.")
+            elif any(now-data[op+"_at"] > 1200 for op in running):
+                add(key, "Frontend job has no final report", "Check for cancellation or lost report access in GitHub Actions.")
+            elif running:
+                add(key, "Frontend check in progress", "Wait for the final receipt before relying on this build.", "warning")
+            elif data.get("archive_status") != "passed":
+                add(key, "No archived frontend confirmed", "Review the main publication and archive job.")
+            elif data.get("verify_status") != "passed" or now-data["verify_at"] > 8*86400:
+                add(key, "Frontend restore test overdue", "Run Development frontend recovery with verify and latest.", "warning")
+            elif data["verify_digest"] != data["archive_digest"] or data["verify_commit"] != data["archive_commit"]:
+                add(key, "Latest build awaits a restore test", "Verify latest in GitHub Actions before relying on it.", "warning")
         elif key == "vercel":
             if not data.get("latest"):
                 add(key, "Active deployment unconfirmed", "Check the project target and domain assignment in Vercel.", "warning")

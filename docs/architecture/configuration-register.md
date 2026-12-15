@@ -321,6 +321,10 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Backup NOC release receipts (#1176)
+
+Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the development collector only. This is a non-secret identifier. The existing recovery reader needs prefix-limited listing and read permission for three fixed reports. Missing configuration appears as a coverage gap.
+
 ## Revision history
 
 | Date | Version | Change |

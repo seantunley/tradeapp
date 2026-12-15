@@ -1,5 +1,6 @@
 """The dashboard must never infer a successful restore from a snapshot or deployment."""
 import asyncio
+import io
 import json
 import os
 from datetime import datetime, timezone
@@ -232,3 +233,50 @@ def test_launch_requires_fresh_inventory_and_confirmation(monkeypatch):
         with pytest.raises(HTTPException) as err:
             asyncio.run(noc.record_control(Conn(), body, "op", "token"))
         assert err.value.status_code == code
+
+
+def test_frontend_receipts_are_read_only_and_bound_to_release(monkeypatch):
+    monkeypatch.setenv("BACKUP_WEB_BUCKET", "archive")
+    monkeypatch.setenv("APP_STAGE", "development")
+    reports = {}
+
+    class S3:
+        def list_objects_v2(self, **kwargs):
+            assert kwargs == {"Bucket": "archive", "Prefix": "reports/", "MaxKeys": 10}
+            return {"Contents": [{"Key": k} for k in reports]}
+
+        def get_object(self, Bucket, Key):
+            assert Bucket == "archive" and Key.startswith("reports/")
+            doc = reports[Key]
+            return {"Body": io.BytesIO(json.dumps(doc).encode()),
+                    "LastModified": datetime.fromtimestamp(doc["at"], timezone.utc)}
+
+    monkeypatch.setattr(aws, "client", lambda service: S3())
+
+    def read():
+        data, events = aws.collect("web", NOW, {})
+        values = {"web": {"at": NOW, "code": "ok", "data": data}}
+        return monitor.issues(values, NOW).get("web"), data, events
+
+    assert read()[0]["severity"] == "critical"
+    doc = dict(action="archive", status="passed", files=188, count=1, commit="a"*40,
+               digest="b"*64, at=NOW-40, version=1, unexpected="ignore")
+    reports["reports/archive.json"] = doc
+    assert read()[0]["severity"] == "warning"
+    verify = reports["reports/verify.json"] = dict(doc, action="verify", digest="c"*64)
+    assert "awaits" in read()[0]["problem"]
+    verify.update(digest=doc["digest"])
+    issue, data, events = read()
+    assert not issue and data["files"] == 188 and len(events) == 2
+    assert "ignore" not in str((data, events)) and events == read()[2]
+    verify.update(at=NOW-9*86400)
+    assert "overdue" in read()[0]["problem"]
+    reports["reports/deploy.json"] = dict(action="deploy", status="started", at=NOW-1300, version=1)
+    assert read()[0]["severity"] == "critical"
+    reports["reports/deploy.json"]["status"] = "failed"
+    assert "deploy failed" in read()[0]["problem"]
+    for change in ({"count": 31}, {"digest": "not a digest"}, {"at": NOW+120},
+                   {"action": "deploy"}, {"unexpected": "x"*2049}):
+        reports["reports/archive.json"] = dict(doc, **change)
+        with pytest.raises(ValueError):
+            read()
