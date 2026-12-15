@@ -296,10 +296,16 @@ def test_a_queued_welcome_waits_if_the_address_goes_and_is_skipped_once_set_up_e
         monkeypatch.delenv("APP_BASE_URL")
         await _drain()
         waiting = await db.notification_deliveries.find_one({"id": f"welcome:{uid}"}, {"_id": 0})
-        # The admin's recovery: Reset password on the person's page. The queued welcome then never goes.
+        # The admin's recovery: Reset password on the person's page (the real route, with no email service at all).
+        # The queued welcome then never goes.
         monkeypatch.setenv("APP_BASE_URL", "https://app.tradeapp.example")
-        await db.users.update_one({"id": uid}, {"$set": {"password_hash": "$2b$12$adminreset"},
-                                                "$unset": {"password_setup": ""}})
+        monkeypatch.delenv("RESEND_API_KEY", raising=False)
+        reset = await api.post(f"/api/admin/dealers/{uid}/password", headers=strong(), json={})
+        assert reset.status_code == 200 and len(reset.json()["password"]) == 16, reset.text
+        login = await api.post("/api/auth/login", json={"email": "jacques@platwheels.co.za",
+                                                        "password": reset.json()["password"]})
+        assert login.status_code == 200, login.text
+        assert "password_setup" not in await db.users.find_one({"id": uid}, {"_id": 0, "password_setup": 1})
         await db.notify_outbox.update_one({"id": f"welcome:{uid}"}, {"$set": {"next_at": "2000-01-01T00:00:00+00:00"}})
         await _drain()
         skipped = await db.notification_deliveries.find_one({"id": f"welcome:{uid}"}, {"_id": 0})
@@ -335,3 +341,94 @@ def test_a_decline_note_is_not_sent_for_an_application_past_its_retention(monkey
 def test_new_events_are_email_only_and_expire(event):
     spec = catalogue.EVENTS[event]
     assert spec["channels"] == ("email",) and spec["expires_s"] == 3 * catalogue.DAY and not spec.get("required")
+
+
+@pytest.mark.parametrize("value, origin", [
+    ("https://app.tradeapp.co.za", "https://app.tradeapp.co.za"),
+    ("https://app.tradeapp.co.za/", "https://app.tradeapp.co.za"),
+    ("https://app.tradeapp.co.za:8443/portal", "https://app.tradeapp.co.za:8443/portal"),
+    ("", ""), ("http://app.tradeapp.co.za", ""), ("https://", ""), ("https:///path", ""),
+    ("https://user:pw@app.tradeapp.co.za", ""), ("https://evil.example@app.tradeapp.co.za", ""),
+    ("https://app.tradeapp.co.za/?x=1", ""), ("https://app.tradeapp.co.za/#frag", ""),
+    ("https://app.tradeapp.co.za:99999", ""), ("https://app.trade app.co.za", ""), ("javascript:alert(1)", ""),
+])
+def test_only_a_plain_https_origin_makes_links(monkeypatch, value, origin):
+    from routes.auth import setup_origin
+    monkeypatch.setenv("APP_BASE_URL", value)
+    assert setup_origin() == origin
+
+
+@db_only
+def test_a_failed_audit_entry_rolls_back_the_whole_setup(monkeypatch):
+    """auth.password_setup must commit with the change (business_events.SAME_TRANSACTION): if it can't be written,
+    the grant stays unused and the password unchanged."""
+    _no_breach_check(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        import governance
+        from routes.auth import issue_setup_link
+        uid, email = await _pending_dealer(db)
+        token = await issue_setup_link(uid, email, 3600)
+        before = await db.users.find_one({"id": uid}, {"_id": 0, "password_hash": 1, "password_setup": 1})
+        real = governance.record
+
+        async def failing(event, *a, **k):
+            if event == "auth.password_setup":
+                raise RuntimeError("audit store unavailable")
+            return await real(event, *a, **k)
+        monkeypatch.setattr(governance, "record", failing)
+        try:
+            status = (await api.post(RESET, json={"token": token, "new_password": "Chosen-Password-77"})).status_code
+        except RuntimeError:
+            status = "raised"
+        monkeypatch.setattr(governance, "record", real)
+        after = await db.users.find_one({"id": uid}, {"_id": 0, "password_hash": 1, "password_setup": 1})
+        grant = await db.password_resets.find_one({"user_id": uid}, {"_id": 0, "consumed_at": 1})
+        retry = (await api.post(RESET, json={"token": token, "new_password": "Chosen-Password-77"})).status_code
+        events = await db.audit_events.count_documents({"event": "auth.password_setup"})
+        return status, before, after, grant, retry, events
+
+    status, before, after, grant, retry, events = with_governance(monkeypatch, scenario)
+    assert status in (500, "raised")
+    assert after == before and grant["consumed_at"] is None  # nothing changed
+    assert retry == 200 and events == 1  # the same link then works once, with its audit entry
+
+
+@db_only
+def test_welcome_and_decline_go_through_postmark(monkeypatch):
+    """The combined path after #1127: Postmark is the email provider, installed in the cockpit."""
+    from test_notifications_postmark import INSTALL as PM, _fakes
+    from test_threat import strong
+    fakes = _fakes(monkeypatch)
+    cap = []
+    real_send = fakes["postmark"].send
+
+    async def send(s, msg):
+        cap.append(msg)
+        return await real_send(s, msg)
+    from notifications import dispatch
+    monkeypatch.setattr(dispatch.ADAPTERS["postmark"], "send", send)
+    monkeypatch.setenv("NOTIFICATIONS_ENABLED", "true")
+    monkeypatch.setenv("APP_BASE_URL", "https://app.tradeapp.example")
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        installed = await api.put("/api/admin/notifications/providers/postmark/credentials", headers=strong(),
+                                  json={**PM, "revision": 0})
+        assert installed.status_code == 200, installed.text
+        await _switch_email_on(db)
+        accepted = (await api.post(f"/api/admin/onboarding/{await _application(db)}/accept", headers=strong(),
+                                   json={})).json()
+        declined = (await api.post(f"/api/admin/onboarding/{await _application(db, email='other@example.com', dealership='Other Motors')}/decline",
+                                   headers=strong(), json={"reason": "x"})).json()
+        await _drain()
+        rows = await db.notification_deliveries.find({}, {"_id": 0, "event": 1, "provider": 1, "status": 1}).to_list(None)
+        return accepted, declined, rows
+
+    accepted, declined, rows = with_governance(monkeypatch, scenario)
+    assert accepted["welcome_email"] is True and accepted["password"] is None and declined["applicant_emailed"] is True
+    assert sorted((r["event"], r["provider"], r["status"]) for r in rows) == [
+        ("application_declined", "postmark", "accepted"), ("dealer_welcome", "postmark", "accepted")]
+    assert [m.to for m in cap] == ["jacques@platwheels.co.za", "other@example.com"] or \
+        sorted(m.to for m in cap) == ["jacques@platwheels.co.za", "other@example.com"]
+    assert fakes["smtp"].sent == []

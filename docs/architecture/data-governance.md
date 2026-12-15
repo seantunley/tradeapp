@@ -190,6 +190,10 @@ accounts that have moved from the recorded dealership.
 
 `feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
 
+## Welcome set-up and applicant emails (#1130)
+
+An accepted dealer's account carries `password_setup` (a pending flag and a fingerprint of the unknown first password) until the dealer chooses a password, an admin resets it, or a reset link is used. Set-up grants sit in `password_resets` with the other grants and their retention. Using one records `auth.password_setup` in the same transaction as the password change. A decline note reads the address from the declined application only while that application is inside its 180-day retention. The delivery log keeps only the masked address, under its existing 180-day purge.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -202,3 +206,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.7 | Welcome set-up marker and applicant emails (#1130). Only this change was reviewed. |
