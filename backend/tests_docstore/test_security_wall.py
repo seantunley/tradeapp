@@ -54,7 +54,7 @@ def test_audit_windows_use_the_existing_time_index(monkeypatch):
 
 
 def test_scopes_privacy_masks_and_replay(monkeypatch):
-    from core import log_scans, threat
+    from core import audit_integrity, audit_r2, log_scans, ops_jobs, threat
     import governance
     monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)
 
@@ -76,9 +76,22 @@ def test_scopes_privacy_masks_and_replay(monkeypatch):
         await db[log_scans.FINDINGS].insert_one({
             "id": "a" * 24, "rule": "signin_spray", "category": "security", "status": "open",
             "first_seen": (now - timedelta(minutes=1)).isoformat(), "severity": "high", "title": "private-title"})
+        monkeypatch.setattr(audit_r2, "configured", lambda: True)
+        monkeypatch.setattr(audit_r2.R2History, "read_retained", lambda self: pytest.fail("wall accessed R2"))
+        monkeypatch.setattr(ops_jobs, "_readings", {"audit_verify": {"next_run": now.isoformat(),
+                                                                   "last_error": "private-job-error"}})
+        monkeypatch.setattr(audit_integrity, "STATE", {
+            "last_verify": {"status": "failed", "checked": 6, "head": {"anchor": "private-digest"},
+                            "problems": ["private-problem"]},
+            "external_anchor_at": now.isoformat(), "confirmed_uploads": [{"seal": 4, "at": now.isoformat()}],
+        })
         live = await api.get(PATH, headers=strong())
         assert live.status_code == 200 and "no-store" in live.headers["cache-control"]
         body = live.json()
+        audit = body["current"]["audit"]
+        assert audit["configured"] and audit["job_failed"] and audit["checked"] == 6
+        assert audit["next_at"] == now.isoformat() and audit["uploads"][0]["seal"] == 4
+        assert all(s not in live.text for s in ("private-problem", "private-digest", "private-job-error"))
         assert set(body["sources"].values()) == {"available"}, body["sources"]
         assert body["end"] - body["start"] == 900
         assert body["edge"]["status"] == "not_configured"

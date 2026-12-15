@@ -414,6 +414,8 @@ Open Operations → Security NOC to examine sign-in sequences, priority findings
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+Open **Audit integrity** on the live Security NOC for the most recent signed comparison, scheduler timing, lock evidence and recent verified uploads. Only the scheduled job contacts independent storage. A local manual check does not clear an incomplete comparison. An upload time is different from the last check time because unchanged fingerprints need no upload.
+
 ## Billing NOC investigation (#1066)
 
 Open Operations → Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
@@ -441,5 +443,6 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.14 | Measured Postmark submissions and connection checks separately in Email (#1141). Scoped review. |
 | 2026-12-15 | 3.15 | Added the Operations wall header exit (#1142). Tested in Chromium from 320 to 1440 px against the changes from 4490e8f. |
 | 2026-12-15 | 3.16 | Separated message refusals from service failures and clarified the idle Email display (#1141). |
-| 2026-12-15 | 3.17 | Detailed incident investigation and billing register links (#1148). |
-| 2026-12-15 | 3.18 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
+| 2026-12-15 | 3.17 | Added independent audit investigation steps (#1144). |
+| 2026-12-15 | 3.18 | Detailed incident investigation and billing register links (#1148). |
+| 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |

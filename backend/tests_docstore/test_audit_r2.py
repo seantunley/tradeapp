@@ -26,7 +26,8 @@ class Objects:
         assert Bucket == "audit-test" and Prefix == r2.PREFIX and MaxKeys == 1000
         start = int(ContinuationToken)
         keys = sorted(self.data)[start:start + 2]
-        result = {"Contents": [{"Key": k, "Size": len(self.data[k])} for k in keys],
+        result = {"Contents": [{"Key": k, "Size": len(self.data[k]),
+                                "LastModified": datetime(2026, 12, 15, 8, tzinfo=timezone.utc)} for k in keys],
                   "KeyCount": len(keys), "IsTruncated": start + len(keys) < len(self.data)}
         if result["IsTruncated"] and not self.bad_page:
             result["NextContinuationToken"] = str(start + len(keys))
@@ -215,7 +216,8 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
     if not URL:
         pytest.skip("needs disposable PostgreSQL")
     monkeypatch.setenv("AUDIT_SEAL_KEY", "test-key-" * 6)
-    monkeypatch.setattr(integrity, "STATE", dict(integrity.STATE, external_anchor="not configured"))
+    monkeypatch.setattr(integrity, "STATE", dict(integrity.STATE, external_anchor="not configured",
+                                                comparisons=[], confirmed_uploads=[], external_anchor_at=None))
     monkeypatch.setattr(integrity, "_SEEN", {})
 
     async def scenario(db, governance):
@@ -226,6 +228,7 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
         interval, daily = jobs["audit_verify"]
         assert interval == 24 * 3600
         assert integrity.state()["external_anchor"] == "waiting for first comparison"
+        assert integrity.wall_evidence()["comparisons"] == []
 
         async def findings():
             scan = log_scans.Pass(db, datetime.now(timezone.utc), None)
@@ -242,16 +245,28 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
         result = await daily()
         assert result["status"] == "incomplete" and len(store.created) == 1
         assert (await integrity.verify(db))["ok"]
+        wall = integrity.wall_evidence()
+        assert wall["uploads"] == [] and wall["confirmed_at"] is None
+        assert [item["outcome"] for item in wall["comparisons"]] == ["write_uncertain"]
         assert integrity.STATE["last_verify"]["status"] == "incomplete"
         assert (await findings())["trail_unverified"] == "high"
         assert "provider-private-error" not in caplog.text
         store.lost = False
         integrity._SEEN.clear()
         assert (await daily())["ok"] and len(store.created) == 1
-        assert integrity.state()["external_anchor"] == "confirmed"
+        health = integrity.state()
+        assert health["external_anchor"] == "confirmed"
+        assert "comparisons" not in health and "confirmed_uploads" not in health
+        retained = integrity.wall_evidence()["uploads"]
+        assert retained == [{"at": "2026-12-15T08:00:00+00:00", "seal": result["head"]["n"]}]
+        assert integrity.wall_evidence()["comparisons"][0]["outcome"] == "matched"
         await advance("three")
         assert (await integrity.verify_and_say(db))["ok"] and len(store.created) == 2
         assert (await integrity.verify_and_say(db))["ok"] and len(store.created) == 2
+        wall = integrity.wall_evidence()
+        assert [row["outcome"] for row in wall["comparisons"][:2]] == ["matched", "published"]
+        assert wall["uploads"][1:] == retained
+        assert wall["uploads"][0]["seal"] > retained[0]["seal"]
         key = store.created[-1]
         tail = store.data[key].splitlines()[-1]
         store.data[key] = store.data[key].replace(tail, tail.split(b":")[0] + b":" + b"f"*64)
@@ -260,4 +275,11 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
         assert result["status"] == "failed" and result["stored_anchor_mismatches"] == 1
         assert (await findings())["trail_tampered"] == "critical"
         assert len(store.created) == 2
+        assert integrity.wall_evidence()["comparisons"][0]["outcome"] == "mismatch"
+        store.bad_page = True
+        for _ in range(2):
+            assert (await daily())["status"] == "incomplete"
+        failed = integrity.wall_evidence()
+        assert failed["confirmed_at"] == wall["confirmed_at"] and failed["uploads"] == wall["uploads"]
+        assert len(failed["comparisons"]) == 6 and failed["comparisons"][0]["outcome"] == "read_failed"
     run(monkeypatch, scenario)

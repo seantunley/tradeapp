@@ -1,4 +1,5 @@
 import type { Tone } from "../wall/readings";
+import type { AuditEvidence } from "./audit";
 
 export type Feed = "audit" | "threats" | "findings";
 export type EdgeFeed = "firewall" | "traffic" | "crawlers";
@@ -33,6 +34,7 @@ export type Dataset = {
     notice_failures: number;
     integrity: string;
     verified_at: string | null;
+    audit?: AuditEvidence;
   };
 };
 export const labels: Record<string, string> = {
