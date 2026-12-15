@@ -55,6 +55,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
 - A pasted reviewer verdict ("Passed", "Passed, awaiting CI") is **not** clearance (7 Dec 2026). Report it and wait.
 - Never set up a background auto-merge without the owner's "clear".
+- **Schema changes need the owner job first** (owner, 15 Dec 2026, #1103). A PR that adds a table or an index (the `schema-migration` check lists them) merges only after the owner job (`database_roles.py prepare`, owner login) and the restricted `check` have passed in development, and its body says "Owner job: done in development". The merge note says so. Never disable Railway's pre-deploy check, and never put owner credentials in the API, the repo or a log. Steps: `docs/architecture/deployment-and-release.md`, Schema changes.
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
 - Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Don't delete branches when merging.

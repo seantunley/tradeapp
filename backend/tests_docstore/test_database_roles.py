@@ -41,6 +41,16 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             report = await database_roles.check(db)
             assert report["audit_guard"] == "installed" and not report["audit_privilege_problems"]
             assert not report["missing_query_indexes"]
+            # #1103: the owner job recorded what it prepared; the runtime check verified against it and said when
+            assert report["owner_job"]["result"] == "complete"
+            last = await owner.migrations.find_one({"_id": "owner_job"})
+            assert last["shape"] == database_roles.shape() and last["verified_at"]
+            assert await owner.migrations.find_one({"_id": "owner_job:" + last["prepared_at"]})
+            needs_more = database_roles.shape() + ["table:not_prepared_yet"]
+            monkeypatch.setattr(database_roles, "shape", lambda: needs_more)
+            with pytest.raises(runtime.MigrationNeeded, match="table:not_prepared_yet.*Run the owner job"):
+                await database_roles.check(db)  # a build that needs something new names it, before any deploy
+            monkeypatch.setattr(database_roles, "shape", lambda: needs_more[:-1])
             from query_indexes import index_specs
             index_name = index_specs("users", ["created_at"])[0][0]
             async with pool.acquire() as conn:
@@ -87,6 +97,18 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
                 await conn.execute(f'DROP ROLE "{role}"')
 
     run(monkeypatch, scenario)
+
+
+def test_shape_names_every_table_and_index_the_owner_job_prepares():
+    from docstore import runtime
+    from scripts import database_roles
+
+    items = database_roles.shape()
+    assert items == sorted(set(items))  # stable, so CI can compare a branch with its base line by line
+    assert {f"table:{t}" for t in runtime.COLLECTIONS | runtime.AUDIT} <= set(items)
+    assert "table:share_links" in items and "unique:users.email" in items and "unique:passkeys.credential_id" in items
+    assert any(i.startswith("unique:cover_offers:uniq_cover_per_agent:") for i in items)
+    assert any(i.startswith("query:") and "created_at" in i for i in items)
 
 
 def test_scheduled_comparison_catches_an_old_mismatch_after_restart_and_skips_publication(monkeypatch):

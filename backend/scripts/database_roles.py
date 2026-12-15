@@ -2,11 +2,16 @@
 
 Run separately with PYTHONPATH=backend, DATABASE_URL, DB_NAME, AUDIT_APP_ROLE and DB_SCHEMA_MODE.
 This job never loads the server, its credentials, seed tasks, legacy cleanup or data repair routines.
+
+`prepare` records what it prepared (the schema shape, commit, environment and time) in the `migrations` table.
+`check` names anything this build needs that the last owner job did not prepare, and records when it verified.
+`shape` prints this build's schema shape without a database; CI compares it with the base branch (#1103).
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -16,18 +21,49 @@ from urllib.parse import parse_qs, urlsplit
 import docstore
 from core import audit_integrity
 from docstore import runtime
-from query_indexes import ensure_query_indexes, missing_query_indexes
-from unique_indexes import ensure_unique_indexes
+from query_indexes import QUERY_INDEXES, ensure_query_indexes, index_specs, missing_query_indexes
+from unique_indexes import UNIQUE_FIELDS, UNIQUE_RULES, ensure_unique_indexes
+
+# Unique indexes kept outside unique_indexes.py: (collection, field, options).
+EXTRA_UNIQUE = [
+    ("audit_events", "id", {"name": "uniq_id", "partialFilterExpression": {"id": {"$type": "string"}}}),
+    ("passkeys", "credential_id", {}),
+    ("login_lock_notices", "id", {}),
+    ("public_submissions", "reference", {}),
+]
+RECORD = "owner_job"  # the latest owner job, in the migrations table; history rows are "owner_job:<time>"
 
 
 async def indexes(db) -> None:
     # No duplicate cleanup. Every unique rule is required, including lazy and governance registrations.
     if failures := await ensure_unique_indexes(db, migrate=set()):
         raise RuntimeError("Required unique index check failed: " + ", ".join(failures))
-    await db.audit_events.create_index("id", unique=True, name="uniq_id", partialFilterExpression={"id": {"$type": "string"}})
-    await db.passkeys.create_index("credential_id", unique=True)
-    await db.login_lock_notices.create_index("id", unique=True)
-    await db.public_submissions.create_index("reference", unique=True)
+    for coll, field, options in EXTRA_UNIQUE:
+        await db[coll].create_index(field, unique=True, **options)
+
+
+def shape() -> list[str]:
+    """What the owner job must have prepared for this build, by name: tables, unique and query indexes.
+    An entry that is new against the base branch means the owner job runs before the deploy (#1103)."""
+    items = {f"table:{t}" for t in runtime.COLLECTIONS | runtime.AUDIT}
+    items |= {f"unique:{c}.{f}" for c, f in UNIQUE_FIELDS} | {f"unique:{c}.{f}" for c, f, _ in EXTRA_UNIQUE}
+    for coll, keys, name, rule in UNIQUE_RULES:  # a changed definition under the same name is a new entry
+        items.add(f"unique:{coll}:{name}:" + hashlib.sha256(json.dumps([keys, rule], sort_keys=True).encode()).hexdigest()[:8])
+    for coll, fields in QUERY_INDEXES.items():
+        items |= {f"query:{name}" for name, _ in index_specs(coll, fields)}
+    return sorted(items)
+
+
+def _stamp() -> dict:
+    return {"commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA") or os.environ.get("GIT_COMMIT") or "unknown",
+            "environment": os.environ.get("RAILWAY_ENVIRONMENT_NAME") or os.environ.get("APP_ENV") or "unknown"}
+
+
+async def record(db, items: list[str]) -> None:
+    """The owner job's record: one current row (its shape is what `check` compares) and one small history row."""
+    entry = {**_stamp(), "prepared_at": datetime.now(timezone.utc).isoformat(), "result": "complete", "items": len(items)}
+    await db.migrations.replace_one({"_id": RECORD}, {"_id": RECORD, **entry, "shape": items}, upsert=True)
+    await db.migrations.insert_one({"_id": f"{RECORD}:{entry['prepared_at']}", **entry})
 
 
 async def prepare(db) -> None:
@@ -67,22 +103,37 @@ async def prepare(db) -> None:
                 if not seq:
                     raise RuntimeError("Missing sequence on " + name)
                 await conn.execute(f"GRANT USAGE ON SEQUENCE {seq} TO {role}")
+    await record(db, shape())
 
 
 async def check(db) -> dict:
-    """Read-only verification through the runtime login. No owner impersonation or data returned."""
+    """Verification through the runtime login. No owner impersonation or data returned. Its only write is the
+    verification time on the owner job's record."""
     if not db._runtime_only:
         raise RuntimeError("check requires DB_SCHEMA_MODE=runtime")
     await db._ensure_schema(await db.client._pool.get())
     await indexes(db)
     await audit_integrity.install_guard(db)  # runtime path only inspects catalogues
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "runtime_login": "verified",
+    now = datetime.now(timezone.utc).isoformat()
+    last = await db.migrations.find_one({"_id": RECORD}, {"_id": 0})
+    if last:  # no record yet: a database prepared before #1103, checked by the catalogue checks above
+        if missing := sorted(set(shape()) - set(last.get("shape") or [])):
+            raise runtime.MigrationNeeded(
+                f"This build needs {len(missing)} schema item(s) that the last owner job (commit {last.get('commit', 'unknown')[:8]}, "
+                f"{last.get('environment')}, {last.get('prepared_at')}) did not prepare: " + ", ".join(missing[:12])
+                + ". Run the owner job (database_roles.py prepare) before this deploy.")
+        await db.migrations.update_one({"_id": RECORD}, {"$set": {"verified_at": now, "verified_commit": _stamp()["commit"]}})
+    return {"checked_at": now, "runtime_login": "verified",
+            "owner_job": {k: last.get(k) for k in ("commit", "environment", "prepared_at", "result")} if last else "not recorded",
             "missing_query_indexes": await missing_query_indexes(db),
             "tables": len(runtime.COLLECTIONS | runtime.AUDIT), "audit_guard": audit_integrity.STATE["guard"],
             "audit_privilege_problems": audit_integrity.STATE["privilege_problems"]}
 
 
 async def main(action: str) -> None:
+    if action == "shape":  # no database: CI compares this build with its base (#1103)
+        print("\n".join(shape()))
+        return
     url, name = os.environ["DATABASE_URL"], os.environ["DB_NAME"]
     parsed = urlsplit(url)
     query = parse_qs(parsed.query, keep_blank_values=True)
@@ -95,7 +146,7 @@ async def main(action: str) -> None:
     try:
         if action == "prepare":
             await prepare(client[name])
-            print("Owner preparation complete. Verify with the restricted login before switching.")
+            print(f"Owner preparation complete ({len(shape())} schema items recorded). Verify with the restricted login.")
         else:
             print(json.dumps(await check(client[name])))
     finally:
@@ -104,9 +155,11 @@ async def main(action: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "check"))
+    parser.add_argument("action", choices=("prepare", "check", "shape"))
     try:
         asyncio.run(main(parser.parse_args().action))
+    except runtime.MigrationNeeded as exc:  # names only schema objects: safe to print, and says what to do (#1103)
+        raise SystemExit(f"Database role job failed: {exc}") from None
     except Exception as exc:
         # Connection errors can contain URLs. Even migration logs must not contain credentials.
         raise SystemExit(f"Database role job failed ({type(exc).__name__}). Check owner, grants and migration prerequisites.") from None

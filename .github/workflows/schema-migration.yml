@@ -1,0 +1,57 @@
+name: Schema migration
+
+# A PR that adds a table or an index needs the owner job (backend/scripts/database_roles.py prepare, owner login) in
+# development before it merges: the restricted runtime login can't create them, and Railway's pre-deploy check then
+# refuses the deploy (#1103; share_links in #1096). CI's own database has full rights, so the tests can't see this.
+# This check lists what the PR adds against its base and, when something is added, requires the PR body to say
+# "Owner job: done in development". The reviewer confirms it from the restricted check's output. Re-runs when the
+# body is edited; cheap (no database, packages only).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schema-migration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - name: Install Python 3.11 and dependencies
+        working-directory: backend
+        run: |
+          uv venv .venv --python 3.11
+          uv pip install --python .venv -r requirements.txt
+      - name: New tables and indexes are declared
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BODY: ${{ github.event.pull_request.body }}
+          DATABASE_URL: postgresql://ci@127.0.0.1/none  # never connected: the shape is read from the code
+        run: |
+          py="$GITHUB_WORKSPACE/backend/.venv/bin/python"
+          shape() { (cd "$1/backend" && "$py" -m scripts.database_roles shape); }
+          shape "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/head.txt"
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
+          if ! shape "$RUNNER_TEMP/base" > "$RUNNER_TEMP/base.txt" 2>/dev/null; then
+            echo "The base branch predates the schema shape (#1103): nothing to compare."; exit 0
+          fi
+          comm -13 "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" > "$RUNNER_TEMP/added.txt"
+          if [ ! -s "$RUNNER_TEMP/added.txt" ]; then echo "No new tables or indexes: no owner job needed."; exit 0; fi
+          echo "This PR adds schema items that the restricted runtime login cannot create:"
+          cat "$RUNNER_TEMP/added.txt"
+          if printf '%s\n' "$BODY" | grep -qiE '^owner job: *done in development'; then
+            echo "Declared in the PR body: owner job done in development. The reviewer confirms it from the check output."
+            exit 0
+          fi
+          echo "::error::Run the owner job in development before merging (docs/architecture/deployment-and-release.md, Schema changes), then add the line 'Owner job: done in development' to the PR body."
+          exit 1

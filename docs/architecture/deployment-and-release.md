@@ -278,11 +278,31 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 
 ## Shared links release (#1092)
 
-Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). The `share_links` table is created with the other collections at start-up, and its TTL index is registered on first use.
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). Its TTL index is registered in the process on first use, with no database work. The `share_links` table is new: a server in `DB_SCHEMA_MODE=manage` creates it at start-up, but a restricted (`runtime`) server cannot, so the owner job must run first (see Schema changes below). Development was missed: its first deploy of #1096 stopped at the pre-deploy check until the owner job ran on 15 December 2026 (#1103).
 
 Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
 
 Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
+## Schema changes and the owner job (#1103)
+
+A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+
+**Before merging a PR that adds a table or an index:**
+
+1. The `schema-migration` check lists what the PR adds against its base: tables, unique indexes and query indexes, by name (`database_roles.py shape`). Nothing added means nothing to do.
+2. If it lists anything, run the owner job in development from a checkout of the PR head: `DATABASE_URL` set to the owner connection (`sslmode=verify-full`), `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`, then `PYTHONPATH=backend python backend/scripts/database_roles.py prepare`. The owner credentials stay with the person running the job, never in the API, a file in the repo or a log. Creating tables and indexes ahead of the merge is safe: the running build ignores tables it doesn't use.
+3. Run `check` with the restricted login (`DB_SCHEMA_MODE=runtime`). It must pass.
+4. Add the line `Owner job: done in development` to the PR body, with the check's time. The `schema-migration` check then passes; the reviewer confirms it against the check's output.
+5. Merge. The deploy's pre-deploy check passes.
+
+**The record.** `prepare` writes what it prepared to the `migrations` table: one current row, `owner_job` (the schema shape, commit, environment, time and result), and one small history row per run. `check` compares the build's shape with that row. Anything missing stops the deploy with a message that names the missing items and the last owner job's commit, environment and time, so the log shows what to do. A passing `check` adds its own verification time and commit to the row. A database prepared before #1103 has no record; the catalogue checks still apply, and the next owner job writes one.
+
+**Messages.** The pre-deploy log prints a missing-migration reason in full, because it names only tables and indexes. Every other failure still prints only its type, because connection errors can contain credentials.
+
+**Rollback.** Redeploying an older build needs no owner job: an older build needs a subset of what is prepared.
+
+**Cost.** One small row per owner job and an update per deploy check. The CI check installs the backend packages and reads the code: no database, about a minute.
 
 ## Revision history
 
@@ -319,3 +339,4 @@ Opening the car in the installed app from a link needs the app's associated doma
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |
