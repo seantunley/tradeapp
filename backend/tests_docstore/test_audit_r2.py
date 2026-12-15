@@ -92,13 +92,22 @@ def test_pagination_roll_forward_and_restart(store):
 
 
 def test_no_configuration_is_local_but_partial_configuration_is_not(monkeypatch):
-    for setting in r2.SETTINGS:
+    for setting in ("AUDIT_R2_ACCOUNT_ID", "AUDIT_R2_BUCKET", "AUDIT_R2_ACCESS_KEY_ID",
+                    "AUDIT_R2_SECRET_ACCESS_KEY", "AUDIT_R2_SEED_SHA256"):
         monkeypatch.setenv(setting, "")
     assert not r2.configured()
     monkeypatch.setenv("AUDIT_R2_BUCKET", "audit-test")
     assert r2.configured()
     with pytest.raises(audit_anchor.Unconfirmed):
         audit_anchor.snapshot(r2.R2History())
+
+
+def test_record_limit_excludes_only_the_retention_canary(store, monkeypatch):
+    monkeypatch.setattr(r2, "MAX_ROWS", 2)
+    assert len(audit_anchor.snapshot(r2.R2History())) == 2
+    store.data[r2.PREFIX + "11.txt"] = b"11:" + b"c" * 64 + b"\n"
+    with pytest.raises(audit_anchor.Unconfirmed):
+        r2.R2History._list(store, "audit-test", float("inf"))
 
 
 def test_concurrent_publishers_target_one_key_and_keep_the_winner(store, monkeypatch):
@@ -206,7 +215,7 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
     if not URL:
         pytest.skip("needs disposable PostgreSQL")
     monkeypatch.setenv("AUDIT_SEAL_KEY", "test-key-" * 6)
-    monkeypatch.setattr(integrity, "STATE", dict(integrity.STATE))
+    monkeypatch.setattr(integrity, "STATE", dict(integrity.STATE, external_anchor="not configured"))
     monkeypatch.setattr(integrity, "_SEEN", {})
 
     async def scenario(db, governance):
@@ -216,6 +225,7 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
         integrity.start(db, set())
         interval, daily = jobs["audit_verify"]
         assert interval == 24 * 3600
+        assert integrity.state()["external_anchor"] == "waiting for first comparison"
 
         async def findings():
             scan = log_scans.Pass(db, datetime.now(timezone.utc), None)

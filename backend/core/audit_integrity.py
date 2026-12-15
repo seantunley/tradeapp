@@ -168,6 +168,13 @@ def anchor_of(n: int, chain: str) -> str:
     return f"{n}:{chain}"
 
 
+def _external_status() -> str:
+    status = STATE.get("external_anchor", "not configured")
+    if status == "not configured" and audit_r2.configured():
+        return "waiting for first comparison"
+    return status
+
+
 def production_gaps() -> list[str]:
     """What still stands between this trail and one that can be relied on in production. None of these is optional
     hardening there: without the key anyone with database access can recompute the seals, and while the app's own
@@ -187,9 +194,7 @@ def production_gaps() -> list[str]:
         gaps.append("the audit grants need attention (#642): " + ", ".join(STATE["privilege_problems"]))
     if STATE.get("guard") != "installed":
         gaps.append("the append-only guard has not passed its catalogue check (#642)")
-    external = STATE.get("external_anchor", "not configured")
-    if external == "not configured" and audit_r2.configured():
-        external = "waiting for first comparison"
+    external = _external_status()
     if external == "confirmed":
         at = STATE.get("external_anchor_at")
         if not at or datetime.now(timezone.utc) - datetime.fromisoformat(at) > timedelta(hours=36):
@@ -210,6 +215,7 @@ def state() -> dict:
     from core import economy
     gaps = production_gaps()
     return {**STATE, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": not any("AUDIT_SEAL_KEY" in g for g in gaps),
+            "external_anchor": _external_status(),
             "production_gaps": gaps, "production_ready": not gaps, "in_production": in_production(),
             "seal_every_seconds": SEAL_EVERY_S, "verify_every_seconds": VERIFY_EVERY_S, "economy_mode": economy.enabled()}
 

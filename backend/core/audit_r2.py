@@ -2,8 +2,10 @@
 background thread. The database, media credentials and signing keys never enter R2.
 
 The operator pins the SHA-256 of the ordered seed files outside the database.
-Each new locked generation repeats the complete history, so that no individual
-seed file has to remain locked forever. The next key commits to its predecessor,
+Each locked generation repeats the complete history. Keep every seed and
+generation present even after its lock expires. A missing object leaves
+verification incomplete and the application cannot rebuild it.
+The next key commits to its predecessor,
 giving concurrent writers the same conditional PUT target. No mutable pointer.
 """
 from __future__ import annotations
@@ -27,12 +29,18 @@ GENERATION = re.compile(r"history/([0-9]{5})-([a-f0-9]{64})\.txt")
 MAX_ROWS = 32000
 MAX_SEEDS = 16
 MAX_BYTES = MAX_ROWS * 85
-SETTINGS = ("AUDIT_R2_ACCOUNT_ID", "AUDIT_R2_BUCKET", "AUDIT_R2_ACCESS_KEY_ID",
-            "AUDIT_R2_SECRET_ACCESS_KEY", "AUDIT_R2_SEED_SHA256")
+
+
+def _settings() -> tuple[str, str, str, str, str]:
+    return (os.environ.get("AUDIT_R2_ACCOUNT_ID", "").strip(),
+            os.environ.get("AUDIT_R2_BUCKET", "").strip(),
+            os.environ.get("AUDIT_R2_ACCESS_KEY_ID", "").strip(),
+            os.environ.get("AUDIT_R2_SECRET_ACCESS_KEY", "").strip(),
+            os.environ.get("AUDIT_R2_SEED_SHA256", "").strip())
 
 
 def configured() -> bool:
-    return any(os.environ.get(k, "").strip() for k in SETTINGS)
+    return any(_settings())
 
 
 def _require(ok):
@@ -63,7 +71,7 @@ class R2History:
 
     @contextmanager
     def _open(self):
-        account, bucket, key, secret, pin = (os.environ.get(k, "").strip() for k in SETTINGS)
+        account, bucket, key, secret, pin = _settings()
         _require(os.environ.get("APP_STAGE", "").strip().lower() == "development"
                  and os.environ.get("RAILWAY_ENVIRONMENT_NAME", "development") == "development")
         _require(re.fullmatch("[a-f0-9]{32}", account) and re.fullmatch("[a-f0-9]{64}", pin))
@@ -85,10 +93,11 @@ class R2History:
             _require(result.get("KeyCount") == len(rows) and not result.get("CommonPrefixes"))
             for item in rows:
                 key = item["Key"]
-                _require(key.startswith(PREFIX) and key not in keys and len(keys) <= MAX_ROWS)
+                _require(key.startswith(PREFIX) and key not in keys)
                 keys.add(key)
                 if key == CANARY:
                     continue
+                _require(len(seeds) + len(generations) < MAX_ROWS)
                 name = key[len(PREFIX):]
                 if match := SEED.fullmatch(name):
                     _require(len(seeds) < MAX_SEEDS and 0 < item["Size"] <= 85)

@@ -143,6 +143,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WEB_DIST_DIR` | Review classification | Private | Blank | Serving and release info (set by the hosting platform or the build) |
 | `GIT_COMMIT` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `RAILWAY_GIT_COMMIT_SHA` | Review classification | Private | Blank | See source and feature-specific reference. |
+| `RAILWAY_ENVIRONMENT_NAME` | No | Private | Platform supplied | Railway sets this automatically. Leave it unset locally. Hosted audit storage requires the environment named `development` and `APP_STAGE=development`. |
 | `TRADEAPP_TEST_ADMIN_PASSWORD` | Yes / protect | Private | Secret / withheld | Tests only (real-account passwords for the legacy live-server tests; never set in production) |
 | `TRADEAPP_TEST_DAVE_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `TRADEAPP_TEST_DEALER_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
@@ -324,3 +325,4 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 2.16 | Registered development evidence settings (#641). Review limited to this change. |
+| 2026-12-15 | 2.17 | Documented the platform environment check for audit storage (#641). |

@@ -48,6 +48,10 @@ Role boundaries: only admins for governance routes, audit export, reports, findi
 
 On web the governance route requests its screen module when opened. Route parameters are still read by the screen, so a link to the audit trail retains its destination. The loader keeps component code only. A failed import offers retry without displaying previous records. Admin checks and the server's access rules continue to protect each read and export.
 
+### Manual and scheduled verification (#641)
+
+When independent storage is configured, the [health panel](../../mobile/src/features/governance/HealthPanel.tsx) explains the difference between **Verify now** and the scheduled comparison, including while the first comparison is pending. The manual result appears immediately. A local success cannot clear an incomplete or failed comparison. A local failure still updates the badge.
+
 ### Audit scan evidence (14 December 2026, #926)
 
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
@@ -201,3 +205,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.7 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
+| 2026-12-15 | 3.8 | Clarified the verification badge and manual check result (#641). |
