@@ -45,7 +45,7 @@ async def notify(event: str, *, user_id: str, channel: str, key: str, data: Opti
     if not to:
         raise NotSendable(channel)
     if provider is None:  # the channel's provider now; a pinned test names its own. Sending reads it again.
-        row = await db[settings.COLL].find_one({"id": settings.ID}, {"_id": 0, "channels": 1})  # only the choice
+        row = await db[settings.COLL].find_one({"id": settings.ID}, {"_id": 0, "channels": 1, "providers": 1})
         provider = settings.provider_for(channel, row or {})
     elif settings.PROVIDERS.get(provider) != channel:
         raise ValueError(f"{provider} does not send {channel}")

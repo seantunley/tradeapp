@@ -63,6 +63,14 @@ def _fail(e: SendFailure, provider: Optional[str] = None) -> HTTPException:
     return HTTPException(422, {"code": e.code, "detail": text})
 
 
+def _keep_choice(doc: dict, changes: dict) -> None:
+    """A row from before #1127 has no stored email provider: the choice is worked out from what is installed
+    (settings.provider_for). The first change records that choice, so installing, removing or switching a source can
+    never move email to the other provider on its own; only an admin's `email_provider` change does."""
+    if "channels.email.provider" not in changes and not ((doc.get("channels") or {}).get("email") or {}).get("provider"):
+        changes["channels.email.provider"] = settings.provider_for("email", doc)
+
+
 async def _prepared() -> None:
     await docstore.prepare(db, [settings.COLL, deliveries.COLL, notify_outbox.COLL])
 
@@ -119,6 +127,7 @@ async def patch_settings(body: SettingsPatch, request: Request, current: dict = 
         changes["dispatch_paused"] = body.dispatch_paused
     if not changes:
         raise HTTPException(422, "Nothing to change.")
+    _keep_choice(doc, changes)
     async with operator_transaction(request, current, operator=False):
         if not await settings.write(body.revision, changes, current["id"]):
             raise HTTPException(409, "Someone else changed these settings. Reload and try again.")
@@ -191,10 +200,10 @@ async def _install(provider: str, values: dict, secret: Optional[str], revision:
     stored = {**{k: values.get(k) for k in settings.PUBLIC[provider]}, "source": "cockpit", "generation": generation,
               settings.SECRET[provider] + "_enc": settings.seal(provider, generation, secret),
               "installed_at": _now(), "installed_by": current["id"], "checked_at": _now()}
+    changes = {f"providers.{provider}": stored, f"health.{provider}": {"state": "ok", "code": None, "at": _now()}}
+    _keep_choice(doc, changes)  # installing a provider never changes which one sends email
     async with operator_transaction(request, current, operator=False):
-        if not await settings.write(revision, {f"providers.{provider}": stored,
-                                               f"health.{provider}": {"state": "ok", "code": None, "at": _now()}},
-                                    current["id"]):
+        if not await settings.write(revision, changes, current["id"]):
             raise HTTPException(409, "Someone else changed these settings. Reload and try again.")
         await governance.record("notifications.credentials_installed", f"{provider} settings installed in the cockpit",
                                 entity_type="notification_settings", entity_id=settings.ID,
@@ -240,6 +249,7 @@ async def remove_credentials(provider: Literal["postmark", "smtp", "bulksms"], r
                f"health.{provider}": {"state": "unknown", "code": None, "at": _now()}}
     if settings.provider_for(channel, doc) == provider:  # removing the provider in use pauses its channel
         changes[f"channels.{channel}.enabled"] = False
+    _keep_choice(doc, changes)  # the removed provider stays the choice (email off) until an admin switches
     async with operator_transaction(request, current, operator=False):
         if not await settings.write(revision, changes, current["id"]):
             raise HTTPException(409, "Someone else changed these settings. Reload and try again.")

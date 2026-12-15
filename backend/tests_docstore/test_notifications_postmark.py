@@ -13,6 +13,7 @@ from notifications.channels.base import ConfigError, Message, NotSubmitted, Refu
 from notifications.channels.email import postmark
 
 TOKEN = "00000000-0000-4000-8000-000000000000"
+MID = "b7bc2f4a-e38e-4336-af7d-e6c392c2f817"
 CFG = postmark.PostmarkSettings(server_token=TOKEN, from_address="notify@tradeapp.example", reply_to="help@tradeapp.example")
 MSG = Message(delivery_id="d-1", to="ann@example.com", text="Hello", subject="Hi", html="<p>Hello</p>")
 
@@ -31,8 +32,8 @@ def _run(monkeypatch, handler, fn=postmark.send, *args):
 
 
 def test_postmark_sends_one_message_with_the_server_token(monkeypatch):
-    out, seen = _run(monkeypatch, lambda r: httpx.Response(200, json={"ErrorCode": 0, "Message": "OK", "MessageID": "abc-123"}))
-    assert out.provider_message_id == "abc-123"
+    out, seen = _run(monkeypatch, lambda r: httpx.Response(200, json={"ErrorCode": 0, "Message": "OK", "MessageID": MID}))
+    assert out.provider_message_id == MID
     (req,) = seen
     assert str(req.url) == "https://api.postmarkapp.com/email" and req.method == "POST"
     assert req.headers["X-Postmark-Server-Token"] == TOKEN and req.headers["Accept"] == "application/json"
@@ -56,10 +57,27 @@ def test_postmark_sends_one_message_with_the_server_token(monkeypatch):
     (503, {"ErrorCode": 100}, NotSubmitted, "provider_error"),
     (500, {"ErrorCode": 101}, Uncertain, "provider_error"),  # may have been taken
     (200, {"ErrorCode": 300}, Uncertain, "unexpected_reply"),
+    # A 200 is accepted only with ErrorCode 0 and a well-formed MessageID; anything else is held (#1128 review).
+    (200, {}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": None, "MessageID": MID}, Uncertain, "unexpected_reply"),
+    (200, {"MessageID": MID}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": "0", "MessageID": MID}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": False, "MessageID": MID}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0, "MessageID": None}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0, "MessageID": ""}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0, "MessageID": 12345678}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0, "MessageID": "<not an id>"}, Uncertain, "unexpected_reply"),
+    (200, [], Uncertain, "unexpected_reply"),
 ])
 def test_postmark_outcomes(monkeypatch, status, payload, kind, code):
     out, _ = _run(monkeypatch, lambda r: httpx.Response(status, json=payload))
     assert type(out) is kind and out.code == code
+
+
+def test_a_200_that_is_not_json_is_held(monkeypatch):
+    out, _ = _run(monkeypatch, lambda r: httpx.Response(200, content=b"<html>ok</html>"))
+    assert type(out) is Uncertain and out.code == "unexpected_reply"
 
 
 def test_postmark_network_failures(monkeypatch):
@@ -225,3 +243,61 @@ def test_the_admin_chooses_the_email_provider_and_a_test_keeps_its_own(monkeypat
     assert out["after_other"] == {"enabled": True, "provider": "smtp"}
     assert out["after_used"] == {"enabled": False, "provider": "smtp"}
     assert out["audit"] >= 2  # switching on and switching provider are both audited
+
+
+def test_a_legacy_mail_server_from_railway_stays_the_email_provider(monkeypatch):
+    """#1128 review: a row from before #1127 has no stored choice. A complete Railway mail server set keeps email on
+    the mail server; only an installation without one defaults to Postmark."""
+    from notifications import settings
+    for k in ("SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD", "EMAIL_FROM_ADDRESS"):
+        monkeypatch.delenv(k, raising=False)
+    legacy = {"channels": {"email": {"enabled": True}}, "providers": {}}
+    assert settings.provider_for("email", legacy) == "postmark"
+    for k, v in (("SMTP_HOST", "mail.tradeapp.example"), ("SMTP_PORT", "587"), ("SMTP_SECURITY", "starttls"),
+                 ("SMTP_USERNAME", "n@tradeapp.example"), ("SMTP_PASSWORD", "pw-not-real"),
+                 ("EMAIL_FROM_ADDRESS", "n@tradeapp.example")):
+        monkeypatch.setenv(k, v)
+    assert settings.provider_for("email", legacy) == "smtp"
+    assert settings.provider_for("email", {"providers": {"smtp": {"source": "removed"}}}) == "postmark"
+    assert settings.provider_for("email", {**legacy, "channels": {"email": {"provider": "postmark"}}}) == "postmark"
+
+
+@db_only
+def test_upgrading_keeps_an_installed_mail_server_sending_until_an_admin_switches(monkeypatch):
+    """#1128 review: an enabled mail server row from before #1127 (no stored choice) keeps sending through the mail
+    server after Postmark is installed too, and a queued message goes out through it. Only the admin's switch moves it."""
+    fakes = _fakes(monkeypatch)
+    import notifications
+    from notifications import catalogue
+    monkeypatch.setitem(catalogue.EVENTS, "pilot_event", {**catalogue.EVENTS["admin_test"], "required": False})
+    monkeypatch.setenv("NOTIFICATIONS_ENABLED", "true")
+
+    async def scenario(api, tokens, db):
+        from core import notify_outbox
+        await api.put(f"{BASE}/providers/smtp/credentials", headers=strong(), json={**SMTP, "revision": 0})
+        # Make it the row an older build left: mail server installed, email on, no provider choice stored.
+        await db.notification_settings.update_one({"id": "notifications"},
+                                                  {"$set": {"channels": {"email": {"enabled": True}, "sms": {"enabled": False}}}})
+        out = {"before": (await api.get(f"{BASE}/settings", headers=strong())).json()["channels"]["email"]}
+        await notifications.notify("pilot_event", user_id="ua", channel="email", key="pilot:queued")
+        r = await api.put(f"{BASE}/providers/postmark/credentials", headers=strong(), json={**INSTALL, "revision": await _rev(api)})
+        out["installed"] = r.status_code
+        row = await db.notification_settings.find_one({"id": "notifications"}, {"_id": 0, "channels": 1})
+        out["stored"] = row["channels"]["email"]
+        await notify_outbox.drain()
+        out["queued"] = await db.notification_deliveries.find_one({"id": "pilot:queued"}, {"_id": 0})
+        out["switch"] = (await api.patch(f"{BASE}/settings", headers=strong(), json={
+            "revision": await _rev(api), "email_provider": "postmark"})).status_code
+        await notifications.notify("pilot_event", user_id="ua", channel="email", key="pilot:after")
+        await notify_outbox.drain()
+        out["after"] = await db.notification_deliveries.find_one({"id": "pilot:after"}, {"_id": 0})
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["before"] == {"enabled": True, "provider": "smtp"}
+    assert out["installed"] == 200
+    assert out["stored"] == {"enabled": True, "provider": "smtp"}  # recorded, so nothing moves it on its own
+    assert out["queued"]["status"] == "accepted" and out["queued"]["provider"] == "smtp"
+    assert out["switch"] == 200
+    assert out["after"]["status"] == "accepted" and out["after"]["provider"] == "postmark"
+    assert [to for to, _ in fakes["smtp"].sent] == ["a@example.com"] and [to for to, _ in fakes["postmark"].sent] == ["a@example.com"]

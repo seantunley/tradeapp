@@ -43,9 +43,18 @@ Settings = Union[PostmarkSettings, SmtpSettings, BulkSmsSettings]
 
 
 def provider_for(channel: str, doc: dict) -> str:
-    """The provider this channel sends through now."""
+    """The provider this channel sends through now: the admin's choice. A row from before #1127 has no choice; if it
+    already had a mail server (installed in the cockpit, or a complete Railway set that was never replaced), it keeps
+    sending through it until an admin switches, audited. Only an installation without one defaults to Postmark.
+    `doc` needs `channels` and `providers`."""
     chosen = ((doc.get("channels") or {}).get(channel) or {}).get("provider")
-    return chosen if chosen in CHANNEL_PROVIDERS[channel] else DEFAULT_PROVIDER[channel]
+    if chosen in CHANNEL_PROVIDERS[channel]:
+        return chosen
+    if channel == "email":
+        source = ((doc.get("providers") or {}).get("smtp") or {}).get("source")
+        if source == "cockpit" or (source in (None, "environment") and environment("smtp") is not None):
+            return "smtp"  # legacy mail server: never switched away from without an admin's change
+    return DEFAULT_PROVIDER[channel]
 
 
 def _now() -> str:

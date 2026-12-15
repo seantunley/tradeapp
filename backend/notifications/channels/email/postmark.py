@@ -25,6 +25,7 @@ API = "https://api.postmarkapp.com"
 TIMEOUT_S = 10
 _EMAIL = re.compile(r"^[^@\s<>\"\r\n,]{1,64}@[a-z0-9.-]{1,253}$", re.I)
 _STREAM = re.compile(r"^[a-z0-9-]{1,100}$")
+_MESSAGE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")  # Postmark gives a UUID
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,100}$")  # a UUID, or POSTMARK_API_TEST
 
 
@@ -140,11 +141,14 @@ async def send(s: PostmarkSettings, msg: Message) -> Outcome:
         raise Uncertain("no_final_reply") from None  # it may have reached Postmark
     if r.status_code != 200:
         _status(r, sending=True)
+    # Accepted only on an explicit success: ErrorCode 0 and a well-formed MessageID. Anything else after a 200 may
+    # still have been taken, so it is held (Uncertain), never recorded as accepted and never retried (#1128 review).
     try:
         data = r.json()
     except ValueError:
         raise Uncertain("unexpected_reply") from None
-    if not isinstance(data, dict) or data.get("ErrorCode") not in (0, None):
+    code = data.get("ErrorCode") if isinstance(data, dict) else None
+    mid = data.get("MessageID") if isinstance(data, dict) else None
+    if type(code) is not int or code != 0 or not isinstance(mid, str) or not _MESSAGE_ID.match(mid):
         raise Uncertain("unexpected_reply")
-    mid = data.get("MessageID")
-    return Outcome(provider_message_id=str(mid)[:64] if mid else None)
+    return Outcome(provider_message_id=mid)
