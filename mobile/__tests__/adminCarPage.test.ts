@@ -95,6 +95,11 @@ describe("M&M code against TransUnion's", () => {
     expect(mmBadge({ mm_code: "29035470", tu_values_mm_code: "29035470" })).toEqual({ kind: "matches" });
     expect(mmBadge({ mm_code: "11111111", tu_values_mm_code: "29035470" })).toEqual({ kind: "differs", tuCode: "29035470" });
     expect(mmBadge({ mm_code: "FREETEXT", tu_values_mm_code: "29035470" })).toBeNull();
+    // The catalogue's code without its leading zero is the same code (#1122 pads it); the shown code is kept as stored.
+    expect(mmBadge({ mm_code: "5020560", tu_values_mm_code: "05020560" })).toEqual({ kind: "matches" });
+    expect(mmBadge({ mm_code: "5020561", tu_values_mm_code: "05020560" })).toEqual({ kind: "differs", tuCode: "05020560" });
+    expect(mmBadge({ mm_code: "0", tu_values_mm_code: "05020560" })).toBeNull();          // placeholders are no code
+    expect(mmBadge({ mm_code: "29035470", tu_values_mm_code: "[]" })).toBeNull();
     expect(mmBadge({ mm_code: "29035470" })).toBeNull();
   });
 });
@@ -255,7 +260,7 @@ describe("History and lookups in words", () => {
     expect(eventText({ event: "submission.created", summary: "TA-000016 submitted" })).toBe("TA-000016 submitted");
   });
   it("a TransUnion lookup result is a word, never the route's code", () => {
-    expect([lookupResult("found"), lookupResult("no_match"), lookupResult("error"), lookupResult(null)])
-      .toEqual(["Found", "No car found", "Failed", "No answer"]);
+    expect([lookupResult("found"), lookupResult("no_match"), lookupResult("no_price"), lookupResult("error"), lookupResult(null)])
+      .toEqual(["Found", "No car found", "No trade or retail value", "Failed", "No answer"]);
   });
 });

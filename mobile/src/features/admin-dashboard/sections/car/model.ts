@@ -53,7 +53,8 @@ export type TuCard = {
 /** The M&M code a stored value holds, never the placeholder for a typed-in car. */
 const code = (v: unknown) => {
   const t = text(typeof v === "number" ? String(v) : v);
-  return t && t.toUpperCase() !== "FREETEXT" ? t : null;
+  // Placeholders are no code: FREETEXT (typed in by hand), and "0" and "[]", which the server stores for none.
+  return t && !["FREETEXT", "0", "[]"].includes(t.toUpperCase()) ? t : null;
 };
 
 /**
@@ -112,11 +113,15 @@ export function tuLookupOutcome(r: Car): { kind: "reused"; at: string | null } |
 }
 
 /** The M&M code chosen at loading against TransUnion's: a badge only when they are the same, else what differs. */
+/** An M&M code as TransUnion knows it, for comparing only: 8 digits, as the server pads it (services/tu_valuation.py
+ * mm_code_of, #1120). The catalogue stores some without their leading zero (5020560 for 05020560). */
+const mmKey = (c: string) => (/^\d{4,12}$/.test(c) ? c.padStart(8, "0") : c);
+
 export function mmBadge(s: Car): { kind: "matches" } | { kind: "differs"; tuCode: string } | null {
   const chosen = code(s.mm_code);
   const tu = code(s.tu_values_mm_code);
   if (!chosen || !tu) return null;
-  return chosen === tu ? { kind: "matches" } : { kind: "differs", tuCode: tu };
+  return mmKey(chosen) === mmKey(tu) ? { kind: "matches" } : { kind: "differs", tuCode: tu };
 }
 
 // ---- Valuation, My Offer, market guide ---------------------------------------------------------------------------
@@ -503,9 +508,11 @@ export function changedWords(fields?: string[] | null): string[] {
   return [...new Set(words)];
 }
 
-/** A TransUnion lookup's result in words (the records route sends found, no_match or error). */
+/** A TransUnion lookup's result in words (the records route sends found, no_match, no_price or error). no_match is
+ * TransUnion's confirmed "no car"; no_price is a car it answered for without a trade or retail value. */
 export const lookupResult = (r?: string | null) =>
-  r === "found" ? "Found" : r === "no_match" ? "No car found" : r === "error" ? "Failed" : "No answer";
+  r === "found" ? "Found" : r === "no_match" ? "No car found" : r === "no_price" ? "No trade or retail value"
+    : r === "error" ? "Failed" : "No answer";
 
 /** A history line's dot colour from its event name. */
 export function eventTone(event?: string): "ok" | "info" | "warn" | "neutral" {
