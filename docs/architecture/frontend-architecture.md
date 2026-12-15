@@ -490,15 +490,39 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 
 The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note, and only title holders: never an owner row, count or date. The admin reports card opens them from "View title holders".
 
-## Sharing a car (#1092)
+## Sharing a car (#1092, #1109)
 
 The vehicle page has a Share button while the car is open for covers: in the desktop header beside the Trust Report button, and in the phone header. The phone header has no Deal log: managers open it on the desktop car page (owner, 15 December 2026, #1107). The Share button opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
 
-The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
+The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). The page reads the existing public projection. Its six possible photo slots, condition, service history, recon, mileage, identity without the plate, values, recall data and report status all come from this one response. The summary uses the same condition and service labels and recon calculation as Give cover. Missing estimates show a dash. Only shared details use the expandable [section layout](../../mobile/src/redesign/give/DetailSections.tsx). On phones the sender and contact buttons follow the gallery and the expiry and Give cover action stay visible in the bottom bar. On desktop the sender, action and introduction occupy the right column.
+
+### Recipient flow and media (#1109)
+
+Reviewed against [main b6e744c4](https://github.com/seantunley/tradeapp/tree/b6e744c4a622c511203385ba8653fae29fdded99) plus this change on 15 December 2026. This describes source behaviour only.
+
+```mermaid
+flowchart TD
+  A[Dealer chooses WhatsApp] --> B[Create or reuse share link]
+  B --> C[Recipient opens link]
+  C --> D{Share valid?}
+  D -->|Yes| E[Show car and dealer]
+  D -->|No| F[Expired or retry screen]
+  E --> G[Watch introduction]
+  G -->|Close| E
+  E --> H[Give cover through dealer sign-in]
+  E --> I[Recheck on focus and every visible minute]
+  I -->|Expired or unavailable| F
+```
+
+The [WhatsApp invitation](../../mobile/src/redesign/share/invitation.ts) names the car once, omits missing mileage, province and signature fields, and includes the private link once. Only dealer-selected sharing opens the external composer. A recipient can forward a message, and its plain text survives link expiry. Keep VIN, registration, contact numbers, prices and owner data out of the invitation. Email and Copy link retain their original payloads.
+
+[SharedGallery](../../mobile/src/redesign/share/SharedGallery.tsx) requests the first supplied photo first. Once it loads or fails, the remaining visible previews use the existing checked photo URLs. This can load up to five additional display copies on a phone or two on desktop, with no new derivative store. A failed hero offers retry. The expanded viewer is a portal and is removed during a focus check. The watermark and away screen cover that layer too.
+
+[IntroVideo](../../mobile/src/redesign/share/IntroVideo.tsx) uses a small public poster. Only a tap creates the browser player for the same-origin [MP4](../../mobile/public/media/tradeapp-intro.mp4) and [English captions](../../mobile/public/media/tradeapp-intro.vtt). The public demo has no share token. These static files are outside service-worker precaching. No supplier, database or application API calls are needed for playback. A player error offers retry without refetching the car. Closing or losing the valid view removes the player. Rollback restores the earlier frontend together with its static assets. No migration, new environment variable or backend deployment is needed.
 
 While open, the page asks `GET /api/share/status` every minute when visible, and ends by itself at the link's end. When the page comes back into view it takes the details out of the page (not an overlay, so nothing hidden can be reached by keyboard or screen reader) and shows "Checking the link is still live…" until a check passes, including a check that was already on its way. The page fails closed: an ended link (410) clears the car and shows "This link has expired" for good; a check that can't be answered (offline, a server error, or no answer within 10 seconds) also clears the car and offers Try again, which shows it again only after a full read succeeds. Only one check runs at a time, and the link's end wins over a pending retry.
 
-Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
+Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Request dealer access. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
 ## Deleting a saved draft (#1098)
 
 [SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
@@ -597,3 +621,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
 | 2026-12-15 | 3.74 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |
 | 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |
+| 2026-12-15 | 3.76 | Updated the read-only gallery, dealer contact, introduction playback, cover action and WhatsApp invitation (#1109). Review limited to this flow. |

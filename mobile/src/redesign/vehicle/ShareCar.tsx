@@ -15,6 +15,7 @@ import { feedUntil } from "../carStatus";
 import { body, heading } from "../fonts";
 import { km } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
+import { whatsAppInvite } from "../share/invitation";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
@@ -76,10 +77,12 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
   const act = async (how: "whatsapp" | "email" | "copy") => {
     const got = await get();
     if (!got) return;
-    const m = shareMessage(sub, sharer, got.url);
-    if (how === "whatsapp") await Linking.openURL(`https://wa.me/?text=${enc(m.text)}`);
-    else if (how === "email") await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
-    else {
+    if (how === "whatsapp") {
+      await Linking.openURL(`https://wa.me/?text=${enc(whatsAppInvite(sub, sharer, got.url))}`);
+    } else if (how === "email") {
+      const m = shareMessage(sub, sharer, got.url);
+      await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
+    } else {
       await Clipboard.setStringAsync(got.url);
       setNote({ tone: "ok", text: "Link copied." });
     }

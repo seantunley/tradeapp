@@ -3,7 +3,7 @@
  * TransUnion values and live listings. Uses the cover detail view's approved registration and vehicle facts.
  */
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { extrasText, panelsText } from "@/src/features/submit/options";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
@@ -26,10 +26,29 @@ const COND_DESC: Record<string, string> = {
 const SCALE = ["Fair", "Good", "Very good", "Excellent"];
 const PLAN: Record<string, string> = { active: "Active", expired: "Expired" };
 
+/** Public shares use the same facts in expandable rows. Signed-in car pages keep their existing layout. */
+export const FoldDetails = React.createContext(false);
+
 /** A detail section is the design system's Panel: a bordered ink block on desktop, a hairline section on the phone. */
 export function Section({ title, right, children, compact, testID }: {
   title: string; right?: React.ReactNode; children: React.ReactNode; compact?: boolean; testID?: string;
 }) {
+  const folded = React.useContext(FoldDetails);
+  const [open, setOpen] = React.useState(title === "Condition & service");
+  if (folded) return (
+    <View style={{ backgroundColor: C.ink, borderRadius: 12, borderWidth: 1, borderColor: C.mist }}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+        style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <NavIcon name="submissions" color={C.sand} size={17} />
+        <Text style={[body(600), { fontSize: 16, color: C.white, flex: 1 }]}>{title}</Text>
+        <NavIcon name={open ? "chevUp" : "down"} color={C.sand} size={18} />
+      </Pressable>
+      {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
+        {right ? <View style={{ alignSelf: "flex-start" }}>{right}</View> : null}
+        {children}
+      </View> : null}
+    </View>
+  );
   if (compact) {
     return (
       <Panel style={s.compactPanel} testID={testID}>
