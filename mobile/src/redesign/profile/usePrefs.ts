@@ -94,10 +94,7 @@ export function usePrefs() {
   const settle = (id: string, r: unknown) => {
     if (!mounted.current) return;
     const { group, key } = split(id);
-    if (group === "email") {
-      followsSaved.current[key] = false;
-      return;
-    }
+    if (group === "email") return; // the save loop has already recorded that the switch is set
     const view = (r && typeof r === "object" ? r : {}) as View;
     const email = `email:${key}`;
     const value = view.email?.[key];
@@ -126,6 +123,8 @@ export function usePrefs() {
         try {
           const reply = await apiFetch(URL, { method: "PUT", body: JSON.stringify({ [group]: { [key]: value } }) });
           saved.current[id] = value;
+          // An email save that landed means the server now holds a set choice, even if a newer one is queued behind it.
+          if (group === "email") followsSaved.current[key] = false;
           if (wanted.current[id] === value) {
             busy.current.delete(id);
             settle(id, reply);

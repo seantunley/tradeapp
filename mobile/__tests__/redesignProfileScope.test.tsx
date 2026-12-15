@@ -212,6 +212,24 @@ describe("Profile notification switches", () => {
     expect(h.result.current.following).toEqual({ a: true });
   });
 
+  it("keeps a first email choice that landed when the next one fails, and push no longer moves it", async () => {
+    const h = await renderHook(() => usePrefs());
+    await reply(mockCalls[0], both);
+    await act(async () => { h.result.current.flip("email:a"); }); // off: the first choice, out
+    await act(async () => { h.result.current.flip("email:a"); }); // on again, queued behind it
+    await reply(puts()[0], { preferences: { a: true }, email: { a: false }, email_follows: { a: false } });
+    expect(JSON.parse(puts()[1].init.body)).toEqual({ email: { a: true } });
+    await fail(puts()[1]);
+    expect(h.result.current.shown).toEqual({ "main:a": true, "email:a": false }); // the server's set choice
+    expect(h.result.current.following).toEqual({ a: false });
+    await act(async () => { h.result.current.flip("main:a"); });
+    expect(h.result.current.shown).toEqual({ "main:a": false, "email:a": false });
+    expect(JSON.parse(puts()[2].init.body)).toEqual({ preferences: { a: false } });
+    await reply(puts()[2], { preferences: { a: false }, email: { a: false }, email_follows: { a: false } });
+    await act(async () => { h.result.current.flip("main:a"); });
+    expect(h.result.current.shown).toEqual({ "main:a": true, "email:a": false }); // set: push leaves it alone
+  });
+
   it("never lets an older reply change a switch whose newer save already landed, in either order", async () => {
     const two = { catalog: { a: { label: "A" }, b: { label: "B" } }, preferences: { a: true, b: true },
       email: { a: true, b: true }, email_follows: { a: false, b: false } };
