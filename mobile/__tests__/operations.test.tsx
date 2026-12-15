@@ -9,6 +9,9 @@ import { OperationsScreen } from "@/src/features/operations/OperationsScreen";
 import type { Snapshot, Workflow } from "@/src/features/operations/types";
 import type { OperationsData } from "@/src/features/operations/useOperationsData";
 
+// The Operations page is rendered outside the app router. SecurityHost navigation is exercised in securityWall.test.
+jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
+
 function snapshot(over: Partial<Snapshot> = {}): Snapshot {
   return {
     observed_at: "2026-11-30T18:00:00+00:00",
