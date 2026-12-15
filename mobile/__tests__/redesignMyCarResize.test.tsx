@@ -94,9 +94,9 @@ describe("Covers received on phones", () => {
       expect(prices.getByText(label)).toBeTruthy();
     }
     expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByTestId("tab-recon")).toHaveTextContent("Good · R 600");
-    expect(screen.getByTestId("tab-photos")).toHaveTextContent("3 photos");
-    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent("128 400 km");
+    expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
+    expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
+    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent(/128 400 km$/);
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, false);
     await fireEvent.press(screen.getByTestId("tab-market"));
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
@@ -142,7 +142,7 @@ describe("Covers received on phones", () => {
       setViewingReport: jest.fn(), setConfirmReport: jest.fn(), showNoManagerAlert: jest.fn(),
     };
     const rendered = await render(<VehicleRedesign view={model} />);
-    expect(screen.getByTestId("tab-reports")).toHaveTextContent("1 of 2 ready");
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
     await fireEvent.press(screen.getByTestId("tab-reports"));
     expect(screen.getByText("OEM Datacard")).toBeTruthy();
     expect(screen.queryByTestId("report-pdf")).toBeNull();
@@ -157,7 +157,7 @@ describe("Covers received on phones", () => {
     expect(model.setConfirmReport).toHaveBeenCalledWith({ type: "kredo_vin_history", name: "Accident / Claim History" });
     await rendered.rerender(<VehicleRedesign view={{ ...model, orderedReportTypes: new Set(["kredo_vin_history"]) }} />);
     expect(screen.getByTestId("report-kredo_vin_history")).toBeDisabled();
-    expect(screen.getByTestId("tab-reports")).toHaveTextContent("1 of 2 ready");
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
   });
 });
 
