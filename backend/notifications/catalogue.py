@@ -95,8 +95,9 @@ EVENTS.update({
     },
     "cover_cancelled_condition": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
-        "variables": ("name", "amount", "car"),
-        "email": {"subject": "Vehicle condition changed: {car}", "heading": "The car changed after you covered it",
+        "variables": ("name", "amount", "car", "change"),
+        # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
+        "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",
                   "text": "Hello {name},\n\n{car} changed after you covered it. Your cover of {amount} has been "
                           "cancelled. Check the vehicle again before giving a new cover.",
                   "button": "Review the car", "footer": _AGENT_FOOTER},
@@ -113,6 +114,14 @@ EVENTS.update({
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
 })
+
+# Trading news: the car, the amounts and the other dealer. Every one names the dealership it is about, and its
+# recipient must still reach that dealership when it is queued and when it is sent (recipients.reaches). One
+# without that binding is never queued, and never sent (re-review of PR 1138).
+TRADING = ("cover_offer_received", "cover_changed", "cover_declined", "cover_won", "cover_cancelled_condition",
+           "feed_ending")
+for _event in TRADING:
+    EVENTS[_event]["scoped"] = True
 
 # A test of a template's draft (#1130 part D): one message to the admin who asked, in the wording of the event it
 # copies (`data["_event"]`, `data["_parts"]`), sent even with the channel off, as admin_test is. Its button goes to the
@@ -149,7 +158,7 @@ META = {
     "cover_cancelled_condition": {"group": "Covers", "label": "Cover cancelled after a condition change",
                                   "when": "The car's dealer confirms a material condition change. Goes to the "
                                           "covering dealer.",
-                                  "sample": _COVER_SAMPLE},
+                                  "sample": {**_COVER_SAMPLE, "change": "condition"}},
     "feed_ending": {"group": "Cars", "label": "Car leaving the live feed",
                     "when": "The day before a car leaves the live feed. Goes to the car's dealer.",
                     "sample": {"name": "Ann", "car": "2020 VW Polo", "until": "Wednesday 16 December at 14:00",

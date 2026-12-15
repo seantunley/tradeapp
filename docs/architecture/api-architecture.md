@@ -351,7 +351,7 @@ sequenceDiagram
  end
 ```
 
-POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, priced status, unretracted, 14-day window, chained version; do not infer generic idempotency support.
+POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, the deal still open (pending or priced, no outcome, not archived or retracted; #1117 replaced the 14-day window), the acting dealership is the one that loaded the car, chained version; do not infer generic idempotency support. A car with active covers returns 409 `{code: confirm_cover_cancellation, count, token}` until the request repeats with the query parameter `confirm_covers=<token>`; the token binds those exact covers and the car's revision. The confirmed covers are cancelled in the new version's transaction, and the response lists them in `cancelled_covers`.
 
 | Route | Inputs/output and scope |
 | --- | --- |
@@ -794,9 +794,10 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
-| 2026-12-15 | 3.44 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
-| 2026-12-15 | 3.45 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
-| 2026-12-15 | 3.46 | Notification template routes (#1130). Only this section was checked. |
-| 2026-12-15 | 3.47 | Notification preferences per channel (#1130). Only this section was checked. |
-| 2026-12-15 | 3.48 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
-| 2026-12-15 | 3.49 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.44 | Re-submit edits any open car and confirms its covers first (`confirm_covers`, #1117). Only this change was reviewed. |
+| 2026-12-15 | 3.45 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
+| 2026-12-15 | 3.46 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
+| 2026-12-15 | 3.47 | Notification template routes (#1130). Only this section was checked. |
+| 2026-12-15 | 3.48 | Notification preferences per channel (#1130). Only this section was checked. |
+| 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |

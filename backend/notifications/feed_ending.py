@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 EVERY_S = 3600
@@ -104,18 +105,22 @@ async def once() -> int:
     return queued
 
 
-async def still_due(data: dict, to: dict) -> bool:
+async def still_due(data: dict, to: dict) -> Optional[dict]:
     """Asked by dispatch just before sending: the car is still open, still the same dealership's, its feed still ends
-    when the email says, and that moment hasn't passed. A relisted car has a new end (and its own email)."""
+    when the email says, and that moment hasn't passed. A relisted car has a new end (and its own email). None when
+    it is no longer due; otherwise the values read again now (the count of active covers), which the email uses in
+    place of those queued (re-review of PR 1138)."""
     from core.db import db
     from core.deals import deal_open, feed_until
     sid, until = data.get("submission_id"), data.get("feed_until")
     if not sid or not until:
-        return False
+        return None
     sub = await db.submissions.find_one({"id": sid}, {"_id": 0, **{f: 1 for f in _FIELDS}})
     if not deal_open(sub) or feed_until(sub) != until or sub.get("dealership_id") != to.get("dealership"):
-        return False
-    return datetime.now(timezone.utc) < datetime.fromisoformat(until)
+        return None
+    if datetime.now(timezone.utc) >= datetime.fromisoformat(until):
+        return None
+    return {"covers": _covers_line(await db.cover_offers.count_documents({"submission_id": sid, "status": "active"}))}
 
 
 def start(background: set) -> None:

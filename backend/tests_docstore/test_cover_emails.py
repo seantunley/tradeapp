@@ -103,8 +103,9 @@ def test_feed_ending_email_goes_once_the_day_before_the_car_leaves_the_feed(monk
         none_due = await feed_ending.once()
         loaded = (datetime.now(timezone.utc) - timedelta(days=13, hours=12)).isoformat()
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": loaded}})
-        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "status": "active", "price_zar": 1})
         first, again = await feed_ending.once(), await feed_ending.once()
+        # A cover given after the email was queued is counted: the count is read again when it is sent.
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "status": "active", "price_zar": 1})
         await _drain()
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_relisted_at": datetime.now(timezone.utc).isoformat()}})
         restarted = await feed_ending.once()
@@ -156,6 +157,63 @@ def test_a_dealer_who_moved_gets_no_trading_email(monkeypatch):
     sent = [(m.to, m.subject) for m in cap.messages]
     assert ("b@example.com", "New cover on 2020 VW Polo") in sent  # the renewal at the same price, once home again
     assert not any(s.startswith("Cover raised") for _, s in sent)  # queued while moved: never queued at all
+
+
+@db_only
+def test_trading_email_needs_its_dealership_and_a_live_reach(monkeypatch):
+    """Re-review of PR 1138: trading news with no dealership is never queued nor sent; and the reach check is the
+    request's own: an archived account, a suspended home dealership, a security hold, or a group branch that is
+    no longer live each stop it. A live group branch is reached."""
+    from datetime import datetime, timedelta, timezone
+    import notifications
+    from core import notify_outbox
+    from notifications import recipients
+    mail, cap = _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        await _switch_email_on(db)
+        home = (await db.users.find_one({"id": "ub"}, {"_id": 0, "dealership_id": 1}))["dealership_id"]
+        out = {"no_binding": await notifications.email("cover_won", user_id="ub", dealership_id=None, key="k0",
+                                                        data={"car": "x", "amount": "R1", "path": "/"})}
+        try:
+            await notifications.notify("cover_won", user_id="ub", channel="email", key="email:k1", data={})
+            out["notify_without"] = "queued"
+        except notifications.NotSendable:
+            out["notify_without"] = "refused"
+        # A row queued with its binding, whose binding is then lost (an older row): skipped when sent.
+        await notifications.email("cover_won", user_id="ub", dealership_id=home, key="k2",
+                                  data={"car": "x", "amount": "R1", "path": "/"})
+        await db[notify_outbox.COLL].update_one({"id": "email:k2"}, {"$set": {"to": {"user": "ub"}}})
+        await _drain()
+        out["lost"] = await db.notification_deliveries.find_one({"id": "email:k2"}, {"_id": 0, "status": 1, "reason": 1})
+        out["home"] = await recipients.reaches("ub", home)
+        await db.users.update_one({"id": "ub"}, {"$set": {"archived_at": "2026-12-01T00:00:00+00:00"}})
+        out["archived"] = await recipients.reaches("ub", home)
+        await db.users.update_one({"id": "ub"}, {"$unset": {"archived_at": ""}})
+        hold = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        await db.users.update_one({"id": "ub"}, {"$set": {"security_hold_until": hold}})
+        out["held"] = await recipients.reaches("ub", home)
+        await db.users.update_one({"id": "ub"}, {"$unset": {"security_hold_until": ""}})
+        await db.dealer_groups.insert_one({"id": "G1", "name": "Group", "dealership_ids": [home, "D-branch"]})
+        await db.dealerships.insert_one({"id": "D-branch", "name": "Branch Motors"})
+        await db.users.update_one({"id": "ub"}, {"$set": {"dealer_group_id": "G1"}})
+        out["branch"] = await recipients.reaches("ub", "D-branch")
+        await db.dealerships.update_one({"id": "D-branch"}, {"$set": {"active": False}})
+        out["branch_suspended"] = await recipients.reaches("ub", "D-branch")
+        await db.dealerships.update_one({"id": "D-branch"}, {"$unset": {"active": ""}})
+        await db.dealerships.update_one({"id": home}, {"$set": {"active": False}})
+        out["home_suspended_branch"] = await recipients.reaches("ub", "D-branch")
+        out["home_suspended"] = await recipients.reaches("ub", home)
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert (out["no_binding"], out["notify_without"]) == (None, "refused")
+    assert out["lost"] == {"status": "skipped", "reason": "no_scope"}
+    assert (out["home"], out["archived"], out["held"]) == (True, False, False)
+    assert (out["branch"], out["branch_suspended"]) == (True, False)
+    assert (out["home_suspended_branch"], out["home_suspended"]) == (False, False)
+    assert cap.messages == []
 
 
 @db_only

@@ -102,6 +102,17 @@ export function OpenLabel({ expanded, label, testID }: { expanded?: boolean; lab
   );
 }
 
+/** Edit beside Open on a dealer's own car (#1117): the same look as Open, but its own button inside the row. */
+export function EditAction({ onPress, label, testID }: { onPress: () => void; label: string; testID?: string }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} testID={testID}
+      style={({ hovered }: any) => [s.open, hovered && { borderColor: C.sand }]}>
+      <NavIcon name="edit" size={15} color={C.white} />
+      <Text style={s.strong}>Edit</Text>
+    </Pressable>
+  );
+}
+
 export function VehicleListCard({ status, feed, amount, footer, action, onPress, testID, ...vehicle }: VehicleProps & {
   status: Status; feed?: React.ReactNode; amount?: { label: string; value: string }; footer?: string; action?: string; onPress: () => void; testID: string;
 }) {
