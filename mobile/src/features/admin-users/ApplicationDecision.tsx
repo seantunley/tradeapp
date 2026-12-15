@@ -123,7 +123,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
           <Text selectable style={[s.secretText, { color: c.text }]} testID="accept-password">{done.password}</Text>
         </View>
         {copy === "failed" ? (
-          <Text style={[s.note, { color: c.danger }]} role="alert">Couldn't copy it. Select the password and copy it yourself.</Text>
+          <Text style={[s.note, { color: c.danger }]} role="alert">{"Couldn't copy it. Select the password and copy it yourself."}</Text>
         ) : null}
       </DialogFrame>
     );
