@@ -75,6 +75,8 @@ sequenceDiagram
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
 
+Dealer application documents (#728) and the admin's copies of them are fetched with the sign-in and opened from memory (`openAuthedPdf` now takes the file's MIME type); neither the upload nor the download is cached by the worker, and the draft capability is sent only as a request header.
+
 Cookie builds share a non-authorizing selector between tabs. SessionKeeper runs across reloads while a selected cookie
 and the server family remain valid. The browser can apply an out-of-order response, but the app commits its selector
 only against the original generation and selection. With no selector the app skips the startup profile request and a
@@ -103,6 +105,7 @@ Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3
 | /sw.js | no-cache, max-age=0, must-revalidate; text/javascript |
 | /manifest.webmanifest | application/manifest+json; public max-age=3600 |
 | /_expo/static/* | public max-age=31536000 immutable |
+| /media/<name>.<8 hex SHA-256>.(mp4\|vtt\|jpg) | public max-age=31536000 immutable; not intercepted by the service worker (#1109) |
 | filesystem | serve real file |
 | eligible navigation without extension | rewrite to /index.html, excludes _expo, assets and api |
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
@@ -222,3 +225,4 @@ The shared page works in any browser with no sign-in, at `/share#<token>`: the t
 | 2026-12-14 | 3.8 | Added the shared phone web layout, upload entry and desktop boundary (#1070). |
 | 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |

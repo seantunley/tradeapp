@@ -97,6 +97,8 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
         rows = [base, dict(base, state="paid", id="b", payer="dlr-b", paid=0),
                 dict(base, selected=False, id="old", due="2026-09-07", paid=0),
                 dict(base, id="c", payer="dlr-c", paid=0)]
+        rows[1].update(mark="refused", check_state="incomplete", pdf="blocked")
+        rows[3].update(check_state="pending", mark="pending")
         data = dict(clients=[client], groups={"grp-a": ["d", "e"]}, plan=4000, invoices=rows,
                     names={"grp-a": "Private group"}, holds=[dict(id="grp-a", invoice="old", since="2026-09-21")],
                     history=[dict(month="2026-12", count=3, gross=34500, collected=11900)], mix=[],
@@ -119,6 +121,13 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(debt["next_check"], "2026-12-21")
         self.assertEqual(sum(v["amount"] for v in debt["buckets"].values()), debt["total"])
         detail = summarise(data, *days, True)
+        self.assertEqual(result["checks"]["incomplete"], 1)
+        self.assertEqual(result["marks"]["refused"], 1)
+        self.assertNotIn("settlement_refused", str(result))
+        for key in ("settlement_refused", "check_incomplete"):
+            self.assertEqual([row.get(key) for row in detail["register"]["invoices"]], [False, True, None, False])
+        self.assertTrue(detail["register"]["invoices"][3]["check_pending"])
+        self.assertFalse(detail["register"]["invoices"][3]["settlement_pending"])
         self.assertTrue(detail["register"]["invoices"][2]["trigger"])
         self.assertEqual(detail["register"]["invoices"][1]["balance"], 0)
         client.update(mode="dealership", fee=None, synced=[])
@@ -152,6 +161,8 @@ def test_admin_route_on_real_store(monkeypatch, caplog):
             "payer": "dlr-DA", "total_cents": 115, "paid_cents": 5, "vat_cents": 15, "subtotal_cents": 100,
             "lines": [{"type": "charge", "code": "trust_report", "units": 1, "amount_cents": 100}],
             "currency": "ZAR", "check": "done", "pdf_error": "private-error"})
+        await db.billing_charges.insert_one({"id": "old-rejection", "at": "2020-01-01T00:00:00+00:00",
+                                              "status": "rejected", "attempts": 100, "reason": "private-reason"})
         await db.billing_invoices.insert_one({"id": "v", "state": "void", "currency": "ZAR", "issuing_date": today})
         await db.billing_payments.insert_one({"invoice_id": "i", "paid_on": today, "amount_cents": 5,
                                               "reference": "private-reference"})
@@ -160,6 +171,9 @@ def test_admin_route_on_real_store(monkeypatch, caplog):
         assert res.status_code == 200 and "no-store" in res.headers["cache-control"]
         body = res.json()
         assert body["invoices"]["gross"] == 115 and body["pdf"]["blocked"] == 1
+        assert body["backlog"]["oldest_rejected"] == "2020-01-01T00:00:00+00:00"
+        assert body["backlog"]["rejected"] == 1 and not body["charges"]
+        assert "private-reason" not in res.text and "old-rejection" not in res.text
         assert body["payments"][today] == 1 and body["daily"][today] == 5
         assert body["mix"][0]["code"] == "trust_report"
         assert "register" not in body and "NOC-1" not in res.text and "A Motors" not in res.text

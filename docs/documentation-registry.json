@@ -117,6 +117,7 @@
         ".github/scripts/yarn-audit-gate.test.mjs",
         "backend/core/audit_anchor.py",
         "backend/core/audit_integrity.py",
+        "backend/core/audit_r2.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
         "backend/core/condition_covers.py",
@@ -165,6 +166,7 @@
       "doc": "docs/modules/dealer-onboarding.md",
       "globs": [
         "backend/core/onboarding.py",
+        "backend/core/onboarding_documents.py",
         "backend/models/onboarding.py",
         "backend/routes/access_requests.py",
         "backend/routes/onboarding.py",
@@ -330,6 +332,9 @@
         "mobile/assets/images/inspection-suspension.webp",
         "mobile/assets/images/inspection-tyre.webp",
         "mobile/constants/testIds/index.js",
+        "mobile/public/media/tradeapp-intro.4c71da0f.mp4",
+        "mobile/public/media/tradeapp-intro.01b54476.vtt",
+        "mobile/public/media/tradeapp-poster.ca6a7469.jpg",
         "mobile/public/sw.js",
         "mobile/src/api.ts",
         "mobile/src/components/AdminAdvertisingScreen.tsx",
@@ -783,6 +788,7 @@
         "mobile/src/features/auth/**",
         "mobile/src/pwa/**",
         "mobile/src/redesign/auth/**",
+        "mobile/src/utils/authedDownload.ts",
         "mobile/src/utils/authedPdf.ts",
         "mobile/src/utils/storage/**",
         "mobile/src/utils/webauthn.ts"

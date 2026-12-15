@@ -128,6 +128,25 @@ describe("installable", () => {
     expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
   });
 
+  test("public media is cached for a year only under a name that carries its own content hash (#1109)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const crypto = require("crypto");
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const media = routes.find((r: { src?: string }) => r.src?.startsWith("/media/"));
+    expect(media.headers["Cache-Control"]).toBe("public, max-age=31536000, immutable");
+    const re = new RegExp(`^${media.src}$`);
+    const dir = path.join(__dirname, "..", "public", "media");
+    const files = fs.readdirSync(dir);
+    expect(files.length).toBeGreaterThan(0);
+    for (const name of files) {
+      expect(re.test(`/media/${name}`)).toBe(true);
+      // A changed file must get a new name, or browsers keep the old copy for a year.
+      const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex").slice(0, 8);
+      expect(name.split(".").at(-2)).toBe(hash);
+    }
+    expect(re.test("/media/tradeapp-intro.mp4")).toBe(false);
+  });
+
   test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
     const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
     const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);

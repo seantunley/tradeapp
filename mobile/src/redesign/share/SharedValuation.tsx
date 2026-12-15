@@ -8,28 +8,36 @@
  * Wording: "valuation details", never the Trust Report.
  */
 import { useIsFocused, useRouter } from "expo-router";
+import BookOpen from "lucide-react-native/icons/book-open";
+import Gauge from "lucide-react-native/icons/gauge";
+import MapPin from "lucide-react-native/icons/map-pin";
+import Wrench from "lucide-react-native/icons/wrench";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { buildAssetUrl } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
-import { carName } from "@/src/utils/carName";
+import { sharedName } from "./invitation";
 import { sastLocaleString } from "@/src/utils/sast";
-import { body, TYPE } from "../fonts";
-import { km } from "../format";
+import { body, heading, TYPE } from "../fonts";
+import { km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { PublicBar } from "../support/PublicBar";
-import { C, LAYOUT, useDesk } from "../tokens";
+import { C, HOME, LAYOUT, useDesk, vehicleColors as V } from "../tokens";
 import { Btn, Panel } from "../ui";
-import { Photos } from "../give/CarDetailView";
-import { ConditionService, Identity, MileageIndicator, Recalls, Recon, Reports, TuValues } from "../give/DetailSections";
+import { SharedGallery } from "./SharedGallery";
+import { IntroVideo } from "./IntroVideo";
+import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { fuelOf, transOf } from "../give/filters";
+import { reconTotal } from "../give/view";
+import { ConditionService, FoldDetails, Identity, MileageIndicator, Recalls, Recon, Reports, TuValues } from "../give/DetailSections";
 
 type By = { name?: string; company?: string; phone?: string };
 type Shared = { car: any; shared_by: By; expires_at: string; shared_at: string };
 
-const when = (v: string) => sastLocaleString(v, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (v: string) => sastLocaleString(v, "en-ZA", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** "5h 12m" until the link ends. */
 export function leftOf(iso: string, now = Date.now()): string {
@@ -135,7 +143,8 @@ export function useShared(token: string) {
 
 export function SharedValuation({ token }: { token: string }) {
   const x = useShared(token);
-  useGuard(x.data, useIsFocused()); // off while another page (sign-in) is on top of this one
+  const focused = useIsFocused();
+  useGuard(x.data, focused); // off while another page (sign-in) is on top of this one
   if (x.state === "gone") return <Expired />;
   if (x.state === "failed") {
     return (
@@ -162,7 +171,7 @@ export function SharedValuation({ token }: { token: string }) {
         </View>
       ) : null}
       <View style={[s.page, checking && s.gone]} aria-hidden={checking} testID="share-details">
-        <Valuation data={x.data} now={x.now} />
+        <Valuation data={x.data} now={x.now} active={focused && !checking} />
       </View>
     </View>
   );
@@ -186,119 +195,174 @@ function Expired() {
   );
 }
 
-function Valuation({ data, now }: { data: Shared; now: number }) {
+function Summary({ car, desk }: { car: Shared["car"]; desk: boolean }) {
+  const service = serviceLabel(car);
+  const items = [
+    ["Condition", conditionLabel(car)],
+    ["Service history", service?.startsWith("Full,") ? "Full" : service],
+    ["Est. recon", car.reconditioning_total_zar != null || car.reconditioning_items?.length ? rand(reconTotal(car)) : null],
+  ];
+  return (
+    <View style={[s.card, s.summary, desk && { paddingVertical: 20 }]} testID="share-summary">
+      {items.map(([label, value], i) => (
+        <View key={label} style={[s.stat, i > 0 && s.rule, desk && { paddingHorizontal: 22 }]}>
+          <View style={[s.row, { gap: 5 }]}>
+            {desk && (i === 0 ? <NavIcon name="check" color={V.badge.green} size={17} /> :
+              i === 1 ? <BookOpen size={16} color={C.sand} /> : <Wrench size={16} color={C.sand} />)}
+            <Text style={[s.muted, { flexShrink: 1 }, desk && { fontSize: 14 }]}>{label}</Text>
+          </View>
+          <Text style={[s.value, desk && { fontSize: 26, lineHeight: 33 }, i === 0 && !!value && { color: V.badge.green }]}>{value || "—"}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Dealer({ by, desk }: { by: By; desk: boolean }) {
+  const initials = (by.name || by.company || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  const number = by.phone && waNumber(by.phone);
+  return (
+    <View style={[s.dealer, desk && s.dealerDesk]} testID="share-by">
+      <View style={[s.row, !desk && { flex: 1 }]}>
+        <View style={s.round}><Text style={[body(600), { color: V.badge.green }]}>{initials}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.muted, !desk && { fontSize: 11, lineHeight: 14 }]}>Shared by</Text>
+          <Text style={[s.name, desk && { fontSize: 18 }]}>{by.name || "A TradeApp dealer"}</Text>
+          {by.company ? <Text style={s.muted}>{by.company}</Text> : null}
+        </View>
+      </View>
+      {number ? <View style={s.row}>
+        <Btn small kind="graphite" style={[s.contact, desk && s.contactDesk]} label={desk ? "Call" : null} icon="phone"
+          accessibilityLabel="Call the dealer" onPress={() => Linking.openURL(`tel:${by.phone}`)} testID="share-call" />
+        <Btn small kind="graphite" style={[s.contact, desk && s.contactDesk]} label={desk ? "WhatsApp" : null} icon="chat"
+          iconColor={C.whatsapp} accessibilityLabel="WhatsApp the dealer" onPress={() => Linking.openURL(`https://wa.me/${number}`)} testID="share-wa" />
+      </View> : null}
+    </View>
+  );
+}
+
+function Valuation({ data, now, active }: { data: Shared; now: number; active: boolean }) {
   const desk = useDesk();
+  const { width } = useWindowDimensions();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [gate, setGate] = useState(false);
   const { car, shared_by: by } = data;
-  const name = carName(car.year_registered ?? car.year, car.make_name, car.model_name, car.derivative_name);
+  const { title, trim } = sharedName(car);
   const left = leftOf(data.expires_at, now);
-  const cover = () => router.push(`/cover/${car.id}` as never); // signed out, the root layout remembers it and asks to sign in
+  const cover = () => router.push(`/cover/${car.id}` as never);
   const give = () => (user ? cover() : setGate(true));
-  const pad = desk ? LAYOUT.gutterDesk : LAYOUT.gutter;
-
+  const register = () => router.push("/(auth)/register");
+  const first = by.name?.trim().split(/\s+/)[0] || "the dealer";
+  const wide = width >= 1120;
+  const specs = desk ? [fuelOf(car), transOf(car)].filter(Boolean).join("   ·   ") : "";
   const expiry = (
-    <Panel testID="share-expiry">
-      <View style={s.exp}>
-        <NavIcon name="clock" size={16} color={C.sand} />
-        <View style={{ flex: 1 }}>
-          <Text style={[TYPE.textMd, { color: C.white, fontWeight: "600" }]}>{`Read-only · expires in ${left}`}</Text>
-          <Text style={s.sandSm}>{`Until ${when(data.expires_at)} SAST. No downloads or printing, and please don't screenshot. Ownership details aren't shared.`}</Text>
-        </View>
+    <View style={{ alignItems: desk ? "flex-end" : "flex-start", gap: 3 }} testID="share-expiry">
+      <View style={s.row}>
+        <NavIcon name="clock" size={desk ? 18 : 15} color={C.sand} />
+        <Text style={[s.name, !desk && { fontSize: width < 350 ? 12 : 13 }]}>{desk ? `Link expires in ${left}` : `Expires in ${left}`}</Text>
       </View>
-    </Panel>
+      <Text style={[s.muted, !desk && { fontSize: width < 350 ? 10 : 11 }]}>{when(data.expires_at)} SAST</Text>
+    </View>
   );
-  const initials = (by.name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-  const sharedBy = (
-    <Panel testID="share-by">
-      <View style={s.by}>
-        <View style={s.round}><Text style={[TYPE.textSm, { color: C.white, fontWeight: "600" }]}>{initials}</Text></View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.sandSm}>Shared by</Text>
-          <Text style={[TYPE.textMd, { color: C.white, fontWeight: "600" }]}>{by.name || "A TradeAPP dealer"}</Text>
-          {by.company ? <Text style={s.sandSm}>{by.company}</Text> : null}
-        </View>
-      </View>
-      {by.phone ? (
-        <View style={{ gap: 8, marginTop: 12 }}>
-          <Btn small block label="Call" icon="phone" onPress={() => Linking.openURL(`tel:${by.phone}`)} testID="share-call" />
-          <Btn small block label="WhatsApp" icon="chat" onPress={() => Linking.openURL(`https://wa.me/${waNumber(by.phone!)}`)} testID="share-wa" />
-        </View>
-      ) : null}
-    </Panel>
-  );
-  const first = (by.name || "The dealer").split(/\s+/)[0];
-  const givePanel = (
-    <Panel testID="share-give">
-      <View style={{ gap: 12 }}>
-        <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover on this car</Text>
-        <Text style={s.sand}>{`Put your price on it. ${first} sees your cover and your number, and can sell to you.`}</Text>
-        <Btn label="Give cover" kind="primary" block onPress={give} testID="share-give-cover" />
-        <Text style={s.hint}>For registered TradeAPP dealers. Not registered? Sign up and our team sets up your dealership.</Text>
-      </View>
-    </Panel>
+  const button = <Btn kind="success" block testID="share-give-cover" onPress={give} accessibilityLabel="Give cover"
+    style={[s.give, !desk && { width: "45%" }]} label={<>
+      <Text style={[body(700), { fontSize: 16, color: C.ink }]}>Give cover</Text>
+      <NavIcon name="proceed" size={19} color={C.ink} />
+    </>} />;
+  const contact = <Dealer by={by} desk={desk} />;
+  const video = active ? <IntroVideo desk={desk} /> : null;
+  const privacy = (
+    <View style={s.notice}>
+      <NavIcon name="lock" color={C.sand} size={16} />
+      <Text style={[s.muted, { flex: 1 }]}>Please don’t forward, save, print or screenshot this page. Owner details are hidden.</Text>
+    </View>
   );
 
   return (
     <View style={s.page}>
-      <PublicBar signedOut back={false} />
-      <ScrollView contentContainerStyle={{ padding: pad, paddingBottom: desk ? 40 : 110, gap: 18 }}>
-        <View style={[s.cols, desk && { flexDirection: "row", alignItems: "flex-start" }]}>
-          <View style={{ flex: desk ? 1 : undefined, gap: 14 }}>
-            {desk ? null : expiry}
-            <View style={s.head}>
-              <View style={{ flex: 1, minWidth: 220 }}>
-                <Text style={s.eyebrow}>Valuation details</Text>
-                <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }, desk && { fontSize: 44, lineHeight: 48 }]}>{name}</Text>
-                <Text style={[s.sand, s.meta]}>{[car.year_registered ?? car.year, car.mileage != null ? km(car.mileage) : null, car.dealership_province].filter(Boolean).join(" · ")}</Text>
-              </View>
-              {car.reference ? (
-                <View>
-                  <Text style={s.sandSm}>Reference</Text>
-                  <Text style={[TYPE.textLg, { color: C.white, fontWeight: "600" }]}>{car.reference}</Text>
-                </View>
-              ) : null}
+      <PublicBar signedOut back={false} right={<>
+        <View style={[s.row, { gap: 5 }]}>
+          {width >= 350 ? <NavIcon name="lock" size={15} color={C.green} /> : null}<Text style={s.muted}>Read-only</Text>
+        </View>
+        {!user ? <Btn small kind="graphite" label="Sign in" testID="pubbar-signin" style={[s.signin, width < 350 && { paddingHorizontal: 7 }]}
+          onPress={() => router.push("/(auth)/login")} /> : null}
+      </>} />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: desk ? LAYOUT.gutterDesk : LAYOUT.gutter,
+        paddingTop: desk ? 24 : 14, paddingBottom: 30, gap: desk ? 20 : 14 }}>
+        <View style={s.row}>
+          <View style={{ flex: 1, gap: 6 }}>
+            <View style={[s.row, !desk && { justifyContent: "space-between" }]}>
+              <Text style={s.eyebrow}>Valuation details</Text>
+              {car.reference ? <Text style={[s.muted, { flexShrink: 1 }]}>REF {car.reference}</Text> : null}
             </View>
-            <View style={s.gallery}><Photos sub={car} height={desk ? 520 : 260} /></View>
-            <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
-            <MileageIndicator sub={car} />
-            <ConditionService sub={car} />
-            <Recon sub={car} />
-            <TuValues sub={car} />
-            <Recalls sub={car} />
-            <Reports reports={car.report_orders || []} />
+            <View style={[s.titles, wide && s.wideTitles]}>
+              <Text accessibilityRole="header" style={[s.title, desk && { fontSize: 44, lineHeight: 54 },
+                !desk && width < 410 && { fontSize: Math.floor(width * 0.073), lineHeight: 33 }]}>{title || "Vehicle"}</Text>
+              {trim ? <Text style={[s.trim, wide && s.trimDesk]}>{trim}</Text> : null}
+            </View>
+            {car.mileage != null || car.dealership_province || specs ? (
+              <View style={[s.row, { flexWrap: "wrap", gap: 14 }]}>
+                {car.mileage != null ? <View style={s.row}><Gauge size={16} color={C.sand} /><Text style={s.meta}>{km(car.mileage)}</Text></View> : null}
+                {car.dealership_province ? <View style={s.row}><MapPin size={16} color={C.sand} /><Text style={s.meta}>{car.dealership_province}</Text></View> : null}
+                {specs ? <Text style={s.meta}>{specs}</Text> : null}
+              </View>
+            ) : null}
           </View>
-          <View style={[{ gap: 14 }, desk && { width: 400 }]}>
-            {desk ? expiry : null}
-            {sharedBy}
-            {givePanel}
+          {desk ? expiry : null}
+        </View>
+        <View style={[s.cols, desk && { flexDirection: "row", alignItems: "flex-start" }]}>
+          <View style={{ flex: desk ? 1 : undefined, minWidth: 0, gap: desk ? 16 : 12 }}>
+            <SharedGallery photos={car.photos} desk={desk} active={active} />
+            {!desk ? <><View style={[s.card, { padding: 11 }]}>{contact}</View>{video}</> : null}
+            <Summary car={car} desk={desk} />
+            <FoldDetails.Provider value>
+              <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
+              <MileageIndicator sub={car} />
+              <ConditionService sub={car} />
+              <Recon sub={car} />
+              <TuValues sub={car} />
+              <Recalls sub={car} />
+              <Reports reports={car.report_orders || []} />
+            </FoldDetails.Provider>
+            {!desk ? privacy : null}
           </View>
+          {desk ? <View style={{ width: Math.min(420, Math.max(324, width * 0.3)), gap: 15 }}>
+            <View style={[s.card, { padding: 20, gap: 18 }]}>
+              {contact}
+              <View style={s.pitch} testID="share-give">
+                <Text accessibilityRole="header" style={s.prompt}>Would you stock this car?</Text>
+                <Text style={s.meta}>Give {first} your price. They’ll see your cover and can call you directly to discuss the deal.</Text>
+                {button}
+                {!user ? <Pressable accessibilityRole="link" onPress={register} style={s.register}>
+                  <Text style={s.muted}>New to TradeApp? <Text style={{ color: V.badge.green }}>Request dealer access</Text></Text>
+                </Pressable> : null}
+              </View>
+            </View>
+            {video}
+            {privacy}
+          </View> : null}
         </View>
         <View style={s.foot}>
-          <Text style={s.sandSm}>TradeAPP · Get cover. Give cover.</Text>
+          <Text style={s.sandSm}>TradeApp · Get cover. Give cover.</Text>
           <Text style={[s.sandSm, { textDecorationLine: "underline" }]} accessibilityRole="link" onPress={() => router.push("/privacy")}>Privacy policy</Text>
         </View>
       </ScrollView>
-      {desk ? null : (
-        <View style={[s.bar, { paddingBottom: 10 + insets.bottom }]} testID="share-bar">
-          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[TYPE.textMd, { color: C.white }]}>{name}</Text>
-            <Text style={s.sandSm}>{`Link expires in ${left}`}</Text>
+      {!desk ? <View style={[s.bar, { paddingBottom: 10 + insets.bottom }]} testID="share-bar">
+        <View style={{ flex: 1 }}>{expiry}</View>{button}
+      </View> : null}
+      {active && gate ? (
+        <Sheet open onClose={() => setGate(false)} title="Give cover on this car" testID="share-gate"
+          actions={<Btn label="Not now" block onPress={() => setGate(false)} />}>
+          <View style={{ gap: 10 }}>
+            <Text style={s.sand}>Only registered TradeApp dealers can give cover. Sign in to go straight to this car and enter your price.</Text>
+            <Btn label="Sign in" kind="success" block onPress={() => { setGate(false); cover(); }} testID="share-gate-signin" />
+            <Btn label="Request dealer access" block onPress={() => { setGate(false); register(); }} testID="share-gate-signup" />
+            <Text style={s.sandSm}>Our team will help set up your dealership.</Text>
           </View>
-          <Btn small kind="primary" label="Give cover" onPress={give} testID="share-bar-give" />
-        </View>
-      )}
-      <Sheet open={gate} onClose={() => setGate(false)} title="Give cover on this car" testID="share-gate"
-        actions={<Btn label="Not now" block onPress={() => setGate(false)} />}>
-        <View style={{ gap: 10 }}>
-          <Text style={s.sand}>Only registered TradeAPP dealers can give cover. Sign in and you go straight to this car, ready for your price.</Text>
-          <Btn label="Sign in" kind="primary" block onPress={() => { setGate(false); cover(); }} testID="share-gate-signin" />
-          <Btn label="Sign up" block onPress={() => { setGate(false); router.push("/(auth)/register"); }} testID="share-gate-signup" />
-          <Text style={s.hint}>Not registered yet? Sign up and our team sets up your dealership.</Text>
-        </View>
-      </Sheet>
+        </Sheet>
+      ) : null}
     </View>
   );
 }
@@ -316,8 +380,8 @@ function useGuard(data: Shared | null, focused: boolean) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="220"><text x="0" y="120" transform="rotate(-24 260 110)" fill="white" fill-opacity=".09" font-family="sans-serif" font-size="15">${text}</text></svg>`;
     const style = document.createElement("style");
     style.textContent = `body{user-select:none;-webkit-user-select:none}
-.shr-mark{position:fixed;inset:0;pointer-events:none;z-index:50;background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}
-.shr-away{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;flex-direction:column;gap:6px;background:#0b0f10;color:#fff;font:16px sans-serif;text-align:center;padding:24px}
+.shr-mark{position:fixed;inset:0;pointer-events:none;z-index:1050;background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}
+.shr-away{position:fixed;inset:0;z-index:1060;display:none;align-items:center;justify-content:center;flex-direction:column;gap:6px;background:#0b0f10;color:#fff;font:16px sans-serif;text-align:center;padding:24px}
 body.shr-hidden .shr-away{display:flex}
 .shr-noprint{display:none}
 @media print{body>*{display:none!important}body>.shr-noprint{display:block!important;font:18px sans-serif;padding:40px}}`;
@@ -348,18 +412,38 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.void },
   veil: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   gone: { display: "none" },
-  cols: { gap: 18 },
-  gallery: { borderRadius: 14, overflow: "hidden" },
-  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
-  eyebrow: { ...body(600), fontSize: 13, lineHeight: 18, letterSpacing: 1.2, color: C.green, textTransform: "uppercase" },
-  meta: { marginTop: 6 },
-  exp: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  sand: { ...body(400), fontSize: 15, lineHeight: 22, color: C.sand },
-  sandSm: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
-  hint: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
-  by: { flexDirection: "row", alignItems: "center", gap: 12 },
-  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10, paddingTop: 8 },
-  bar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 12,
-    paddingHorizontal: LAYOUT.gutter, paddingTop: 10, backgroundColor: C.slate, borderTopWidth: 1, borderTopColor: C.mist },
+  cols: { gap: 20 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  eyebrow: { ...body(700), fontSize: 11, lineHeight: 16, letterSpacing: 1.35, color: V.badge.green, textTransform: "uppercase" },
+  titles: { gap: 5 },
+  wideTitles: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 14 },
+  title: { ...heading(700), textTransform: "none", color: C.white, fontSize: 29, lineHeight: 36, flexShrink: 1 },
+  trim: { ...body(500), fontSize: 14, lineHeight: 19, color: HOME.muted, flexShrink: 1 },
+  trimDesk: { ...heading(400), textTransform: "none", fontSize: 31, lineHeight: 38 },
+  meta: { ...body(), color: HOME.muted, fontSize: 14, lineHeight: 21 },
+  muted: { ...body(), fontSize: 12, lineHeight: 17, color: "#b5babe" },
+  sand: { ...body(), fontSize: 15, lineHeight: 22, color: C.sand },
+  sandSm: { ...body(), fontSize: 13, lineHeight: 19, color: C.sand },
+  card: { backgroundColor: V.surface, borderRadius: 15, borderWidth: 1, borderColor: HOME.edge,
+    ...(Platform.OS === "web" ? { backgroundImage: V.cardGradient } : {}) },
+  dealer: { flexDirection: "row", alignItems: "center", gap: 8 },
+  dealerDesk: { flexDirection: "column", alignItems: "stretch", gap: 16 },
+  round: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#293c36", borderWidth: 1, borderColor: "#547466",
+    alignItems: "center", justifyContent: "center" },
+  name: { ...body(600), color: C.white, fontSize: 16, lineHeight: 21 },
+  contact: { width: 44, minHeight: 44, paddingHorizontal: 0, borderRadius: 22 },
+  contactDesk: { width: "auto", flex: 1, borderRadius: 10 },
+  signin: { minHeight: 34, borderRadius: 10, paddingHorizontal: 12 },
+  pitch: { borderTopWidth: 1, borderColor: V.divider, paddingTop: 18, gap: 12 },
+  prompt: { ...heading(600), textTransform: "none", fontSize: 26, lineHeight: 32, color: C.white },
+  register: { alignItems: "center", paddingVertical: 5 },
+  summary: { flexDirection: "row", paddingVertical: 13 },
+  stat: { flex: 1, paddingHorizontal: 10, gap: 4 },
+  rule: { borderLeftWidth: 1, borderColor: V.divider },
+  value: { ...heading(600), textTransform: "none", color: C.white, fontSize: 20, lineHeight: 26 },
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 4 },
+  foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10, paddingVertical: 10 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: LAYOUT.gutter, paddingTop: 10,
+    backgroundColor: C.slate, borderTopWidth: 1, borderTopColor: HOME.light },
+  give: { minHeight: 46, paddingHorizontal: 6, borderRadius: 10, gap: 7 },
 });

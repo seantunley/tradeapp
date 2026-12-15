@@ -1,6 +1,6 @@
-"""Provider-neutral comparison contract for #641. No external adapter is installed.
+"""Provider-neutral comparison contract for #641. The daily job selects the adapter.
 
-Only independently attested, append-only evidence may be supplied by a future adapter.
+Only independently attested, append-only evidence may be supplied by an adapter.
 The application cannot create a store, bootstrap an empty history or choose a provider here.
 """
 from __future__ import annotations

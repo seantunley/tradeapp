@@ -95,6 +95,8 @@ export function snapshotView(s: Snapshot | null, phase: Phase) {
       latency_ms: db.latency_ms,
       tls: db.tls,
       measurement: db.measurement,
+      poolBusy: db.pool_size != null && db.pool_idle != null ? db.pool_size - db.pool_idle : null,
+      poolMax: db.pool_max,
       size: db.size_bytes,
     },
     workflows: s?.workflows,
@@ -132,7 +134,7 @@ export function buildWall(input: Inputs, now: number) {
   const rows = f.workflows?.rows ?? [];
   const tasks = rows.slice().sort((a, b) => priority(a.status) - priority(b.status));
   const affected = tasks.filter((r) => ["failed", "degraded"].includes(r.status));
-  const preferred = ["File storage SDK", "Kredo", "TransUnion", "CarTrust", "OutVIN", "Google (FCM)"];
+  const preferred = ["File storage SDK", "Kredo", "TransUnion", "CarTrust", "Postmark", "OutVIN", "Google (FCM)"];
   const order = (key: string) => (preferred.includes(key) ? preferred.indexOf(key) : preferred.length);
   const providers = flows
     .slice()
@@ -224,6 +226,8 @@ export const providerLabel = (r: MeterRow) =>
   !r.requests ? "No calls" : ["degraded", "failed"].includes(r.status ?? "") && !(r.failures ?? r.server_errors) ? "Slow" : nameOf(providerTone(r));
 
 export type Flag = { id: string; name: string; value: string; tone: Tone; detail: string };
+export const jobFailed = (j: Frame["jobs"][number]) =>
+  j.health === "failed" || j.status === "failed" || j.status === "stopped";
 function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
   const services = (key: string) => nodes.find((n) => n.id === key) ?? f.services.find((n) => n.id === key);
   const jobs = services("background_jobs"),
@@ -234,7 +238,7 @@ function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
     connected = f.store === "available",
     out = f.outbox;
   const delivery = connected && f.alerting?.webhook && !f.alerting.preview;
-  const jobTone = f.jobs.some((j) => j.health === "failed") ? "red" : colour(jobs?.status);
+  const jobTone = f.jobs.some(jobFailed) ? "red" : colour(jobs?.status);
   const known = !!f.at;
   return [
     {
@@ -300,7 +304,7 @@ function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
     },
     {
       id: "email",
-      name: "Email",
+      name: f.topology?.flows.some((r) => r.key === "Postmark" && r.requests) ? "Email · Postmark" : "Email",
       value: colour(mail?.status) === "grey" ? "Unmeasured" : nameOf(colour(mail?.status)),
       tone: colour(mail?.status),
       detail: mail?.source || "No measured calls or service check.",
