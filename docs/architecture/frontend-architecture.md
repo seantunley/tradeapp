@@ -260,7 +260,7 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
 
-## Dealer cover flows on phones (#1062, #1070)
+## Dealer cover flows on phones (#1062, #1070, #1078)
 
 The phone tab bar stays visible on the Give cover feed. The full-screen car page at `/cover/{id}` hides it in the installed apps, mobile browsers and PWAs. This replaces the browser behaviour from #621. Full-screen sheets have their own opaque background while loading.
 
@@ -281,6 +281,14 @@ The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/t
 | Covers received | `VehicleMobile` and `ReceivedApp` use the owner vehicle screen model. Expand an offer to contact its dealer. The highest open figure excludes inactive covers. | Completed outcomes retain results and the edit permission gate. Deal actions open the existing outcome sheets. Keep history, reference figures, evidence, My offer and the Trust Report accessible. |
 | Give cover | `GiveMobile` pages through the existing Waiting list. Previous and Next stop at the ends. Horizontal swipes change vehicle. Skip car lives in Vehicle actions and never declines or writes. | Keep the selected vehicle by ID. Saved combines the loaded lists once per ID. Filter edits and counts are local until Apply. Closing the sheet discards edits. Limits and refresh failures remain visible. |
 | Cover detail | `AppDetail` reuses `CoverCar`, the agent detail endpoint, protected report delivery, and the price confirmation. The price stays in the scroll view. On phone web the full-screen detail shares the existing Sheet focus stack with dialogs, including price confirmation and the Trust Report. | A changed dealer or car gets a fresh opening. A car dropped from the loaded feed cannot be confirmed from that opening. A confirmed price uses the server revision when supplied. Refresh the feed after a write. |
+
+### Covers received details (#1078)
+
+[VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) uses the shared [phone price card and disclosures](../../mobile/src/redesign/Phone.tsx). Trade and retail are separate. Missing amounts stay blank with a dash. Estimates retain their source warning and earlier prices stay labelled separately. Large text and long amounts on narrow screens can stack. The six expandable rows reset on a change of submission. Opening one leaves other rows open.
+
+On phones, [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) enables the three marketplace summaries on the first expansion of Market & listings for that car. Collapsing the section keeps the existing search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately. Condition & recon shares the item total with its expanded list. Photos counts the same six slots and legacy fallbacks as the gallery. Offer history uses price history, and Identity & mileage retains all specifications and the VIN.
+
+VIN reports counts available delivered rows and completed ownership history. Pending and disabled rows do not count. The separate Trust Report button remains above the figures. Opening the list does not order a report. Existing permission checks, order confirmations, delivery and ownership restrictions remain in the screen model. See [phone and resize tests](../../mobile/__tests__/redesignMyCarResize.test.tsx).
 
 There is no new API, supplier integration, polling loop, persistence format or schema migration. The preview count reflects **loaded** vehicles subject to existing list caps. Test phone layouts, gesture direction, draft resume, photo and repair ordering, confirmation and scope changes with the mobile tests. Compare the web layouts at narrow and desktop widths. On real devices verify the picker, camera permission, safe areas, keyboard, screen reader and report handoff.
 
@@ -549,3 +557,4 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-14 | 3.62 | Checked the desktop licence disc method picker and action states (#1071). Review limited to this change. |
 | 2026-12-14 | 3.63 | Shared the phone dealer screens with installed PWAs and browser tabs. Documented the desktop boundary, hidden detail tabs and nested web dialogs (#1070). |
 | 2026-12-15 | 3.64 | Recon part photos offer Take photo and Choose photo tiles on touch screens (#1076). Review limited to this change. |
+| 2026-12-15 | 3.65 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |

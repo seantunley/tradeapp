@@ -104,12 +104,16 @@ export function Disclosure({
   title,
   summary,
   initiallyOpen = false,
+  onExpand,
+  highlightOpen,
   children,
   testID,
 }: {
   title: string;
   summary?: string;
   initiallyOpen?: boolean;
+  onExpand?: () => void;
+  highlightOpen?: boolean;
   children: React.ReactNode;
   testID?: string;
 }) {
@@ -120,12 +124,15 @@ export function Disclosure({
         testID={testID}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          if (!open) onExpand?.();
+          setOpen(!open);
+        }}
         style={[phone.row, { minHeight: 48, paddingVertical: 8 }]}
       >
         <Text style={[phone.label, phone.grow]}>{title}</Text>
-        {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }]}>{summary}</Text> : null}
-        <NavIcon name={open ? "chevUp" : "down"} size={16} color={HOME.muted} />
+        {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }, highlightOpen && open && { color: HOME.tiles.get.light }]}>{summary}</Text> : null}
+        <NavIcon name={open ? "chevUp" : "down"} size={16} color={highlightOpen && open ? HOME.tiles.get.light : HOME.muted} />
       </Pressable>
       {open ? <View style={{ gap: 12, paddingBottom: 14 }}>{children}</View> : null}
     </View>

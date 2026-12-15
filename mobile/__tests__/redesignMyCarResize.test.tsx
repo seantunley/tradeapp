@@ -31,13 +31,20 @@ jest.mock("@/src/redesign/TrustReportSheet", () => {
     React.createElement(View, null, controls, builderActions, path ? React.createElement(Text, { testID: "report-path", accessibilityLabel: ownerCopy }, path) : null) };
 });
 jest.mock("@/src/components/feedback/dialog", () => ({ dialog: { confirm: jest.fn(async () => true) } }));
-jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({ availableReportTypes: () => [] }));
-jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({
+  availableReportTypes: (sub: any) => sub.reportTypes ?? [],
+}));
+const mockMarket = jest.fn((_car: unknown, _enabled: boolean) => []);
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({
+  useMarket: (car: unknown, enabled: boolean) => mockMarket(car, enabled),
+}));
 jest.mock("@/src/redesign/useChangeWatch", () => ({
   useChangeWatch: (onChange: () => void, enabled: boolean) => { mockChanges = enabled ? onChange : undefined; },
 }));
 jest.mock("@/src/redesign/vehicle/Overlays", () => ({ Overlays: () => null }));
-jest.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+jest.mock("expo-linear-gradient", () => ({
+  LinearGradient: jest.requireActual<typeof import("react-native")>("react-native").View,
+}));
 jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
@@ -69,7 +76,90 @@ function view(over: { deal?: object; dealer_offer_zar?: number; feed_until?: str
 }
 const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
-beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; });
+beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; mockMarket.mockClear(); });
+
+describe("Covers received on phones", () => {
+  beforeEach(() => { mockDesk = false; });
+
+  it("keeps two full figures, counts canonical photo slots and reuses the car's listing search", async () => {
+    const v = view({ covers: [] });
+    Object.assign(v.sub, {
+      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good",
+      reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
+      photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
+    });
+    const rendered = await render(<VehicleRedesign view={v} />);
+    const prices = within(screen.getByTestId("covers-reference-figures"));
+    for (const label of ["TransUnion trade", "R 74 700", "TransUnion retail", "R 104 400"]) {
+      expect(prices.getByText(label)).toBeTruthy();
+    }
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByTestId("tab-recon")).toHaveTextContent("Good · R 600");
+    expect(screen.getByTestId("tab-photos")).toHaveTextContent("3 photos");
+    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent("128 400 km");
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, false);
+    await fireEvent.press(screen.getByTestId("tab-market"));
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
+    await fireEvent.press(screen.getByTestId("tab-market"));
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
+    expect(v.setCarouselIdx).toHaveBeenCalled();
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
+    const next = { ...v, sub: { ...v.sub, id: "s2" } };
+    await rendered.rerender(<VehicleRedesign view={next} />);
+    expect(mockMarket).toHaveBeenLastCalledWith(next.sub, false);
+    expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
+    mockDesk = true;
+    await rendered.rerender(<VehicleRedesign view={next} />);
+    expect(mockMarket).toHaveBeenLastCalledWith(next.sub, true);
+    expect(screen.queryByTestId("tab-market")).toBeNull();
+  });
+
+  it("labels estimates, keeps older prices separate and handles unavailable values", async () => {
+    const v = view();
+    v.sub.tu_values_attempt = { at: "2026-12-15T06:00:00Z", result_code: "MSG039" };
+    const rendered = await render(<VehicleRedesign view={v} />);
+    expect(screen.getByText("Reference figures unavailable")).toBeTruthy();
+    expect(screen.getByTestId("covers-tu-latest")).toHaveTextContent(/couldn't match/);
+    expect(screen.getByText(/Previous details: R 300 000 trade/)).toBeTruthy();
+    const sub = { ...v.sub, value_estimate: { trade: 289000 } };
+    await rendered.rerender(<VehicleRedesign view={{ ...v, sub }} />);
+    const prices = within(screen.getByTestId("covers-reference-figures"));
+    expect(prices.getByText("Estimated trade")).toBeTruthy();
+    expect(prices.getByText("R 289 000")).toBeTruthy();
+    expect(prices.getByText("Estimated retail")).toBeTruthy();
+    expect(prices.getByText("—")).toBeTruthy();
+    expect(prices.queryByText("TransUnion trade")).toBeNull();
+  });
+
+  it("counts delivered VIN reports only and preserves confirmation, role guards and pending orders", async () => {
+    const v = view();
+    const report = { type: "outvin_spec", status: "delivered" };
+    const model = {
+      ...v, sub: { ...v.sub, reportTypes: ["outvin_spec", "kredo_vin_history"], report_orders: [report] },
+      outvinReportLabel: "BMW Factory Options (OEM Datacard)", canOrderReports: false,
+      REPORT_CATALOG: { kredo_vin_history: { name: "Accident / Claim History" } },
+      setViewingReport: jest.fn(), setConfirmReport: jest.fn(), showNoManagerAlert: jest.fn(),
+    };
+    const rendered = await render(<VehicleRedesign view={model} />);
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent("1 of 2 ready");
+    await fireEvent.press(screen.getByTestId("tab-reports"));
+    expect(screen.getByText("OEM Datacard")).toBeTruthy();
+    expect(screen.queryByTestId("report-pdf")).toBeNull();
+    expect(screen.getByTestId("download-pdf")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("View: BMW Factory Options (OEM Datacard)"));
+    expect(model.setViewingReport).toHaveBeenCalledWith(report);
+    await fireEvent.press(screen.getByTestId("report-kredo_vin_history"));
+    expect(model.showNoManagerAlert).toHaveBeenCalledTimes(1);
+    expect(model.setConfirmReport).not.toHaveBeenCalled();
+    await rendered.rerender(<VehicleRedesign view={{ ...model, canOrderReports: true }} />);
+    await fireEvent.press(screen.getByTestId("report-kredo_vin_history"));
+    expect(model.setConfirmReport).toHaveBeenCalledWith({ type: "kredo_vin_history", name: "Accident / Claim History" });
+    await rendered.rerender(<VehicleRedesign view={{ ...model, orderedReportTypes: new Set(["kredo_vin_history"]) }} />);
+    expect(screen.getByTestId("report-kredo_vin_history")).toBeDisabled();
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent("1 of 2 ready");
+  });
+});
 
 it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("opens only the ownership history from the $layout report list", async ({ desk }) => {
   mockDesk = desk;
