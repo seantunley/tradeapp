@@ -333,9 +333,13 @@ Both public draft start and final submission use the existing web access-request
 
 Every button in a notification email is built by the sender at send time from a plain https `APP_BASE_URL` origin (the same check as the welcome link) and a path queued with the message. The path must match a fixed pattern (a leading slash, then letters, digits and `/_?=&.-`, at most 200 characters). A path that does not match skips the message; no usable origin leaves it waiting as `no_app_url`. Neither sends a link elsewhere. Cover and feed emails carry no token: the app asks the dealer to sign in as usual. The dealer's own switches stop an email both when it is queued and when it is sent.
 
+**Dealer binding (review of PR 1138).** A cover or feed email names the dealership whose trading it is about: the car's dealership for its owner, the cover's `agent_dealership_id` for the covering dealer. `notifications.email()` requires it, and it is kept with the recipient in the queued row. `recipients.reaches()` checks it when the email is queued and again just before it is sent: the account is live and a dealer, and the dealership is live and is their home dealership or one of their group's. Otherwise nothing is queued, or the queued email is skipped as `recipient_moved`. A dealer who moved keeps their address, so an address check alone would not catch it, and a sign-in can't protect what is in the body. A missing dealership sends nothing.
+
 ## Notification template editing (#1130)
 
 An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
+
+**Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
 
 ## Dealer notification choices (#1130)
 
@@ -380,5 +384,7 @@ A dealer's choices only stop messages to themselves: the preferences route write
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
-| 2026-12-15 | 3.28 | Notification template editing (#1130). Only this section was reviewed. |
-| 2026-12-15 | 3.29 | Dealer notification choices (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.28 | Cover and feed emails bound to the dealership they are about, checked at queueing and sending (review of PR 1138). Only this row was reviewed. |
+| 2026-12-15 | 3.29 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.30 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
+| 2026-12-15 | 3.31 | Dealer notification choices (#1130). Only this section was reviewed. |

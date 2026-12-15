@@ -80,6 +80,7 @@ export type TemplateSummary = {
 export type TemplateVersion = { parts: TemplateParts; version: number; published_at: string; published_by: string };
 export type TemplateDetail = TemplateSummary & {
   variables: string[]; has_button: boolean; editable: TemplatePart[]; limits: Record<string, number>; footer: string;
+  notice?: string; // fixed wording after the message (the set-password link's lifetime), never editable
   standard: TemplateParts; draft: { parts: TemplateParts; saved_at: string; restored_from?: number } | null;
   published: TemplateVersion | null; versions: TemplateVersion[];
 };
@@ -154,6 +155,8 @@ export const REASON: Record<string, string> = {
   no_app_url: "Waiting for the app address (APP_BASE_URL) to make its link",
   setup_not_pending: "Not sent: the account no longer waits for its first password",
   switched_off_by_user: "Not sent: the dealer switched these off",
+  recipient_moved: "Not sent: the dealer no longer works for that dealership",
+  no_longer_needed: "Not sent: the car was sold, relisted or left the live feed first",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",

@@ -293,6 +293,24 @@ class TestBody(BaseModel):
     request_id: uuid.UUID
 
 
+TEST_EVENTS = ("admin_test", "template_test")  # one budget of TESTS_PER_HOUR for both kinds of test (PR 1139 review)
+
+
+async def _test_slot(admin_id: str, key: str) -> bool:
+    """Inside the caller's transaction: one admin's tests, of either kind, queue behind one lock, so the count and the
+    insert can't be raced (#866 review). True when this request_id was already queued (the same click again);
+    429 when the admin has used the hour's tests, whichever screen they came from."""
+    await docstore.lock(f"notifications:test:{admin_id}")
+    if await db[deliveries.COLL].find_one({"id": key}, {"_id": 0, "id": 1}):
+        return True
+    since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    recent = await db[deliveries.COLL].count_documents(
+        {"event": {"$in": list(TEST_EVENTS)}, "requested_by": admin_id, "created_at": {"$gt": since}})
+    if recent >= TESTS_PER_HOUR:
+        raise HTTPException(429, "Five test messages an hour. Try again later.")
+    return False
+
+
 @router.post("/providers/{provider}/test")
 async def send_test(provider: Literal["postmark", "smtp", "bulksms"], body: TestBody, request: Request,
                     current: dict = Depends(require_admin)):
@@ -308,15 +326,8 @@ async def send_test(provider: Literal["postmark", "smtp", "bulksms"], body: Test
     pinned = settings.identity(provider, await settings.load())  # the test proves these settings, not later ones
     try:
         async with docstore.transaction(db):
-            # One admin's tests queue behind each other, so the count and the insert can't be raced (#866 review).
-            await docstore.lock(f"notifications:test:{current['id']}")
-            if await db[deliveries.COLL].find_one({"id": key}, {"_id": 0, "id": 1}):
+            if await _test_slot(current["id"], key):
                 return {"delivery_id": key}  # the same click again: the same message, not another one
-            since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-            recent = await db[deliveries.COLL].count_documents(
-                {"event": "admin_test", "requested_by": current["id"], "created_at": {"$gt": since}})
-            if recent >= TESTS_PER_HOUR:
-                raise HTTPException(429, "Five test messages an hour. Try again later.")
             delivery_id = await notifications.notify(
                 "admin_test", user_id=current["id"], channel=channel, key=key, actor_id=current["id"], pinned=pinned,
                 provider=provider,
@@ -402,7 +413,7 @@ def _template(event: str, channel: str) -> None:
 
 def _parts(event: str, channel: str, given: dict) -> dict:
     """The full set of editable parts: what was sent, the code's wording for the rest."""
-    return {**templates.standard(event, channel), **templates.clean(channel, given)}
+    return {**templates.standard(event, channel), **templates.clean(event, channel, given)}
 
 
 def _checked(event: str, channel: str, parts: dict) -> dict:
@@ -442,8 +453,7 @@ async def get_template(event: str, channel: Literal["email", "sms"], current: di
     spec = catalogue.EVENTS[event]
     return {"event": event, "channel": channel, **{k: catalogue.META[event][k] for k in ("group", "label", "when")},
             "variables": list(spec.get("variables", ())), "has_button": bool(spec.get("link")),
-            "editable": list(catalogue.EDITABLE[channel] if spec.get("link") else
-                             [p for p in catalogue.EDITABLE[channel] if p != "button"]),
+            "editable": list(catalogue.parts_for(event, channel)), "notice": catalogue.notice(event),
             "limits": {p: (catalogue.SMS_LIMIT if channel == "sms" else catalogue.LIMITS[p])
                        for p in catalogue.EDITABLE[channel]},
             "footer": spec[channel].get("footer", ""),
@@ -562,15 +572,8 @@ async def test_template(event: str, channel: Literal["email", "sms"], body: Temp
     provider = settings.provider_for(channel, doc)
     try:
         async with docstore.transaction(db):
-            await docstore.lock(f"notifications:test:{current['id']}")
-            if await db[deliveries.COLL].find_one({"id": key}, {"_id": 0, "id": 1}):
+            if await _test_slot(current["id"], key):
                 return {"delivery_id": key}
-            since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-            recent = await db[deliveries.COLL].count_documents(
-                {"event": {"$in": ["admin_test", "template_test"]}, "requested_by": current["id"],
-                 "created_at": {"$gt": since}})
-            if recent >= TESTS_PER_HOUR:
-                raise HTTPException(429, "Five test messages an hour. Try again later.")
             delivery_id = await notifications.notify(
                 "template_test", user_id=current["id"], channel=channel, key=key, actor_id=current["id"],
                 pinned=settings.identity(provider, doc), provider=provider,

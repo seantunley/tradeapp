@@ -40,8 +40,7 @@ EVENTS = {
         "email": {"subject": "Welcome to TradeAPP",
                   "heading": "Welcome to TradeAPP",
                   "text": "Hello {name},\n\nYour application for {dealership} has been accepted and your TradeAPP "
-                          "account is ready.\n\nChoose your password to sign in. The link works once and lasts 3 days. "
-                          "If it has run out, use Forgot password on the sign-in page.",
+                          "account is ready.\n\nChoose your password to sign in.",
                   "button": "Choose your password",
                   "footer": "You are receiving this because you applied to join TradeAPP."},
     },
@@ -105,9 +104,9 @@ EVENTS.update({
     # The day before a car leaves the live feed (notifications/feed_ending.py). Covers have no timer (#454), so
     # this speaks of the car's place in the feed, never of covers expiring.
     "feed_ending": {
-        "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app",
+        "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app", "recheck": "feed_ending",
         "variables": ("name", "car", "until", "covers"),
-        "email": {"subject": "{car} leaves the live feed tomorrow", "heading": "Your car leaves the live feed soon",
+        "email": {"subject": "{car} leaves the live feed soon", "heading": "Your car leaves the live feed soon",
                   "text": "Hello {name},\n\n{car} is in the live feed until {until}. {covers}\n\nAfter that it "
                           "takes no new covers. The covers it already has stay valid, and you can still sell to any "
                           "of them or record the outcome.",
@@ -172,10 +171,27 @@ def editable(event: str) -> bool:
     return event in META
 
 
+def parts_for(event: str, channel: str) -> tuple:
+    """The parts an admin may change for this event and channel. No button on an email without one; and a set-up
+    link's button stays the code's (PR 1139 review): it opens a password page, so its label is not wording to vary."""
+    link = EVENTS[event].get("link")
+    return tuple(p for p in EDITABLE.get(channel, ()) if p != "button" or (link and link != "password_setup"))
+
+
+def notice(event: str) -> str:
+    """Fixed wording added after the message, which no admin can edit or remove: the set-up link's real lifetime and
+    what to do when it has run out (PR 1139 review). Empty for other events."""
+    if EVENTS[event].get("link") != "password_setup":
+        return ""
+    days = EVENTS[event]["expires_s"] // DAY
+    return (f"This link works once and lasts {days} day{'s' if days != 1 else ''}. If it has run out, use Forgot "
+            "password on the sign-in page. If you did not apply to join TradeAPP, you can ignore this email.")
+
+
 def wording(event: str, channel: str, parts: Optional[dict] = None) -> dict:
     """The event's wording for this channel: the code's, with an admin's published (or draft) parts over it."""
     base = dict(EVENTS[event][channel])
-    for part in EDITABLE.get(channel, ()):
+    for part in parts_for(event, channel):
         if parts and isinstance(parts.get(part), str):
             base[part] = parts[part]
     return base
@@ -189,9 +205,11 @@ def lint(event: str, channel: str, parts: dict) -> list:
     for part in EDITABLE.get(channel, ()):
         text = parts.get(part)
         label = "Message" if part == "text" else part.capitalize()
-        if part == "button" and not spec.get("link"):
-            if text:
+        if part not in parts_for(event, channel):
+            if part == "button" and text and not spec.get("link"):
                 problems.append("This email has no button.")
+            elif text and text != EVENTS[event][channel].get(part, ""):
+                problems.append(f"{label} of this email can't be changed.")
             continue
         if not isinstance(text, str) or not text.strip():
             problems.append(f"{label} is empty.")
@@ -208,6 +226,9 @@ def lint(event: str, channel: str, parts: dict) -> list:
             continue
         for _, name, spec_, conv in fields:
             if name is None:
+                continue
+            if part == "button":  # the label is shown as written, never filled in (render keeps it fixed)
+                problems.append("Button can't use values such as {" + name + "}. Write the label as it should read.")
                 continue
             if name not in allowed or spec_ or conv:
                 shown = "{" + name + "}" if name else "{}"
@@ -240,7 +261,7 @@ def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -
         link = str(data.get("link") or "")
         button = (template["button"], link) if spec.get("link") and template.get("button") and link else None
         footer = template.get("footer", "")
-        body = out["text"]
+        body = "\n\n".join(filter(None, (out["text"], notice(event))))
         out["html"] = layout.wrap(heading=heading, body_html=layout.paragraphs(body), button=button, footer=footer)
         out["text"] = "\n\n".join(filter(None, (body, f"{button[0]}: {link}" if button else "", footer)))
     return out

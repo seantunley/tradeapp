@@ -117,10 +117,80 @@ def test_feed_ending_email_goes_once_the_day_before_the_car_leaves_the_feed(monk
     none_due, first, again, restarted, switched_off = with_governance(monkeypatch, scenario)
     assert (none_due, first, again, restarted, switched_off) == (0, 1, 0, 0, 0)
     [m] = cap.messages
-    assert m.to == "b@example.com" and m.subject == "2020 VW Polo leaves the live feed tomorrow"
+    assert m.to == "b@example.com" and m.subject == "2020 VW Polo leaves the live feed soon"
     assert "It has 1 active cover." in m.text and "stay valid" in m.text and " at " in m.text
     assert "https://app.tradeapp.example/vehicle/sub-b" in m.html and not [w for w in BANNED if w in m.text]
     assert "expire" not in m.text.lower()
+
+
+@db_only
+def test_a_dealer_who_moved_gets_no_trading_email(monkeypatch):
+    """Review of PR 1138: an email body carries the car, the amounts and the other dealer's name, so it goes only to
+    a dealer who still reaches the dealership it is about. Moved after queueing (same address): skipped when sent.
+    Moved before: nothing queued. Back home, a cover renewed at the same price after a decline is a new offer."""
+    mail, cap = _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        await _switch_email_on(db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        a = auth(tokens["a"])
+        home = (await db.users.find_one({"id": "ub"}, {"_id": 0, "dealership_id": 1}))["dealership_id"]
+        await db.dealerships.insert_one({"id": "D-elsewhere", "name": "Elsewhere Motors"})
+        placed = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})).json()["cover"]
+        await db.users.update_one({"id": "ub"}, {"$set": {"dealership_id": "D-elsewhere"}})  # moved, same address
+        await _drain()
+        moved_at_send = await db.notification_deliveries.find_one({}, {"_id": 0, "status": 1, "reason": 1})
+        raised = await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 110000})
+        queued_while_moved = await db.notification_deliveries.count_documents({})
+        await db.users.update_one({"id": "ub"}, {"$set": {"dealership_id": home}})
+        # The owner declines it (straight in the table: the move above ended their sessions).
+        await db.cover_offers.update_one({"id": placed["id"]}, {"$set": {"status": "declined", "declined_by": "ub"}})
+        renewed = await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 110000})
+        await _drain()
+        return moved_at_send, raised.status_code, queued_while_moved, renewed.status_code
+
+    moved_at_send, raised, queued_while_moved, renewed = with_governance(monkeypatch, scenario)
+    assert moved_at_send == {"status": "skipped", "reason": "recipient_moved"}
+    assert (raised, queued_while_moved, renewed) == (200, 1, 200)
+    sent = [(m.to, m.subject) for m in cap.messages]
+    assert ("b@example.com", "New cover on 2020 VW Polo") in sent  # the renewal at the same price, once home again
+    assert not any(s.startswith("Cover raised") for _, s in sent)  # queued while moved: never queued at all
+
+
+@db_only
+def test_feed_ending_is_checked_again_before_sending(monkeypatch):
+    """Review of PR 1138: the email expires when the car leaves the feed, and a car sold or relisted before it goes
+    gets nothing."""
+    from datetime import datetime, timedelta, timezone
+    from notifications import feed_ending
+    mail, cap = _on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        await _switch_email_on(db)
+        loaded = (datetime.now(timezone.utc) - timedelta(days=13, hours=12)).isoformat()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": loaded}})
+        assert await feed_ending.once() == 1
+        row = await db.notification_deliveries.find_one({}, {"_id": 0, "id": 1, "expires_at": 1})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"done": False, "no_deal_reason": "x"}}})
+        await _drain()
+        sold = await db.notification_deliveries.find_one({"id": row["id"]}, {"_id": 0, "status": 1, "reason": 1})
+        await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"deal": ""}})
+        relist = (datetime.fromisoformat(loaded) + timedelta(hours=2)).isoformat()  # a new end, still within the day
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_relisted_at": relist}})
+        assert await feed_ending.once() == 1
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_relisted_at": datetime.now(timezone.utc).isoformat()}})
+        await _drain()
+        relisted = await db.notification_deliveries.find_one({"id": {"$ne": row["id"]}}, {"_id": 0, "status": 1, "reason": 1})
+        return loaded, row, sold, relisted
+
+    loaded, row, sold, relisted = with_governance(monkeypatch, scenario)
+    until = datetime.fromisoformat(loaded) + timedelta(days=14)
+    assert datetime.fromisoformat(row["expires_at"]) == until  # no later than the car's last moment in the feed
+    assert sold == {"status": "skipped", "reason": "no_longer_needed"}
+    assert relisted == {"status": "skipped", "reason": "no_longer_needed"}
+    assert cap.messages == []
 
 
 def test_feed_ending_time_is_south_african():

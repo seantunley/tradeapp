@@ -35,16 +35,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def clean(channel: str, parts: dict) -> dict:
-    """Only the parts an admin may edit on this channel, as strings, line endings made plain."""
-    return {p: str(parts.get(p) or "").replace("\r\n", "\n").replace("\r", "\n") for p in catalogue.EDITABLE[channel]
-            if p in parts}
+def clean(event: str, channel: str, parts: dict) -> dict:
+    """Only the parts an admin may edit for this event and channel, as strings, line endings made plain."""
+    return {p: str(parts.get(p) or "").replace("\r\n", "\n").replace("\r", "\n")
+            for p in catalogue.parts_for(event, channel) if p in parts}
 
 
 def standard(event: str, channel: str) -> dict:
     """The code's wording, in editable parts."""
     spec = catalogue.EVENTS[event][channel]
-    return {p: spec.get(p, "") for p in catalogue.EDITABLE[channel]}
+    return {p: spec.get(p, "") for p in catalogue.parts_for(event, channel)}
 
 
 async def published(event: str, channel: str) -> Optional[dict]:

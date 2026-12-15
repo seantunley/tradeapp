@@ -325,6 +325,11 @@ export function TemplatesTab({ ask }: { ask: (a: Ask) => void }) {
             ) : preview ? (
               <Note testID="templates-ok">{"✓ Wording and variables checked. Times are South African time."}</Note>
             ) : null}
+            {detail.notice ? (
+              <Text testID="templates-notice" style={{ color: c.textDisabled, fontSize: 12, lineHeight: 17, marginTop: 12 }}>
+                {`Added after the message (fixed): ${detail.notice}`}
+              </Text>
+            ) : null}
             {detail.footer ? (
               <Text style={{ color: c.textDisabled, fontSize: 12, lineHeight: 17, marginTop: 12 }}>
                 {`Footer (fixed): ${detail.footer}`}
