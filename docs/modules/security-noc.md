@@ -75,7 +75,7 @@ Remaining days are an estimate from the latest confirmed object's modification t
 
 ### Investigating an alert (#1145)
 
-The footer opens a [separate reading per control](../../mobile/src/features/operations/securityWall/investigation.ts). The evidence snapshot is timestamped when opened. Close and reopen it to review a fresh pass.
+The footer opens a [separate reading per control](../../mobile/src/features/operations/securityWall/investigation.ts). The evidence snapshot is timestamped when opened. Close and reopen it to review a fresh pass. The wall shows the MFA exception scope and, for a complete pass today, the SAST time and number of new findings across categories. **Setup needed** means the website analytics connection is missing settings. **Unavailable** means no reading could be obtained.
 
 | Control | Evidence and scope |
 | --- | --- |

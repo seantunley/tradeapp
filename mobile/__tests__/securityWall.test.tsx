@@ -11,6 +11,8 @@ import {
   accounts,
   publicView,
   edgeTotal,
+  edgeNote,
+  mfaLabel,
   eventTitle,
   events,
   linked,
@@ -78,6 +80,12 @@ test("security controls isolate action evidence, MFA scope, scan gaps, delivery 
   expect(investigation("MFA exception", ds).facts).toContainEqual(["Scope", "2 listed addresses"]);
   expect(investigation("Last scan", ds).facts).toContainEqual(["Failed sign-ins", "Failed"]);
   expect(investigation("Notice failures", ds).facts).toContainEqual(["Pending delivery", "2"]);
+  expect(edgeNote(ds)).toBe("Setup needed");
+  expect(edgeNote({ ...ds, edge: { status: "unavailable" } })).toBe("Unavailable");
+  expect(mfaLabel(ds.current)).toBe("2 listed");
+  expect(mfaLabel({ ...ds.current!, mfa_scope: 0 })).toBe("All accounts");
+  expect(mfaLabel({ ...ds.current!, mfa_scope: null })).toBe("Scope unknown");
+  expect(mfaLabel({ ...ds.current!, mfa_exception: false })).toBe("Off");
   expect(investigation("Cloudflare", ds).facts).toContainEqual(["Proxied hostname", "Missing"]);
   expect(investigation("App sources", ds).facts).toContainEqual(["TradeAPP audit", "available · 1"]);
   const facts = incidentFacts({ ...finding, kind: "admin_outside_hours", affected: 3, areas: ["Security"] });

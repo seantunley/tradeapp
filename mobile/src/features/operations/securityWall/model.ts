@@ -296,8 +296,14 @@ export const advisory = (r: Reading) => {
   if (r.kind === "login") return "A sign-in succeeded. Compare its source with recent attempts and subsequent access.";
   return "This event has no more specific classification. Use its time and source to locate the original entry.";
 };
+export function mfaLabel(c: Dataset["current"]) {
+  if (!c) return "Unknown";
+  if (!c.mfa_exception) return "Off";
+  return c.mfa_scope == null ? "Scope unknown" : c.mfa_scope === 0 ? "All accounts" : number(c.mfa_scope) + " listed";
+}
+
 export function edgeNote(d: Dataset) {
-  if (d.edge.status === "not_configured") return "No zone feed";
+  if (d.edge.status === "not_configured") return "Setup needed";
   if (d.edge.status === "invalid_configuration") return "Check settings";
   if (d.edge.status !== "connected") return "Unavailable";
   if (d.edge.end && d.end - d.edge.end > 125) return "Delayed";

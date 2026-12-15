@@ -14,6 +14,7 @@ import {
   edgeNote,
   events,
   eventTitle,
+  mfaLabel,
   number,
   priority,
   replayKey,
@@ -44,6 +45,11 @@ function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (ta
   const audit = auditSummary(d, paused || stale);
   const c = d.current,
     full = Object.values(d.sources).every((v) => v === "available");
+  const scan = c?.scan;
+  const scanned = c?.scan_at ? Date.parse(c.scan_at) / 1000 : NaN;
+  const sameDay = Math.floor((scanned + 7200) / 86400) === Math.floor((d.end + 7200) / 86400);
+  const lastPass = sameDay && scan?.complete && scan.new != null
+    ? clock(scanned, false) + " · " + number(scan.new) + " new" : fmt(c?.scan_at);
   const flags: [Glyph, Control | "Audit integrity", string, Tone][] = [
     [
       "ShieldCheck",
@@ -54,10 +60,10 @@ function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (ta
     [
       "KeyRound",
       "MFA exception",
-      !c ? "Unknown" : c.mfa_exception ? "Enabled" : "Off",
-      c?.mfa_exception ? "amber" : "grey",
+      mfaLabel(c),
+      c?.mfa_exception ? (c.mfa_scope === 0 ? "red" : "amber") : "grey",
     ],
-    ["ScanEye", "Last scan", c?.scan?.error ? "Job failed" : c?.scan?.complete === false ? "Incomplete" : fmt(c?.scan_at),
+    ["ScanEye", "Last scan", scan?.error ? "Job failed" : scan?.complete === false ? "Incomplete" : lastPass,
       c?.scan?.error || c?.scan?.complete === false ? "amber" : c?.scan_at ? "blue" : "grey"],
     [
       "FileSearch",
