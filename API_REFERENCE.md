@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-316 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+324 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -145,6 +145,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/notifications/providers/{provider}/test` | admin | One fixed message to the admin's own address or number, through this provider. A repeated request_id is the same message (a double click sends once). |
 | GET | `/api/admin/notifications/settings` | admin |  |
 | PATCH | `/api/admin/notifications/settings` | admin |  |
+| GET | `/api/admin/notifications/templates` | admin | Every template an admin can edit, in the order of the screen's list, with its state. |
+| GET | `/api/admin/notifications/templates/{event}/{channel}` | admin |  |
+| DELETE | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin |  |
+| PUT | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin | Save the wording being worked on. Nothing sent changes until it is published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/preview` | admin | The message as it would be sent, filled with sample values, and what would stop it being published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/publish` | admin | The saved draft becomes the wording every message of this event uses, from the next one sent. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/restore` | admin | Copy an earlier published wording (or, with version 0, the standard wording) into the draft, to publish. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/test` | admin | The wording on screen, filled with sample values, to the admin's own address or number. Counts against the same five tests an hour as the provider test. A repea |
 
 ## admin/onboarding
 

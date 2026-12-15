@@ -734,6 +734,10 @@ Two admin-only commands decide an application listed in Cockpit > Accounts > App
 
 GET and PUT `/api/notifications/preferences` gain one key, `feed_ending` ("My car is leaving the live feed"), on unless the dealer switches it off. The shape and the save rule are unchanged: a save sets only the keys it sends, and unknown keys are ignored. The cover email switches reuse `cover_offer_received`, so a dealer who has switched new-cover pushes off gets no cover emails either. No cover route changes its request or response: the emails are queued beside the existing pushes.
 
+## Notification templates (#1130)
+
+Admin only, under `/api/admin/notifications/templates`. GET lists every editable template with its state (revision, draft saved, live version). GET `/{event}/{channel}` returns one template: its variables, the parts an admin may edit and their limits, the fixed footer, the standard wording, the draft, the published wording and the last 10 published versions. POST `/{event}/{channel}/preview` renders the given parts (or the published wording) with sample values and returns `{problems, rendered}`; it changes nothing. The changes need step-up and the template's `revision` (409 when another admin changed it first), and are audited in the same transaction: PUT `/draft` (`{revision, parts}`), DELETE `/draft?revision=`, POST `/publish` (`{revision}`: the saved draft becomes the next version), POST `/restore` (`{revision, version}`, 0 for the standard wording, into the draft) and POST `/test` (`{request_id, parts}`: to the admin's own address, five tests an hour with the provider test, a repeated `request_id` is the same message). Wording that breaks the rules is refused with 422 `{code: "wording", detail, problems}`. An unknown event, or `admin_test`, is 404.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -791,3 +795,4 @@ GET and PUT `/api/notifications/preferences` gain one key, `feed_ending` ("My ca
 | 2026-12-15 | 3.44 | Re-submit edits any open car and confirms its covers first (`confirm_covers`, #1117). Only this change was reviewed. |
 | 2026-12-15 | 3.45 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
 | 2026-12-15 | 3.46 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
+| 2026-12-15 | 3.47 | Notification template routes (#1130). Only this section was checked. |
