@@ -19,6 +19,7 @@ const HEALTH = () => ({ scope: "this server process, since start", events_lost: 
   refused_before_audit: { origin_gate: { count: 61, status: 403, last_at: 1796378400, first_at: 1796378000 } },
   integrity: { guard: "failed: InsufficientPrivilegeError", last_seal_at: null, sealed_last_pass: 0, last_verify: null } });
 let mockHealth: any = HEALTH();
+let mockManualPass = false;
 
 const FINDING = () => ({ id: "f1", severity: "critical", category: "security", rule: "trail_tampered", status: "open",
   title: "Audit trail verification failed", detail: "1 entr(ies) altered.", first_seen: "2026-12-04T08:00:00Z",
@@ -49,7 +50,8 @@ jest.mock("@/src/api", () => ({
     }
     if (route === "/api/admin/findings/scan") return mockScan;
     if (route === "/api/admin/audit/export.csv") return mockExport;
-    if (route === "/api/admin/audit/verify") return { status: "incomplete", ok: false, checked: 12, problems: ["3 entries are overdue for a seal"] };
+    if (route === "/api/admin/audit/verify") return mockManualPass ? { status: "ok", ok: true, checked: 12 }
+      : { status: "incomplete", ok: false, checked: 12, problems: ["3 entries are overdue for a seal"] };
     if (route === "/api/admin/audit/events") return { groups: [{ group: "Covers", events: [{ event: "cover.reduced", meaning: "An agent reduced their cover" }] }] };
     if (route === "/api/admin/audit") {
       if (mockFailAudit) throw new Error(mockFailAudit);
@@ -90,6 +92,7 @@ describe("Audit and logs", () => {
     mockScan = { new: [], rules_failed: [], emails_queued: 0 };
     mockFailHealth = null;
     mockHealth = HEALTH();
+    mockManualPass = false;
     mockExport = { raw: "at,event\n2026-12-04T09:00:00Z,cover.reduced\n" };
     jest.clearAllMocks();
   });
@@ -184,8 +187,21 @@ describe("Audit and logs", () => {
     await fireEvent.press(screen.getByTestId("governance-tab-health"));
     expect(await screen.findByTestId("health-guard")).toHaveTextContent(/Not append-only: failed: InsufficientPrivilegeError/);
     expect(screen.getByTestId("health-verified")).toHaveTextContent(/Not verified since this server started/);
+    expect(screen.queryByText(/Only the daily comparison/)).toBeNull();
     expect(screen.getByTestId("health-events_lost")).toHaveTextContent(/Audit events lost\s*2/);
     expect(screen.getByTestId("health-refused-origin_gate")).toHaveTextContent(/Origin gate \(HTTP 403\)61/);
+  });
+
+  test("manual success leaves the incomplete daily comparison visible", async () => {
+    mockHealth.integrity.external_anchor = "store unavailable or retention unconfirmed";
+    mockHealth.integrity.last_verify = { status: "incomplete", ok: false, at: new Date().toISOString(), checked: 12 };
+    mockManualPass = true;
+    await render(<GovernanceScreen />);
+    await fireEvent.press(screen.getByTestId("governance-tab-health"));
+    expect(await screen.findByText(/Only the daily comparison/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("health-verify"));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Manual audit check passed", "12 seals checked."));
+    expect(screen.getByTestId("health-verified")).toHaveTextContent(/Last verification incomplete/);
   });
 
   test("a scan that was not complete, or did not start, says so; an e-mail that was only queued is not called sent", async () => {

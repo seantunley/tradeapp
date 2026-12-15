@@ -50,6 +50,10 @@ Role boundaries: only admins for governance routes, audit export, reports, findi
 
 On web the governance route requests its screen module when opened. Route parameters are still read by the screen, so a link to the audit trail retains its destination. The loader keeps component code only. A failed import offers retry without displaying previous records. Admin checks and the server's access rules continue to protect each read and export.
 
+### Manual and scheduled verification (#641)
+
+When independent storage is configured, the [health panel](../../mobile/src/features/governance/HealthPanel.tsx) explains the difference between **Verify now** and the scheduled comparison, including while the first comparison is pending. The manual result appears immediately. A local success cannot clear an incomplete or failed comparison. A local failure still updates the badge.
+
 ### Audit scan evidence (14 December 2026, #926)
 
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
@@ -67,7 +71,7 @@ This comparison supplies no reason to shorten coverage or add a production index
 
 ### Independently retained audit evidence
 
-The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+The [development evidence integration](audit-and-logging.md#daily-fingerprints-in-development-641) exports only seal numbers and chain digests to a dedicated locked EU bucket. Each advance creates a cumulative copy. A 90-day protection period starts on each object and does not automatically erase older copies. Keep access, policy changes and recovery under separate custody. Never include customer details, audit payloads, signing keys or media credentials.
 
 ## 3. Trash — recoverable deletion versus purge
 
@@ -207,3 +211,5 @@ notices link to the new version and carry no other personal data than the condit
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |
+| 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
+| 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
