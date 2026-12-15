@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { formatDateTime, incidentAge, parseTime, type Issue } from "../model";
-import { runbookFor } from "../noc/runbooks";
+import { runbookFor, runbookViews } from "../noc/runbooks";
 import { diagnosis, jobLabel } from "./diagnosis";
 import { colour, count, jobFailed, ms, names, type Wall } from "./readings";
 import { Dot, type Open } from "./parts";
@@ -175,7 +175,7 @@ export function IncidentDetails(props: DetailProps) {
             </p>
           ))}
           {related && view && <button className="primary quiet" onClick={() => void actions.onExit(view)}>
-            Open {view === "protection" ? "Encryption & backups" : view}
+            Open {runbookViews[view]}
           </button>}
           <button className="primary quiet" onClick={() => open("issue:" + i.key)}>Return to incident</button>
         </Part>

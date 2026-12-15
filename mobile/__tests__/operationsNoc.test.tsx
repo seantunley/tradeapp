@@ -243,7 +243,7 @@ describe("operations NOC views", () => {
     await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
     await fireEvent.press(screen.getByTestId("runbook-database"));
     expect(screen.getByText(/connections against the maximum/)).toBeTruthy();
-    await fireEvent.press(screen.getByText("Open the view"));
+    await fireEvent.press(screen.getByText("Open Database"));
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
   });
 

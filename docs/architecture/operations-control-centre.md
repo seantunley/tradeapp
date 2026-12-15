@@ -408,6 +408,6 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
-| 2026-12-15 | 3.12.1 | Detailed incident investigation and billing register links (#1148). |
-| 2026-12-15 | 3.12.2 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
+| 2026-12-15 | 3.14 | Detailed incident investigation and billing register links (#1148). |
+| 2026-12-15 | 3.15 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |

@@ -1,8 +1,17 @@
 /**
- * The security and operations runbook (also in the Operations Centre technical document, section 7: keep both in
- * step). `view` is the console view that shows the problem.
+ * Service-specific steps. Section 8 of the Operations Centre document summarises checks by symptom.
+ * `view` is the console view that shows the problem.
  */
 export type Runbook = { id: string; title: string; seen: string; steps: string[]; view: "database" | "endpoints" | "topology" | "security" | "protection" | "infrastructure" };
+
+export const runbookViews: Record<Runbook["view"], string> = {
+  database: "Database",
+  endpoints: "Endpoints",
+  topology: "Topology & flows",
+  security: "Security",
+  protection: "Encryption & backups",
+  infrastructure: "Infrastructure",
+};
 
 export const RUNBOOKS: Runbook[] = [
   { id: "database", title: "Database slow or unreachable", seen: "A probe timed out or exceeded its limit", view: "database", steps: [

@@ -16,6 +16,34 @@ def ref(to: dict) -> str:
     return str(to.get("user") or "")
 
 
+async def reaches(user_id: Optional[str], dealership_id: Optional[str]) -> bool:
+    """May this dealer still read news about this dealership's trading (#1130 review of PR 1138)? An email body
+    carries the car, the amounts and the other dealer's name, and a sign-in can't protect it, so a dealer email names
+    the dealership it is about and is checked when queued and again when sent.
+
+    The same checks as a request and as a saved-search alert (core/saved_searches.may_receive, re-review of PR 1138):
+    a dealer account that is live (not switched off, archived or deleted), not locked or on a security hold, whose home
+    dealership is live; then the request's own reach (tenancy.attach_group: home plus the group's live dealerships;
+    tenancy.dealership_scope) must include the dealership. A user with no home dealership gets nothing: nothing is
+    made for them here. A dealer who moved, an admin, or a closed dealership gets nothing (fails closed)."""
+    if not user_id or not dealership_id:
+        return False
+    from core.tenancy import attach_group, dealership_scope, live
+    user = await db.users.find_one({"id": user_id}, {
+        "_id": 0, "id": 1, "role": 1, "dealership_id": 1, "dealer_group_id": 1, "active": 1, "archived_at": 1,
+        "deleted_at": 1, "security_locked_at": 1, "security_hold_until": 1})
+    if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
+        return False
+    if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat() or not user.get("dealership_id"):
+        return False
+    if not live(await db.dealerships.find_one({"id": user["dealership_id"]},
+                                              {"_id": 0, "active": 1, "archived_at": 1, "deleted_at": 1})):
+        return False
+    if user.get("dealer_group_id"):
+        await attach_group(user, None)  # the group's live dealerships, as for a request
+    return dealership_id in (await dealership_scope(user) or frozenset())
+
+
 async def address(to: dict, channel: str) -> Optional[str]:
     """The current email address or phone number for this reference, or None when there is none or the recipient
     may no longer be written to (a deleted or switched-off account)."""

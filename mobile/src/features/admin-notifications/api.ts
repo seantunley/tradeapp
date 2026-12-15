@@ -70,6 +70,23 @@ export type Delivery = {
 
 export type DeliveryPage = { deliveries: Delivery[]; next_cursor: string | null };
 
+/** Templates (#1130 part D): an admin's wording for an event, inside the fixed layout. */
+export type TemplatePart = "subject" | "heading" | "text" | "button";
+export type TemplateParts = Partial<Record<TemplatePart, string>>;
+export type TemplateSummary = {
+  event: string; channel: Channel; group: string; label: string; when: string; revision: number;
+  draft_saved_at?: string | null; published_version?: number | null; published_at?: string | null;
+};
+export type TemplateVersion = { parts: TemplateParts; version: number; published_at: string; published_by: string };
+export type TemplateDetail = TemplateSummary & {
+  variables: string[]; has_button: boolean; editable: TemplatePart[]; limits: Record<string, number>; footer: string;
+  notice?: string; // fixed wording after the message (the set-password link's lifetime), never editable
+  standard: TemplateParts; draft: { parts: TemplateParts; saved_at: string; restored_from?: number } | null;
+  published: TemplateVersion | null; versions: TemplateVersion[];
+};
+export type TemplatePreview = { problems: string[]; rendered: { subject?: string; html?: string; text: string } | null };
+export const PART_LABEL: Record<TemplatePart, string> = { subject: "Subject", heading: "Heading", text: "Message", button: "Button label" };
+
 export const PROVIDER_NAME: Record<Provider, string> = { postmark: "Postmark", smtp: "Outgoing mail server", bulksms: "BulkSMS" };
 export const PROVIDER_SHORT: Record<Provider, string> = { postmark: "Postmark", smtp: "Mail server", bulksms: "BulkSMS" };
 
@@ -81,6 +98,13 @@ export const EVENT_NAME: Record<string, string> = {
   admin_test: "Test message",
   dealer_welcome: "Welcome (application accepted)",
   application_declined: "Application declined",
+  cover_offer_received: "New cover on a car",
+  cover_changed: "Cover raised or reduced",
+  cover_declined: "Cover declined",
+  cover_won: "Cover accepted",
+  cover_cancelled_condition: "Cover cancelled (condition change)",
+  feed_ending: "Car leaving the live feed",
+  template_test: "Template test",
 };
 
 export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }> = {
@@ -130,6 +154,10 @@ export const REASON: Record<string, string> = {
   unknown_event: "Unknown message type",
   no_app_url: "Waiting for the app address (APP_BASE_URL) to make its link",
   setup_not_pending: "Not sent: the account no longer waits for its first password",
+  switched_off_by_user: "Not sent: the dealer switched these off",
+  recipient_moved: "Not sent: the dealer no longer works for that dealership",
+  no_scope: "Not sent: it named no dealership",
+  no_longer_needed: "Not sent: the car was sold, relisted or left the live feed first",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",

@@ -15,7 +15,7 @@ import { C, radius } from "../tokens";
 import { Btn, KV, Panel, Row, Rows, Toggle } from "../ui";
 import { NOT_SET, passkeyLine, type Row as Item } from "./model";
 import { PasswordChange } from "./PasswordChange";
-import { usePrefs } from "./usePrefs";
+import { usePrefs, type Channel, type PrefMeta } from "./usePrefs";
 
 type Action = { label: string; onPress: () => void; disabled?: boolean };
 
@@ -82,27 +82,78 @@ export function SecurityCard() {
   );
 }
 
-/** The notification switches, in the server's order and words (saving: usePrefs). */
+const CHANNELS: { id: Channel; name: string }[] = [{ id: "push", name: "Push" }, { id: "email", name: "Email" }];
+
+/** One channel's switch for an item, or the locked state the mockup shows: "Always in the app", "Not by email". */
+function ChannelCell({ k, meta, channel, p, wide }: {
+  k: string; meta: PrefMeta; channel: { id: Channel; name: string }; p: ReturnType<typeof usePrefs>; wide: boolean;
+}) {
+  const channels = meta.channels || ["push"];
+  const own = channels.includes("push") && channels.includes("email") && !meta.linked;
+  const id = channel.id === "email" && own ? `email:${k}` : `main:${k}`;
+  const locked = meta.always?.includes(channel.id) ? "Always in the app"
+    : channels.includes(channel.id) ? null : `Not by ${channel.name.toLowerCase()}`;
+  const label = `${meta.label}: ${channel.name}`;
+  return (
+    <View style={{ width: wide ? 96 : undefined, flex: wide ? undefined : 1, alignItems: "center", gap: 6 }}>
+      {wide ? null : <Text style={[TYPE.textSm, { color: C.sand }]}>{channel.name}</Text>}
+      {locked ? (
+        <Toggle label={`${label}, ${locked}`} value={!!meta.always?.includes(channel.id)} onChange={() => undefined} disabled
+          testID={`notif-${k}-${channel.id}`} />
+      ) : (
+        <Toggle label={label} value={!!p.shown[id]} onChange={() => p.flip(id)} testID={`notif-${k}-${channel.id}`} />
+      )}
+      {locked ? <Text style={[TYPE.textSm, { color: C.sand, textAlign: "center", fontSize: 12 }]}>{locked}</Text>
+        : meta.linked && channel.id === "email" ? <Text style={[TYPE.textSm, { color: C.sand, textAlign: "center", fontSize: 12 }]}>With push</Text>
+          : null}
+    </View>
+  );
+}
+
+/** The notification choices (#1130 part E, from docs/design/notifications-mockups dealer-1440 and dealer-390): each
+ *  item in the server's order and words, with a Push and an Email switch. On a wide card the switches sit in columns
+ *  on the right; on a phone they sit under each item. Saving: usePrefs. SMS choices come with the first SMS alert. */
 export function NotificationsCard() {
   const p = usePrefs();
+  const [width, setWidth] = useState(0);
+  const wide = width >= 620;
   return (
     <Panel title="Notifications" testID="profile-notifications" style={s.fill}>
-      {p.loading ? <Text role="status" style={{ color: C.sand }}>Loading notification settings…</Text> : null}
-      {p.loadError ? <View style={{ gap: 8, alignItems: "flex-start" }}>
-        <Text role="alert" style={{ color: C.sand }}>Couldn’t load notification settings.</Text>
-        <Btn small label="Retry" onPress={p.retry} testID="notifications-retry" />
-      </View> : null}
-      <Rows>
-        {Object.entries(p.catalog).map(([k, c]) => (
-          <Row key={k}>
-            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-              <Text style={[TYPE.textMd, { color: C.white }]}>{c.label}</Text>
-              {p.saveErrors[k] ? <Text role="alert" style={[TYPE.textSm, { color: C.amber }]}>Couldn’t save. Your previous setting was restored.</Text> : null}
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}>
+          Choose how to hear about your vehicles. Push alerts go to your signed-in devices; email goes to your account address.
+        </Text>
+        {p.loading ? <Text role="status" style={{ color: C.sand }}>Loading notification settings…</Text> : null}
+        {p.loadError ? <View style={{ gap: 8, alignItems: "flex-start" }}>
+          <Text role="alert" style={{ color: C.sand }}>Couldn’t load notification settings.</Text>
+          <Btn small label="Retry" onPress={p.retry} testID="notifications-retry" />
+        </View> : null}
+        {wide && !p.loading && !p.loadError ? (
+          <View style={{ flexDirection: "row", paddingVertical: 6 }}>
+            <Text style={[TYPE.textSm, { color: C.sand, flex: 1, letterSpacing: 0.6 }]}>WHAT</Text>
+            {CHANNELS.map((ch) => (
+              <Text key={ch.id} style={[TYPE.textSm, { color: C.sand, width: 96, textAlign: "center", letterSpacing: 0.6 }]}>
+                {ch.name.toUpperCase()}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        <Rows>
+          {Object.entries(p.catalog).map(([k, meta]) => (
+            <View key={k} testID={`notif-row-${k}`}
+              style={{ flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "stretch", gap: wide ? 0 : 12, paddingVertical: 14 }}>
+              <View style={{ flex: wide ? 1 : undefined, minWidth: 0, gap: 4, paddingRight: wide ? 12 : 0 }}>
+                <Text style={[TYPE.textMd, { color: C.white }]}>{meta.label}</Text>
+                {meta.description ? <Text style={[TYPE.textSm, { color: C.sand }]}>{meta.description}</Text> : null}
+                {p.saveErrors[k] ? <Text role="alert" style={[TYPE.textSm, { color: C.amber }]}>Couldn’t save. Your previous setting was restored.</Text> : null}
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+                {CHANNELS.map((ch) => <ChannelCell key={ch.id} k={k} meta={meta} channel={ch} p={p} wide={wide} />)}
+              </View>
             </View>
-            <Toggle label={c.label} value={!!p.shown[k]} onChange={() => p.flip(k)} testID={`notif-${k}`} />
-          </Row>
-        ))}
-      </Rows>
+          ))}
+        </Rows>
+      </View>
     </Panel>
   );
 }

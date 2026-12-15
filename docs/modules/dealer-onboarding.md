@@ -42,6 +42,26 @@ Submitted contact details retain the existing access-request schema; additional 
 
 Admins find submitted applications in Cockpit > Accounts > Applications, beside ordinary access requests. A full application carries a "Full application" badge (the directory read returns `full_application`) and a Review application button that opens its details. Accept (on the open application, or on the row for a short request) creates the dealership from the application and the applicant's dealer account in one transaction, with the Manager and Give Cover switches the admin chose (Manager is preset for a dealer principal or used car manager). When a live dealership with the same name already exists, the admin may add the person to it instead; a switched-off one must be renamed first. When notification email is ready, the applicant gets a welcome email with a single-use link to choose their password, lasting 3 days (#1130), and no password is shown to anyone. Otherwise the account gets a generated password, returned once for the admin to give the applicant privately. Decline needs a one-line reason, kept on the application, and creates nothing. When email is ready the applicant gets a short, polite note without the reason. Either decision marks the application `accepted` or `declined` with the admin and time, so it leaves the list; a second decision finds it decided (404). An application past its purge date is neither listed nor decidable. An email that already has an account is refused. A dealership name is claimed under one lock shared by acceptance, admin creation and admin rename, and compared ignoring case and spacing, so those paths cannot create the same name twice (legacy per-user dealership repair is outside it). The SA identity number is still added on the person's page. Bank details are deliberately not requested anonymously.
 
+### Supporting documents (#728)
+
+The Supporting documents step takes optional files for three kinds: company registration documents, proof of trading address and other verification documents. [core/onboarding_documents.py](../../backend/core/onboarding_documents.py) holds the rules; the [draft and admin routes](../../backend/routes/onboarding.py) use them, and the wizard's [DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx) uploads.
+
+```mermaid
+flowchart LR
+    Wizard[Documents step] -->|file bytes and X-Draft-Token| Check[Check and clean]
+    Check -->|sealed| R2[(Private R2: applications namespace)]
+    Check --> Row[(Application row: file list only)]
+    Review[Admin review] -->|admin sign-in, audited| R2
+    Row -->|accepted| File[(Dealership file)]
+    Purge[Daily retention] --> R2
+```
+
+- Storage: each file is sealed with the field encryption key, bound to its object name, and put in the private R2 bucket under `applications/<application id>/<random id>`. No public or signed link exists. The application row keeps only a short list (id, kind, type, size, hash, time), so reading the application or the queue never reads a file. Without the R2 settings the step stays informational and the upload route answers 503; a resumed draft that already holds files still lists them, lets them be removed and counts them on Review, so nothing is sent unseen.
+- Checks, on the server, by the file's own bytes: a PDF, JPEG, PNG or WebP of at most 10 MB. Images are decoded and saved again as a plain JPEG at most 2400 px on the long edge, dropping metadata and anything hidden in the file. A PDF is read object by object and refused when it is password-protected or carries active content (scripts, launch, form submission, embedded files, media, XFA, automatic actions). There is no virus scanner; these checks and the attachment-only download stand in for one. The phone app also shrinks photos before upload.
+- Limits: 8 files and 40 MB per application, 30 uploads over a draft's life, two files checked at once per server.
+- Who: the applicant adds and removes files with the draft's capability while the draft is open (the token travels in the `X-Draft-Token` header, never a URL) and never reads one back. Each upload and removal answers with the whole current list, and the submission names the files the applicant reviewed: if another window added or removed one meanwhile it is refused (409) and the wizard reloads. A submission that leaves the list out or sends null counts as naming no files, so an older client can send only a draft that holds none. The wizard holds Continue and Submit while an upload or removal is on its way. Once the application is sent its files are fixed. Admins download a file from the application review: on the web it is saved through a download link and never shown in a tab, and on a phone it goes to the share sheet. The read is recorded as `onboarding.document_viewed` in its own transaction before any byte is sent, so a file is never sent without its record.
+- Retention (owner, 15 December 2026): a discarded draft's files are deleted at once; a declined or undecided application's go with it at the 180-day purge. Accepting moves the list to the dealership's `verification_documents` (the application keeps none, so the dealership alone decides what is kept), and those files stay until an admin removes one from Cockpit > Accounts, the dealership's Verification documents (recorded as `dealership.document_removed`). The daily retention job then deletes any file that no application or dealership names, except under an open draft, where an upload may still be being recorded.
+
 ## API and events
 
 ```mermaid
@@ -65,6 +85,8 @@ sequenceDiagram
 ```
 
 The cockpit lists applications through `/api/admin/dealer-directory/applications`, which pages, searches and leaves out drafts. GET `/api/admin/onboarding` still lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`, and returns the dealership, the user, `welcome_email` and the one-time password (null when the welcome email was queued); decline returns `applicant_emailed`; a name clash returns 409 with `dealership_id` and `dealership_name` when that dealership can be used. POST `/api/admin/onboarding/{application_id}/decline` takes `reason`. Both lock the application first and record `dealership.created`, `user.created`, `application.accepted` or `application.declined` in the same transaction as the change. No response may be cached.
+
+Documents: POST `/api/access-requests/draft/documents?kind=registration|address|other` takes the file as the body with `X-Draft-Token` and returns the file's listing (201); POST `/api/access-requests/draft/documents/delete` takes `token` and `id`. Draft start and read return `documents` and `documents_available`. The admin detail read returns `documents`; GET `/api/admin/onboarding/{application_id}/documents/{document_id}` sends one file as an attachment with `no-store` and a sandbox policy. For an accepted dealership: GET `/api/admin/dealerships/{id}/verification-documents`, GET `.../{document_id}` and POST `.../{document_id}/delete`.
 
 ## Configuration
 
@@ -92,11 +114,11 @@ See the [deployment checklist](../architecture/deployment-and-release.md). Keep 
 
 ## Testing
 
-[API tests](../../backend/tests_docstore/test_onboarding_api.py) exercise verification, quota reservation, concurrent revisions, queue filtering, admin access and idempotent submission. [Model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover validation. Check two windows against one draft and confirm stale saves offer reload only.
+[Document tests](../../backend/tests_docstore/test_onboarding_documents.py) cover file checks, sealing, limits, access and retention. [API tests](../../backend/tests_docstore/test_onboarding_api.py) exercise verification, quota reservation, concurrent revisions, queue filtering, admin access and idempotent submission. [Model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover validation. Check two windows against one draft and confirm stale saves offer reload only.
 
 ## Known limitations and decisions
 
-- Supporting documents step identifies required documents; file upload is intentionally disabled until a verified, scoped upload grant, quarantine/malware scanning, private encrypted R2 namespace, authorized download and retention/reconciliation are implemented. Never route these documents through anonymous uploads or public R2 links.
+- Supporting documents are uploaded to private, encrypted R2 (#728, above). Not built: a virus scanner (content checks stand in), desktop drag and drop (the file picker is used), and upload progress beyond "Uploading…". Never route these documents through public R2 links.
 - Platform trading terms are not present in the existing public registration flow. Current declaration concerns the application only; publish approved terms and versioned consent evidence before activation.
 - Accept and decline are built (#724). Still open there: a "needs information" state and document checks. Accept and decline email the applicant (#1130).
 - Confirm Cloudflare rate limits for /api/access-requests/draft, test public route across PWA/native and deployed environments, review draft expiry and security tests (API tests now exercise capability, replay, revision, expiry, discard, admin access and encryption), and run full CI. No production deployment or origin/CSP changes in this PR.
@@ -114,5 +136,7 @@ No infrastructure changes. Admin workflow enhancements are tracked in #724. Cros
 13 December 2026 — #968 / PR #701. Registered the module, documented quota and retention decisions, and added first-step verification and stale autosave recovery. This describes the branch implementation.
 
 15 December 2026 — #724. Accept and decline in Cockpit > Accounts > Applications: one step creates the dealership and the dealer account from the application, with a one-time password.
+
+15 December 2026 — #728. Supporting documents: optional uploads in the wizard, sealed in private R2, read by admins from the application review; accepted dealerships keep theirs on file until an admin removes them.
 
 15 December 2026 — #1130. Accepting emails a welcome with a set-password link instead of showing a password, when email is ready; declining emails a short note without the reason.
