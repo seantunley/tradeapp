@@ -96,10 +96,12 @@ def add_ownership_history(ctx: PdfContext) -> None:
     if not rows:
         return
     # The count sits in the heading: under the table, it could land alone on the next page.
+    # Owners only: title holders are listed, never counted (#1087); a stored zero stays zero.
+    owners = sum(1 for e in timeline if isinstance(e, dict) and e.get("role") != "title_holder")
     try:
-        count = int(ownership_summary.get("count") or len(timeline))
-    except (TypeError, ValueError):
-        count = len(timeline)
+        count = max(0, int(ownership_summary["count"]))
+    except (KeyError, TypeError, ValueError):
+        count = owners
     meta_bits = [f"{count} owner{'s' if count != 1 else ''} on record"]
     last_change = str(ownership_summary.get("last_change") or "")
     if _ISO_DATE.match(last_change):

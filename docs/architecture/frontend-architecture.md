@@ -484,7 +484,7 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 
 ## Title holders beside owners (#1087)
 
-The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only.
+The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note.
 
 ## Revision history
 

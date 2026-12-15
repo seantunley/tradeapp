@@ -110,6 +110,39 @@ def test_title_holders_are_listed_by_date_newest_first_and_only_owners_are_count
                                                                           "title_holder"]
 
 
+def test_title_holders_alone_are_not_owner_evidence():
+    """#1087 review: a delivery with a title holder but no owner keeps the status it had before title holders were
+    read (so the owner-details wait, #838, and billing are unchanged), carries the title holders to show once the
+    wait ends, never replaces owners already known, and leaves owners from the JSON in charge."""
+    from datetime import datetime, timedelta, timezone
+
+    from services.cartrust_ownership import derive_ownership, history_arriving, ownership_fields
+    from services.cartrust_store import open_summary
+    title_only = pdf(["Ownership History", "Name ID Status Type Date",
+                      "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026"])
+    status, summary = derive_ownership(REAL_SHAPE, title_only)
+    assert status == "no_record" and summary["count"] == 0 and summary["last_change"] is None
+    assert [(r["name"], r["role"]) for r in summary["timeline"]] == [("EXAMPLE BANK", "title_holder")]
+    now = datetime.now(timezone.utc)
+    assert history_arriving("completed", (now - timedelta(minutes=10)).isoformat(), status)  # still waiting
+    assert not history_arriving("completed", (now - timedelta(hours=2)).isoformat(), status)  # the wait is over
+    written = ownership_fields(status, summary, None, "src")
+    assert written["ownership_status"] == "no_record"
+    assert open_summary(written["ownership_summary"])["timeline"][0]["name"] == "EXAMPLE BANK"  # shown when final
+    # Owners already known are never replaced by a delivery that holds only a title holder.
+    status_u, held = derive_ownership(REAL_SHAPE, pdf([], ["Ownership History",  # a scanned page: read in part
+                                                           "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026"],
+                                                      image_pages={0}))
+    assert status_u == "unknown" and held["count"] == 0
+    assert "ownership_summary" not in ownership_fields(status_u, held, "populated", "src")
+    assert "ownership_status" not in ownership_fields(status_u, held, "populated", "src")
+    # Owners in the JSON stay the owners: their count, with the title holders listed.
+    json_owner = {"cartrust_json": {"ownership": {**EMPTY, "OwnerSurname": "SMITH", "OwnerID": "8001015009087"}}}
+    status_j, summary_j = derive_ownership(json_owner, title_only)
+    assert status_j == "populated" and summary_j["count"] == 1
+    assert [r["role"] for r in summary_j["timeline"]] == ["title_holder"]
+
+
 def test_no_record_only_on_explicit_absence_and_owners_only_from_owner_fields():
     from services.cartrust_ownership import derive_ownership
     readable_empty = pdf(["Ownership History", "Name ID Type Date"])

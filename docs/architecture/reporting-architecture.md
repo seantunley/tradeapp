@@ -192,7 +192,7 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 ## Title holders beside owners (#1087)
 
-The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only.
+The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
 ## Revision history
 

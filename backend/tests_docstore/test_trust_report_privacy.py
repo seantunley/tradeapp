@@ -223,6 +223,17 @@ def test_a_report_with_nothing_private_is_printed_in_full():
     assert "[hidden]" not in text and "not shown" not in text
 
 
+def test_the_owner_count_never_counts_title_holders():
+    """#1087 review: the heading counts owners only; a stored zero stays zero; a missing count counts owner rows."""
+    bank = {"name": "TITLEBANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"}
+    owner = {"name": "ONLYOWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}
+    clean = {"pdf_sections": {}}
+    title_only = _text(_sub(clean, {"count": 0, "timeline": [bank, {**bank, "name": "TITLEFINANCE"}]}), [])
+    assert "0 owners on record" in title_only and "TITLEFINANCE" in title_only
+    no_count = _text(_sub(clean, {"timeline": [bank, owner, {**bank, "name": "TITLEFINANCE"}]}), [])
+    assert "1 owner on record" in no_count and "3 owners" not in no_count
+
+
 def test_long_lists_are_cut_and_the_report_says_so():
     rows = [{"Description": f"Row {i}", "Value": f"Value {i}"} for i in range(700)]
     big = {"pdf_sections": {"big": {"heading": "Big Section", "columns": ["Description", "Value"], "rows": rows}}}

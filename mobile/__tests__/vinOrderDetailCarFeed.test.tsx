@@ -137,6 +137,14 @@ describe("the report sheet's lines: approved fields only", () => {
     expect(JSON.stringify(r)).not.toMatch(/8001015009087|082 123/);
   });
 
+  it("ownership: title holders alone are listed with the status note, never counted as owners (#1087)", () => {
+    const r = reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "no_record", ownership_summary: {
+      count: 0, timeline: [{ name: "Sample Bank", kind: "current", role: "title_holder", date_iso: "2023-03-01T00:00:00Z" }] } } });
+    expect(r.blocks[0].rows).toEqual([["Current title holder", "Sample Bank · 1 Mar 2023"]]);
+    expect(r.notes).toEqual(["No ownership record returned."]);
+    expect(reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "unknown" } }).blocks).toEqual([]);
+  });
+
   it("claims: date, damage and mileage only, never the claim reference, insurer or claimant", () => {
     const r = reportLines({ report_type: "vin_history", result_data: { claims: [{ id: "CLAIM-1", insurer: "Some Insurer",
       claimant: "Jane Person", accident_date: "2022-03-01", damage_locations: ["rear"], mileage_at_claim: 1000 }] } });

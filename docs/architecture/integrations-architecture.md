@@ -171,7 +171,7 @@ No supplier call is added or changed. The days are chosen beside the TransUnion 
 
 ## Title holders beside owners (#1087)
 
-The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped.
+The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped. Title holders alone are not owner evidence: such a delivery keeps the status it would have had without them (populated only from owners in the PDF or JSON), so the owner-details wait (#838) and billing are unchanged, and it never replaces owners already stored.
 
 ## Revision history
 

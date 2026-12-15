@@ -483,7 +483,7 @@ flowchart TD
 
 ## Title holders beside owners (#1087)
 
-When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything.
+When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything. A delivery holding only title holders is still waiting for owners: within 90 minutes of ordering the report stays held, and after that it opens with the title holders shown.
 
 ## Revision history
 

@@ -124,15 +124,20 @@ def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes
     cb = callback_payload or {}
     json_status = _derive_ownership_status(cb)
     pdf = read_pdf_owners(pdf_bytes)
-    if pdf["rows"]:
-        return "populated", _summary_from_rows(pdf["rows"], pdf["outcome"] == "complete")
+    complete = pdf["outcome"] == "complete"
+    if any(r.get("role") != "title_holder" for r in pdf["rows"]):
+        return "populated", _summary_from_rows(pdf["rows"], complete)
+    # Title holders alone are not owners (#1087 review): the status is decided as if there were no rows (so the
+    # owner-details wait, #838, and billing are as before), and the title holders ride along to be shown.
+    held = _summary_from_rows(pdf["rows"], complete) if pdf["rows"] else None
     if json_status == "populated":
-        return "populated", {**_derive_ownership_summary(cb), "timeline": [], "complete": pdf["outcome"] == "complete"}
-    if json_status == "pending" and pdf["outcome"] == "complete" and not pdf["section"]:
-        return "not_included", None
+        return "populated", {**_derive_ownership_summary(cb), "timeline": held["timeline"] if held else [],
+                             "complete": complete}
+    if json_status == "pending" and complete and not pdf["section"]:
+        return "not_included", held
     if json_status == "pending" and pdf["outcome"] in ("complete", "absent"):
-        return "no_record", None
-    return "unknown", None
+        return "no_record", held
+    return "unknown", held
 
 
 def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
@@ -154,11 +159,13 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
-    elif status == "no_record":
-        fields.update(ownership_status="no_record", ownership_summary=None)
+    elif status == "no_record":  # clears a stale summary; title holders alone are kept to show (#1087)
+        fields.update(ownership_status="no_record", ownership_summary=seal_summary(summary) if summary else None)
     elif status in ("unknown", "not_included") and existing_status != "populated":
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
         fields["ownership_status"] = status
+        if summary:  # title holders only (#1087)
+            fields["ownership_summary"] = seal_summary(summary)
     return fields
 
 
