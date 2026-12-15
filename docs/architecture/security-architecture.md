@@ -347,10 +347,17 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 
 A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
 
+## Separate recovery authorities (#1158, in review)
+
+The archive writer can request a data key and create an archive without decrypting prior backups. Only the isolated verifier receives historical field keys and a KMS decrypt grant. The API receives read-only access to state and mirror objects. Its normal access checks still govern file delivery. The standby proves control of an independently keyed secret bound to its hostname, release and a one-time challenge before the Worker sends user credentials. No owner credentials belong in any service.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.33 | Separate recovery authorities for development (#1158). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

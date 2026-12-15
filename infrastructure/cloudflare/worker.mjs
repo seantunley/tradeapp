@@ -20,6 +20,8 @@ const PRIVATE_HEADERS = [
   "x-vercel-set-bypass-cookie",
   "x-tradeapp-origin-secret",
   "x-tradeapp-client-ip",
+  "x-tradeapp-challenge",
+  "x-tradeapp-standby-proof",
 ];
 
 const HEALTH_PATHS = new Set([
@@ -278,6 +280,77 @@ function cachePolicy(url, request, response, isApi) {
   return "no-store";
 }
 
+// These dealer reads have no business side effects. All other routes stay primary-only.
+const SAFE_READS = new Set([
+  "/api/dealer/home-analytics", "/api/dealer/recent-submissions-ticker",
+  "/api/stats/covers-30d", "/api/stats/deal-outcomes", "/api/stats/deal-outcomes/list",
+]);
+const RETRYABLE = new Set([502, 503, 504]);
+const noCache = { redirect: "manual", cache: "no-store" };
+
+async function timedFetch(request, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(request, { ...noCache, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyStandby(host, env) {
+  // A clean probe sends no visitor details, cookies or origin credential. A fresh challenge
+  // checks control of this exact hostname, the approved build and writable DB readiness.
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  const ready = await timedFetch(new Request("https://" + host + "/api/operations/ready", {
+    headers: { "X-TradeApp-Challenge": nonce },
+  }), 2000);
+  const proof = ready.headers.get("X-TradeApp-Standby-Proof") || "";
+  ready.body?.cancel().catch(() => {});
+  if (ready.status !== 200 || !/^[0-9a-f]{64}$/.test(proof)) return false;
+  const encode = value => new TextEncoder().encode(value);
+  const key = await crypto.subtle.importKey("raw", encode(env.STANDBY_PROOF_KEY),
+    { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  return crypto.subtle.verify("HMAC", key, Uint8Array.from(proof.match(/../g), h => parseInt(h, 16)),
+    encode(["read-standby-v1", host, env.STANDBY_REVISION, nonce].join("\n")));
+}
+
+async function forward(upstream, env, path) {
+  const host = env.STANDBY_HOST;
+  if (env.READ_FAILOVER !== "enabled" || upstream.method !== "GET" || !SAFE_READS.has(path) ||
+      upstream.headers.has("Upgrade") || upstream.headers.has("X-HTTP-Method-Override") ||
+      !/^[a-z0-9-]{1,63}\.up\.railway\.app$/.test(host || "") || "https://" + host === BACKEND ||
+      !/^[0-9a-f]{40}$/.test(env.STANDBY_REVISION || "") || !/^[0-9a-f]{64}$/.test(env.STANDBY_PROOF_KEY || "") ||
+      !/^[0-9a-f]{64}$/.test(env.STANDBY_ORIGIN_SECRET || "") ||
+      env.STANDBY_PROOF_KEY === env.STANDBY_ORIGIN_SECRET) return fetch(upstream, noCache);
+  let primary;
+  try {
+    primary = await timedFetch(upstream, 3500);
+    if (!RETRYABLE.has(primary.status) || primary.headers.has("Set-Cookie")) return primary;
+  } catch {
+    // Only an allow-listed read can arrive here.
+  }
+  try {
+    if (!upstream.signal?.aborted && await verifyStandby(host, env)) {
+      const target = new URL(upstream.url);
+      target.host = host;
+      const headers = new Headers(upstream.headers);
+      headers.set("X-TradeApp-Origin-Secret", env.STANDBY_ORIGIN_SECRET);
+      const response = await timedFetch(new Request(target, { headers }), 3500);
+      if (response.status < 300 || response.status >= 400) {
+        primary?.body?.cancel().catch(() => {});
+        console.warn(JSON.stringify({ event: "standby_read", status: response.status }));
+        return response;
+      }
+      response.body?.cancel().catch(() => {});
+    }
+  } catch {
+    // No tertiary retries and no exception details in the visitor response.
+  }
+  console.warn(JSON.stringify({ event: "standby_unavailable" }));
+  return primary || unavailable("TradeApp is temporarily unavailable.");
+}
+
 export default {
   async fetch(request, env, ctx) {
     const publicUrl = new URL(request.url);
@@ -381,10 +454,7 @@ export default {
         );
       }
 
-      const response = await fetch(upstream, {
-        redirect: "manual",
-        cache: "no-store",
-      });
+      const response = await forward(upstream, env, publicUrl.pathname);
 
       // Preserve upstream WebSocket handshakes.
       if (response.status === 101) return response;

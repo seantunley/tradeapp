@@ -207,10 +207,17 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 
 The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
 
+## Worker read continuity (#1158, in review)
+
+For five dealer GETs the opt-in Worker path retries once after transport failure or a 502, 503 or 504 response without session cookies. A clean standby challenge carries no visitor credentials. Only a valid proof permits forwarding the original session through the existing origin gate. The Worker keeps the response private and tries the primary first again on the next request. Login, uploads, form actions, live listings and WebSocket handshakes keep the single-origin path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.12 | Worker read continuity for development (#1158). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |

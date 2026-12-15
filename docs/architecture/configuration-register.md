@@ -307,10 +307,17 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
 
+## Recovery configuration (#1158, in review)
+
+The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 2.19 | Recovery configuration for development (#1158). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

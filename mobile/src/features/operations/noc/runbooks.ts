@@ -41,9 +41,10 @@ export const RUNBOOKS: Runbook[] = [
     "Production refuses to start without verified TLS: if this shows, stop.",
     "Correct DATABASE_URL (sslmode=verify-full) and redeploy." ] },
   { id: "backup", title: "Backup missed or old", seen: "Backups: last good backup older than its schedule", view: "protection", steps: [
-    "Run the backup job by hand.",
-    "Confirm the offline escrow copy.",
-    "Restore test into a scratch database monthly; record the result." ] },
+    "Open Encryption & backups. Compare the copy time with the last verified recovery point.",
+    "If the copy missed its schedule, check database read grants, R2 access and Cape Town task logs. Rerun the copy.",
+    "If verification failed, retain the previous archive. Check key access and the failed stage, then rerun the isolated restore.",
+    "Confirm the new recovery point, row and file counts before closing the incident." ] },
   { id: "failover", title: "HA failover", seen: "Replica promoted; secondary host serving", view: "database", steps: [
     "Confirm writes succeed on the new primary.",
     "Rebuild the old primary as the replica.",

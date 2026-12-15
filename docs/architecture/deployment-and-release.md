@@ -351,10 +351,17 @@ Pausing and draining: switching email off holds optional messages only; required
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
+## Recovery rollout order (#1158, in review)
+
+Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.35 | Recovery rollout order for development (#1158). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

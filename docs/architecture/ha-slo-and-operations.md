@@ -142,10 +142,17 @@ An intentionally disabled billing module shows off. The wall distinguishes missi
 
 The Email tile reflects the worst active send provider or failed connection check. A known recipient or message refusal counts as an answered call and contributes no provider failure. A configuration problem, throttling, a timeout or an invalid acknowledgement counts as a failure. Check the notification log for the reason and provider suspension state. The current window can turn red on a small sample. The collector evaluates each provider separately over complete five-minute blocks using the existing error threshold and gate of 20 calls or five failures. A successful check cannot clear a send incident. Idle traffic provides no recovery evidence. These are source rules from `4490e8f` plus #1141, verified with simulated requests only.
 
+## Continuity measurement (#1158, in review)
+
+Record source capture, confirmed upload and successful restore independently. A daily copy older than 26 hours or a missing restore after 90 minutes is a failed reading. The Operations collector uses the existing confirmation rules for P2 incidents and a three-minute evidence cache. Track the first successful authenticated standby read and first successful primary read separately. A passed routing fixture or archive rehearsal cannot establish the full service availability objective.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Change |
 | --- | --- |
+| 2026-12-15 | Continuity measurement for development (#1158). |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
 | 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |

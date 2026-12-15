@@ -2,6 +2,24 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "development-recovery",
+      "doc": "docs/modules/development-recovery.md",
+      "globs": [
+        "backend/core/recovery_status.py",
+        "backend/core/standby.py",
+        "infrastructure/recovery/access.sql",
+        "infrastructure/recovery/archive.py",
+        "infrastructure/recovery/database.py",
+        "infrastructure/recovery/Dockerfile",
+        "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/run.py",
+        "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_recovery.py",
+        "infrastructure/cloudflare/failover.test.mjs",
+        "infrastructure/cloudflare/worker.mjs"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [

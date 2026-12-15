@@ -214,10 +214,17 @@ Recover the business ledger through the existing recovery process. Compare an in
 
 Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
 
+## Rehearsal of an encrypted recovery point (#1158, in review)
+
+The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.21 | Rehearsal of an encrypted recovery point for development (#1158). |
 | 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |

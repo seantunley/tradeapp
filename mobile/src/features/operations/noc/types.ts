@@ -61,6 +61,11 @@ export type TopologyNode = {
   status: string; // healthy | degraded | failed | unknown | planned
   latency_only?: boolean;
   source: string;
+  recovery?: {
+    action: string; copied?: number; point?: number; restored?: number;
+    tables?: number; rows?: number; objects?: number; mirrored?: number;
+    enabled: boolean; served: number; errors: number; last_served: number | null;
+  };
   needs?: string;
   providers?: string[];
 };

@@ -194,10 +194,17 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
+## Recovery of stored reports (#1158, in review)
+
+A stored PDF is eligible for mirror reads only under its complete content hash. The verifier authenticates the named object, checks its size and SHA-256, and validates its association with the restored submission. The API reopens the sealed bytes under the same name and checks the PDF signature and digest. Existing document authorisation remains in force. Report creation, signing and storage stay on the normal write path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.14 | Recovery of stored reports for development (#1158). |
 | 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |

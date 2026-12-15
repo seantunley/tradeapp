@@ -53,6 +53,8 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 
 ## Dedicated module references
 
+- [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)
