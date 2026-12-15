@@ -337,6 +337,8 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
 
+Supporting documents (#728) need the R2 settings and FIELD_ENCRYPTION_KEY already used for media; without R2 the wizard's step stays informational. The CORS list now allows `X-Draft-Token`. No migration: the file lists are JSON fields on existing rows. Rolling back leaves sealed files in R2 that the older code never reads; the next release's retention job removes unnamed ones.
+
 ## Postmark email rollout (#1127, in review)
 
 No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
