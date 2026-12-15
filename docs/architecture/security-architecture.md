@@ -329,6 +329,22 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
 
+## Notification email links (#1130)
+
+Every button in a notification email is built by the sender at send time from a plain https `APP_BASE_URL` origin (the same check as the welcome link) and a path queued with the message. The path must match a fixed pattern (a leading slash, then letters, digits and `/_?=&.-`, at most 200 characters). A path that does not match skips the message; no usable origin leaves it waiting as `no_app_url`. Neither sends a link elsewhere. Cover and feed emails carry no token: the app asks the dealer to sign in as usual. The dealer's own switches stop an email both when it is queued and when it is sent.
+
+**Dealer binding (review of PR 1138).** A cover or feed email names the dealership whose trading it is about: the car's dealership for its owner, the cover's `agent_dealership_id` for the covering dealer. `notifications.email()` requires it, and it is kept with the recipient in the queued row. `recipients.reaches()` checks it when the email is queued and again just before it is sent, with the same checks as a request and a saved-search alert: a dealer account that is live (not switched off, archived or deleted), not locked or on a security hold, with a live home dealership and no dealership made on the fly; then the request's own reach (`tenancy.attach_group`, `tenancy.dealership_scope`: home plus the group's live dealerships) must include it. Otherwise nothing is queued, or the queued email is skipped as `recipient_moved`. Every trading event (`catalogue.TRADING`: the cover emails and the feed email) must carry the binding: `notify()` refuses one without it, and dispatch skips a queued one without it as `no_scope`. A dealer who moved keeps their address, so an address check alone would not catch it, and a sign-in can't protect what is in the body. A missing dealership sends nothing.
+
+## Notification template editing (#1130)
+
+An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
+
+**Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
+
+## Dealer notification choices (#1130)
+
+A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -367,3 +383,9 @@ Both public draft start and final submission use the existing web access-request
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.28 | Cover and feed emails bound to the dealership they are about, checked at queueing and sending (review of PR 1138). Only this row was reviewed. |
+| 2026-12-15 | 3.29 | Trading emails: the request's own reach check and a required binding (re-review of PR 1138). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
+| 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |
