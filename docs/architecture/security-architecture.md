@@ -225,7 +225,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
 | WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
-| APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
+| APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links; notification email buttons (#1130) are this https origin plus a path the sender checks against a fixed character set, so a queued row can never point an email at another site |
 | CORS_ALLOWED_ORIGINS | Railway | browser allowlist, not auth |
 | TRADEAPP_ORIGIN_MODE | Railway | staged origin gate; verify value and Worker routing |
 | TRUSTED_PROXY_HOPS | Railway | match actual proxy chain |
