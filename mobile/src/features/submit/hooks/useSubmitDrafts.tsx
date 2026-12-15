@@ -277,6 +277,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setResubmitFromId(sub.id);
         setResubmitFromRef(sub.reference || null);
         setResubmitDealershipId(sub.dealership_id || null);
+        // The registration as stored, so an edit keeps it (a draft holds no plate; the disc may not have one).
+        if (typeof sub.license_number === "string" && sub.license_number) setManualLicenseNumber(sub.license_number);
       } catch {
         toast.error("Couldn't re-submit", "The original valuation couldn't be loaded. It may have been retracted already.");
       } finally {
