@@ -128,6 +128,10 @@ Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, 
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
+## Development frontend recovery (#1176)
+
+The [frontend recovery runbook](../modules/web-recovery.md) covers publication evidence, portable exports, Cape Town retention, the independent AWS hostname and checks required before directing development users to a restored site.
+
 ## Revision history
 
 | Date | Version | Change |

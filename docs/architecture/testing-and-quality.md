@@ -407,6 +407,10 @@ Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudf
 
 The origin test also loads the generated Worker module with a bare asset response to verify the actual CSP on the shell. It exercises the four static file types through direct script invocation, as well as a range across chunks that cancels the upstream video early. These tests do not substitute for a live service binding test or Safari CPU measurement. See [the activation checklist](deployment-and-release.md#binding-and-header-checks-before-switching-testers).
 
+## Development frontend recovery (#1176)
+
+The Python audit job runs the [release tests](../../infrastructure/web-recovery/test_release.py) without AWS authority. They exercise tampering, offline extraction, nested Expo references, 30-release rotation, idempotent retries, API rejection, first activation and conditional rollback. A weekly S3 check covers archived bytes. Only a separate approved development deployment can exercise the real alternate site.
+
 ## Revision history
 
 | Date | Version | Change |

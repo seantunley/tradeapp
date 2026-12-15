@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel an in-flight release between publication and archival.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
@@ -273,6 +274,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: cloudflare-web-dev
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     permissions:
       contents: read
     steps:
@@ -287,6 +290,7 @@ jobs:
           name: tradeapp-web-${{ github.sha }}
           path: mobile/dist
       - name: Publish checked development web output
+        id: publish
         env:
           PUBLIC_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
           PUBLIC_API: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
@@ -294,6 +298,38 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WEB_DEV_TOKEN: ${{ secrets.CLOUDFLARE_WEB_DEV_TOKEN }}
         run: node infrastructure/cloudflare/web/publish.mjs
+
+  archive-web-dev:
+    needs: cloudflare-web-dev
+    if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && needs.cloudflare-web-dev.outputs.published == 'true' && vars.WEB_RECOVERY_ENABLED == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: web-archive-dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check --only-binary=:all: 'botocore[crt]==1.44.20'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tradeapp-web-${{ github.sha }}
+          path: mobile/dist
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.WEB_ARCHIVE_ROLE }}
+          aws-region: af-south-1
+          role-session-name: web-${{ github.run_id }}
+          mask-aws-account-id: true
+      - name: Archive and read back the published release
+        env:
+          WEB_ARCHIVE_BUCKET: ${{ vars.WEB_ARCHIVE_BUCKET }}
+        run: python infrastructure/web-recovery/release.py archive
 
   secrets:
     runs-on: ubuntu-latest
@@ -329,6 +365,8 @@ jobs:
           node-version: 22
       - name: Audit gate tests (a failed or incomplete audit must never pass)
         run: node --test .github/scripts/pip-audit-gate.test.mjs
+      - name: Development release archive and recovery tests
+        run: python -m unittest discover -s infrastructure/web-recovery -v
       - name: Cloudflare Worker cache policy tests
         run: node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs
       # Fail closed, like the mobile gate (#102): expired, malformed or unused exceptions are reported, and a pip-audit

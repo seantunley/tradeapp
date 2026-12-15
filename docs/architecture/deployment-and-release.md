@@ -442,6 +442,10 @@ Disable further releases with the repository switch. Roll back the static Worker
 
 The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The disconnected fallback receives no automatic Git builds. The Vercel build skip rules apply only if Git is reconnected. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
 
+## Development frontend recovery (#1176)
+
+The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. main runs finish in sequence, while obsolete pull request jobs can still be cancelled. A failed archive needs a job retry even if the public site works. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+
 ## Revision history
 
 | Date | Version | Change |

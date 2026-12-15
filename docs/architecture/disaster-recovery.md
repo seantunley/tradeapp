@@ -220,6 +220,10 @@ Recover the business ledger through the existing recovery process. Compare an in
 
 Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
 
+## Development frontend recovery (#1176)
+
+For a development web outage, [select and test a retained export](../modules/web-recovery.md) by digest. Check the independent API path, allowed web origin, cookies, challenge and media before moving users. A successful ZIP check only proves recoverability of static assets. Restore a previous release through the same workflow if the new site fails acceptance. Keep the original gateway intact for failback.
+
 ## Revision history
 
 | Date | Version | Change |

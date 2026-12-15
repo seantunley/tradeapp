@@ -389,6 +389,10 @@ The [workflow](../../.github/workflows/ci.yml) has a separate development-only p
 
 Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
+## Development frontend recovery (#1176)
+
+The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. `BACKUP_WEB_BUCKET` is an optional, non-secret backend name reserved for the Backup NOC reader. Its report policy grants no access to builds.
+
 ## Revision history
 
 | Date | Version | Change |
