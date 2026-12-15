@@ -374,6 +374,58 @@ From this change on, a pull request that adds a secret must add its entry to [co
 
 A skipped build leaves the current deployment serving. To force a build (for example after changing only a Vercel setting or variable), choose Redeploy in the Vercel dashboard and untick "Use project's Ignore Build Step" in the dialog before confirming. Without that, redeploying the same commit compares it with itself and is skipped again. The build machine size and concurrent builds are dashboard settings, not in the repository.
 
+## Cloudflare development web origin (#1174)
+
+Scope on 16 December 2026. This is the development-only candidate based on [2e28090c](https://github.com/seantunley/tradeapp/tree/2e28090cfe839489d084aa1050e244498b1d5f59) plus this change. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
+
+```mermaid
+flowchart LR
+  G[GitHub main] --> C[CI mobile export and checks]
+  C --> A[One-day web artifact]
+  A --> D[Protected development publish job]
+  D --> S[tradeapp-web-dev static origin]
+  T[Installed PWA] --> W[tradeapp-test gateway]
+  W -->|API| R[Railway]
+  W -->|WEB_DEV bound| S
+  W -->|Binding absent| V[Vercel fallback]
+```
+
+### Build and publish
+
+[CI](../../.github/workflows/ci.yml) uses the web export already produced in the mobile job. It validates the [dist directory](../../infrastructure/cloudflare/web/validate.mjs) and checks the public API address and Turnstile site key in the actual JS before retaining a deployable build. The development URL defaults to `https://tradeapp-test.infrastructure-040.workers.dev`. Only trusted main pushes or manual main runs with `CLOUDFLARE_WEB_DEV_ENABLED=true` upload `tradeapp-web-${{ github.sha }}`. It contains the public contents of `mobile/dist` for **one day**, with no source checkout, server environment or deployment token. Never promote this development bundle to production. PR builds receive no deployment credentials and publish nothing.
+
+The dependent job uses the same run's artifact and the [direct upload client](../../infrastructure/cloudflare/web/publish.mjs) after mobile, backend, secret scan and both audits pass. The [configuration register](configuration-register.md#development-web-deployment-1174) covers the protected environment and required variables. A fingerprint of the mobile tree, web publisher, workflow and public settings avoids a release for unchanged inputs. Manual dispatch on main forces a release. A failed comparison must never authorize a stale release. The publisher checks the current main SHA immediately before attaching a completed asset session. Uploads use SHA-256-derived file IDs and send only the buckets requested by Cloudflare. A failure before the script PUT leaves the current version intact. Check Cloudflare deployment history before retrying an ambiguous PUT timeout.
+
+### Activate and verify
+
+1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Its direct URL is for asset checks only. The public API remains on the existing gateway.
+2. Verify the active gateway against the reviewed [gateway change](../../infrastructure/cloudflare/worker.mjs). Preserve telemetry, origin settings, API rate limits, secrets, routes and any intervening deployed changes. **Do not publish a stale gateway snapshot.** Run the [limiter preflight](../../infrastructure/cloudflare/README.md) and record previous gateway and web version IDs.
+3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
+4. Keep the existing Vercel deployment and its access settings usable for seven days after a successful switch. Verify its build contains the expected release before relying on it. Retirement requires a separate decision.
+
+### Binding and header checks before switching testers
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) emits the asset rules and embeds the same policy in the uploaded [Worker module](../../infrastructure/cloudflare/web/origin.mjs). A script response sets CSP, frame, MIME sniffing, referrer, permissions and index controls independently of Cloudflare's static header processing. The existing public-page indexing exceptions apply only to successful responses. Verify both paths, including an installed phone's deep link.
+
+```sh
+base=https://tradeapp-test.infrastructure-040.workers.dev
+curl -fsSI "$base/"
+curl -fsSI "$base/cars/17"
+curl -fsSI "$base/sw.js"
+curl -fsSI "$base/manifest.webmanifest"
+curl -fsSI "$base/zxing_reader.wasm"
+```
+
+Check that both HTML responses include all six controls and revalidate. Fetch the exact hashed entry JS referenced by that release's HTML through WEB_DEV. Verify a 200 and JavaScript MIME with immutable caching, service worker revalidation, manifest MIME and application/wasm for the scanner. Compare body hashes with the exported files. A 200 HTML fallback is a failure. Confirm a missing JS path returns 404. The script can serve files from ASSETS directly when the service binding invokes it first.
+
+The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and late seeks, 206 and 416 responses, and Workers CPU and memory for concurrent seeks before activation. Range delivery streams chunks and cancels the source at the requested end. Late seeks can still read and discard a prefix. For unchanged inputs confirm the deployed tag in the scripts list and the skip message after a backend-only merge. The account's list response included a tags array on 16 December. The new origin's tag round-trip still needs live verification.
+
+### Rollback and cost
+
+Disable further releases with the repository switch. Roll back the static Worker to its previous **Cloudflare version** in deployment history. Do not rely on the expired Actions artifact. For a gateway or binding failure restore the recorded previous gateway version with its original bindings, or remove WEB_DEV to return web traffic to Vercel. Confirm login, SW refresh and API health again. The gateway returns 502 on a broken binding instead of silently mixing two releases.
+
+The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The overlap still incurs existing Vercel builds. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -423,3 +475,5 @@ A skipped build leaves the current deployment serving. To force a build (for exa
 | 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
 | 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |
 | 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
+| 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |

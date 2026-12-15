@@ -211,6 +211,12 @@ The shared page works in any browser with no sign-in, at `/share#<token>`: the t
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
+## Development web origin (#1174)
+
+An optional WEB_DEV binding on the [existing gateway](../../infrastructure/cloudflare/worker.mjs) changes the source of public files without changing the installed PWA origin. This preserves service worker scope and existing browser storage. A parallel origin URL has isolated storage and cannot prove that an installed app updates. Requests under /api stay on the API path. On the web origin a missing script or API route must return 404, never the app shell.
+
+The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the shell for extensionless navigation. Revalidate HTML and sw.js, keep hashed Expo assets immutable, and verify the versioned introduction MP4 supports byte ranges in Safari. On the existing URL verify an old installation updates, opens offline and still runs the scanner after reconnecting. [Rollback](deployment-and-release.md#cloudflare-development-web-origin-1174) keeps the public URL stable.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -232,3 +238,4 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 | 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.12 | Focus ring on framed fields (#1132). Only this section was reviewed. |
 | 2026-12-15 | 3.13 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-16 | 3.14 | Covered development origin changes and installed app checks (#1174). Review limited to this section. |

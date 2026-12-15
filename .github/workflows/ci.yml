@@ -48,6 +48,7 @@ jobs:
             # The web export (#1171) is skipped only on a proven empty diff under mobile/. A path-scoped diff, not
             # the name list above: a file moved out of mobile/ is listed there under its new folder only.
             web=$(sh .github/scripts/web-export-needed.sh "$BASE" "$HEAD")
+            if ! git diff --quiet "$BASE...$HEAD" -- infrastructure/cloudflare/web/ .github/workflows/ci.yml; then web=true; fi
           fi
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
@@ -232,11 +233,67 @@ jobs:
       # pull requests skip it and spend no build minutes.
       - name: Web export (Vercel's build command)
         if: ${{ needs.changes.outputs.web != 'false' }}
+        env:
+          EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
+          EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          EXPO_PUBLIC_APP_ECONOMY_MODE: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
         # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
         # instead of running an empty command that passes.
         run: |
           command=$(jq -er '.buildCommand | select(type == "string" and test("\\S"))' vercel.json)
           sh -ec "$command"
+          node ../infrastructure/cloudflare/web/validate.mjs
+
+      # Public Expo assets only. A PR never receives a deployment credential or uploads a release.
+      - name: Validate development configuration before retention
+        if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
+        env:
+          SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          API_ORIGIN: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
+        run: |
+          test -n "${SITE_KEY//[[:space:]]/}" || { echo '::error::Set the development Turnstile public site key'; exit 1; }
+          test "$API_ORIGIN" = "https://tradeapp-test.infrastructure-040.workers.dev" || { echo '::error::Check the development gateway and CSP'; exit 1; }
+          grep -Fqr -- "$SITE_KEY" dist/_expo/static/ || { echo '::error::Site key absent from web bundle'; exit 1; }
+          grep -Fqr -- "$API_ORIGIN" dist/_expo/static/ || { echo '::error::API origin absent from web bundle'; exit 1; }
+      - name: Retain development web candidate
+        if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tradeapp-web-${{ github.sha }}
+          path: mobile/dist
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 6
+
+  cloudflare-web-dev:
+    # Only trusted main can deploy. PR jobs never receive this environment or token.
+    if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.CLOUDFLARE_WEB_DEV_ENABLED == 'true' }}
+    needs: [mobile, backend, secrets, audit-mobile, audit-python]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare-web-dev
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tradeapp-web-${{ github.sha }}
+          path: mobile/dist
+      - name: Publish checked development web output
+        env:
+          PUBLIC_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          PUBLIC_API: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
+          ECONOMY: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_WEB_DEV_TOKEN: ${{ secrets.CLOUDFLARE_WEB_DEV_TOKEN }}
+        run: node infrastructure/cloudflare/web/publish.mjs
 
   secrets:
     runs-on: ubuntu-latest
@@ -273,7 +330,7 @@ jobs:
       - name: Audit gate tests (a failed or incomplete audit must never pass)
         run: node --test .github/scripts/pip-audit-gate.test.mjs
       - name: Cloudflare Worker cache policy tests
-        run: node --test infrastructure/cloudflare/worker.test.mjs
+        run: node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs
       # Fail closed, like the mobile gate (#102): expired, malformed or unused exceptions are reported, and a pip-audit
       # that didn't complete never counts as clean.
       - name: Python dependencies (pip-audit, blocking except accepted, unexpired exceptions)

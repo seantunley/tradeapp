@@ -355,6 +355,12 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
 
+## Development frontend boundary (#1174)
+
+The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The optional WEB_DEV binding is a service, not an access key. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
+
+Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -402,3 +408,4 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 | 2026-12-15 | 3.34 | Focus ring on framed fields (#1132). Only this section was reviewed. |
 | 2026-12-15 | 3.35 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.36 | Test switch start time per account (#1129). Only that row was reviewed. |
+| 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
