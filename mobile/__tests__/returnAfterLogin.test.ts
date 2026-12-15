@@ -1,7 +1,7 @@
 /** #337: a texted scan link opened while signed out (cold or warm) is where signing in lands, once, for as long as
  * the link lives; nothing else is ever remembered, and a sign-out never is. The root layout is the one owner. */
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, rootRedirect, type RootState } from "@/src/navigation/returnTo";
+import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, returningToCover, rootRedirect, type RootState } from "@/src/navigation/returnTo";
 import { fullUrl } from "@/src/redesign/getcover/scanLinkUrl";
 
 const LINK = "0123456789abcdef0123456789abcdef";
@@ -43,6 +43,19 @@ describe("return to a scan link after signing in", () => {
       expect(rootRedirect({ ...base, pathname, params })).toBe(LOGIN);
       expect(afterLogin()).toBe(HOME);
     }
+  });
+
+  it("a shared car's Give cover page is remembered, and only by a well-formed car id (#1092)", () => {
+    const car = "/cover/0b6c8f9e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+    expect(rootRedirect({ ...base, pathname: car, params: {} })).toBe(LOGIN);
+    expect(returningToCover()).toBe(true);
+    expect(rootRedirect(signedIn)).toBe(car);
+    clearReturn();
+    for (const pathname of ["/cover/x", "/cover/../admin", `${car}/x`, "/cover", `/covers/${car.slice(7)}`, car.toUpperCase()]) {
+      expect(rememberReturn(pathname, {})).toBe(false);
+      expect(afterLogin()).toBe(HOME);
+    }
+    expect(returningToCover()).toBe(false);
   });
 
   it("an abandoned login: the link is dropped once it would have expired", () => {

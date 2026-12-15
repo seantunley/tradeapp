@@ -603,6 +603,24 @@ def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     return out
 
 
+def for_share(sub: dict, orders: Any = None) -> dict:
+    """The car as a shared link shows it to anyone holding the link (#1092): the covering dealer's view, without the
+    ownership report (not even its status: no owner or title-holder names, dates, count or last change), the
+    submitter's pictures or recon line photos, and with the seller's reports as names and status only. The plate is
+    not in the covering dealer's view either (routes/cover._plate_for_cover adds it there; this never does)."""
+    out = for_cover_agent({k: v for k, v in sub.items() if k != "report_orders"})
+    for key in ("submitter_profile_pic", "submitter_cover_photo"):
+        out.pop(key, None)
+    if isinstance(out.get("reports"), dict):
+        out["reports"].pop("kredo_cartrust", None)
+    for item in out.get("reconditioning_items") or []:
+        item.pop("photo", None)
+        item.pop("photos", None)
+    out["report_orders"] = [{k: v for k, v in r.items() if k != "result_data"}
+                            for r in report_orders(orders, None) if r.get("type") != "kredo_cartrust"]
+    return out
+
+
 def list_card(sub: dict) -> dict:
     """A cover-list row: the same view without photos, plus the stored thumbnail (core.storage.thumbnail, #160) if
     it is an allowed image. Lists never read the photos themselves."""

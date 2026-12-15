@@ -1,0 +1,141 @@
+/**
+ * Share this car (#1092, owner 15 Dec 2026): the dealership that loaded a car sends another dealer a link to its
+ * valuation details by WhatsApp or email, or copies it. The link opens a read-only page (app/share/[token].tsx) that
+ * lasts 24 hours, or until the car leaves the live feed. Wording: we share the "valuation details", never the
+ * Trust Report. Sharing is free. The link is made once per opening of the sheet, on the first action.
+ */
+import * as Clipboard from "expo-clipboard";
+import React, { useRef, useState } from "react";
+import { Linking, StyleSheet, Text, View } from "react-native";
+
+import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { carName } from "@/src/utils/carName";
+import { feedUntil } from "../carStatus";
+import { body, heading } from "../fonts";
+import { km } from "../format";
+import { NavIcon, type IconName } from "../NavIcon";
+import { Sheet } from "../Sheet";
+import { C } from "../tokens";
+import { Btn, Callout } from "../ui";
+import type { VehicleScreen } from "./useVehicleScreen";
+
+type Link = { url: string; expires_at: string };
+
+const nameOf = (sub: any) => carName(sub?.year_registered ?? sub?.year, sub?.make_name, sub?.model_name, sub?.derivative_name);
+
+/** The car page's own "Live in feed" rule (VehicleDesktop): only such a car can be shared; the server checks again. */
+export function liveInFeed(x: VehicleScreen, now: number): boolean {
+  return !x.committed && !x.needsCheck && x.sub.can_place_cover !== false &&
+    (x.sub.can_place_cover === true || x.sub.status === "priced") && (feedUntil(x.sub) ?? 0) > now;
+}
+
+/** The Share button and its sheet; the sharer's name goes into the message. */
+export function ShareButton({ sub }: { sub: any }) {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const sharer = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].filter(Boolean).join(" ");
+  return <>
+    <Btn label="Share" kind="ghost" small icon="share" onPress={() => setOpen(true)}
+      accessibilityLabel="Share this car" testID="share-open" />
+    <ShareCar sub={sub} sharer={sharer} open={open} onClose={() => setOpen(false)} />
+  </>;
+}
+
+export function shareMessage(sub: any, sharer: string, url: string): { subject: string; text: string } {
+  const name = nameOf(sub) || "a car";
+  const who = sharer ? `${sharer} shared` : "Shared:";
+  return {
+    subject: `Valuation details: ${name}`,
+    text: `${who} the valuation details of a ${name} with you on TradeAPP. Read only; the link works for 24 hours: ${url}`,
+  };
+}
+
+const enc = encodeURIComponent;
+
+export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: string; open: boolean; onClose: () => void }) {
+  const link = useRef<Link | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ tone: "ok" | "amber"; text: string } | null>(null);
+
+  const get = async (): Promise<Link | null> => {
+    if (link.current) return link.current;
+    setBusy(true);
+    try {
+      link.current = await apiFetch(`/api/submissions/${sub.id}/share`, { method: "POST" });
+      return link.current;
+    } catch (e: any) {
+      setNote({ tone: "amber", text: e?.message || "The link couldn't be made. Try again." });
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const act = (how: "whatsapp" | "email" | "copy") => async () => {
+    const got = await get();
+    if (!got) return;
+    const m = shareMessage(sub, sharer, got.url);
+    if (how === "whatsapp") await Linking.openURL(`https://wa.me/?text=${enc(m.text)}`);
+    else if (how === "email") await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
+    else {
+      await Clipboard.setStringAsync(got.url);
+      setNote({ tone: "ok", text: "Link copied." });
+    }
+  };
+
+  const close = () => { link.current = null; setNote(null); onClose(); };
+  const item = (icon: IconName, text: string, off?: boolean) => (
+    <View key={text} style={s.li}>
+      <NavIcon name={icon} size={14} color={off ? C.sand : C.green} />
+      <Text style={[s.liText, off && { color: C.sand }]}>{text}</Text>
+    </View>
+  );
+  return (
+    <Sheet open={open} onClose={close} title="Share this car" icon="share" testID="share-car"
+      actions={<Btn label="Close" kind="ghost" block onPress={close} testID="share-close" />}>
+      <Text style={s.lead}>Send a link to this car&apos;s valuation details. Any dealer can read it on their phone, with no app and no sign-in.</Text>
+      <View style={s.car}>
+        <Text style={s.carName}>{nameOf(sub)}</Text>
+        <Text style={s.meta}>{[sub?.mileage != null ? km(sub.mileage) : null, sub?.reference].filter(Boolean).join(" · ")}</Text>
+      </View>
+      <View style={s.go}>
+        <Btn label="WhatsApp" kind="primary" icon="chat" onPress={act("whatsapp")} disabled={busy} style={s.goBtn} testID="share-whatsapp" />
+        <Btn label="Email" kind="ghost" icon="mail" onPress={act("email")} disabled={busy} style={s.goBtn} testID="share-email" />
+        <Btn label="Copy link" kind="ghost" icon="link" onPress={act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
+      </View>
+      {note ? <Callout tone={note.tone} style={{ marginTop: 12 }} testID="share-note">{note.text}</Callout> : null}
+      <View style={s.cols}>
+        <View style={s.col}>
+          <Text style={s.h}>They can read</Text>
+          {item("check", "The valuation details, as a web page")}
+          {item("check", "Photos, condition, values, service and reports")}
+          {item("check", "Your name and dealership, to call or WhatsApp you")}
+        </View>
+        <View style={s.col}>
+          <Text style={s.h}>They can&apos;t</Text>
+          {item("x", "Download, print, email or screenshot it", true)}
+          {item("x", "See who owned the car", true)}
+          {item("x", "See the covers, who gave them, or your offer", true)}
+          {item("lock", "Give cover until they sign up", true)}
+        </View>
+      </View>
+      <Text style={s.hint}>The link expires 24 hours after you make it, or sooner if the car leaves the live feed.</Text>
+    </Sheet>
+  );
+}
+
+const s = StyleSheet.create({
+  lead: { ...body(400), fontSize: 16, lineHeight: 24, color: C.sand },
+  car: { marginTop: 14, marginBottom: 14, padding: 12, borderRadius: 14, backgroundColor: C.slate, gap: 2 },
+  carName: { ...heading(600), fontSize: 18, lineHeight: 22, color: C.white, textTransform: "uppercase" },
+  meta: { ...body(400), fontSize: 14, lineHeight: 20, color: C.sand },
+  go: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  goBtn: { flexGrow: 1 },
+  cols: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 18, marginBottom: 6 },
+  col: { flexGrow: 1, flexBasis: 240, gap: 6 },
+  h: { ...heading(600), fontSize: 16, lineHeight: 20, color: C.white, textTransform: "uppercase", marginBottom: 2 },
+  li: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+  liText: { ...body(400), fontSize: 14, lineHeight: 20, color: C.white, flexShrink: 1 },
+  hint: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand, marginTop: 10 },
+});

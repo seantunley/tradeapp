@@ -1,0 +1,237 @@
+/**
+ * A shared car's valuation details (#1092, owner 15 Dec 2026): the public, read-only page a shared link opens
+ * (app/share/[token].tsx). No sign-in. It shows what a covering dealer sees, without ownership details, covers, offers
+ * or the plate (the server's allowlist, core/cover_view.for_share), and the dealer who shared it, to call or WhatsApp.
+ * Give cover needs a registered dealer: signed in it opens the car's Give cover page; signed out it asks to sign in
+ * (then lands on that page, navigation/returnTo) or sign up. On the web the page is guarded against saving: a
+ * watermark naming the sharer, hidden while the tab is not in front, no print, copy or context menu.
+ * Wording: "valuation details", never the Trust Report.
+ */
+import { useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
+import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { buildAssetUrl } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
+import { carName } from "@/src/utils/carName";
+import { sastLocaleString } from "@/src/utils/sast";
+import { body, TYPE } from "../fonts";
+import { km } from "../format";
+import { NavIcon } from "../NavIcon";
+import { Sheet } from "../Sheet";
+import { PublicBar } from "../support/PublicBar";
+import { C, LAYOUT, useDesk } from "../tokens";
+import { Btn, Callout, Label } from "../ui";
+import { Photos } from "../give/CarDetailView";
+import { ConditionService, facts, Identity, MileageIndicator, Recalls, Recon, Reports, TuValues } from "../give/DetailSections";
+
+type By = { name?: string; company?: string; phone?: string };
+type Shared = { car: any; shared_by: By; expires_at: string; shared_at: string };
+
+const when = (v: string) => sastLocaleString(v, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** "5h 12m" until the link ends. */
+export function leftOf(iso: string, now = Date.now()): string {
+  const ms = Math.max(0, Date.parse(iso) - now);
+  const h = Math.floor(ms / 3_600_000), m = Math.floor((ms % 3_600_000) / 60_000);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** A South African number for wa.me: 0821234567 → 27821234567. */
+export const waNumber = (phone: string) => phone.replace(/\D/g, "").replace(/^0/, "27");
+
+export function SharedValuation({ token }: { token: string }) {
+  const [data, setData] = useState<Shared | null>(null);
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch(buildAssetUrl(`/api/share?token=${encodeURIComponent(token)}`))
+      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then((d) => { if (live) setData(d); }, () => { if (live) setGone(true); });
+    return () => { live = false; };
+  }, [token]);
+  useGuard(data);
+  if (gone) return <Expired />;
+  if (!data) return <View style={s.page}><PublicBar signedOut /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
+  return <Valuation data={data} />;
+}
+
+function Expired() {
+  const router = useRouter();
+  return (
+    <View style={s.page}>
+      <PublicBar signedOut />
+      <View style={[s.panel, { margin: LAYOUT.gutter, maxWidth: 520 }]} testID="share-expired">
+        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>This link has expired</Text>
+        <Text style={s.sand}>Shared links last 24 hours, or until the car leaves the live feed.</Text>
+        <Text style={s.sand}>TradeAPP dealers see new cars every day, read their valuation details and give cover from their phone.</Text>
+        <Btn label="Sign in" kind="primary" block onPress={() => router.push("/(auth)/login")} />
+        <Btn label="Request access" block onPress={() => router.push("/(auth)/register")} />
+      </View>
+    </View>
+  );
+}
+
+function Valuation({ data }: { data: Shared }) {
+  const desk = useDesk();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const [gate, setGate] = useState(false);
+  const { car, shared_by: by } = data;
+  const name = carName(car.year_registered ?? car.year, car.make_name, car.model_name, car.derivative_name);
+  const left = leftOf(data.expires_at);
+  const cover = () => router.push(`/cover/${car.id}` as never); // signed out, the root layout remembers it and asks to sign in
+  const give = () => (user ? cover() : setGate(true));
+  const pad = desk ? LAYOUT.gutterDesk : LAYOUT.gutter;
+
+  const expiry = (
+    <Callout tone="dim" lead={`Read-only · expires in ${left}`} testID="share-expiry">
+      {`Until ${when(data.expires_at)}. No downloads, printing or screenshots. Ownership details aren't shared.`}
+    </Callout>
+  );
+  const initials = (by.name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const sharedBy = (
+    <View style={[s.panel, s.by]} testID="share-by">
+      <View style={s.round}><Text style={[TYPE.textMd, { color: C.white }]}>{initials}</Text></View>
+      <View style={{ flex: 1, minWidth: 140 }}>
+        <Label>Shared by</Label>
+        <Text style={[TYPE.textLg, { color: C.white }]}>{by.name || "A TradeAPP dealer"}</Text>
+        {by.company ? <Text style={s.sandSm}>{by.company}</Text> : null}
+      </View>
+      {by.phone ? (
+        <View style={s.byAct}>
+          <Btn small label="Call" icon="phone" onPress={() => Linking.openURL(`tel:${by.phone}`)} testID="share-call" />
+          <Btn small label="WhatsApp" icon="chat" onPress={() => Linking.openURL(`https://wa.me/${waNumber(by.phone!)}`)} testID="share-wa" />
+        </View>
+      ) : null}
+    </View>
+  );
+  const first = (by.name || "The dealer").split(/\s+/)[0];
+  const givePanel = (
+    <View style={s.panel} testID="share-give">
+      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover on this car</Text>
+      <Text style={s.sand}>{`Put your price on it. ${first} sees your cover and your number, and can sell to you.`}</Text>
+      <Btn label="Give cover" kind="primary" block onPress={give} testID="share-give-cover" />
+      <Text style={s.hint}>For registered TradeAPP dealers. Not registered? Sign up and our team sets up your dealership.</Text>
+    </View>
+  );
+
+  return (
+    <View style={s.page}>
+      <PublicBar signedOut />
+      <ScrollView contentContainerStyle={{ padding: pad, paddingBottom: desk ? 40 : 110, gap: 18 }}>
+        <View style={[s.cols, desk && { flexDirection: "row", alignItems: "flex-start" }]}>
+          <View style={{ flex: desk ? 1 : undefined, gap: 14 }}>
+            {desk ? null : expiry}
+            <View style={s.gallery}><Photos sub={car} /></View>
+            <View style={s.panel}>
+              <Label>Valuation details</Label>
+              <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{name}</Text>
+              <Text style={s.sand}>{[car.mileage != null ? km(car.mileage) : null, car.dealership_province, car.reference].filter(Boolean).join(" · ")}</Text>
+              <View style={s.facts}>
+                {facts(car, "").slice(0, 3).map(([k, v]) => (
+                  <View key={k} style={s.fact}><Label>{k}</Label><Text style={[TYPE.displaySm, { color: C.white }]}>{v}</Text></View>
+                ))}
+              </View>
+            </View>
+            <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
+            <MileageIndicator sub={car} />
+            <ConditionService sub={car} />
+            <Recon sub={car} />
+            <TuValues sub={car} />
+            <Recalls sub={car} />
+            <Reports reports={car.report_orders || []} />
+          </View>
+          <View style={[{ gap: 14 }, desk && { width: 400 }]}>
+            {desk ? expiry : null}
+            {sharedBy}
+            {givePanel}
+          </View>
+        </View>
+        <View style={s.foot}>
+          <Text style={s.sandSm}>TradeAPP · Get cover. Give cover.</Text>
+          <Text style={[s.sandSm, { textDecorationLine: "underline" }]} accessibilityRole="link" onPress={() => router.push("/privacy")}>Privacy policy</Text>
+        </View>
+      </ScrollView>
+      {desk ? null : (
+        <View style={[s.bar, { paddingBottom: 10 + insets.bottom }]} testID="share-bar">
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={[TYPE.textMd, { color: C.white }]}>{name}</Text>
+            <Text style={s.sandSm}>{`Link expires in ${left}`}</Text>
+          </View>
+          <Btn small kind="primary" label="Give cover" onPress={give} testID="share-bar-give" />
+        </View>
+      )}
+      <Sheet open={gate} onClose={() => setGate(false)} title="Give cover on this car" testID="share-gate"
+        actions={<Btn label="Not now" block onPress={() => setGate(false)} />}>
+        <View style={{ gap: 10 }}>
+          <Text style={s.sand}>Only registered TradeAPP dealers can give cover. Sign in and you go straight to this car, ready for your price.</Text>
+          <Btn label="Sign in" kind="primary" block onPress={() => { setGate(false); cover(); }} testID="share-gate-signin" />
+          <Btn label="Sign up" block onPress={() => { setGate(false); router.push("/(auth)/register"); }} testID="share-gate-signup" />
+          <Text style={s.hint}>Not registered yet? Sign up and our team sets up your dealership.</Text>
+        </View>
+      </Sheet>
+    </View>
+  );
+}
+
+/**
+ * On the web, make the page hard to save (the owner's "screenshots restricted"): a watermark naming who shared it and
+ * when, the page hidden while its tab is not in front, Print Screen, print and save keys blocked, no copy, selection or
+ * context menu, and printing shows a notice instead. ponytail: a deterrent, not a lock; a phone camera still works.
+ */
+function useGuard(data: Shared | null) {
+  useEffect(() => {
+    if (Platform.OS !== "web" || !data || typeof document === "undefined") return;
+    const by = data.shared_by || {};
+    const text = `Shared by ${[by.name, by.company].filter(Boolean).join(" · ")} · ${when(data.shared_at)}`.replace(/[<&]/g, "");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="220"><text x="0" y="120" transform="rotate(-24 260 110)" fill="white" fill-opacity=".09" font-family="sans-serif" font-size="15">${text}</text></svg>`;
+    const style = document.createElement("style");
+    style.textContent = `body{user-select:none;-webkit-user-select:none}
+.shr-mark{position:fixed;inset:0;pointer-events:none;z-index:50;background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}
+.shr-away{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;flex-direction:column;gap:6px;background:#0b0f10;color:#fff;font:16px sans-serif;text-align:center;padding:24px}
+body.shr-hidden .shr-away{display:flex}
+.shr-noprint{display:none}
+@media print{body>*{display:none!important}body>.shr-noprint{display:block!important;font:18px sans-serif;padding:40px}}`;
+    const mark = Object.assign(document.createElement("div"), { className: "shr-mark" });
+    const away = Object.assign(document.createElement("div"), { className: "shr-away" });
+    away.innerHTML = "<b>Hidden while this page isn't in front</b><span>Shared valuation details can't be captured. Come back to this tab to keep reading.</span>";
+    const noprint = Object.assign(document.createElement("div"), { className: "shr-noprint", textContent: "These valuation details can't be printed." });
+    document.head.appendChild(style);
+    document.body.append(mark, away, noprint);
+    const hide = (v: boolean) => document.body.classList.toggle("shr-hidden", v);
+    const onBlur = () => hide(true), onFocus = () => hide(false), onVis = () => hide(document.hidden);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "PrintScreen" || ((e.ctrlKey || e.metaKey) && "ps".includes(e.key.toLowerCase()))) { e.preventDefault(); hide(true); }
+    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key === "PrintScreen") navigator.clipboard?.writeText("").catch(() => undefined); };
+    const stop = (e: Event) => e.preventDefault();
+    addEventListener("blur", onBlur); addEventListener("focus", onFocus); addEventListener("keydown", onKey); addEventListener("keyup", onKeyUp);
+    document.addEventListener("visibilitychange", onVis); document.addEventListener("contextmenu", stop); document.addEventListener("copy", stop);
+    return () => {
+      removeEventListener("blur", onBlur); removeEventListener("focus", onFocus); removeEventListener("keydown", onKey); removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("visibilitychange", onVis); document.removeEventListener("contextmenu", stop); document.removeEventListener("copy", stop);
+      style.remove(); mark.remove(); away.remove(); noprint.remove(); hide(false);
+    };
+  }, [data]);
+}
+
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.ink },
+  cols: { gap: 18 },
+  panel: { backgroundColor: C.slate, borderRadius: 20, padding: 16, gap: 10 },
+  gallery: { borderRadius: 20, overflow: "hidden" },
+  sand: { ...body(400), fontSize: 15, lineHeight: 22, color: C.sand },
+  sandSm: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
+  hint: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
+  facts: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  fact: { flexGrow: 1, flexBasis: 140, padding: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12 },
+  by: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
+  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.mist, alignItems: "center", justifyContent: "center" },
+  byAct: { flexDirection: "row", gap: 8 },
+  foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10, paddingTop: 8 },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 12,
+    paddingHorizontal: LAYOUT.gutter, paddingTop: 10, backgroundColor: C.slate, borderTopWidth: 1, borderTopColor: C.mist },
+});

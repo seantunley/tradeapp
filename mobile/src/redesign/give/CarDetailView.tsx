@@ -22,7 +22,7 @@ import { ConditionService, facts, Identity, Listings, MileageIndicator, Recalls,
 import { timeLeft, yearOf, type GiveCar } from "./filters";
 import { useCarDetail } from "./useCarDetail";
 
-function Photos({ sub }: { sub: any }) {
+export function Photos({ sub }: { sub: any }) {
   const t = useTokens();
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label }));
   const [i, setI] = useState(0);
