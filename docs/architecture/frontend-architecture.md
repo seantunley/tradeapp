@@ -592,3 +592,4 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 | 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
 | 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
 | 2026-12-15 | 3.74 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |
+| 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |

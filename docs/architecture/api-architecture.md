@@ -260,7 +260,7 @@ The existing `summary` and event pagination contracts stay unchanged.
 
 ### Deal log reads (#829, #1101)
 
-[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block, and on a phone the button in the header ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)). The client hides the row and the button from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
 
 ### Pricing agent cover history
 
@@ -775,3 +775,4 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 | 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
