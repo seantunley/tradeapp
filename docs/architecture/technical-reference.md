@@ -54,6 +54,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 ## Dedicated module references
 
 - [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
 - [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
@@ -130,6 +131,12 @@ Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, 
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
+## Backup monitoring scope · #1168
+
+The independent console records backup events outside the business database. Its status summary remains distinct from provider availability. The development implementation separates a retained copy, a checked restore, an active deployment and an earlier release. A successful journal entry must be interpreted according to its category.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -146,3 +153,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
 | 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
 | 2026-12-15 | 3.8 | Added the storage and retention reference for #1162. Scoped review. |
+| 2026-12-15 | 3.9 | Backup monitoring scope (#1168, scoped review). |

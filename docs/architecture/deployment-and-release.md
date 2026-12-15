@@ -357,6 +357,12 @@ Publish the recovery image by reviewed digest and keep both schedules disabled. 
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Development Backup NOC rollout · #1168
+
+Apply the standalone owner migration to the independent store and verify restricted grants first. Review the recovery worker, scoped log reader, optional account billing and separately scoped rehearsal launcher before activation. The dashboard defaults to off. Revert by disabling BACKUP_NOC and restarting the API. Keep the journal, retained objects and key history intact. The migration is not a business database shape change.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -401,3 +407,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.35 | Development Backup NOC rollout (#1168, scoped review). |

@@ -1,0 +1,44 @@
+import { expect, test } from "@jest/globals";
+import { access, evidence, filterQuery, sastDay, trail, type Summary } from "../src/features/backups/model";
+
+const now = 1799990000;
+const source = { fresh: true, code: "ok", at: now };
+const sample: Summary = {
+  now, enabled: true, operator: false, strong: false,
+  settings: { revision: 0, limits: { age: [24, 26], railway: [25, 30], restore: [60, 120], task: [15, 20] } },
+  actions: { verify: false, retry: false },
+  sources: {
+    vault: { ...source, data: { status: "healthy", recovery: { restored: now, point: now - 60 } } },
+    redis: { ...source, data: { latest: now } },
+    vercel: { ...source, data: { latest: now, previous: now - 400 } },
+    billing: { ...source, data: { latest: now - 98000 } },
+  },
+  history: [], history_limited: false, feed: [],
+  alerts: [{ id: "id", source: "billing", severity: "warning", problem: "Snapshot overdue", action: "Check space" }],
+};
+
+test("only a current vault restore can show verified", () => {
+  expect(evidence(sample, "media").label).toBe("Verified");
+  expect(evidence(sample, "redis").label).toBe("Captured");
+  expect(evidence(sample, "vercel").label).toBe("Build listed");
+  expect(evidence(sample, "billing").label).toBe("Overdue");
+  expect(evidence(sample, "ops").label).toBe("Unknown");
+  const stale = { ...sample, sources: { vault: { ...sample.sources.vault!, fresh: false } } };
+  expect(evidence(stale, "vault").label).toBe("Stale");
+});
+
+test("coverage retains retry, missing and failure states and uses SAST days", () => {
+  const entry = { source: "aws", occurred: now, kind: "restore", run: "r1", detail: {}, result: "passed" };
+  const missed = { ...entry, result: "failed" };
+  const data = { ...sample, history: [entry, missed, { ...missed, occurred: now - 86400 }] };
+  expect(trail(data, "vault", 3).map(r => r.color)).toEqual(["grey", "red", "violet"]);
+  expect(trail(data, "ops", 30).every(r => r.color === "grey")).toBe(true);
+  expect(sastDay(22 * 3600 - 1)).not.toBe(sastDay(22 * 3600));
+});
+
+test("writes require an operator with recent strong authentication", () => {
+  expect(access(sample)).toMatch(/security operator/);
+  expect(access({ ...sample, operator: true })).toMatch(/authenticator/);
+  expect(access({ ...sample, operator: true, strong: true })).toBe("");
+  expect(filterQuery({ run: "a&result=ok", cursor: "99.2" })).toBe("run=a%26result%3Dok&cursor=99.2");
+});

@@ -70,9 +70,16 @@ The API treats storage transport, client, configuration and decoding errors as u
 
 The [database exercise](../../infrastructure/recovery/test_recovery.py) starts separate PostgreSQL clusters, provisions the restricted login and rejects altered ciphertext and wrong field keys. The [API tests](../../backend/tests_docstore/test_development_recovery.py) use two local S3-compatible HTTP endpoints. The [edge tests](../../infrastructure/cloudflare/failover.test.mjs) use two HTTP servers and synthetic requests. These exercises do not certify hosted transfer, cross-dealer authorisation, end-to-end dealer access, a recovery time objective or database failover.
 
+## Monitoring and isolated verification · #1168
+
+Each task writes structured start and outcome events with an attempt identifier. The CloudWatch reader keeps these separately from the latest state pointers. The optional launcher accepts a retained point and invokes only historical verification in the existing isolated network. Keep the action grant separate from the reader. S3 inventory is bounded to the two recovery prefixes. Task acceptance is never proof of a completed restore.
+
+[Backup NOC implementation and activation](backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
+| 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |

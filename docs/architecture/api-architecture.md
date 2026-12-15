@@ -754,6 +754,12 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Backup API boundaries · #1168
+
+The five administrator-only routes under `/api/backups` separate the revision check from the overview and cursor-based journal. Filtered CSV export is a recorded POST. Only a freshly authenticated security operator can acknowledge, adjust thresholds or request an external action. An accepted submission returns before the provider completes the task. The existing outage route exposes an aggregate only.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -817,3 +823,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
 | 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
 | 2026-12-15 | 3.51 | Defined the Postmark message refusal count in the existing admin readings (#1141). |
+| 2026-12-15 | 3.52 | Backup API boundaries (#1168, scoped review). |

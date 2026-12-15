@@ -106,6 +106,39 @@ Resources:
           - Effect: Allow
             Action: s3:GetObject
             Resource: [!Sub '${Vault.Arn}/state/*', !Sub '${Vault.Arn}/mirror/*', !Sub '${Vault.Arn}/standby-objects/*', !Sub '${Vault.Arn}/standby-sets/*']
+  BillingReads:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Optional CloudWatch billing readings in Virginia. Account wide.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: cloudwatch:GetMetricStatistics
+            Resource: '*'
+            Condition:
+              StringEquals: {aws:RequestedRegion: us-east-1}
+  NocReads:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Optional Cape Town backup monitoring. No object content or task launch.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: cloudwatch:GetMetricStatistics
+            Resource: '*'
+            Condition:
+              StringEquals: {aws:RequestedRegion: af-south-1}
+          - Effect: Allow
+            Action: logs:FilterLogEvents
+            Resource: !GetAtt Logs.Arn
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt Vault.Arn
+            Condition:
+              StringEquals:
+                s3:prefix: [points/, archives/]
   Network:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -513,7 +546,83 @@ Resources:
                   - !GetAtt CollectIdentity.Arn
                 Condition:
                   StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+  # The optional operator cannot run arbitrary tasks, override roles, or select images.
+  DrillRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FixedVerifier
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref VerifyTask
+                Condition:
+                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt VerifyExecution.Arn, !GetAtt VerifyIdentity.Arn]
+                Condition:
+                  StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+  Drill:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 15
+      Role: !GetAtt DrillRole.Arn
+      Environment:
+        Variables:
+          CLUSTER: !Ref Cluster
+          TASK: !Ref VerifyTask
+          GROUP: !GetAtt Network.GroupId
+          SUBNET: !Ref PublicSubnet
+      Code:
+        ZipFile: |
+          import boto3, os, re
+          def handler(event, context):
+              run = event["point"]
+              if not re.fullmatch(r"[0-9]{10}-[0-9a-f]{32}", run):
+                  raise ValueError("Invalid recovery point")
+              token = event["request"]
+              if not re.fullmatch("[0-9a-f]{32}", token):
+                  raise ValueError("Invalid request")
+              env = os.environ
+              result = boto3.client("ecs").run_task(
+                  cluster=env["CLUSTER"], taskDefinition=env["TASK"], launchType="FARGATE",
+                  count=1, clientToken=token, startedBy=token,
+                  overrides={"containerOverrides":[{"name":"recovery","command":["verify",run]}]},
+                  networkConfiguration={"awsvpcConfiguration":{"assignPublicIp":"ENABLED",
+                      "subnets":[env["SUBNET"]],"securityGroups":[env["GROUP"]]}})
+              return {"accepted": len(result.get("tasks", [])) == 1 and not result.get("failures")}
+  DrillInvoke:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Optional invoke only. Attach to the separate rehearsal operator.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Drill.Arn
 Outputs:
+  OptionalBillingPolicy:
+    Value: !Ref BillingReads
+  NocReaderPolicy:
+    Value: !Ref NocReads
+  RecoveryJobLogGroup:
+    Value: !Ref Logs
+  DrillFunction:
+    Value: !Ref Drill
+  DrillInvokePolicy:
+    Value: !Ref DrillInvoke
   RecoveryBucket:
     Value: !Ref Vault
   ApiReaderPolicy:

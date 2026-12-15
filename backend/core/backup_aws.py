@@ -1,0 +1,152 @@
+"""Cape Town telemetry only. The action client can invoke just the isolated verifier."""
+import json
+import math
+import os
+import re
+from contextlib import closing
+from datetime import datetime, timezone
+from functools import lru_cache
+
+from core import recovery_status as recovery
+from core.backup_providers import setting, timestamp
+from core.backup_store import event, fingerprint
+
+DAY = 86400
+STAGES = set(recovery.REMEDIES) | {"inspect_retention", "exclusive"}
+
+
+@lru_cache(maxsize=4)
+def client(service):
+    import botocore.session
+    from botocore.config import Config
+    prefix = "BACKUP_DRILL_" if service == "lambda" else "RECOVERY_"
+    access = setting(prefix + "ACCESS_KEY_ID")
+    secret = setting(prefix + "SECRET_ACCESS_KEY")
+    billing = service == "billing"
+    return botocore.session.get_session().create_client(
+        "cloudwatch" if billing else service, region_name="us-east-1" if billing else recovery.REGION, aws_access_key_id=access, aws_secret_access_key=secret,
+        config=Config(ignore_configured_endpoint_urls=True, connect_timeout=2,
+                      read_timeout=20 if service == "lambda" else 4, retries={"total_max_attempts": 1}))
+
+
+def metrics(source, now):
+    bucket = setting("RECOVERY_BUCKET", identifier=True)
+    storage = source == "storage"
+    period = DAY if storage else 300
+    end = now//period * period
+    start = end-30*DAY if storage else end-2*3600
+    stat, key = ("Average", "StorageType") if storage else ("Sum", "FilterId")
+    if storage:
+        fields = {"BucketSizeBytes": "StandardStorage", "NumberOfObjects": "AllStorageTypes"}
+    else:
+        filter_id = setting("BACKUP_S3_FILTER_ID")
+        fields = dict.fromkeys(["AllRequests", "4xxErrors", "5xxErrors", "BytesUploaded", "BytesDownloaded"], filter_id)
+    result = {}
+    for name, value in fields.items():
+        response = client("cloudwatch").get_metric_statistics(
+            Namespace="AWS/S3", MetricName=name, Period=period, Statistics=[stat],
+            Dimensions=[{"Name": "BucketName", "Value": bucket}, {"Name": key, "Value": value}],
+            StartTime=datetime.fromtimestamp(start, timezone.utc), EndTime=datetime.fromtimestamp(end, timezone.utc))
+        result[name] = sorted([[int(p["Timestamp"].timestamp()), round(p[stat])] for p in response["Datapoints"]
+                               if 0 <= p[stat] < 10**20 and start <= p["Timestamp"].timestamp() < end])
+    return result, []
+
+
+def inventory(now):
+    bucket = setting("RECOVERY_BUCKET", identifier=True)
+    points = []
+    for prefix in ("points/", "archives/"):
+        pages = recovery.client().get_paginator("list_objects_v2").paginate(
+            Bucket=bucket, Prefix=prefix, PaginationConfig={"PageSize": 200})
+        for page in pages:
+            for row in page.get("Contents", []):
+                run = row["Key"].removeprefix(prefix)
+                if recovery.RUN.fullmatch(run) and row["Size"] > 0:
+                    points.append({"run": run, "at": timestamp(int(run[:10]), now), "layout": 2 if prefix == "points/" else 1})
+            if page.get("IsTruncated"):
+                raise ValueError("Retention inventory exceeds bound")
+    return {"points": sorted(points, key=lambda p: -p["at"])[:90]}, []
+
+
+def job(row, now):
+    data = json.loads(row["message"])
+    if data.get("backup_event") != 1:
+        return None
+    mode, outcome, attempt = data["job"], data["outcome"], data["attempt"]
+    if (mode not in {"copy", "restore", "verify", "collect"} or
+            outcome not in {"started", "passed", "busy", "failed"} or not re.fullmatch("[a-f0-9]{32}", attempt)):
+        raise ValueError()
+    run = data.get("point")
+    if run and not recovery.RUN.fullmatch(run):
+        raise ValueError()
+    duration = data["duration"]
+    if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 <= duration <= 86400:
+        raise ValueError()
+    counts = {k: data[k] for k in ("objects", "tables", "points", "rows", "marked_bytes")
+              if type(data.get(k)) is int and 0 <= data[k] < 10**15}
+    stage = data.get("stage")
+    return event("aws", mode, outcome, at=timestamp(row["timestamp"]//1000, now),
+                 key=fingerprint("logs", row["eventId"]), run=run or attempt, attempt=attempt,
+                 actor="worker", duration=duration, stage=stage if stage in STAGES else None, **counts)
+
+
+def tasks(now, since):
+    group = setting("BACKUP_LOG_GROUP")
+    # Re-read the trailing overlap for late ingestion and deduplicate by source event.
+    args = dict(logGroupName=group, startTime=max(now-14*DAY, since-3600)*1000,
+                endTime=now*1000, filterPattern='{ $.backup_event = 1 }', limit=300)
+    out = []
+    for _ in range(12):
+        page = client("logs").filter_log_events(**args)
+        for raw in page["events"]:
+            item = job(raw, now)
+            if item:
+                out.append(item)
+        if not page.get("nextToken"):
+            return {"through": now}, out
+        args["nextToken"] = page["nextToken"]
+    raise ValueError("Incomplete log window")
+
+
+def collect(source, now, last):
+    if os.getenv("APP_STAGE") != "development":
+        raise ValueError()
+    if source == "spend":
+        # AWS/Billing is account-wide, reported in Virginia. No inference of credits or backup-only spend.
+        end = datetime.fromtimestamp(now, timezone.utc)
+        start = end.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        data = client("billing").get_metric_statistics(Namespace="AWS/Billing", MetricName="EstimatedCharges",
+            Dimensions=[{"Name": "Currency", "Value": "USD"}], Statistics=["Maximum"],
+            StartTime=start, EndTime=end, Period=21600)
+        latest = max(data["Datapoints"], key=lambda p: p["Timestamp"], default=None)
+        if not latest:
+            return {}, []
+        return {"at": int(latest["Timestamp"].timestamp()), "usd": round(latest["Maximum"], 2)}, []
+    if source in {"storage", "requests"}:
+        return metrics(source, now)
+    if source == "events":
+        return tasks(now, last.get("through", 0))
+    setting("RECOVERY_BUCKET", identifier=True)
+    if source == "points":
+        return inventory(now)
+    if source == "kit":
+        row = json.loads(recovery.read("state/kit.json", 1024)[0])
+        if (row["kind"] != "kit" or row["version"] != 1 or row["sealed"] is not True
+                or not recovery.RUN.fullmatch(row["run"])):
+            raise ValueError()
+        at = timestamp(row["at"], now)
+        return {"latest": at}, [event("kit", "kit", "captured", run=row["run"], at=at,
+                                    key=fingerprint("kit", row["run"]))]
+    # The same strict cross-check of copy, restore and mirror used for failover.
+    return recovery.report(now), []
+
+
+def verify(run, op):
+    if os.getenv("APP_STAGE") != "development" or not recovery.RUN.fullmatch(run):
+        raise ValueError()
+    invocation = client("lambda").invoke(FunctionName=setting("BACKUP_DRILL_FUNCTION", identifier=True),
+                                         InvocationType="RequestResponse",
+                                         Payload=json.dumps({"request": op, "point": run}).encode())
+    with closing(invocation["Payload"]) as stream:
+        if invocation.get("FunctionError") or json.loads(stream.read(2048)).get("accepted") is not True:
+            raise ValueError()

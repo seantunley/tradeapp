@@ -76,15 +76,15 @@ function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label:
   );
 }
 
-export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
+export function OperationsScreen({ ops, onBack, onBackups }: { ops: OperationsData; onBack: () => void; onBackups?: () => void }) {
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => { ops.refresh(); setRevision((n) => n + 1); }, [ops.refresh]);
   return <OperationsRefresh.Provider value={{ revision, refresh }}>
-    <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} />
+    <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} onBackups={onBackups} />
   </OperationsRefresh.Provider>;
 }
 
-function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
+function OperationsContent({ ops, onBack, onBackups }: { ops: OperationsData; onBack: () => void; onBackups?: () => void }) {
   const { s, c } = useOpsStyles();
   const { width, wide, compact } = useLayout();
   const theme = useTheme();
@@ -196,6 +196,11 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const inline = width >= 1200;
   const shortcuts = (
     <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6 }}>
+      {onBackups && !inline && <Pressable testID="ops-backup-link" accessibilityRole="button" accessibilityLabel="Backup NOC"
+        onPress={onBackups} style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, flex: 1, minHeight: 44,
+          paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 }, pressed && s.pressed]}>
+        <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>{width < 440 ? "Backup\nNOC" : "Backup NOC"}</Text>
+      </Pressable>}
       {WALLS.map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
         <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
           style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },

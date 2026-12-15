@@ -1,0 +1,219 @@
+"""The dashboard must never infer a successful restore from a snapshot or deployment."""
+import asyncio
+import json
+import os
+from datetime import datetime, timezone
+
+import asyncpg
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from core import backup_aws as aws, backup_monitor as monitor, backup_providers as sources, backup_store as db
+from core.auth import require_admin
+from routes import backup_noc as noc
+
+NOW = 1800000000
+RUN = "1799990000-" + "a"*32
+
+
+def test_s3_storage_is_daily_never_zero_filled(monkeypatch):
+    calls = []
+
+    class Client:
+        def get_metric_statistics(self, **kwargs):
+            calls.append(kwargs)
+            return {"Datapoints": ([{"Timestamp": datetime.fromtimestamp(NOW-86400, timezone.utc), "Average": 123}]
+                                   if kwargs["MetricName"] == "BucketSizeBytes" else [])}
+
+    monkeypatch.setenv("RECOVERY_BUCKET", "example-vault")
+    monkeypatch.setattr(aws, "client", lambda service: Client())
+    values, events = aws.metrics("storage", NOW)
+    assert len(calls) == 2 and calls[0]["Period"] == 86400 and not events
+    assert calls[0]["Dimensions"][1]["Value"] == "StandardStorage"
+    assert calls[1]["Dimensions"][1]["Value"] == "AllStorageTypes"
+    assert values == {"BucketSizeBytes": [[NOW-86400, 123]], "NumberOfObjects": []}
+    monkeypatch.delenv("BACKUP_S3_FILTER_ID", raising=False)
+    with pytest.raises(sources.Missing):
+        aws.metrics("requests", NOW)
+    assert len(calls) == 2
+
+
+def test_events_are_projected_paginated_and_deduplicable(monkeypatch):
+    calls = []
+
+    class Logs:
+        def filter_log_events(self, **kw):
+            calls.append(kw)
+            return {"events": [{"eventId": "e", "timestamp": NOW*1000,
+                                "message": json.dumps(dict(backup_event=1, job="restore", attempt="a"*32,
+                                                           outcome="failed", point=RUN, stage="restore_blocks",
+                                                           duration=15, extra="secret path"))}],
+                    **({} if "nextToken" in kw else {"nextToken": "next"})}
+
+    monkeypatch.setenv("BACKUP_LOG_GROUP", "demo")
+    monkeypatch.setattr(aws, "client", lambda service: Logs())
+    summary, events = aws.tasks(NOW, NOW-300)
+    assert summary["through"] == NOW and len(calls) == 2
+    assert events[0]["identity_key"] == events[1]["identity_key"]
+    assert events[0]["detail"]["stage"] == "restore_blocks" and "secret" not in json.dumps(events)
+
+
+def test_access_and_status_boundaries(monkeypatch):
+    app = FastAPI()
+    app.include_router(noc.router)
+    client = TestClient(app)
+    for path in ["overview", "logs", "pulse"]:
+        assert client.get("/backups/"+path).status_code in (401, 403)
+    app.dependency_overrides[require_admin] = lambda: {"id": "admin"}
+    monkeypatch.delenv("BACKUP_NOC", raising=False)
+    response = client.get("/backups/overview")
+    assert response.json() == {"enabled": False} and "no-store" in response.headers["cache-control"]
+    assert client.get("/backups/logs?cursor=bad").status_code == 422
+    assert client.post("/backups/controls", json={"action": "verify", "reason": "exercise", "target": RUN}).status_code == 403
+    assert noc.spreadsheet(" =2+2").startswith("'")
+    with pytest.raises(HTTPException):
+        noc.validate_limits({**monitor.DEFAULTS, "age": [8, 7]})
+
+
+def test_unconfirmed_snapshots_stale_data_and_expired_acks():
+    item = {"at": NOW, "code": "ok", "data": {"latest": NOW, "schedules": 0}}
+    values = {"billing": item, "heartbeat": {"at": NOW}}
+    alerts = monitor.issues(values, NOW)
+    assert alerts["billing"]["problem"] == "No snapshot schedule"
+    assert alerts["vercel"]["severity"] == "gap"
+    values["alerts"] = {"billing": {**alerts["billing"], "ack": {"actor": "u"}, "id": "old"}}
+    status = monitor.status(values, NOW+3000)
+    assert not next(i for i in status if i["source"] == "billing")["ack"]
+    assert monitor.summary(values, NOW+3000)["status"] == "failed"
+    assert "data" not in monitor.summary(values, NOW)
+    assert not monitor.fresh("billing", {**item, "code": "denied"}, NOW)
+
+
+def test_neon_filters_branch_and_expiry_and_railway_lists_schedules(monkeypatch):
+    for key in ["BACKUP_NEON_DB_PROJECT", "BACKUP_NEON_DB_BRANCH", "BACKUP_NEON_TOKEN",
+                "BACKUP_RAILWAY_TOKEN", "BACKUP_RAILWAY_REDIS_VOLUME"]:
+        monkeypatch.setenv(key, "unit")
+
+    async def request(method, url, token, **kwargs):
+        if url.endswith("snapshots"):
+            return {"snapshots": [{"id": "one", "source_branch_id": "unit", "created_at": NOW-50},
+                                  {"id": "other", "source_branch_id": "x", "created_at": NOW},
+                                  {"id": "expired", "source_branch_id": "unit", "created_at": NOW-30, "expires_at": NOW}]}
+        if url.endswith("backup_schedule"):
+            return {"schedule": []}
+        if "railway" in url:
+            assert kwargs["project_token"] and "mutation" not in kwargs["json"]["query"]
+            return {"data": {"copies": [], "plans": []}}
+        return {"project": {"history_retention_seconds": 21600}}
+
+    monkeypatch.setattr(sources, "request", request)
+    result, events = asyncio.run(sources.neon("db", NOW))
+    assert result == {"count": 1, "latest": NOW-50, "schedules": 0, "history": 21600}
+    assert events[0]["result"] == "captured"
+    assert asyncio.run(sources.railway("redis", NOW))[0] == {"latest": None, "schedules": 0, "count": 0}
+
+
+def test_vercel_tracks_active_target_excludes_preview(monkeypatch):
+    monkeypatch.setenv("OPS_VERCEL_PROJECT_ID", "unit")
+    monkeypatch.setenv("OPS_VERCEL_TOKEN", "unit")
+
+    async def request(method, url, token, **kwargs):
+        if "projects/" in url:
+            return {"targets": {"production": {"id": "current", "createdAt": NOW*1000, "readyState": "READY",
+                                                 "meta": {"githubCommitSha": "a"*40}}}}
+        assert "/v7/deployments" in url
+        return {"deployments": [{"target": target, "created": (NOW-i)*1000, "readyState": "READY", "uid": str(i),
+                                 "isRollbackCandidate": "false" if i == 2 else True}
+                                for i, target in enumerate(["production", "preview", "production"])]}
+
+    monkeypatch.setattr(sources, "request", request)
+    result, events = asyncio.run(sources.vercel("vercel", NOW))
+    assert result["previous"] == NOW-2 and result["commit"] == "a"*12
+    assert events[0]["result"] == "observed"
+    assert result["rollback_candidate"] is False
+    values = {"vercel": {"data": result, "at": NOW, "code": "ok"}}
+    assert "vercel" in monitor.issues(values, NOW)
+    result["rollback_candidate"] = True
+    assert "vercel" not in monitor.issues(values, NOW)
+
+
+@pytest.mark.skipif(not os.getenv("BACKUP_TEST_PORT"), reason="requires local disposable PostgreSQL and backup_schema.sql")
+def test_journal_is_append_only_and_idempotent():
+    async def check():
+        conn = await asyncpg.connect(host="127.0.0.1", user="noc_api", database="postgres", port=int(os.environ["BACKUP_TEST_PORT"]))
+        try:
+            async with conn.transaction():
+                e = db.event("aws", "copy", "failed", run=RUN)
+                await db.append(conn, [e, e, db.event("aws", "copy", "passed", run=RUN)])
+                rows = await db.logs(conn, limit=1, run=RUN)
+                assert rows["next"] and rows["events"][0]["result"] == "passed"
+                old = await db.logs(conn, limit=2, run=RUN, before=tuple(map(int, rows["next"].split("."))))
+                assert [x["result"] for x in old["events"]] == ["failed"]
+                attempt = "b"*32
+                await db.append(conn, [
+                    db.event("aws", "copy", "started", run=attempt, attempt=attempt),
+                    db.event("aws", "copy", "passed", run=RUN, attempt=attempt)])
+                linked = await db.logs(conn, limit=10, run=RUN, result="started")
+                assert [x["run"] for x in linked["events"]] == [attempt]
+                linked = await db.logs(conn, limit=10, run=attempt)
+                assert [x["run"] for x in linked["events"]] == [RUN, attempt]
+                assert await db.verify(conn)
+                assert not await conn.fetchval("SELECT has_table_privilege(current_user,'backup.journal','UPDATE,DELETE,TRUNCATE')")
+                await monitor.reconcile(conn, NOW)
+                values = await db.states(conn)
+                alert = values["alerts"]["billing"]
+                body = noc.Control(action="ack", reason="incident", target=alert["id"])
+                await noc.record_control(conn, body, "operator", "test")
+                with pytest.raises(HTTPException):
+                    await noc.record_control(conn, body, "operator", "test")
+                assert await db.verify(conn)
+                assert await db.claim(conn, "test", 60) and not await db.claim(conn, "test", 60)
+                raise Rollback()
+        finally:
+            await conn.close()
+
+    class Rollback(Exception):
+        pass
+
+    with pytest.raises(Rollback):
+        asyncio.run(check())
+
+
+def test_spend_limit_rejects_invalid_input(monkeypatch):
+    for raw in ("0", "²", "9"*5000, "-1", "4.25", ""):
+        monkeypatch.setenv("BACKUP_SPEND_LIMIT_USD", raw)
+        assert monitor.spend_limit() is None
+    monkeypatch.setenv("BACKUP_SPEND_LIMIT_USD", "10")
+    assert monitor.spend_limit() == 10
+
+
+def test_independent_deduplicated_alert_signals():
+    row = {"at": NOW, "code": "ok", "data": {"latest": NOW, "schedules": 1}}
+    data = {"redis": row, "billing": {**row, "data": {"latest": None}}, "heartbeat": {"at": NOW}}
+    first = {p["id"]: p for p in monitor.signals(data, NOW)}
+    assert first["backup_redis"]["status"] == "healthy"
+    assert first["backup_billing"]["status"] == "failed"
+    assert "backup_vercel" not in first
+    again = {p["id"]: p for p in monitor.signals(data, NOW+60)}
+    assert again["backup_billing"]["checked_at"] == first["backup_billing"]["checked_at"]
+    data["billing"] = {"at": NOW+900, "code": "disabled"}
+    assert not any(p["id"] == "backup_billing" for p in monitor.signals(data, NOW+900))
+
+
+def test_launch_requires_fresh_inventory_and_confirmation(monkeypatch):
+    async def fake_state(conn):
+        return {"heartbeat": {"at": NOW}, "points": {"code": "ok", "at": NOW, "data": {"points": [{"run": RUN}]}}}
+
+    class Conn:
+        async def execute(self, query):
+            assert "backup-controls" in query
+
+    monkeypatch.setattr(noc, "actions", lambda: {"verify": True, "retry": False})
+    monkeypatch.setattr(db, "states", fake_state)
+    monkeypatch.setattr(noc.time, "time", lambda: NOW)
+    for point, confirmed, code in [(RUN, False, 403), ("unlisted", True, 409)]:
+        body = noc.Control(action="verify", target=point, reason="exercise", confirmed=confirmed)
+        with pytest.raises(HTTPException) as err:
+            asyncio.run(noc.record_control(Conn(), body, "op", "token"))
+        assert err.value.status_code == code

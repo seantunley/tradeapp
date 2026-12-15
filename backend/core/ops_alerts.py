@@ -22,7 +22,9 @@ MIN_TO_CLEAR = 5  # requests or calls that must have succeeded before a rate is 
 CONFIRM = 2  # distinct consecutive readings that must agree before an incident opens or closes
 CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
 EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer counts towards opening or closing
-FRESH_FOR = {"certificates": CERT_FRESH}  # measures read less often than every few minutes keep evidence longer
+FRESH_FOR = {"certificates": CERT_FRESH, **{
+    "backup_" + k: 1800 for k in ("db", "ops", "billing", "redis", "vercel", "points")
+}, "backup_kit": 7200, "backup_spend": 46800, "backup_storage": 46800, "backup_journal": 7200}  # measures read less often than every few minutes keep evidence longer
 
 
 def api_problems(api: dict, crit: dict) -> list[str]:

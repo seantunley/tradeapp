@@ -537,6 +537,12 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 
 The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx), #728) uploads each file on its own as a Blob with the draft capability in a header. Phones can choose a file or take a photo; images are shrunk to 2400 px JPEG on the device first. Navigation and Submit wait while a file uploads. Without server storage the step shows the preparation checklist only. In the cockpit, an application's review lists its documents with Open, and a dealership's Verification documents dialog lists what is on file with Open and Remove ([VerificationDocuments](../../mobile/src/features/admin-users/VerificationDocuments.tsx)). `openAuthedPdf` takes a MIME type so images open the same way.
 
+## Admin backup console · #1168
+
+The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and current administrator identity control the host lifetime. A slim heartbeat drives overview refresh. Cursor pages load when the operator selects filters. The web host supports an audited CSV download. Native users can inspect events without passing a provider credential into the view.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -631,3 +637,4 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 | 2026-12-15 | 3.81 | Profile notification choices per channel (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |
+| 2026-12-15 | 3.84 | Admin backup console (#1168, scoped review). |

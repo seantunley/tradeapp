@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-330 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+335 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -344,6 +344,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
 | GET | `/api/auth/session` | signed in | When this session ends (it slides: the app renews it while the person is working). |
 | POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
+
+## backups
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/backups/controls` | security operator, recent step-up | Acknowledge a finding, change thresholds or submit a confirmed development action. |
+| POST | `/api/backups/export` | admin | Record a filtered export and return its CSV content. |
+| GET | `/api/backups/logs` | admin | A descending page of dedicated backup journal entries. |
+| GET | `/api/backups/overview` | admin | Stored protection readings, incident evidence and the latest 30 days of job history. |
+| GET | `/api/backups/pulse` | admin | Small heartbeat and revision for visible consoles. |
 
 ## changes
 

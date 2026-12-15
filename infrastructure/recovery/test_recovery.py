@@ -25,6 +25,19 @@ import run
 from core import recovery_check
 
 
+def test_worker_notes_link_attempts_and_only_emit_safe_counts(monkeypatch, capsys):
+    monkeypatch.setattr(run, "ATTEMPT", {"job": "copy", "attempt": "a"*32})
+    monkeypatch.setattr(run, "START", time.monotonic(), raising=False)
+    monkeypatch.setattr(run, "POINT", None)
+    run.note("started")
+    monkeypatch.setattr(run, "POINT", "1799990000-" + "b"*32)
+    run.note("passed", {"tables": ["private"], "objects": 12, "rows": -1, "url": "private"})
+    first, last = map(json.loads, capsys.readouterr().out.splitlines())
+    assert first["attempt"] == last["attempt"] and first["point"] is None
+    assert last["point"] == run.POINT and last["objects"] == 12 and last["backup_event"] == 1
+    assert {"tables", "rows", "url"}.isdisjoint(last)
+
+
 class Store:
     """One item per page. Simulates hidden versions and conditional operations."""
     def __init__(self):

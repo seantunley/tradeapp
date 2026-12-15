@@ -1,0 +1,146 @@
+"""Fixed, bounded read APIs. Provider payloads never enter backup history."""
+import asyncio
+import os
+import re
+from datetime import datetime
+
+import httpx
+
+from core.backup_store import event, fingerprint
+
+
+class Missing(Exception):
+    pass
+
+
+class Denied(Exception):
+    pass
+
+
+def setting(name, *, identifier=False):
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise Missing()
+    if identifier and not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", value):
+        raise ValueError()
+    return value
+
+
+def timestamp(value, now, *, future=False):
+    if isinstance(value, str):
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            raise ValueError()
+        value = int(dt.timestamp())
+    elif type(value) is int and value > 10**12:
+        value //= 1000
+    if type(value) is not int or not 0 < value <= (10**11 if future else now+60):
+        raise ValueError()
+    return value
+
+
+async def request(method, url, token, **kwargs):
+    headers = {"Authorization": "Bearer " + token}
+    if kwargs.pop("project_token", False):
+        headers = {"Project-Access-Token": token}
+    async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as client:
+        async with client.stream(method, url, headers=headers, **kwargs) as res:
+            if res.status_code in (401, 403):
+                raise Denied()
+            res.raise_for_status()
+            data = bytearray()
+            async for part in res.aiter_bytes():
+                data.extend(part)
+                if len(data) > 2_000_000:
+                    raise ValueError()
+            import json
+            return json.loads(data)
+
+
+def copies(rows, source, now):
+    items = {}
+    for row in rows:
+        if row.get("expiresAt") and timestamp(row["expiresAt"], now, future=True) <= now:
+            continue
+        when = timestamp(row["createdAt"], now)
+        # Do not store a customer-supplied name or native resource identifier.
+        key = fingerprint(source, row["id"], when)
+        items[key] = event(source, "snapshot", "captured", at=when, run=key[:16], key=key)
+    latest = max((r["occurred"] for r in items.values()), default=None)
+    return {"latest": latest, "count": len(items)}, sorted(items.values(), key=lambda e: e["occurred"])[-120:]
+
+
+async def neon(source, now):
+    prefix = "BACKUP_NEON_" + source.upper()
+    token = os.getenv(prefix + "_TOKEN") or setting("BACKUP_NEON_TOKEN")
+    pid, branch = (setting(prefix + suffix, identifier=True) for suffix in ("_PROJECT", "_BRANCH"))
+    base = "https://console.neon.tech/api/v2/projects/" + pid
+    project, listing = await asyncio.gather(request("GET", base, token), request("GET", base+"/snapshots", token))
+    history = project["project"]["history_retention_seconds"]
+    if type(history) is not int or history < 0:
+        raise ValueError()
+    rows = [{"createdAt": r.get("timestamp") or r["created_at"], "id": r["id"], "expiresAt": r.get("expires_at")}
+            for r in listing["snapshots"] if r.get("source_branch_id") == branch]
+    data, events = copies(rows, source, now)
+    # A missing branch or lack of access must not be interpreted as "no schedule".
+    try:
+        schedule = await request("GET", base+"/branches/"+branch+"/backup_schedule", token)
+        plans = len(schedule["schedule"])
+    except (httpx.HTTPStatusError, Denied, KeyError):
+        plans = None
+    return {**data, "schedules": plans, "history": history}, events
+
+
+VOLUME = """query Inventory($v:String!) {
+  copies:volumeInstanceBackupList(volumeInstanceId:$v){id createdAt expiresAt}
+  plans:volumeInstanceBackupScheduleList(volumeInstanceId:$v){kind}
+}"""
+RETRY = """mutation Capture($v:String!){ capture:volumeInstanceBackupCreate(volumeInstanceId:$v) }"""
+
+
+async def railway(source, now, *, retry=False):
+    if source not in ("billing", "redis"):
+        raise ValueError()
+    volume = setting("BACKUP_RAILWAY_" + source.upper() + "_VOLUME", identifier=True)
+    token = setting("BACKUP_RAILWAY_RETRY_TOKEN" if retry else "BACKUP_RAILWAY_TOKEN")
+    obj = await request("POST", "https://backboard.railway.com/graphql/v2", token,
+                        project_token=True, json={"query": RETRY if retry else VOLUME, "variables": {"v": volume}})
+    if obj.get("errors"):
+        raise ValueError()
+    if retry:
+        if not obj["data"]["capture"]:
+            raise ValueError()
+        return
+    data, events = copies(obj["data"]["copies"], source, now)
+    return {**data, "schedules": len(obj["data"]["plans"])}, events
+
+
+def revision(item):
+    value = (item.get("gitSource") or {}).get("sha") or (item.get("meta") or {}).get("githubCommitSha")
+    return value[:12] if isinstance(value, str) and re.fullmatch("[0-9a-f]{7,64}", value) else None
+
+
+async def vercel(source, now):
+    token = setting("OPS_VERCEL_TOKEN")
+    pid = setting("OPS_VERCEL_PROJECT_ID", identifier=True)
+    params = {"teamId": setting("OPS_VERCEL_TEAM_ID", identifier=True)} if os.getenv("OPS_VERCEL_TEAM_ID") else {}
+    base = "https://api.vercel.com"
+    project, listing = await asyncio.gather(
+        request("GET", base+"/v9/projects/"+pid, token, params=params),
+        request("GET", base+"/v7/deployments", token,
+                params={**params, "target": "production", "projectId": pid, "limit": 20}))
+    target = (project.get("targets") or {}).get("production") or {}
+    if not target.get("id") or (target.get("readyState") or target.get("state")) != "READY":
+        return {"latest": None}, []
+    at = timestamp(target.get("createdAt") or target.get("created"), now)
+    earlier = [r for r in listing["deployments"] if (r.get("readyState") or r.get("state")) == "READY" and
+               r.get("target") == "production" and (r.get("uid") or r.get("id")) not in (None, "", target["id"]) and
+               timestamp(r["created"], now) < at]
+    prev = max(earlier, key=lambda r: r["created"], default=None)
+    flag = (prev or {}).get("isRollbackCandidate")
+    candidate = {"true": True, "false": False}.get(str(flag).lower())
+    key = fingerprint(source, target["id"])
+    return {"latest": at, "commit": revision(target),
+            "previous": timestamp(prev["created"], now) if prev else None,
+            "previous_commit": revision(prev) if prev else None, "rollback_candidate": candidate}, [
+        event(source, "release", "observed", at=at, key=key, run=key[:16], commit=revision(target))]

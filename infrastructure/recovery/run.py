@@ -27,6 +27,17 @@ from database import require
 
 REGION = "af-south-1"
 STAGE = "configuration"
+ATTEMPT = None
+POINT = None
+
+
+def note(result, report=None):
+    if not ATTEMPT:
+        return
+    safe = {k: v for k, v in (report or {}).items()
+            if k in {"tables", "objects", "points", "rows", "marked_bytes"} and type(v) is int and 0 <= v < 10**15}
+    print(json.dumps({"backup_event": 1, **ATTEMPT, "point": POINT, "stage": STAGE,
+                      "duration": round(time.monotonic() - START, 2), "outcome": result, **safe}), flush=True)
 
 
 def stage(name):
@@ -52,7 +63,8 @@ def transfer(point, stored):
 
 
 def copy(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
-    run = str(int(time.time())) + "-" + uuid.uuid4().hex
+    global POINT
+    POINT = run = str(int(time.time())) + "-" + uuid.uuid4().hex
     stage("database_snapshot")
     before = database.dump(params, folder)
     stage("capture_blocks")
@@ -99,7 +111,8 @@ def latest(s3, bucket):
 
 def restore(root, folder, s3, kms, bucket, key, keys, historical=None):
     stage("read_archive")
-    run = historical or latest(s3, bucket)
+    global POINT
+    POINT = run = historical or latest(s3, bucket)
     archive.context(bucket, run)
     if not historical:
         require(0 <= time.time() - int(run[:10]) < 26 * 3600, "Stale recovery point")
@@ -160,6 +173,8 @@ def task(args, s3, kms, bucket, key, session, config):
 
 
 def main(args):
+    global ATTEMPT, START, POINT, STAGE
+    START, ATTEMPT, POINT, STAGE = time.monotonic(), None, None, "configuration"
     os.umask(0o077)
     logging.disable(logging.CRITICAL)
     signal.alarm(1200)
@@ -167,6 +182,11 @@ def main(args):
     try:
         require(args in (["copy"], ["restore"], ["collect"]) or (len(args) == 2 and args[0] == "verify"), "Unknown mode")
         mode = args[0]
+        ATTEMPT = {"job": mode, "attempt": uuid.uuid4().hex}
+        if mode == "verify":
+            require(re.fullmatch(r"[0-9]{10}-[a-f0-9]{32}", args[1]), "Invalid point")
+            POINT = args[1]
+        note("started")
         bucket, key = os.environ["RECOVERY_BUCKET"], os.environ["ARCHIVE_KEY_ARN"]
         require(os.environ["APP_STAGE"] == "development" and os.environ["AWS_REGION"] == REGION and
                 re.fullmatch(r"arn:aws:kms:af-south-1:[0-9]{12}:key/[a-f0-9-]+", key), "Wrong environment")
@@ -185,13 +205,16 @@ def main(args):
                     kind = "efficiency" if mode == "collect" else mode
                     publish(s3, bucket, kind, False, stage=STAGE)
                 raise
+        note("passed", result)
         print(json.dumps({"result": "passed", "job": mode, **{k: v for k, v in result.items()
                                                               if k not in {"run", "mirror_index"}}}))
         return 0
     except vault.Busy:
+        note("busy")
         print('{"result":"busy"}')
         return 75
     except Exception:
+        note("failed")
         print(json.dumps({"result": "failed", "stage": STAGE}))
         return 1
 
