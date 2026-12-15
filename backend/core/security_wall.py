@@ -45,6 +45,16 @@ def _time(value):
     return dt.timestamp()
 
 
+def _optional_time(value):
+    """A bad timestamp in supporting evidence must not hide the opening event."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return _time(value)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 def _query(db, source):
     # All relations and SQL expressions are fixed. Read the existing tables only, even on a cold server.
     if source == "audit":
@@ -83,7 +93,7 @@ def _query(db, source):
                  doc->'evidence'->>'addresses', doc->'evidence'->>'count', doc->'evidence'->>'overdue') AS amount,
         doc->'evidence'->>'window_end' AS window_end, doc->'evidence'->>'at' AS event_at,
         doc->'evidence'->>'event' AS event,
-        doc->'evidence'->>'renewals' AS renewals,
+        doc->'evidence'->>'renewals' AS renewals, doc->'evidence' ? 'actions' AS daily,
         doc->'evidence'->>'first_at' AS first_at, doc->'evidence'->>'last_at' AS last_at,
         doc->'evidence'->>'work_start' AS work_start, doc->'evidence'->>'work_end' AS work_end,
         doc->'evidence'->>'work_zone' AS work_zone,
@@ -137,13 +147,9 @@ def _finding_context(row, kind, at):
     info = {}
     if kind in {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change"}:
         key = "window_end" if kind.startswith("signin_") else "event_at"
-        if row[key]:
-            try:
-                stamp = _time(row[key])
-                if 0 < stamp <= at:
-                    info[key] = stamp
-            except (ValueError, OverflowError, OSError):
-                pass  # An invalid optional timestamp must not hide the alert.
+        stamp = _optional_time(row[key])
+        if stamp is not None and 0 < stamp <= at:
+            info[key] = stamp
     if kind in {"admin_outside_hours", "signin_spray", "signin_many_addresses", "refusals",
                 "trail_events_lost", "trail_degraded_entries", "trail_event_write_failures", "trail_unsealed"}:
         if re.fullmatch(r"[0-9]{1,9}", row["amount"] or ""):
@@ -153,11 +159,14 @@ def _finding_context(row, kind, at):
     if kind != "admin_outside_hours":
         return info
     for key in ("first_at", "last_at"):
-        if row[key] and 0 < (stamp := _time(row[key])) <= at:
+        stamp = _optional_time(row[key])
+        if stamp is not None and 0 < stamp <= at:
             info[key] = stamp
     paths = _items(row["paths"])
     renewals = row["renewals"] or ""
-    if re.fullmatch(r"[0-9]{1,9}", renewals) and int(renewals) <= info.get("affected", 0):
+    if row["daily"]:
+        info["daily"] = True
+    elif re.fullmatch(r"[0-9]{1,9}", renewals) and int(renewals) <= info.get("affected", 0):
         info["renewals"] = int(renewals)
     info["areas"] = sorted({_area(path) for path in paths})
     info["methods"] = sorted(set(_items(row["methods"])) & {"POST", "PUT", "PATCH", "DELETE"})
@@ -206,8 +215,10 @@ def _events(row, source, lo, hi, can_ack, replay=False):
         if row["method"] in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}:
             extra["methods"] = [row["method"]]
     if source == "findings":
-        seen = _time(row["seen"]) if row["seen"] else at
-        if seen >= hi or (replay and seen > at):
+        seen = _optional_time(row["seen"]) if row["seen"] is not None else at
+        if seen is None or not at <= seen < hi or (replay and seen > at):
+            # An unverified revision must not authorise acknowledgement or rewrite history.
+            extra.pop("finding_id", None)
             account = None
         else:
             extra.update(_finding_context(row, kind, seen))
@@ -221,8 +232,8 @@ def _events(row, source, lo, hi, can_ack, replay=False):
         extra["source"] = address
     result = [{"at": at, "kind": kind, "feed": source, **extra}]
     if source != "audit" and row["outcome_at"]:
-        when = _time(row["outcome_at"])
-        if at <= when < hi:
+        when = _optional_time(row["outcome_at"])
+        if when is not None and at <= when < hi:
             result.append({"at": when, "kind": "closed" if source == "threats" else "ack",
                            "feed": source, "case": extra["case"], **({"account": account} if account else {})})
     return result

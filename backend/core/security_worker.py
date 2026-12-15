@@ -23,12 +23,13 @@ _GRAPH = """query ($account: String!, $start: Time!, $end: Time!, $name: String!
     }) { dimensions { datetimeMinute } sum { requests errors subrequests } }
   } }
 }"""
+_KINDS = {"passed", "api", "auth", "sensitive", "screened", "unavailable", "proxy_missing", "ip_missing"}
+_MAX_DECISIONS = 15 * len(_KINDS)
 _DECISIONS = """SELECT toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL '1' MINUTE)) AS minute_key,
        blob1 AS decision, SUM(_sample_interval) AS total, MAX(_sample_interval) AS weight
 FROM tradeapp_test_decisions_v1
 WHERE index1 = 'dev-v1' AND timestamp >= toDateTime('{start}') AND timestamp < toDateTime('{end}')
-GROUP BY minute_key, decision LIMIT 91 FORMAT JSON"""
-_KINDS = {"passed", "api", "auth", "sensitive", "screened", "unavailable"}
+GROUP BY minute_key, decision LIMIT {limit} FORMAT JSON"""
 _cache = None
 _lock = asyncio.Lock()
 
@@ -69,7 +70,7 @@ def _traffic(payload, end):
 
 def _decisions(payload, end):
     rows = payload["data"]
-    if (payload.get("errors") or not isinstance(rows, list) or len(rows) > 90
+    if (payload.get("errors") or not isinstance(rows, list) or len(rows) > _MAX_DECISIONS
             or _count(payload["rows"]) != len(rows)):
         raise ValueError("Invalid decision window")
     points = {}
@@ -108,10 +109,11 @@ async def for_wall(replay, end):
     global _cache
     # A partial or broken zone configuration must stay visible. Production always
     # uses the domain feed, including when its configuration is missing.
-    if replay or config.APP_STAGE != "development" or len(security_edge.missing_inputs()) != 3:
+    if replay or config.APP_STAGE != "development" or not security_edge.zone_unconfigured():
         return None
-    account, script, token = (os.getenv("OPS_CF_" + k, "").strip()
-                              for k in ("ACCOUNT_ID", "WORKER", "ANALYTICS_TOKEN"))
+    account = os.getenv("OPS_CF_ACCOUNT_ID", "").strip()
+    script = os.getenv("OPS_CF_WORKER", "").strip()
+    token = os.getenv("OPS_CF_ANALYTICS_TOKEN", "").strip()
     if script != "tradeapp-test":
         return None
     hi = end // 60 * 60
@@ -125,7 +127,7 @@ async def for_wall(replay, end):
             return _cache[2]
         variables = {"account": account, "name": script, "start": _iso(hi - 1800),
                      "middle": _iso(hi - 900), "end": _iso(hi)}
-        sql = _DECISIONS.format(start=variables["middle"][:19].replace("T", " "),
+        sql = _DECISIONS.format(limit=_MAX_DECISIONS + 1, start=variables["middle"][:19].replace("T", " "),
                                 end=variables["end"][:19].replace("T", " "))
         async with httpx.AsyncClient(headers={"Authorization": "Bearer " + token}, timeout=2,
                                      trust_env=False, follow_redirects=False) as client:

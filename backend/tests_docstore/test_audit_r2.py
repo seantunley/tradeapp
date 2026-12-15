@@ -254,7 +254,9 @@ def test_scheduled_job_recovery_mismatch_and_manual_check(monkeypatch, store, ca
         store.lost = False
         integrity._SEEN.clear()
         assert (await daily())["ok"] and len(store.created) == 1
-        assert integrity.state()["external_anchor"] == "confirmed"
+        health = integrity.state()
+        assert health["external_anchor"] == "confirmed"
+        assert "comparisons" not in health and "confirmed_uploads" not in health
         retained = integrity.wall_evidence()["uploads"]
         assert retained == [{"at": "2026-12-15T08:00:00+00:00", "seal": result["head"]["n"]}]
         assert integrity.wall_evidence()["comparisons"][0]["outcome"] == "matched"

@@ -16,6 +16,7 @@ export type Reading = {
   amount?: number;
   can_ack?: boolean;
   affected?: number;
+  daily?: boolean;
   renewals?: number;
   first_at?: number;
   last_at?: number;
@@ -34,7 +35,7 @@ export type EdgeGroup = {
   status: "sampled" | "empty" | "limited" | "unavailable";
   points: [number, string, number][];
 };
-export type Decision = "passed" | "auth" | "api" | "sensitive" | "screened" | "unavailable";
+export type Decision = "passed" | "auth" | "api" | "sensitive" | "screened" | "unavailable" | "proxy_missing" | "ip_missing";
 type SourceState = "available" | "no_data" | "unavailable" | "not_configured";
 export type WorkerSample = {
   start: number; end: number;
@@ -241,6 +242,14 @@ export function accounts(rows: Reading[]) {
         b.last.at - a.last.at,
     );
 }
+// Acknowledgement requires fresh data. Navigation follows the reading the operator opened.
+export function findingFilter(snapshot: Dataset, selected?: Reading) {
+  if (snapshot.replay || selected?.feed !== "findings" || !selected.case) return;
+  const row = snapshot.records.find(r => r.feed === "findings" && r.case === selected.case &&
+    r.kind !== "ack" && r.kind !== "finding");
+  return row ? { rule: row.kind, at: Math.floor(row.at) } : undefined;
+}
+
 export function eventTitle(r: Reading) {
   if (r.kind === "admin_outside_hours" && r.renewals && r.renewals === r.affected) return "After-hours session renewal";
   return labels[r.kind] ?? "Security event";

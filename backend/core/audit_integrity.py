@@ -214,7 +214,10 @@ def state() -> dict:
     how sealing is scheduled, and the last verification."""
     from core import economy
     gaps = production_gaps()
-    return {**STATE, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": not any("AUDIT_SEAL_KEY" in g for g in gaps),
+    health = STATE.copy()
+    health.pop("comparisons", None)
+    health.pop("confirmed_uploads", None)
+    return {**health, "guard_problems": list(STATE.get("guard_problems") or []), "keyed": not any("AUDIT_SEAL_KEY" in g for g in gaps),
             "external_anchor": _external_status(),
             "production_gaps": gaps, "production_ready": not gaps, "in_production": in_production(),
             "seal_every_seconds": SEAL_EVERY_S, "verify_every_seconds": VERIFY_EVERY_S, "economy_mode": economy.enabled()}

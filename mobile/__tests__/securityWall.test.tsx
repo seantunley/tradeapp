@@ -16,6 +16,7 @@ import {
   edgeNote,
   mfaLabel,
   eventTitle,
+  findingFilter,
   events,
   linked,
   priority,
@@ -120,6 +121,20 @@ test("counter gaps, sampled estimates, limiter failures and execution errors are
   expect(workerDetail(worker, data).checks?.[0][0]).toContain("503");
 });
 
+test("proxy setup failures reconcile requests without implying rate limits or execution errors", () => {
+  const worker: WorkerSample = {
+    start: 0, end: 900, traffic: { status: "available", requests: 5, errors: 0 },
+    decisions: { status: "available", points: [[120, "proxy_missing", 2], [180, "ip_missing", 3]] },
+  };
+  expect(readWorker(worker, 900)).toMatchObject({
+    status: "Proxy setup", reported: 5, partial: false, attention: true, failed: 5,
+    limiterFailed: 0, errors: 0, throttled: 0, proxyMissing: 2, ipMissing: 3,
+  });
+  expect(workerDetail(worker, data).checks?.map(([title]) => title)).toEqual([
+    "Proxy credential missing · 503 · 2", "Visitor address missing · 503 · 3",
+  ]);
+});
+
 test("security controls isolate action evidence, MFA scope, scan gaps, delivery and missing edge inputs", () => {
   const ds: Dataset = { ...data, current: {
     mode: "enforce", mfa_exception: true, mfa_scope: 2, notice_failures: 1, scan_at: null,
@@ -144,6 +159,8 @@ test("security controls isolate action evidence, MFA scope, scan gaps, delivery 
   const facts = incidentFacts({ ...finding, kind: "admin_outside_hours", affected: 3, areas: ["Security"] });
   expect(facts).toContainEqual(["Areas sampled", "Security"]);
   expect(facts).toContainEqual(["Methods", "Not recorded"]);
+  expect(incidentFacts({ ...finding, kind: "admin_outside_hours", daily: true, affected: 2 }))
+    .toContainEqual(["After-hours requests that day", "2"]);
   const renewal = { ...finding, kind: "admin_outside_hours", affected: 3, renewals: 3 };
   expect(eventTitle(renewal)).toBe("After-hours session renewal");
   expect(eventTitle({ ...renewal, affected: 4 })).toBe("After-hours admin activity");
@@ -173,6 +190,10 @@ test("audit health keeps failed, stale, local and partial evidence distinct from
   expect(auditSummary(live).label).toBe("Pending");
   a.configured = false;
   expect(auditSummary(live).label).toBe("Local only");
+  current.integrity = "incomplete";
+  expect(auditSummary(live)).toMatchObject({ label: "Incomplete", tone: "amber" });
+  current.integrity = "failed";
+  expect(auditSummary(live).tone).toBe("red");
   expect(estimatedDays(data.end + 12 * 86400, at)).toBe(78);
   expect(estimatedDays(data.end + 95 * 86400, at)).toBe(0);
   expect(estimatedDays(data.end - 1, at)).toBeNull();
@@ -280,13 +301,19 @@ test("investigation buttons use only known screens and are inactive in replay", 
   await act(async () => { await mockSurface.onInspect("findings"); await mockSurface.onInspect("security"); });
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/governance", params: { tab: "findings" } });
   expect(exit).toHaveBeenCalledWith("security");
-  await mockSurface.onInspect("findings", "A9");
+  const pinned = { ...finding, case: "outside-live-window", at: 1796378400.75 };
+  const scan = findingFilter({ ...data, records: [pinned] }, pinned);
+  expect(scan).toEqual({ rule: "signin_spray", at: 1796378400 });
+  expect(findingFilter(data, pinned)).toBeUndefined();
+  await mockSurface.onInspect("findings", scan);
   expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/governance", params: {
-    tab: "findings", rule: "signin_spray", seen: "140",
+    tab: "findings", rule: "signin_spray", seen: "1796378400",
   } });
+  await mockSurface.onInspect("findings", { rule: "private_name", at: 1796378400 });
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/governance", params: { tab: "findings" } });
   await act(async () => { await mockSurface.onSwitch(); });
   await mockSurface.onInspect("audit");
-  expect(mockPush).toHaveBeenCalledTimes(2);
+  expect(mockPush).toHaveBeenCalledTimes(3);
   await root.unmount();
 });
 

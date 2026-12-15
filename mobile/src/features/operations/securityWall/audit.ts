@@ -53,6 +53,8 @@ export function auditSummary(d: Dataset, held = false): Summary {
   if (held) return warning("On hold", "This reading is paused or stale. Resume or refresh the wall to check again.");
   if (!a) return warning("Unknown", "Independent storage details are unavailable from this server.");
   if (a.job_failed) return warning("Job failed", "The last verification job stopped. Check background jobs in Operations.");
+  if (!a.configured && c?.integrity === "incomplete")
+    return warning("Incomplete", "The local check could not verify the full trail. Independent storage is off. Open Trail health in Audit and logs.");
   if (!a.configured) return warning("Local only", "Independent storage is off. The local check cannot confirm the external copy.");
   if (last === "read_failed") return warning("Check R2", "R2 history or its lock could not be verified. Check storage access and retention.");
   if (last === "write_uncertain") return warning("Unconfirmed", "The upload or its read-back could not be confirmed. The next check will read R2 first.");

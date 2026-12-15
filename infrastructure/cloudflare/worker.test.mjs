@@ -226,6 +226,22 @@ test('development decisions record only a fixed label and never override the res
   assert.equal((await request('/', { headers: ip })).status, 200);
 });
 
+test('missing proxy credentials and visitor address each record one distinct 503 before any origin call', async t => {
+  const { env, request, calls } = setup(t);
+  const points = [];
+  env.TRADEAPP_DEV_SIGNALS = { writeDataPoint: point => points.push(point) };
+  assert.equal((await request('/api/stock?test=private')).status, 503);
+  delete env.TRADEAPP_ORIGIN_SECRET;
+  delete env.VERCEL_PROTECTION_BYPASS;
+  assert.equal((await request('/api/stock', { headers: ip })).status, 503);
+  assert.equal((await request('/')).status, 503);
+  assert.deepEqual(points, ['ip_missing', 'proxy_missing', 'proxy_missing']
+    .map(label => ({ indexes: ['dev-v1'], blobs: [label] })));
+  env.TRADEAPP_DEV_SIGNALS.writeDataPoint = () => { throw Error('offline'); };
+  assert.equal((await request('/')).status, 503);
+  assert.equal(calls.fetch.length, 0);
+});
+
 test('a partial limiter configuration blocks any API work before using another allowance', async t => {
   const { env, request, calls } = setup(t);
   const messages = [];

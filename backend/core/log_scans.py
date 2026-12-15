@@ -129,9 +129,78 @@ def signature(scope: str, message: str) -> str:
     return f"{scope}: {text.splitlines()[0][:160] if text else ''}"
 
 
-def _finding(rule: str, category: str, severity: str, key: str, title: str, detail: str, **evidence) -> dict:
+def _finding(rule: str, category: str, severity: str, key: str, title: str, detail: str, *, technical: str = "",
+             **evidence) -> dict:
+    """`title` and `detail` are for a person: who did what to whom, and when, in a sentence (#1149). `technical` keeps
+    the event names, ids, paths and code locations on one line under it, so nothing a developer needs is lost."""
     return {"rule": rule, "category": category, "severity": severity, "key": f"{rule}:{key}", "title": title[:200],
-            "detail": detail[:1000], "evidence": governance.sanitize(evidence)}
+            "detail": detail[:1000], "technical": technical[:1000], "evidence": governance.sanitize(evidence)}
+
+
+# ----------------------------------------------------------------------------- names, in words (#1149)
+
+WORDING = 2  # stored findings worded before this are reworded once from their evidence (reword_stored)
+
+
+def _local(iso) -> str:
+    """15 Dec 2026, 18:52 (SAST), or '' when the time can't be read."""
+    try:
+        return datetime.fromisoformat(str(iso)).astimezone(SAST).strftime("%d %b %Y, %H:%M").lstrip("0")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _person_name(u: Optional[dict]) -> str:
+    """How a user is named, as the audit trail names its actors (governance.set_actor): first and last name, else
+    their e-mail, else their account name."""
+    if not u:
+        return ""
+    info = u.get("dealer_info") or {}
+    return f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or u.get("name") or u.get("email") or ""
+
+
+def _tech(*parts) -> str:
+    """The technical line: the parts that are there, joined."""
+    return " · ".join(str(p) for p in parts if p not in (None, "", [], {}))
+
+
+class Names:
+    """People and dealerships by id, read once per scan pass (one small projected read each, then cached). Only the
+    background scan reads them, never the cockpit's list: the words are stored on the finding."""
+
+    def __init__(self, db):
+        self.db, self._people, self._dealerships = db, {}, {}
+
+    async def person(self, user_id) -> dict:
+        if not user_id:
+            return {}
+        if user_id not in self._people:
+            self._people[user_id] = await self.db.users.find_one(
+                {"id": user_id}, {"_id": 0, "email": 1, "name": 1, "role": 1, "dealership_id": 1, "dealer_info": 1}) or {}
+        return self._people[user_id]
+
+    async def dealership(self, dealership_id) -> str:
+        if not dealership_id:
+            return ""
+        if dealership_id not in self._dealerships:
+            d = await self.db.dealerships.find_one({"id": dealership_id}, {"_id": 0, "name": 1}) or {}
+            self._dealerships[dealership_id] = d.get("name") or ""
+        return self._dealerships[dealership_id]
+
+    async def who(self, user_id, *, name: str = "", email: str = "", role: str = "") -> tuple[str, str]:
+        """(short, full) for a person: 'Jaco Smith', and 'Jaco Smith (jaco@x.co.za, dealer at Northcliff Motors)'.
+        Names given (from the audit entry, as they were then) win over the stored account (as it is now)."""
+        u = await self.person(user_id) if user_id and not (name and email) else {}
+        short = name or _person_name(u) or email or u.get("email") or (f"user {user_id}" if user_id else "")
+        email = email or u.get("email") or ""
+        role = role or u.get("role") or ""
+        place = await self.dealership(u.get("dealership_id")) if u.get("dealership_id") else ""
+        bits = [b for b in (email if email != short else "", f"{role} at {place}" if role and place else role or place) if b]
+        return short, (f"{short} ({', '.join(bits)})" if bits else short)
+
+
+def _actor_of(e: dict) -> dict:
+    return {"name": e.get("actor_name") or "", "email": e.get("actor_email") or "", "role": e.get("actor_role") or ""}
 
 
 class Pass:
@@ -148,6 +217,7 @@ class Pass:
         self.capped: set[str] = set()  # rules whose fixed-window count hit its limit: their numbers are lower bounds
         self.pending_windows = 0  # windows this pass could not reach and saved for the next one
         self.readings: dict = {}  # this process's counter readings, kept as the baseline once the pass commits
+        self.names = Names(db)  # people and dealerships named in this pass's findings, read once each
 
     def begin(self, rule: str) -> None:
         self.rule, self.places, self.behind = rule, {}, False
@@ -363,9 +433,14 @@ async def failed_signins(p: Pass) -> list[dict]:
                                                 key=lambda e: e.get("entity_id"), value=lambda e: e.get("ip") or "unknown"):
         ips = {e.get("ip") or "unknown" for e in es}
         if len(ips) >= FAILED_SIGNIN_ADDRESSES_PER_ACCOUNT:
+            email = next(((e.get("details") or {}).get("email") for e in es if (e.get("details") or {}).get("email")), "")
+            who, who_full = await p.names.who(user_id, email=email)
             out.append(_finding("signin_many_addresses", "security", "medium", f"{user_id}:{_bucket(end, 1)}",
-                                f"Failed sign-ins on one account from {len(ips)} addresses",
-                                f"User {user_id} had failed sign-ins from {len(ips)} different addresses in an hour." + _late_note(p, end, hour),
+                                f"Failed sign-ins on {who or 'one account'}'s account from {len(ips)} addresses",
+                                f"Someone failed to sign in as {who_full or 'this account'} from {len(ips)} different addresses in "
+                                f"the hour to {end.astimezone(SAST):%H:%M} SAST: the password may be known or being guessed."
+                                + _late_note(p, end, hour),
+                                technical=_tech(f"user {user_id}", "addresses " + ", ".join(sorted(ips)[:10])),
                                 user_id=user_id, addresses=len(ips), window_end=_iso(end)))
     return out
 
@@ -383,20 +458,92 @@ async def staff_signin_from_a_new_address(p: Pass) -> list[dict]:
         if await audit.find_one({**earlier, "ip": ip}, {"_id": 0, "id": 1}):
             continue
         # keyed by the day too: acknowledging this never hides the same address turning up again once it has aged out
+        _, who_full = await _actor_words(p.names, e)
         out.append(_finding("staff_new_address", "security", "medium", f"{user_id}:{ip}:{str(e.get('at'))[:10]}",
                             f"{e.get('actor_name') or 'An admin'} signed in from an address not seen before",
-                            f"A {e.get('actor_role')} account signed in from {ip}, an address it has not used in the last 90 days.",
+                            f"{who_full} signed in on {_local(e.get('at'))} SAST from {ip}, an address this account has not "
+                            "used in the last 90 days. If it wasn't them, end their sessions and reset their password.",
+                            technical=_tech(f"user {user_id}", f"ip {ip}", e.get("user_agent"), f"audit entry {e.get('id')}"),
                             user_id=user_id, ip=ip, entry_id=e.get("id"), at=e.get("at")))
     return out
+
+
+async def _actor_words(names: Names, e: dict) -> tuple[str, str]:
+    """(short, full) for whoever made an audit entry, as the entry recorded them."""
+    if e.get("actor_type") == "system":
+        name = e.get("actor_name") or "a background task"
+        return "TradeAPP", f"TradeAPP itself ({name})"
+    a = _actor_of(e)
+    short, full = await names.who(e.get("actor_id"), **a)
+    return (short or "Someone"), (full or "Someone whose account was not recorded")
+
+
+# The audit entry fields describe_privilege reads: rewording an old finding reads only these (trimmed in Postgres)
+PRIVILEGE_FIELDS = {"_id": 0, **{k: 1 for k in ("id", "event", "details", "summary", "collection", "entity_id", "dealership_id",
+                                                 "actor_type", "actor_id", "actor_name", "actor_email", "actor_role", "at",
+                                                 "request_id")}}
+
+
+async def describe_privilege(names: Names, e: dict) -> tuple[str, str, str]:
+    """Title, detail and technical line for a change to access or credentials: who did it, to whom, at which
+    dealership, and when, e.g. "TradeAPP Admin reset Jaco Smith's password at Northcliff Motors"."""
+    event, details = e.get("event"), e.get("details") or {}
+    actor, actor_full = await _actor_words(names, e)
+    target, target_full, place = "", "", ""
+    if e.get("collection") == "users" and e.get("entity_id"):
+        target, target_full = await names.who(e["entity_id"])
+        place = await names.dealership(e.get("dealership_id") or (await names.person(e["entity_id"])).get("dealership_id"))
+    elif e.get("dealership_id"):
+        place = await names.dealership(e["dealership_id"])
+    them, them_full = target or "a user", target_full or "a user"
+    at_place = f" at {place}" if place else ""
+    when = _local(e.get("at"))
+    on = f" on {when} SAST" if when else ""
+    summary = (e.get("summary") or "").rstrip(".")
+    if event == "admin.dealer_password_reset":
+        how = ("TradeAPP made up the new password and showed it once to the admin." if details.get("generated")
+               else "The admin typed in the new password." if details.get("generated") is False else "")
+        title = f"{actor} reset {them}'s password{at_place}"
+        detail = (f"{actor_full} reset the password of {them_full}{on}. {target or 'They'} was signed out on every device "
+                  f"and needs the new password to sign in again. {how}")
+    elif event == "security.admin_created":
+        title = f"{actor} created an admin or staff account" + (f" for {target}" if target else "")
+        detail = (f"{actor_full} created an admin or staff account" + (f" for {target_full}" if target else "") +
+                  f"{on}. These accounts can see and change every dealership's data, so check it was expected.")
+    elif event == "security.operator_granted":
+        title = f"{actor} gave {them} security operator rights"
+        detail = f"{actor_full} gave {them_full} security operator rights{on}. Operators can run the security console."
+    elif event == "auth.mfa_reset":
+        title = f"{actor} reset {them}'s second sign-in step{at_place}"
+        detail = (f"{actor_full} reset the second sign-in step (authenticator or passkey) of {them_full}{on}. "
+                  f"{target or 'They'} was signed out everywhere and sets up a new one at the next sign-in.")
+    elif event == "user.permissions_changed":
+        title = f"{actor} changed {them}'s permissions{at_place}"
+        detail = f"{actor_full} changed the permissions of {them_full}{on}." + (f" What changed: {summary}." if summary else "")
+    elif event == "partner.client_created":
+        title = f"{actor} created a partner API client"
+        detail = f"{actor_full} created a partner API client{on}." + (f" {summary}." if summary else "")
+    elif event == "partner.key_rotated":
+        title = f"{actor} replaced a partner API key"
+        detail = f"{actor_full} replaced a partner API key{on}; the old key stopped working at once."
+    else:
+        title = PRIVILEGE_EVENTS.get(event, ("", event or "An access change"))[1]
+        detail = f"{summary or title}. By {actor_full}{on}."
+    technical = _tech(event, e.get("collection") and e.get("entity_id") and f"{e['collection']}/{e['entity_id']}",
+                      e.get("dealership_id") and f"dealership {e['dealership_id']}", e.get("actor_id") and f"by user {e['actor_id']}",
+                      summary and f"recorded as \"{summary}\"", e.get("request_id") and f"request {e['request_id']}",
+                      f"audit entry {e.get('id')}")
+    return title, " ".join(detail.split()), technical
 
 
 async def privilege_changes(p: Pass) -> list[dict]:
     out = []
     for e in await p.audit({"event": {"$in": list(PRIVILEGE_EVENTS)}}, p.since):
-        severity, title = PRIVILEGE_EVENTS[e["event"]]
-        out.append(_finding("privilege_change", "security", severity, e["id"], title,
-                            f"{e.get('summary') or title}. By {e.get('actor_name') or 'unknown'}.", event=e["event"],
-                            entry_id=e["id"], entity_id=e.get("entity_id"), actor_id=e.get("actor_id"), at=e.get("at")))
+        severity, _ = PRIVILEGE_EVENTS[e["event"]]
+        title, detail, technical = await describe_privilege(p.names, e)
+        out.append(_finding("privilege_change", "security", severity, e["id"], title, detail, technical=technical,
+                            event=e["event"], summary=e.get("summary"), entry_id=e["id"], collection=e.get("collection"), entity_id=e.get("entity_id"),
+                            dealership_id=e.get("dealership_id"), actor_id=e.get("actor_id"), at=e.get("at")))
     return out
 
 
@@ -435,18 +582,82 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
         except ValueError:
             logger.warning("Log scans: audit entry %s has a time that can't be read (%r)", e.get("id"), e.get("at"))
             continue
-        if not start <= local.hour < end and (e.get("details") or {}).get("status", 500) < 400:
-            by_admin.setdefault((e.get("actor_id"), e.get("actor_name"), local.strftime("%Y-%m-%d")), []).append(e)
-    return out + [
-        _finding("admin_outside_hours", "security", "low", f"{actor_id}:{day}",
-                 f"{name or 'An admin'} had activity outside working hours",
-                 f"{len(es)} request(s) outside {start}:00 to {end}:00 ({zone.key}), such as {es[0].get('summary')}.",
-                 actor_id=actor_id, changes=len(es), first_at=min(x["at"] for x in es),
-                 renewals=sum(x.get("path") == "/api/auth/renew" and x.get("method") == "POST" for x in es),
-                 last_at=max(x["at"] for x in es), methods=sorted({x["method"] for x in es}),
-                 work_start=start, work_end=end, work_zone=zone.key,
-                 paths=sorted({x.get("path") for x in es if x.get("path")})[:10])
-        for (actor_id, name, day), es in by_admin.items()]
+        if (not start <= local.hour < end and (e.get("details") or {}).get("status", 500) < 400
+                and not str(e.get("path") or "").startswith(NOT_CHANGES)):
+            # by the account and the day only: a name changed mid-day is the same admin's same finding
+            by_admin.setdefault((e.get("actor_id"), local.strftime("%Y-%m-%d")), []).append(e)
+    for (actor_id, day), es in by_admin.items():
+        es = sorted(es, key=lambda x: x.get("at") or "")
+        # One finding per admin per day, seen again on later passes: the day's changes are carried on from the
+        # finding already stored (read here, in the scan's own transaction and under its lock), so its title,
+        # detail and evidence always describe the whole day, not only the latest pass. Older findings (before
+        # #1149) kept no actions and start afresh.
+        key = f"{actor_id}:{day}"
+        stored = await p.db[FINDINGS].find_one({"key": f"admin_outside_hours:{key}"}, {"_id": 0, "evidence": 1}) or {}
+        earlier = stored.get("evidence") or {}
+        kept = list(earlier.get("actions") or [])
+        total = (int(earlier.get("changes") or 0) if "actions" in earlier else 0)
+        seen = {a.get("id") for a in kept}
+        fresh = [x for x in es if x.get("id") not in seen]
+        total += len(fresh)
+        actions = sorted(kept + [{"id": x.get("id"), "at": x.get("at"), "method": x.get("method"), "path": x.get("path"),
+                                  "summary": x.get("summary")} for x in fresh], key=lambda a: a.get("at") or "")[:ACTIONS_KEPT]
+        # the day's true first and last times, kept apart from the bounded sample of actions
+        times = [t for t in (earlier.get("first_at") if "actions" in earlier else None,
+                             earlier.get("last_at"), *(x.get("at") for x in fresh)) if t]
+        first_at, last_at = min(times), max(times)
+        # named as they were on their latest entry in this pass
+        title, detail, technical = await describe_outside_hours(p, es[-1], actions, total, first_at, last_at, start, end, zone)
+        out.append(_finding("admin_outside_hours", "security", "low", key, title, detail, technical=technical,
+                            actor_id=actor_id, changes=total, first_at=first_at, last_at=last_at, actions=actions,
+                            methods=sorted({a["method"] for a in actions if a.get("method")}),
+                            work_start=start, work_end=end, work_zone=zone.key,
+                            paths=sorted({a["path"] for a in actions if a.get("path")})[:10]))
+    return out
+
+
+ACTIONS_KEPT = 50  # changes kept on one admin's out-of-hours finding for a day; `changes` counts them all
+
+
+# Requests that keep a session going or sign someone in or out: not changes to anything, so not counted (#1149)
+NOT_CHANGES = ("/api/auth/renew", "/api/auth/logout", "/api/auth/login", "/api/auth/mfa/verify", "/api/auth/step-up",
+               "/api/auth/passkey/options", "/api/auth/passkey/verify", "/api/auth/download-grant", "/api/auth/regional-sign-out")
+_ID_IN_PATH = re.compile(r"/(?=[^/]*\d)[0-9a-zA-Z_-]{8,}(?=/|$)")
+
+
+def _request_words(method, path) -> str:
+    """POST /api/admin/dealers/<id>/reset-password -> 'admin › dealers › reset password (POST)': the page's words in
+    order, ids left out. Worked out from the path alone, so naming a request costs no read."""
+    words = [s.replace("-", " ").replace("_", " ") for s in _ID_IN_PATH.sub("", str(path or "")).split("/") if s and s != "api"]
+    return f"{' › '.join(words) or str(path)} ({method})"
+
+
+def _span(first_at, last_at) -> str:
+    """'between 21:00 and 21:50 SAST on 2 Dec 2026'; both dates when the two fall on different SAST days; 'at ...'
+    when they are the same moment."""
+    a, b = _local(first_at), _local(last_at)
+    if not a or not b or a == b:
+        return f"at {a or b} SAST"
+    if a[:-7] == b[:-7]:
+        return f"between {a[-5:]} and {b[-5:]} SAST on {a[:-7]}"
+    return f"between {a} and {b} SAST"
+
+
+async def describe_outside_hours(p: Pass, entry: dict, actions: list[dict], n: int, first_at: str, last_at: str,
+                                 start: int, end: int, zone: ZoneInfo) -> tuple[str, str, str]:
+    """Who, when, and what they did that day, each request named by its path in words. `entry` is one of their
+    audit entries (who they are); `actions` a bounded sample of the day's changes in time order; `n` how many there
+    were in all, from `first_at` to `last_at` (kept apart from the sample, so they stay exact)."""
+    actor, actor_full = await _actor_words(p.names, entry)
+    shown = 10
+    done = [f"{_local(a.get('at'))[-5:]} {_request_words(a.get('method'), a.get('path'))}" for a in actions[:shown]]
+    title = f"{actor} made {n} change{'s' if n != 1 else ''} outside working hours"
+    detail = (f"{actor_full} made {n} change{'s' if n != 1 else ''} {_span(first_at, last_at)}, outside "
+              f"working hours ({start}:00 to {end}:00 ({zone.key})). What they did: {'; '.join(done)}"
+              + (f"; and {n - len(done)} more" if n > len(done) else "") + ".")
+    technical = _tech(entry.get("actor_id") and f"user {entry['actor_id']}",
+                      "requests: " + ", ".join(f"{a.get('summary')}" for a in actions[:5]) + (" …" if n > 5 else ""))
+    return title, detail, technical
 
 
 async def trail_integrity(p: Pass) -> list[dict]:
@@ -517,6 +728,55 @@ async def trail_integrity(p: Pass) -> list[dict]:
 
 # ----------------------------------------------------------------------------- system failures
 
+AREAS = {"notifications": "Notifications", "auth": "Sign-in", "mfa": "Sign-in", "billing": "Billing", "client": "The app",
+         "audit": "The audit trail", "governance": "The audit trail", "jobs": "Background jobs", "worker": "Background jobs",
+         "pdf": "Reports and PDFs", "pdf_valuation": "Reports and PDFs", "storage": "File storage", "cover": "Covers",
+         "submissions": "Cars", "partner": "Partner API", "uvicorn": "The web server", "startup": "Start-up"}
+
+
+def _area(scope: str) -> str:
+    """notifications.dispatch -> 'Notifications'; an unknown scope reads as its own words."""
+    head = (scope or "").split(".")[0]
+    return AREAS.get(head) or (head.replace("_", " ").capitalize() if head else "An unnamed part of the server")
+
+
+def _said(row: dict) -> str:
+    """An error's first line in its own words, without the scope repeated in front of it."""
+    scope, message = row.get("scope") or "", str(row.get("message") or "").strip()
+    line = message.splitlines()[0] if message else "(no message)"
+    if scope and any(line.lower().startswith(part.lower() + ":") for part in scope.split(".")):
+        line = line.split(":", 1)[1].strip()  # "notifications: postmark suspended" in scope notifications: said once
+    return line
+
+
+def describe_repeated(es: list[dict], sig: str) -> tuple[str, str]:
+    """Detail and technical line for one error repeated in a window: an error that may well be known, so it is
+    never called new. The span is the window's own first and last events."""
+    es = sorted(es, key=lambda e: e.get("at") or "")
+    first, last = es[0], es[-1]
+    area, n = _area(first.get("scope") or ""), len(es)
+    detail = f"{area} logged the same error {n} times {_span(first.get('at'), last.get('at'))}. It said: \"{_said(last)[:300]}\"."
+    technical = _tech(first.get("scope") and f"scope {first['scope']}", last.get("where") and f"at {last['where']}",
+                      last.get("id") and f"latest log {last['id']}", last.get("request_id") and f"request {last['request_id']}",
+                      f"signature \"{sig}\"")
+    return detail, technical
+
+
+def describe_error(row: dict, count: int, sig: str) -> tuple[str, str, str]:
+    """Title, detail and technical line for an error in the system log: which part of TradeAPP, what it said in its own
+    words (the first line, not the signature with its numbers taken out), when, and how often."""
+    scope, line = row.get("scope") or "", _said(row)
+    area = _area(scope)
+    when = _local(row.get("at"))
+    short = line if len(line) <= 90 else line[:90].rsplit(" ", 1)[0].rstrip(";,:") + "…"
+    title = f"New error in {area.lower() if area.startswith('The ') else area}: {short}"
+    detail = (f"{area} logged an error it has not logged before" + (f", first at {when} SAST" if when else "") +
+              f". It said: \"{line[:300]}\". Seen {count} time{'s' if count != 1 else ''} so far.")
+    technical = _tech(scope and f"scope {scope}", row.get("where") and f"at {row['where']}", row.get("level"),
+                      row.get("request_id") and f"request {row['request_id']}", row.get("id") and f"log {row['id']}",
+                      f"signature \"{sig}\"")
+    return title, detail, technical
+
 async def errors(p: Pass) -> list[dict]:
     out = []
     known = p.db[KNOWN_ERRORS]
@@ -544,17 +804,19 @@ async def errors(p: Pass) -> list[dict]:
         if p.first_run:
             continue  # the first pass learns what is already normal instead of raising all of it
         first = row["first"]
-        out.append(_finding("new_error", "system", "medium", key, "An error never seen before",
-                            f"{sig} ({row['count']} time(s) so far). At {first.get('where') or 'unknown'}.",
-                            log_id=first.get("id"), scope=row["scope"], request_id=first.get("request_id"), count=row["count"]))
+        title, detail, technical = describe_error(first, row["count"], sig)
+        out.append(_finding("new_error", "system", "medium", key, title, detail, technical=technical,
+                            log_id=first.get("id"), scope=row["scope"], request_id=first.get("request_id"), count=row["count"],
+                            signature=sig))
     hour, errors_flt = timedelta(hours=1), {"level": {"$in": ["ERROR", "CRITICAL"]}}
     for sig, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, check="repeated_error",
                                             narrow=lambda e: {"scope": e["scope"]} if e.get("scope") else {},
                                             key=lambda e: signature(e.get("scope") or "", e.get("message") or "")):
         if len(es) >= SAME_ERROR_AN_HOUR:
+            detail, technical = describe_repeated(es, sig)
             out.append(_finding("repeated_error", "system", "high", f"{hashlib.sha256(sig.encode()).hexdigest()[:16]}:{_bucket(end, 1)}",
-                                f"The same error {len(es)} times in an hour", sig + _late_note(p, end, hour), count=len(es),
-                                window_end=_iso(end)))
+                                f"The same error {len(es)} times in an hour", detail + _late_note(p, end, hour),
+                                technical=technical, count=len(es), window_end=_iso(end), signature=sig))
     for _, end, es in await _windows_with(p, recent, governance.SYSTEM_LOG_COLLECTION, errors_flt, hour, check="error_rise",
                                           key=lambda e: "all"):
         if len(es) < ERROR_RISE_MIN:
@@ -709,10 +971,17 @@ async def changes_outside_the_owners_dealership(p: Pass) -> list[dict]:
             groups = [set(g.get("dealership_ids") or []) for g in await p.db.dealer_groups.find({}, {"_id": 0, "dealership_ids": 1}).to_list(500)]
         if any(owner in g and actor in g for g in groups):
             continue  # a group manager working in another dealership of their group
+        theirs, ours = await p.names.dealership(actor) or f"dealership {actor}", await p.names.dealership(owner) or f"dealership {owner}"
+        who, who_full = await _actor_words(p.names, e)
+        what = {"submissions": "car", "stock_items": "stock item", "suppliers": "supplier", "submission_drafts": "draft car",
+                "saved_searches": "saved search"}.get(e["collection"], f"{e['collection']} record")
         out.append(_finding("cross_dealership_change", "data", "high", e["id"],
-                            f"A {e['collection']} record was changed by a dealer from another dealership",
-                            f"{e.get('actor_name')} (dealership {actor}) changed record {e.get('entity_id')} of dealership {owner}. "
+                            f"{who} of {theirs} {'deleted' if e.get('op') == 'delete' else 'changed'} a {what} of {ours}",
+                            f"{who_full} {'deleted' if e.get('op') == 'delete' else 'changed'} a {what} belonging to {ours} on "
+                            f"{_local(e.get('at'))} SAST. Dealers should only change their own dealership's records. "
                             f"Fields: {', '.join(e.get('changed_fields') or []) or 'whole record'}.",
+                            technical=_tech(f"{e['collection']}/{e.get('entity_id')}", f"actor dealership {actor}",
+                                            f"owner dealership {owner}", f"audit entry {e['id']}"),
                             entry_id=e["id"], collection=e["collection"], entity_id=e.get("entity_id"), actor_id=e.get("actor_id")))
     return out
 
@@ -732,7 +1001,8 @@ async def raise_finding(db, finding: dict, now: datetime) -> bool:
         fid = hashlib.sha256(finding["key"].encode()).hexdigest()[:24]
         try:
             async with docstore.transaction(db):  # a savepoint: a duplicate must not undo the rest of the pass
-                await coll.insert_one({"_id": fid, "id": fid, **finding, "status": "open", "first_seen": _iso(now), "last_seen": _iso(now),
+                await coll.insert_one({"_id": fid, "id": fid, **finding, "wording": WORDING, "status": "open",
+                                       "first_seen": _iso(now), "last_seen": _iso(now),
                                        "count": 1, "acknowledged_at": None, "acknowledged_by": None, "note": None,
                                        "emailed": False, "notices": [], "notices_open": False, "notice_complete": False,
                                        "notice_state": "none"})
@@ -744,8 +1014,57 @@ async def raise_finding(db, finding: dict, now: datetime) -> bool:
                 raise
             existing = {"id": fid}  # stored a moment ago by another pass
     await coll.update_one({"id": existing["id"]}, {"$set": {"last_seen": _iso(now), "detail": finding["detail"],
+                                                             "title": finding["title"], "technical": finding.get("technical") or "",
                                                              "evidence": finding["evidence"]}, "$inc": {"count": 1}})
     return False
+
+
+REWORD_A_PASS = 200  # stored findings reworded per pass, so a large backlog never makes one pass slow
+
+
+async def reword_stored(p: Pass) -> int:
+    """Findings stored before #1149 said "An admin reset a dealer's password. By TradeAPP Admin." Reword them once
+    from what they kept (the audit entry or log line they point at), so the list reads the same throughout. Each is
+    marked with WORDING whether or not it could be reworded, so it is read once. Status, notes and counts stay."""
+    coll = p.db[FINDINGS]
+    old = await coll.find({"wording": {"$exists": False}},
+                          {"_id": 0, "id": 1, "rule": 1, "evidence": 1, "detail": 1, "title": 1, "first_seen": 1}).to_list(REWORD_A_PASS)
+    for f in old:
+        ev, words = f.get("evidence") or {}, None
+        if f.get("rule") == "privilege_change" and ev.get("entry_id"):
+            # by id, which the trail indexes (uniq_id): one row each
+            e = await p.db[governance.AUDIT_COLLECTION].find_one({"id": ev["entry_id"]}, PRIVILEGE_FIELDS)
+            if e:
+                words = await describe_privilege(p.names, e)
+        elif f.get("rule") == "new_error":
+            # from what the finding kept ("<signature> (N time(s) so far). At <where>."), with no read of the log
+            m = re.match(r"^(.*) \((\d+) time\(s\) so far\)\. At (.*)\.$", f.get("detail") or "", re.S)
+            if m:
+                scope = ev.get("scope") or ""
+                message = m.group(1)[len(scope) + 2:] if m.group(1).startswith(f"{scope}: ") else m.group(1)
+                words = describe_error({"scope": scope, "message": message, "where": m.group(3), "at": f.get("first_seen"),
+                                        "id": ev.get("log_id"), "request_id": ev.get("request_id")}, int(m.group(2)), m.group(1))
+        elif f.get("rule") == "admin_outside_hours" and ev.get("actor_id"):
+            # from what the finding kept (the paths), with no read of the trail
+            paths = [x for x in ev.get("paths") or [] if x and not str(x).startswith(NOT_CHANGES)]
+            name = (f.get("title") or "").replace(" made changes outside working hours", "") or "An admin"
+            who, who_full = await p.names.who(ev["actor_id"], name=name if name != "An admin" else "")
+            if paths:
+                words = (f"{who} made changes outside working hours",
+                         f"{who_full} made changes outside working hours on {_local(ev.get('first_at'))[:-7]}, starting at "
+                         f"{_local(ev.get('first_at'))[-5:]} SAST. Pages used: "
+                         + "; ".join(_request_words("", x).removesuffix(" ()") for x in paths) + ".",
+                         _tech(f"user {ev['actor_id']}", "paths " + ", ".join(paths)))
+            else:  # it was only sign-in renewals or sign-outs, which are no longer counted as changes
+                words = (f"{who} renewed their sign-in outside working hours (no longer counted)",
+                         f"{who_full} only renewed their sign-in or signed out. That is not a change, so it is no longer "
+                         "counted: nothing was changed outside working hours.",
+                         _tech(f"user {ev['actor_id']}", "paths " + ", ".join(str(x) for x in ev.get("paths") or [])))
+        fields = {"wording": WORDING}
+        if words:
+            fields.update(title=words[0][:200], detail=words[1][:1000], technical=words[2][:1000])
+        await coll.update_one({"id": f["id"]}, {"$set": fields})
+    return len(old)
 
 
 NOTE_MIN = 3
@@ -768,11 +1087,27 @@ async def acknowledge(db, finding_id: str, note: str, by: dict) -> Optional[dict
     return fresh
 
 
+async def admin_addresses(db) -> list[str]:
+    return [u["email"].strip().lower() for u in
+            await db.users.find({"role": "admin", "active": {"$ne": False}}, {"_id": 0, "email": 1}).to_list(50) if u.get("email")]
+
+
 async def recipients(db) -> list[str]:
     extra = [a.strip().lower() for a in os.environ.get("AUDIT_ALERT_EMAILS", "").split(",") if a.strip()]
-    admins = [u["email"].strip().lower() for u in
-              await db.users.find({"role": "admin", "active": {"$ne": False}}, {"_id": 0, "email": 1}).to_list(50) if u.get("email")]
-    return sorted(set(admins + extra))
+    return sorted(set(await admin_addresses(db) + extra))
+
+
+def _digest_row(f: dict, full: bool) -> str:
+    """One finding in the e-mail. An active admin gets its title and detail, which name people and dealerships
+    (#1149). Any other address (AUDIT_ALERT_EMAILS) gets only how serious it is and what kind, and is sent to the
+    cockpit: findings are admin-only, and an extra address is not known to be an admin's."""
+    said = (f"{html.escape(f['title'])}{' (already acknowledged)' if f.get('status') != 'open' else ''}<br>"
+            f"<small>{html.escape(f['detail'][:300])}</small>") if full else (
+            f"A {html.escape(str(f.get('rule') or 'finding').replace('_', ' '))} finding"
+            f"{' (already acknowledged)' if f.get('status') != 'open' else ''}. "
+            "<small>Sign in to the admin cockpit to see who and what it concerns.</small>")
+    return (f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
+            f"<td>{said}</td></tr>")
 
 
 def notice_summary(notices: list) -> str:
@@ -818,6 +1153,7 @@ async def queue_notices(db, now: datetime) -> dict:
     from core import notify_outbox
     owed = await _owed(db)
     to = await recipients(db)
+    admins = set(await admin_addresses(db))  # only these see names and detail in the e-mail (_digest_row)
     result = {"queued": 0, "failed": 0, "owed": 0, "more_owed": False, "nobody": False}
     if not owed:
         return result
@@ -836,10 +1172,7 @@ async def queue_notices(db, now: datetime) -> dict:
         mine.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["first_seen"]))
         for i in range(0, len(mine), DIGEST_MAX):
             part = mine[i:i + DIGEST_MAX]
-            rows = "".join(
-                f"<tr><td><b>{html.escape(f['severity'].upper())}</b></td><td>{html.escape(CATEGORIES[f['category']])}</td>"
-                f"<td>{html.escape(f['title'])}{' (already acknowledged)' if f.get('status') != 'open' else ''}<br>"
-                f"<small>{html.escape(f['detail'][:300])}</small></td></tr>" for f in part)
+            rows = "".join(_digest_row(f, address in admins) for f in part)
             payload = {"subject": f"TradeAPP: {len(part)} serious finding(s) in the logs"[:120],
                        "html": f"<p>The log scan at {now.astimezone(SAST):%Y-%m-%d %H:%M} SAST found:</p><table cellpadding='6'>{rows}</table>"
                                "<p>Each stays open in the admin cockpit (Audit and logs, Findings) until someone acknowledges it.</p>"}
@@ -913,7 +1246,7 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
     """One pass of every rule. Returns what happened (for the job log, the admin endpoint and tests)."""
     from core import notify_outbox
     now = now or datetime.now(timezone.utc)
-    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, PENDING, "audit_events", "system_logs", "users", "dealer_groups",
+    await docstore.prepare(db, [FINDINGS, KNOWN_ERRORS, STATE, PENDING, "audit_events", "system_logs", "users", "dealerships", "dealer_groups",
                                 "notify_outbox"])
     new, failed, behind = [], [], []
     async with docstore.transaction(db):
@@ -931,6 +1264,11 @@ async def scan(db, now: Optional[datetime] = None) -> dict:
         state = await db[STATE].find_one({"id": "state"}, {"_id": 0}) or {}
         p = Pass(db, now, state.get("cursors") if isinstance(state.get("cursors"), dict) else None)
         p.horizon = int(snap["horizon"])
+        try:
+            async with docstore.transaction(db):  # a savepoint: rewording old findings never stops the scan
+                await reword_stored(p)
+        except Exception:
+            logger.exception("Log scans: older findings could not be reworded; they keep their old wording for now")
         for rule in RULES:
             name = rule.__name__
             p.begin(name)

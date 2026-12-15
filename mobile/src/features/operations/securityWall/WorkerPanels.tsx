@@ -49,7 +49,7 @@ export function WorkerDecisions({ sample, d, open }: Props) {
   const inspect = () => open(workerDetail(sample, d, "Worker screening"));
   const items: [string, number | null][] = [
     ["General API limits", m.count(["api"])], ["Sign-in & MFA limits", m.count(["auth"])],
-    ["Account change limits", m.count(["sensitive"])], ["Early refusals", m.screened], ["Limiter failures", m.failed],
+    ["Account change limits", m.count(["sensitive"])], ["Early refusals", m.screened], ["Screening failures", m.failed],
   ];
   return <>
     <Head title="Worker screening" icon="ShieldCheck" action="Details" onClick={inspect} />

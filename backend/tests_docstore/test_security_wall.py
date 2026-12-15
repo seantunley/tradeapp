@@ -89,6 +89,32 @@ def test_investigation_evidence_is_bounded_and_does_not_rewrite_replay(monkeypat
     with_governance(monkeypatch, scenario)
 
 
+def test_bad_optional_times_keep_alerts_but_do_not_expose_unverified_revisions(monkeypatch):
+    from core import log_scans, security_wall
+
+    async def scenario(api, tokens, db):
+        opened = datetime.now(timezone.utc) - timedelta(minutes=5)
+        first = opened.isoformat()
+        naive = opened.replace(tzinfo=None).isoformat()
+        for n, seen in enumerate([first, "unknown", naive]):
+            await db[log_scans.FINDINGS].insert_one({
+                "id": str(n) * 24, "rule": "admin_outside_hours", "category": "security", "severity": "low",
+                "status": "open", "first_seen": first, "last_seen": seen,
+                "evidence": {"actor_id": "private-user", "actions": [{"summary": "private-summary"}],
+                             "methods": ["POST"], "changes": 2, "first_at": naive, "last_at": "unknown"}})
+        for replay in (False, True):
+            data = await security_wall.snapshot(db, replay, True)
+            assert data["sources"]["findings"] == "available" and "private-" not in json.dumps(data)
+            rows = [r for r in data["records"] if r["kind"] == "admin_outside_hours"]
+            assert len(rows) == 3
+            assert all("first_at" not in r and "last_at" not in r for r in rows)
+            checked = [r for r in rows if "account" in r]
+            assert len(checked) == 1 and checked[0]["daily"] and checked[0]["affected"] == 2
+            assert checked[0]["methods"] == ["POST"]
+            assert all("affected" not in r and "finding_id" not in r for r in rows if "account" not in r)
+    with_governance(monkeypatch, scenario)
+
+
 def test_response_context_is_allowlisted_and_counts_omissions(monkeypatch):
     from core import security_wall, threat, log_scans
 
@@ -210,6 +236,7 @@ def test_worker_only_in_development_and_live_admin_view(monkeypatch):
                                                "sum": {"requests": 4, "errors": 0}, "extra": "private-note"}]
             }]}}}, end)
         assert "tradeapp_test_decisions_v1" in kwargs["content"]
+        assert "LIMIT 121 FORMAT JSON" in kwargs["content"]
         return decode({"rows": 1, "data": [{"minute_key": end - 60, "decision": "auth", "total": "4",
                                               "weight": 2, "ignored": "private-note"}]}, end)
 
@@ -234,9 +261,14 @@ def test_worker_only_in_development_and_live_admin_view(monkeypatch):
         monkeypatch.setattr(config, "APP_STAGE", "production")
         assert "worker" not in (await api.get(PATH, headers=strong())).json()
         monkeypatch.setattr(config, "APP_STAGE", "development")
-        monkeypatch.setenv("OPS_CF_SECURITY_HOST", "partial.example.test")
+        for key in ("OPS_CF_SECURITY_HOST", "OPS_CF_SECURITY_TOKEN", "OPS_CF_ZONE_ID"):
+            monkeypatch.setenv(key, "partial")
+            assert await worker.for_wall(False, data["end"]) is None
+            monkeypatch.delenv(key)
+        monkeypatch.setattr(worker.security_edge, "_settings", lambda: ("", "", "", "new-input"))
         assert await worker.for_wall(False, data["end"]) is None
-        monkeypatch.delenv("OPS_CF_SECURITY_HOST")
+        monkeypatch.setattr(worker.security_edge, "_settings", lambda: ("", "", "", ""))
+        assert await worker.for_wall(False, data["end"]) == result
         monkeypatch.setenv("OPS_CF_WORKER", "other")
         assert await worker.for_wall(False, data["end"]) is None
         assert len(calls) == 2
@@ -250,6 +282,11 @@ def test_worker_failure_isolation_and_unknown_readings(monkeypatch):
     hi = 3600
     row = {"minute_key": hi - 60, "decision": "api", "total": "3", "weight": 1}
     assert worker._decisions({"data": [], "rows": 0}, hi)["status"] == "no_data"
+    full = [{**row, "minute_key": minute, "decision": kind}
+            for minute in range(hi - 900, hi, 60) for kind in worker._KINDS]
+    assert len(worker._decisions({"data": full, "rows": len(full)}, hi)["points"]) == 120
+    with pytest.raises(ValueError, match="Invalid decision window"):
+        worker._decisions({"data": full + [row], "rows": 121}, hi)
     for bad in ({"decision": "untrusted"}, {"minute_key": hi}, {"minute_key": hi - 901},
                 {"total": "nan"}, {"weight": 0}, {"total": -1}, {"minute_key": hi - 2}):
         with pytest.raises(ValueError):
@@ -259,7 +296,7 @@ def test_worker_failure_isolation_and_unknown_readings(monkeypatch):
     with pytest.raises(ValueError):
         worker._traffic({"errors": [{"message": "private"}]}, hi)
     monkeypatch.setattr(worker.config, "APP_STAGE", "development")
-    monkeypatch.setattr(worker.security_edge, "missing_inputs", lambda: ["zone", "host", "token"])
+    monkeypatch.setattr(worker.security_edge, "zone_unconfigured", lambda: True)
     monkeypatch.setenv("OPS_CF_ACCOUNT_ID", "a" * 32)
     monkeypatch.setenv("OPS_CF_WORKER", "tradeapp-test")
     monkeypatch.setattr(worker, "_cache", None)

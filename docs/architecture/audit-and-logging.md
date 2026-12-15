@@ -94,6 +94,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
 | partner.client_created | Partner API | A partner API client was created | Yes |
 | partner.key_rotated | Partner API | A partner API key was replaced | Yes |
 | partner.client_revoked | Partner API | A partner API client was switched off | Yes |
@@ -153,7 +154,7 @@ Guarded audit_events/audit_seals: trigger refuses update/delete/truncate unless 
 
 ## 5. Log scanning, findings and notification delivery
 
-The after-hours rule counts successful admin and staff API requests with write methods, including automatic session renewals. A POST by itself does not prove a business change. New evidence records the work window, renewal count, methods and time range. Repeated matches update the latest batch for that account and local date. For incident review see the [Security NOC](../modules/security-noc.md#investigating-an-alert-1145).
+The after-hours rule groups successful write requests by staff account and local day, excluding sign-in, sign-out and session maintenance. A request alone cannot prove that a business record changed. The [Security NOC](../modules/security-noc.md#investigating-an-alert-1145) shows the work window, daily total, first and last times and methods from the retained sample. The Findings link keeps the original rule and opening second even when the live window advances.
 
 ```mermaid
 flowchart TD
@@ -344,6 +345,7 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 - **E-mail.** Every critical or high finding is owed to every active admin (and `AUDIT_ALERT_EMAILS`) until it has been queued for them, oldest first, whether or not it has been acknowledged. Each recipient's delivery is kept on the finding and follows the outbox: queued, delivered, undeliverable, or unknown if the outbox row is gone.
 - **The same thing is not raised again** (#934). A missing seal key on its own is one standing finding, however often the trail is verified; any other gap in a verification raises its own. Notices that fail for the same reason on the same channel are one finding a day, which holds the day's number of notices and the last 20 of their ids. Restarting the server adds none: a clean-up opens maintenance only when there is an entry to change, and entries about users and dealerships are marked as redacted when they are written.
 - **Counters in a server's memory** (lost events, refusals before the audit layer) are compared with that server's own previous reading, so a restart or a second server cannot hide new failures.
+- **Findings say who did what to whom** (#1149). A finding's title and detail name the admin, the person and the dealership in a sentence, with the time in SAST ("TradeAPP Admin reset Jaco Smith's password at Northcliff Motors"). The event name, record ids, request path, code location and raw message are kept on a separate `technical` line, which the Findings tab shows under the sentence. Names are read by the background scan (one small projected read per person or dealership, cached for the pass), never when the cockpit lists findings. Sign-in renewals, sign-ins and sign-outs (`NOT_CHANGES`) are not counted as changes outside working hours. Findings stored before this carry no `wording` mark and are reworded once, up to 200 a pass: access changes from their audit entry (read by its indexed id, only the fields used), errors and out-of-hours findings from what the finding itself kept. A known error repeated in a window is described over that window and never called new. An admin's out-of-hours finding carries the day's changes (up to 50, all counted) across passes, and a repeat updates the title with its detail and evidence. Finding e-mails carry names and detail only to active admins; any other `AUDIT_ALERT_EMAILS` address gets severity, kind and a pointer to the cockpit.
 
 ## Reports
 
@@ -398,5 +400,6 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
 | 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |
 | 2026-12-15 | 3.4 | Documented daily R2 comparison, lock checks, recovery and limits (#641). Review limited to this change. |
-| 2026-12-15 | 3.5 | Clarified what an after-hours request proves (#1145). |
-| 2026-12-15 | 3.6 | Documented the filtered Findings view from the Security NOC (#1154). |
+| 2026-12-15 | 3.5 | Findings name who did what to whom, with a technical line; e-mail names to admins only; whole-day out-of-hours findings (#1149). Checked this change only. |
+| 2026-12-15 | 3.6 | Clarified what an after-hours request proves (#1145). |
+| 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |

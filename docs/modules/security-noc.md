@@ -62,6 +62,8 @@ The timeline shows the full recording with a 24-hour or one-hour scale. The log,
 
 ### Audit integrity (#1144)
 
+An incomplete local verification displays **Incomplete** even with independent storage off. Open Trail health to investigate. The attempt and upload lists belong to the live wall only. The regular governance health response omits both lists.
+
 Open **Audit integrity** in the live footer. The [panel](../../mobile/src/features/operations/securityWall/AuditPanel.tsx) uses only `current.audit` from the existing admin response. It shows the last check, R2 read or publication outcome, last verified upload, signed seal count, database guard, last confirmed match and next scheduled attempt. All times use SAST. The scheduler can change the next attempt on restart.
 
 ```mermaid
@@ -89,7 +91,9 @@ The footer opens a [separate reading per control](../../mobile/src/features/oper
 | App sources | Event counts and coverage by source, including closure and acknowledgement records. |
 | Cloudflare | Zone configuration, dataset status and sample window. During development, the test Worker can supply separately labelled traffic and screening records. |
 
-After-hours alerts show an account alias, recorded times, working window, request and renewal counts, sampled areas and methods when available. Only a batch entirely made up of confirmed session renewals earns the renewal label. Older findings have fewer fields. Use **Audit and logs → Findings** to match an authorised operator and review the original paths. The detector still records each eligible request. The same daily finding can receive another batch. Replay omits the overwritten details rather than attributing later activity to the opening event.
+After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
+
+**Open findings** follows the rule and opening second in the pinned drawer, even after the live window moves on. Match the operator and check the original paths in the protected register. Clearing the rule restores the open status filter. Acknowledgement still requires a matching live reading. An invalid optional time leaves the alert visible. An unreadable revision time withholds the identity, evidence and acknowledgement action. Replay omits details from later revisions.
 
 The live projection reads selected evidence fields in the existing capped query. Path samples map to a closed list of areas. No new status endpoint or external request is made. Untrusted rule names, addresses, raw target identifiers and message text stay off the shared screen.
 
@@ -103,12 +107,12 @@ The [configuration register](../architecture/configuration-register.md) defines 
 
 ## Development Worker monitoring (#1155)
 
-[The reader](../../backend/core/security_worker.py) runs only on an administrator’s live view when `APP_STAGE=development`, the selected script is `tradeapp-test` and **all three** zone settings are empty. It keeps `edge.status` at `not_configured`. Production, replay, partial configuration and a failed zone query never fall back to this dataset. The [release checklist](../architecture/deployment-and-release.md) covers the production switch.
+[The reader](../../backend/core/security_worker.py) runs only on an administrator’s live view when `APP_STAGE=development`, the selected script is `tradeapp-test` and **all** zone settings are empty. It keeps `edge.status` at `not_configured`. Production, replay, partial configuration and a failed zone query never fall back to this dataset. The [release checklist](../architecture/deployment-and-release.md) covers the production switch.
 
-The optional `worker` object carries a 15-minute UTC window, a traffic summary, up to 30 one-minute traffic and execution error samples and up to 90 decision buckets. Each source can independently be available, unavailable, unconfigured or empty. [The wall](../../mobile/src/features/operations/securityWall/WorkerPanels.tsx) compares the two consecutive 15-minute windows and preserves gaps. [The guide](../../mobile/src/features/operations/securityWall/worker.ts) flags a doubling from at least 20 previous requests as a prompt to compare sign-ins and deployment times. This is a local display rule. It sends no alert and changes no restriction.
+The optional `worker` object carries a 15-minute UTC window, a traffic summary, up to 30 one-minute traffic and execution error samples and up to 120 decision buckets (15 minutes and eight fixed categories). Each source can independently be available, unavailable, unconfigured or empty. [The wall](../../mobile/src/features/operations/securityWall/WorkerPanels.tsx) compares the two consecutive 15-minute windows and preserves gaps. [The guide](../../mobile/src/features/operations/securityWall/worker.ts) flags a doubling from at least 20 previous requests as a prompt to compare sign-ins and deployment times. This is a local display rule. It sends no alert and changes no restriction.
 
 - Open **Worker requests** to check peak time, sample size and the previous period. CPU time excludes time waiting for the app. Compare API errors separately in Operations.
-- Open **Rate limited** for Worker refusals by general API, authentication and sensitive account operations. A Worker execution can succeed even when it returns 429. A failed limiter check returns 503. Early request screening is a separate category. The estimated counts use the provider’s sampling weights.
+- Open **Rate limited** for Worker refusals by general API, authentication and sensitive account operations. A Worker execution can succeed even when it returns 429. The screening details separate 503 responses caused by missing proxy credentials, missing visitor addresses and a failed limiter check. The first two require the Worker update after version 13. Those requests can leave a gap on earlier deployments. Early request screening is a separate category. The estimated counts use the provider’s sampling weights.
 - Open the minute table to compare timing. A missing sample leaves a gap. A mismatch, sampling or incomplete source keeps coverage partial. Zero seen describes the sample alone. The two feeds can arrive at different times. No screen identifies an individual from these aggregates.
 - Replay still contains application evidence and any configured zone evidence. No development Worker samples enter replay, the audit trail or the incident acknowledgement workflow.
 

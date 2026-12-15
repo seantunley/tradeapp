@@ -311,6 +311,7 @@ export default {
       : env.VERCEL_PROTECTION_BYPASS;
 
     if (!secret) {
+      recordDecision(env, "proxy_missing");
       return unavailable("Proxy secret is not configured.");
     }
 
@@ -321,6 +322,7 @@ export default {
       visitorIp = request.headers.get("CF-Connecting-IP");
 
       if (!visitorIp) {
+        recordDecision(env, "ip_missing");
         return unavailable("Visitor IP is unavailable.");
       }
 

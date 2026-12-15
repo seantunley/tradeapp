@@ -27,24 +27,27 @@ export function readWorker(w: WorkerSample, now: number) {
   const peak = recent.reduce<typeof recent[number] | undefined>((best, row) =>
     !best || row[1] > best[1] ? row : best, undefined);
   const delays = now - end > 125 || end > now;
-  const throttled = count(limits), failed = count(["unavailable"]), screened = count(["screened"]);
+  const throttled = count(limits), screened = count(["screened"]);
+  const failed = count(["unavailable", "proxy_missing", "ip_missing"]);
+  const limiterFailed = count(["unavailable"]), proxyMissing = count(["proxy_missing"]), ipMissing = count(["ip_missing"]);
   const reported = count();
   const partial = requests == null || reported == null || requests !== reported || !!s.sampled;
   // A comparison prompt only. A small or absent baseline cannot establish a surge.
   const surge = !delays && previous != null && previous >= 20 && requests != null && requests >= 2 * previous;
   const attention = !!(errors || failed || throttled || screened || surge);
-  const status = delays ? "Delayed" : failed ? "Limiter failed" : errors ? "Worker errors" :
+  const status = delays ? "Delayed" : proxyMissing || ipMissing ? "Proxy setup" : limiterFailed ? "Limiter failed" : errors ? "Worker errors" :
     throttled ? "Rate limited" : screened ? "Refusals" : surge ? "Traffic surge" :
     t.status !== "available" ? labels[t.status] : s.status !== "available" ? "Traffic only" :
     partial ? "Partial data" : "Reporting";
   const outcome = (n: number | null) => n == null ? "—" : !n && partial ? "0 seen" :
     (s.sampled ? "≈" : "") + number(n);
-  const headline = failed ? outcome(failed) + " limiter " + (failed === 1 ? "failure" : "failures") :
+  const headline = proxyMissing ? "Proxy credential missing" : ipMissing ? "Visitor address missing" :
+    limiterFailed ? outcome(limiterFailed) + " limiter " + (limiterFailed === 1 ? "failure" : "failures") :
     errors ? number(errors) + " Worker " + (errors === 1 ? "error" : "errors") :
     throttled ? outcome(throttled) + " rate limited" : screened ? outcome(screened) + " refused early" : status;
   const window = clock(start, false) + "–" + clock(end, false) + " SAST";
   return { status, headline, partial, attention, surge, delays, window, requests, errors, reported, previous, previousErrors,
-    traffic, failures, limited, peak, screened, throttled, failed, count, outcome, times,
+    traffic, failures, limited, peak, screened, throttled, failed, limiterFailed, proxyMissing, ipMissing, count, outcome, times,
     trafficLabel: labels[t.status], decisionLabel: s.sampled ? "Sampled" : labels[s.status] };
 }
 
@@ -55,7 +58,13 @@ export function workerDetail(w: WorkerSample, d: Dataset, title = "Cloudflare Wo
   const checks: [string, string][] = [];
   const add = (subject: string, action: string, verify: string) => checks.push([subject, action + " " + verify]);
   if (m.delays) add("Reading delayed", "Refresh the wall.", "Confirm that the sample time advances before acting.");
-  if (m.failed) add(m.outcome(m.failed) + " limiter failures · 503",
+  if (m.proxyMissing) add("Proxy credential missing · 503 · " + m.outcome(m.proxyMissing),
+    "The Worker stopped requests before they reached the app. Check the API and web credentials on the active test version.",
+    "Confirm the home screen and API health check both load and new refusals stop.");
+  if (m.ipMissing) add("Visitor address missing · 503 · " + m.outcome(m.ipMissing),
+    "The Worker could not identify the connection for rate limiting. Check the request route through Cloudflare.",
+    "Retry through the test address and confirm new refusals stop. Keep rate limiting enabled.");
+  if (m.limiterFailed) add("Rate limiter unavailable · 503 · " + m.outcome(m.limiterFailed),
     "The Worker could not check these requests. Verify the three limiter bindings and the latest deployment.",
     "Confirm a normal request succeeds and new failures stop.");
   if (m.errors || title === "Worker errors") {
@@ -100,6 +109,6 @@ export function workerDetail(w: WorkerSample, d: Dataset, title = "Cloudflare Wo
       ["Screening records", m.decisionLabel + " · " + number(m.reported)],
       ["Rate limited · 429", m.outcome(m.throttled)], ["General API", m.outcome(m.count(["api"]))],
       ["Sign-in and MFA", m.outcome(m.count(["auth"]))], ["Account changes", m.outcome(m.count(["sensitive"]))],
-      ["Early refusals", m.outcome(m.screened)], ["Limiter unavailable · 503", m.outcome(m.failed)],
+      ["Early refusals", m.outcome(m.screened)], ["Screening failures · 503", m.outcome(m.failed)],
     ] };
 }

@@ -230,6 +230,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | photo_blobs | Content-addressed binary representation in database mode or migration copies |
 | photo_uploads | Staged upload ownership, dealership context, expiry and claim |
 | stored_documents | submission_id, kind, audience, version, fingerprint, created_at, requested_by, size_bytes, sha256; R2 pointer or inline pdf_b64 |
+| access_requests.documents, dealerships.verification_documents | id, kind, type, size, sha256, uploaded_at (and application_id on the dealership); the file itself is sealed in R2 under applications/<application id>/<id> (#728) |
 | counters | _id=submission_ref, seq; atomic increment; collision check skips used reference, TA- prefix; historic FB- references retained |
 
 Writers: [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py), [photo store](../../backend/core/photo_store.py), [documents](../../backend/core/stored_documents.py), [counter](../../backend/core/dealerships.py).
