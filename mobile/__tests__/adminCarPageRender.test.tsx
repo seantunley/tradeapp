@@ -1,0 +1,131 @@
+/** The admin car page on screen (#1126): the header and values panel, each of the seven tabs, and that Documents and
+ *  History are read only when their tab opens. Backend mocked. */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+
+const mockCalls: string[] = [];
+const mockApi = jest.fn(async (path: string): Promise<any> => {
+  mockCalls.push(path);
+  if (path.includes("/records")) {
+    return {
+      documents: [
+        { kind: "valuation", edition: null, audience: "owner", for_name: "Northgate Motors", version: 2, versions: 2, created_at: "2026-12-15T13:48:00Z", sealed: true },
+        { kind: "valuation", edition: null, audience: "cover", for_name: "Ridgeway Auto", version: 1, versions: 1, created_at: "2026-12-15T15:19:00Z", sealed: true },
+      ],
+      charges: [{ item: "Trust Report", at: "2026-12-15T13:00:00Z", amount_zar: 45, payer_name: "Northgate Motors" }],
+      shares: [],
+      tu_lookups: [{ at: "2026-12-15T10:32:00Z", result: "No car on file", who: "System" }],
+    };
+  }
+  if (path.includes("/admin/audit")) return { items: [{ seq: 2, at: "2026-12-15T15:19:00Z", event: "cover.placed", summary: "Cover of R655 000 placed on TA-000026", actor_name: "Thandi" }] };
+  return {};
+});
+jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("@/src/components/PhotoCarousel", () => () => null);
+jest.mock("@/src/components/ComparableListingsCard", () => () => null);
+jest.mock("@/src/components/WeBuyCarsListingsCard", () => () => null);
+jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: jest.fn(async () => "opened") }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: () => {}, info: () => {} } }));
+
+import { CarPage } from "@/src/features/admin-dashboard/sections/car/CarPage";
+
+const FUTURE = new Date(Date.now() + 10 * 86_400_000).toISOString();
+const selected = {
+  id: "S1", reference: "TA-000026", year: 2022, make_name: "Jaguar", model_name: "E-PACE", derivative_name: "D200 HSE", mileage: 82000, colour: "Blue",
+  dealer_name: "Sipho Dlamini", company_name: "Northgate Motors", dealer_phone: "082 555 0101", dealer_email: "sipho@example.test",
+  created_at: "2026-12-05T10:31:00Z", feed_until: FUTURE, feed_days: 14, unseen: true, status: "priced", price: 658200, price_source: "transunion",
+  tu_values_trade: 658200, tu_values_retail: 741500, tu_values_list_price: 1091200, tu_values_mm_code: "29035470", mm_code: "29035470",
+  tu_values_attempt: { mm_used: "29035470" }, market_values: { trade_price_zar: 800166, retail_price_zar: 874242 },
+  deal: { dealer_offer_zar: 640000, dealer_offer_history: [{ price_zar: 630000, at: "2026-12-15T13:20:00Z" }, { price_zar: 640000, at: "2026-12-15T14:02:00Z", by_name: "Sipho" }] },
+  mechanical_condition: 9, cosmetic_condition: 9, interior_condition: 9, history_condition: 6, overall_condition: "Good",
+  marked_panels: [{ panel: "front_bumper", state: "Scratches", microns: 145 }, { panel: "left_front_tyre", state: null, tread_mm: 5.5, microns: null }],
+  reconditioning_items: [{ label: "Tyres", category: "Tyres", amount_zar: 8000 }], reconditioning_total_zar: 8000,
+  photos: { front: "https://img.test/front.jpg" },
+  reports: { kredo_cartrust: { status: "completed", ownership_status: "populated", ownership_summary: { count: 2, timeline: [{ name: "A. Owner", kind: "current", role: "owner", date_iso: "2025-03-03" }] } } },
+};
+const covers = [
+  { id: "c1", price_zar: 655000, status: "active", created_at: "2026-12-15T15:12:00Z", agent_name: "Thandi", agent_phone: "083 555 0142", agent_dealership_name: "Ridgeway Auto" },
+  { id: "c2", price_zar: 630000, status: "declined", created_at: "2026-12-15T13:55:00Z", agent_name: "Ayesha", agent_dealership_name: "Metro Motor Group" },
+];
+const vm = (over: Record<string, unknown> = {}) => ({
+  selected, isWideGrid: true, coverOffers: covers, vinMatches: [], vinCompareOpen: false, setVinCompareOpen: jest.fn(),
+  handleDelete: jest.fn(), deleting: false, setSelectedId: jest.fn(), setView: jest.fn(),
+  analysing: false, handleAnalyse: jest.fn(), estimatingTyres: false, handleTyreEstimate: jest.fn(), ...over,
+}) as any;
+
+const open = (tab: string) => fireEvent.press(screen.getByTestId(`admin-detail-tab-${tab}`));
+
+beforeEach(() => { mockCalls.length = 0; });
+
+describe("the car page", () => {
+  test("header and values panel: each figure under its own source, nothing on buy-in or profit", async () => {
+    await render(<CarPage screen={vm()} />);
+    expect(screen.getByTestId("admin-submission-header")).toBeTruthy();
+    expect(screen.getAllByText("In progress").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Vehicle unseen").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("admin-feed-badge")).toBeTruthy();
+    expect(screen.getByTestId("admin-price-panel")).toBeTruthy();
+    expect(screen.getByText("M&M code (VIN not on TransUnion's file)")).toBeTruthy();
+    expect(screen.getAllByText(/658\s?200/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Not TransUnion")).toBeTruthy();
+    expect(screen.queryByText(/profit|buy-in|purchase price|margin|binding cover|pricing agent/i)).toBeNull();
+    expect(screen.getByText("matches TransUnion")).toBeTruthy();
+    expect(mockCalls).toEqual([]);  // nothing but the open read is made on opening
+  });
+
+  test("vehicle, covers and reports tabs read from the car and its covers", async () => {
+    await render(<CarPage screen={vm()} />);
+    await open("vehicle");
+    expect(screen.getByText("Front bumper")).toBeTruthy();
+    expect(screen.getByText("Total")).toBeTruthy();
+    await open("covers");
+    expect(screen.getByText("Ridgeway Auto")).toBeTruthy();
+    expect(screen.getByText("Declined by owner")).toBeTruthy();
+    expect(screen.getByTestId("admin-cover-whatsapp-c1")).toBeTruthy();
+    await open("reports");
+    expect(screen.getByTestId("admin-ownership-report")).toBeTruthy();
+    expect(screen.getByText("A. Owner")).toBeTruthy();
+    expect(mockCalls).toEqual([]);
+  });
+
+  test("Documents and History read their data only when opened; Lookups then appears", async () => {
+    await render(<CarPage screen={vm()} />);
+    expect(screen.queryByTestId("admin-tu-lookups")).toBeNull();
+    await open("documents");
+    await act(async () => {});
+    expect(mockCalls).toEqual(["/api/admin/submissions/S1/records"]);
+    expect(screen.getAllByText("Trust Report").length).toBeGreaterThan(0);
+    expect(screen.getByText("Cover copy")).toBeTruthy();
+    expect(screen.getAllByTestId("admin-document-open")).toHaveLength(1);  // a covering dealer's copy has no Open
+    expect(screen.getByTestId("admin-tu-lookups")).toBeTruthy();
+    await open("history");
+    await act(async () => {});
+    expect(mockCalls).toHaveLength(2);
+    expect(mockCalls[1]).toBe("/api/admin/audit?collection=submissions&entity_id=S1&limit=100");
+    expect(screen.getByText(/Cover of R655 000 placed on TA-000026/)).toBeTruthy();
+    await open("summary");
+    await open("documents");
+    expect(mockCalls).toHaveLength(2);  // kept while the car stays open: no second read
+  });
+
+  test("a failed records read says it is not available yet", async () => {
+    mockApi.mockRejectedValueOnce(new Error("404"));
+    await render(<CarPage screen={vm()} />);
+    await open("documents");
+    await act(async () => {});
+    expect(screen.getByText("Not available yet")).toBeTruthy();
+  });
+
+  test("earlier valuations open as a card on the page, and closing keeps the car open", async () => {
+    const setVinCompareOpen = jest.fn();
+    const matches = [{ id: "S0", reference: "TA-000009", created_at: "2026-09-02T10:00:00Z", dealer_name: "Coastline", mileage: 74500 }];
+    const view = await render(<CarPage screen={vm({ vinMatches: matches, vinCompareOpen: true, setVinCompareOpen })} />);
+    expect(screen.getByTestId("admin-compare-card")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("vin-compare-close"));
+    expect(setVinCompareOpen).toHaveBeenCalledWith(false);
+    await view.rerender(<CarPage screen={vm({ vinMatches: matches, vinCompareOpen: false, setVinCompareOpen })} />);
+    expect(screen.queryByTestId("admin-compare-card")).toBeNull();
+    expect(screen.getByTestId("admin-submission-header")).toBeTruthy();
+  });
+});
