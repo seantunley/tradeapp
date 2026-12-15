@@ -1,7 +1,4 @@
-/**
- * My car's tabs (Car Feed #479, app.js vCar `tabBody`): Market (TransUnion values and the live-listing logo buttons),
- * Condition & recon, Photos (phone only), VIN reports and Offer history, each a list on mist hairlines.
- */
+/** Owner vehicle details shared between desktop panels and phone disclosures. */
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -21,14 +18,6 @@ import { EditConditionSheet } from "./ConditionEditor";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 import type { ConditionOwner } from "./useConditionEdit";
-
-export type TabKey = "market" | "recon" | "photos" | "reports" | "history";
-const ALL: { key: TabKey; label: string }[] = [
-  { key: "market", label: "Market" }, { key: "recon", label: "Condition & recon" }, { key: "photos", label: "Photos" },
-  { key: "reports", label: "VIN reports" }, { key: "history", label: "Offer history" },
-];
-/** Desktop shows the photos from the header's thumbnail, so it has no Photos tab. */
-export const tabsFor = (desk: boolean) => (desk ? ALL.filter((t) => t.key !== "photos") : ALL);
 
 const sand = [TYPE.textSm, { color: C.sand }];
 const LOGOS: Record<string, number> = {
@@ -93,12 +82,15 @@ export function MarketTab({ trade, retail, note, previous, estimate, answered, s
   );
 }
 
+export const reconCost = (items: { amount_zar?: unknown }[]) =>
+  items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
+
 export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt, photoIds, photoSubId }: {
   items: any[]; condition: string | null; service: string | null; extras: string;
   panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; panelsEditedAt?: string;
   photoIds?: string[]; photoSubId?: string;
 }) {
-  const total = items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
+  const total = reconCost(items);
   const long = (v: string) => <Text style={[s.longValue, compact && s.compactText]}>{v || "—"}</Text>;
   return (
     <Rows>
@@ -135,7 +127,7 @@ export function PhotosTab({ photos, onOpen }: { photos: Record<string, string> |
   );
 }
 
-export type ReportRow = { key: string; badge: string; title: string; sub: string; cta: string; onPress?: () => void; disabled?: boolean };
+export type ReportRow = { key: string; badge: string; title: string; sub: string; cta: string; onPress?: () => void; disabled?: boolean; ready?: boolean };
 
 export function ReportsTab({ rows, compact }: { rows: ReportRow[]; compact?: boolean }) {
   return (
@@ -195,16 +187,6 @@ export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compac
       photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     {editing && owner ? <EditConditionSheet owner={owner} onClose={() => setEditing(false)} /> : null}
   </>;
-}
-
-/** The phone uses tabs to show the same vehicle information in a smaller space. */
-export function TabBody({ x }: { x: VehicleScreen }) {
-  if (x.tab === "market") return <MarketTab trade={x.tu.trade} retail={x.tu.retail} note={x.tu.note} previous={x.tu.previous} estimate={x.tu.estimate}
-    answered={x.tu.answered} sites={x.market} onOpen={site => x.openListings(site.site)} />;
-  if (x.tab === "recon") return <VehicleRecon x={x} />;
-  if (x.tab === "reports") return <ReportsTab rows={x.reportRows} />;
-  if (x.tab === "history") return <HistoryTab history={x.sub?.price_history || []} />;
-  return null;
 }
 
 const s = StyleSheet.create({
