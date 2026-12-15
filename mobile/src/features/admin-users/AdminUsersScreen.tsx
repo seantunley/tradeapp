@@ -34,6 +34,7 @@ import { Applications } from "./Applications";
 import { PersonPage } from "./PersonPage";
 import { SearchBox } from "./SearchBox";
 import { YourSignIn } from "./YourSignIn";
+import { openDealershipDocuments } from "./VerificationDocuments";
 import { job, label, live, reasons, useRead, useSearch, type Network, type Organisation, type Person, type Site, type Team } from "./access";
 
 const columns = [
@@ -242,6 +243,7 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
         value={live(current)} disabled={switching || !!current.archived_at} onValueChange={() => void switchSite(current)} />
       <Text style={{ ...muted, color: live(current) ? c.ok : c.warn }}>{current.archived_at ? "Archived" : live(current) ? "On, its people can sign in" : "Off, nobody can sign in"}</Text>
     </View>
+    <Button size="small" label="Verification documents" testID="accounts-site-documents" onPress={() => void openDealershipDocuments(dlg, current)} />
     <Button size="small" label="Edit dealership details" testID="accounts-site-edit" onPress={() => setEditingSite(current)} />
   </View>;
 
