@@ -143,6 +143,10 @@ describe("the report sheet's lines: approved fields only", () => {
     expect(r.blocks[0].rows).toEqual([["Current title holder", "Sample Bank · 1 Mar 2023"]]);
     expect(r.notes).toEqual(["No ownership record returned."]);
     expect(reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "unknown" } }).blocks).toEqual([]);
+    // Not populated: an owner row (should one be there) is never listed, only title holders.
+    const stray = reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "unknown", ownership_summary: {
+      count: 2, last_change: "2023-03-01", timeline: [{ name: "J Smith", kind: "current", role: "owner" }] } } });
+    expect(stray.blocks).toEqual([]);
   });
 
   it("claims: date, damage and mileage only, never the claim reference, insurer or claimant", () => {

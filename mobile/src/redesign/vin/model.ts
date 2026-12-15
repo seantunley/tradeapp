@@ -98,12 +98,13 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
     };
     const populated = d.ownership_status === "populated";
     const note = populated ? [] : [NOTE[d.ownership_status] ?? NOTE.unknown];
-    // Not populated: only title holders can be listed (#1087), with the status note.
-    if (!populated && !(Array.isArray(sum.timeline) && sum.timeline.length)) return { blocks: [], notes: note };
+    // Not populated: only title holders are listed (#1087), with the status note; never owners, a count or a date.
+    const timeline: unknown[] = (Array.isArray(sum.timeline) ? sum.timeline : [])
+      .filter((e: any) => populated || e?.role === "title_holder");
+    if (!populated && !timeline.length) return { blocks: [], notes: note };
     const rows: [string, string][] = [];
-    if (Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
-    if (sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
-    const timeline: unknown[] = Array.isArray(sum.timeline) ? sum.timeline : [];
+    if (populated && Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
+    if (populated && sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
     const owners = timeline.flatMap<[string, string]>(entry => {
       if (!entry || typeof entry !== "object") return [];
       const e = entry as Record<string, unknown>;

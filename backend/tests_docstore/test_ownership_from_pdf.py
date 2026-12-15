@@ -209,6 +209,51 @@ NEEDS_DB = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `np
 
 
 @NEEDS_DB
+def test_a_later_delivery_listing_no_owner_keeps_the_owners_on_record(monkeypatch):
+    """#1087 re-review: owners on record are never taken away by a later delivery that lists none (a title holder
+    alone, with the JSON block empty or holding owners): the callback leaves it to the worker, which keeps the
+    owners and adds the title holders, on cars and on VIN report orders."""
+    from routes import cartrust_reports as cr
+    from routes.cartrust import _content_refresh
+    from services.cartrust_ownership import derive_ownership, lists_owners
+    from services.cartrust_store import open_summary, seal_summary
+    title_only = pdf(["Ownership History", "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 01/12/2026"])
+    json_owner = {"cartrust_json": {"ownership": {**EMPTY, "OwnerSurname": "SMITH", "OwnerID": "8001015009087"}}}
+    known = derive_ownership(REAL_SHAPE, pdf(ROWS))[1]  # two owners listed before
+
+    for content in (REAL_SHAPE, json_owner):  # the callback never writes it itself: no owner listed
+        _, summary = derive_ownership(content, title_only)
+        assert not lists_owners(summary)
+        refreshed = _content_refresh({"r.ownership_status": "x", "r.ownership_summary": "y", "r.pdf_b64": "z"},
+                                     None, "r.")
+        assert refreshed == {"r.pdf_b64": "z", "r.ownership_derivation": None}
+
+    def later(content):  # a populated report whose content a later, owner-less delivery replaced (unstamped)
+        return {**sealed_report(content, title_only), "ownership_status": "populated",
+                "ownership_summary": seal_summary(known), "ownership_derivation": None}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": "car-empty", "dealership_id": "DB",
+                                           "reports": {"kredo_cartrust": later(REAL_SHAPE)}},
+                                          {"id": "car-json", "dealership_id": "DB",
+                                           "reports": {"kredo_cartrust": later(json_owner)}}])
+        await db.vin_report_orders.insert_one({"id": "o-th", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": later(REAL_SHAPE)})
+        await cr.rederive_stored_ownership()
+        cars = {c["id"]: c["reports"]["kredo_cartrust"] for c in await db.submissions.find(
+            {"id": {"$in": ["car-empty", "car-json"]}}, {"_id": 0}).to_list(None)}
+        order = (await db.vin_report_orders.find_one({"id": "o-th"}, {"_id": 0}))["result_data"]
+        return [cars["car-empty"], cars["car-json"], order]
+
+    for report in run(monkeypatch, scenario):
+        assert report["ownership_status"] == "populated"
+        summary = open_summary(report["ownership_summary"])
+        assert summary["count"] == 2  # the owners on record, not the JSON's one, not zero
+        assert [(r["name"], r["role"]) for r in summary["timeline"]] == [
+            ("EXAMPLE BANK", "title_holder"), ("EXAMPLE HOLDINGS (PTY) LTD", "owner"), ("DOE", "owner")]
+
+
+@NEEDS_DB
 def test_the_worker_derives_sealed_and_legacy_reports_once_and_retries_busy_ones(monkeypatch):
     from routes import cartrust_reports as cr
     from services import cartrust_ownership as co

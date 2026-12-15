@@ -151,12 +151,42 @@ def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
     return h.hexdigest()[:32]
 
 
-def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str) -> dict[str, Any]:
+def lists_owners(summary: Any) -> bool:
+    """The summary's timeline lists at least one owner (not only title holders, #1087)."""
+    timeline = summary.get("timeline") if isinstance(summary, dict) else None
+    return any(isinstance(r, dict) and r.get("role") != "title_holder" for r in timeline or [])
+
+
+def _row_key(r: dict) -> tuple:
+    return r.get("name"), r.get("kind"), r.get("role"), r.get("date_iso")
+
+
+def _keep_known_owners(status: str, summary: Optional[dict], existing_status: Any, existing: Any) -> Optional[dict]:
+    """Owners on record are never taken away by a delivery that lists none (#1087 review): the stored summary is
+    kept, with this delivery's title holders added. Only when the delivery carries something (title holders, or
+    owners in its JSON) and lists no owner rows; a delivery that lists owners replaces the summary as before, and
+    one carrying nothing keeps the existing no-record rule. None: no merge."""
+    if existing_status != "populated" or not summary or not isinstance(existing, dict) or lists_owners(summary):
+        return None
+    if status == "populated" and not lists_owners(existing):
+        return None  # owners in the new JSON, none listed before: the new summary is the better evidence
+    old = [r for r in existing.get("timeline") or [] if isinstance(r, dict)]
+    seen = {_row_key(r) for r in old}
+    new = [r for r in summary.get("timeline") or [] if isinstance(r, dict) and _row_key(r) not in seen]
+    return {**existing, "timeline": sorted(old + new, key=lambda r: r.get("date_iso") or "", reverse=True)}
+
+
+def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,
+                     existing_summary: Any = None) -> dict[str, Any]:
     """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
     source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
-    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); ``unchanged`` (the same
+    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); owners on record are never
+    replaced by a delivery listing none (_keep_known_owners, existing_summary opened); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
+    kept = _keep_known_owners(status, summary, existing_status, existing_summary)
+    if kept is not None:
+        status, summary = "populated", kept
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
     elif status == "no_record":  # clears a stale summary; title holders alone are kept to show (#1087)
