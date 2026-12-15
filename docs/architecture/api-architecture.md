@@ -780,6 +780,10 @@ The admin car page uses the existing one-car read (`/api/submissions/{id}?light=
 
 Each write is one request. It carries the register's `revision` as the client read it and gets 409 when another admin saved first; the client must then read the register again and start a new change from the current entry, never resend the old body with the new revision. Other answers: 404 for an unknown entry and 422 for "nothing to change". Text that looks like a key, a token, a connection string with a password or "password: ..." gets 422 with `{"code": "looks_secret", "field": ...}`. Each write and its audit event (`secrets_register.*`) commit in one transaction under the `secrets.register` lock. The writes ask for no step-up, since nothing stored is a credential. The details live in the existing `operations_settings` table. See the [configuration register](configuration-register.md#secrets-register-1163).
 
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -851,3 +855,4 @@ Each write is one request. It carries the register's `revision` as the client re
 | 2026-12-15 | 3.58 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
 | 2026-12-15 | 3.59 | Secrets register routes (#1163). Only this section was checked. |
 | 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
+| 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
