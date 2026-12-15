@@ -117,7 +117,7 @@ async def request_access(body: AccessRequestIn, request: Request):
         await notify_outbox.enqueue(doc["email_outbox_id"], "email", SUPPORT_EMAIL, {
             "subject": f"Dealer access request: {body.dealership}",
             "html": f"<p>A dealership asked for access to TradeAPP.</p><table>{table}</table>"
-                    + (f"<p>Full application reference: {doc['id']}. Open Dealer applications in the admin dashboard.</p>" if draft else "")
+                    + (f"<p>Full application reference: {doc['id']}. Review it in the admin cockpit under Accounts, Applications.</p>" if draft else "")
                     + "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
     notify_outbox.kick()
     return {"ok": True, "reference": doc["id"]} if body.onboarding else {"ok": True}

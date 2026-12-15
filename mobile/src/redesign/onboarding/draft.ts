@@ -26,5 +26,5 @@ export function errorMessage(e: unknown) {
  */
 export const onboardingDocuments = {
   available: false,
-  required: ["Company registration documents (where applicable)", "Proof of dealership trading address", "Other verification documents requested by TradeApp"],
+  required: ["Company registration documents (where applicable)", "Proof of dealership trading address", "Other verification documents requested by TradeAPP"],
 } as const;
