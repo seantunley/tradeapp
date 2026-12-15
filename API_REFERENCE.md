@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-305 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+306 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -96,6 +96,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/dealers/{dealer_id}/password` | admin |  |
 | POST | `/api/admin/dealers/{dealer_id}/photos` | admin | Admin uploads/updates a dealer's profile picture and/or cover photo. |
 | POST | `/api/admin/dealers/{dealer_id}/restore` | admin | Restore an archived dealer back to the active list. |
+| GET | `/api/admin/dealers/{dealer_id}/summary` | admin | One dealer for the Accounts person page (#1086): the fields of one row of GET /admin/dealers, read by id. |
 
 ## admin/dealerships
 
