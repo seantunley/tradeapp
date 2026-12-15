@@ -6,6 +6,7 @@ import Car from "lucide-react-native/icons/car";
 import Gauge from "lucide-react-native/icons/gauge";
 import Gift from "lucide-react-native/icons/gift";
 import Inbox from "lucide-react-native/icons/inbox";
+import KeyRound from "lucide-react-native/icons/key-round";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Megaphone from "lucide-react-native/icons/megaphone";
 import PlugZap from "lucide-react-native/icons/plug-zap";
@@ -60,6 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
       { key: "ai", label: "AI", icon: Bot, testID: "cockpit-view-ai" },
       { key: "notifications", label: "Notifications", icon: BellRing, testID: "cockpit-view-notifications" },
+      { key: "secrets", label: "Secrets register", icon: KeyRound, testID: "cockpit-view-secrets" },
       { key: "governance", label: "Audit and logs", icon: ShieldCheck, testID: "web-admin-governance-link" },
       { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
     ],

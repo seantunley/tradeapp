@@ -9,6 +9,7 @@ import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
 import AdminRatingScreen from "@/src/features/admin-rating/AdminRatingScreen";
 import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen";
 import AdminNotificationsScreen from "@/src/features/admin-notifications/AdminNotificationsScreen";
+import SecretsRegisterScreen from "@/src/features/admin-secrets/SecretsRegisterScreen";
 import { useWebAdminDashboard } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { CarPage } from "@/src/features/admin-dashboard/sections/car/CarPage";
 import { Button, EmptyState } from "@/src/features/admin-shell/ui";
@@ -71,6 +72,10 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
       ) : view === "notifications" ? (
         <View style={{ flex: 1 }}>
           <AdminNotificationsScreen />
+        </View>
+      ) : view === "secrets" ? (
+        <View style={{ flex: 1 }}>
+          <SecretsRegisterScreen />
         </View>
       ) : selectedId ? (
         // An open car takes the whole page (#1126); its breadcrumb returns to the list.
