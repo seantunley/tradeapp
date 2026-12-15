@@ -3,11 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
-import { Linking, Platform } from "react-native";
+import { Linking, Platform, Text } from "react-native";
 
 import { apiFetch } from "@/src/api";
+import { FoldDetails, Section } from "@/src/redesign/give/DetailSections";
 import { ShareCar } from "@/src/redesign/vehicle/ShareCar";
-import { whatsAppInvite } from "@/src/redesign/share/invitation";
+import { linkEnds, whatsAppInvite } from "@/src/redesign/share/invitation";
 import { ASK_TIMEOUT_MS, leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
@@ -238,11 +239,14 @@ describe("the shared valuation page", () => {
     const sub = { ...shared.car, model_name: "Hilux 2016 ON", derivative_name: "Hilux 2.8 GD-6",
       mileage: 98400, dealership_province: "Western Cape", company_name: "Bay & Co",
       vin: "SECRET", license_number: "SECRET", deal: { dealer_offer_zar: 547821 } };
-    const message = whatsAppInvite(sub, "Thandi", url);
+    const message = whatsAppInvite(sub, "Thandi", url, "2026-12-16T12:30:00Z");
     expect(message).toContain("*2021 Toyota Hilux*\n2.8 GD-6\n98 400 km · Western Cape");
     expect(message).toContain("Thandi · Bay & Co");
     expect(message).toContain("*Give cover*");
-    expect(message).toContain("up to 24 hours");
+    // The link's own end from the server, in SAST, never a hard-coded length.
+    expect(message).toContain("Private link · Valid until 16 Dec, 14:30 SAST");
+    expect(message).not.toMatch(/24 hours/);
+    expect(whatsAppInvite(sub, "Thandi", url, "not a date")).toMatch(/Private link$/);
     expect(message.split(url)).toHaveLength(2);
     expect(message).not.toMatch(/SECRET|547821|Trust Report/);
     expect(whatsAppInvite({}, "", url)).not.toMatch(/undefined|null|— km/);
@@ -256,9 +260,10 @@ describe("the shared valuation page", () => {
       await render(<ShareCar open sharer="Thandi" sub={shared.car} onClose={() => {}} />);
       await fireEvent.press(screen.getByTestId("share-whatsapp"));
       expect(apiFetch).toHaveBeenCalledWith(`/api/submissions/${shared.car.id}/share`, { method: "POST" });
-      expect(launch).toHaveBeenCalledWith(`https://wa.me/?text=${encodeURIComponent(whatsAppInvite(shared.car, "Thandi", url))}`);
+      expect(launch).toHaveBeenCalledWith(`https://wa.me/?text=${encodeURIComponent(whatsAppInvite(shared.car, "Thandi", url, shared.expires_at))}`);
       await fireEvent.press(screen.getByTestId("share-email"));
       expect(launch.mock.calls[1][0]).toMatch(/^mailto:/);
+      expect(decodeURIComponent(launch.mock.calls[1][0] as string)).toContain(`works until ${linkEnds(shared.expires_at)}`);
       expect(apiFetch).toHaveBeenCalledTimes(1);
     } finally { launch.mockRestore(); }
   });
@@ -280,5 +285,17 @@ describe("the shared valuation page", () => {
   it("formats the time left and a WhatsApp number", () => {
     expect(leftOf(new Date(Date.now() + 90 * 60_000 + 5_000).toISOString())).toBe("1h 30m");
     expect(waNumber("082 123 4567")).toBe("27821234567");
+  });
+
+  it("keeps a folded section's test ID and opens only sections marked to start open", async () => {
+    await render(<FoldDetails.Provider value>
+      <Section title="Mileage" testID="fold-a"><Text>hidden fact</Text></Section>
+      <Section title="Renamed condition" defaultOpen testID="fold-b"><Text>open fact</Text></Section>
+    </FoldDetails.Provider>);
+    expect(screen.getByTestId("fold-a")).toBeTruthy();
+    expect(screen.queryByText("hidden fact")).toBeNull();
+    expect(screen.getByText("open fact")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("fold-a-toggle"));
+    expect(screen.getByText("hidden fact")).toBeTruthy();
   });
 });

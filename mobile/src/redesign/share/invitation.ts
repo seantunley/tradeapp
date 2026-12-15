@@ -1,4 +1,5 @@
 import { carName, modelName } from "@/src/utils/carName";
+import { sastLocaleString } from "@/src/utils/sast";
 import { km } from "../format";
 
 type Car = {
@@ -20,8 +21,15 @@ export function sharedName(car: Car) {
 
 const line = (s?: string) => s?.replace(/[\r\n*]+/g, " ").trim();
 
+/** "15 Dec, 14:30 SAST": the link's own end from the server (24 hours or the car's last day in the feed), or "" if unreadable. */
+export function linkEnds(expiresAt?: string): string {
+  if (!expiresAt || Number.isNaN(Date.parse(expiresAt))) return "";
+  return `${sastLocaleString(expiresAt, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} SAST`;
+}
+
 /** Only the vehicle headline, dealer's signature and private link go into the chat. */
-export function whatsAppInvite(car: Car, sharer: string, url: string) {
+export function whatsAppInvite(car: Car, sharer: string, url: string, expiresAt?: string) {
+  const ends = linkEnds(expiresAt);
   const { title, trim } = sharedName(car);
   const facts = [car.mileage != null ? km(car.mileage) : "", line(car.dealership_province)].filter(Boolean).join(" · ");
   const signature = [line(sharer), line(car.company_name)].filter(Boolean).join(" · ");
@@ -32,6 +40,6 @@ export function whatsAppInvite(car: Car, sharer: string, url: string) {
     url,
     "If it’s a fit for your floor, tap *Give cover* or reply here.",
     signature,
-    "Private link · Valid for up to 24 hours",
+    ends ? `Private link · Valid until ${ends}` : "Private link",
   ].filter(Boolean).join("\n\n");
 }

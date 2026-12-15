@@ -15,7 +15,7 @@ import { feedUntil } from "../carStatus";
 import { body, heading } from "../fonts";
 import { km } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
-import { whatsAppInvite } from "../share/invitation";
+import { linkEnds, whatsAppInvite } from "../share/invitation";
 import { Sheet } from "../Sheet";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
@@ -43,12 +43,13 @@ export function ShareButton({ sub }: { sub: any }) {
   </>;
 }
 
-export function shareMessage(sub: any, sharer: string, url: string): { subject: string; text: string } {
+export function shareMessage(sub: any, sharer: string, url: string, expiresAt?: string): { subject: string; text: string } {
   const name = nameOf(sub) || "a car";
   const who = sharer ? `${sharer} shared` : "Shared:";
+  const ends = linkEnds(expiresAt);
   return {
     subject: `Valuation details: ${name}`,
-    text: `${who} the valuation details of a ${name} with you on TradeAPP. Read only; the link works for 24 hours: ${url}`,
+    text: `${who} the valuation details of a ${name} with you on TradeAPP. Read only; the link works ${ends ? `until ${ends}` : "for a limited time"}: ${url}`,
   };
 }
 
@@ -78,9 +79,9 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
     const got = await get();
     if (!got) return;
     if (how === "whatsapp") {
-      await Linking.openURL(`https://wa.me/?text=${enc(whatsAppInvite(sub, sharer, got.url))}`);
+      await Linking.openURL(`https://wa.me/?text=${enc(whatsAppInvite(sub, sharer, got.url, got.expires_at))}`);
     } else if (how === "email") {
-      const m = shareMessage(sub, sharer, got.url);
+      const m = shareMessage(sub, sharer, got.url, got.expires_at);
       await Linking.openURL(`mailto:?subject=${enc(m.subject)}&body=${enc(m.text)}`);
     } else {
       await Clipboard.setStringAsync(got.url);
