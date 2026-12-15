@@ -1,5 +1,6 @@
 """Failure boundaries for routing, authenticated media and operator evidence."""
 import asyncio
+import functools
 import hashlib
 import hmac
 import io
@@ -13,6 +14,14 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 
 from core import field_crypto, r2, recovery_status as status, standby
+
+
+def run_async(scenario):
+    """Use the same plain pytest runner as the repository's CI shards."""
+    @functools.wraps(scenario)
+    def check(*args, **kwargs):
+        return asyncio.run(scenario(*args, **kwargs))
+    return check
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +74,7 @@ def test_only_current_cross_checked_evidence_is_green(reports):
     assert "point" not in status.report(now)["recovery"]
 
 
-@pytest.mark.asyncio
+@run_async
 async def test_viewers_share_one_private_read_and_no_run_ids(reports):
     docs, _, seen, _ = reports
     one, two = await asyncio.gather(status.reading(), status.reading())
@@ -74,7 +83,7 @@ async def test_viewers_share_one_private_read_and_no_run_ids(reports):
     assert docs["copy"]["run"] not in json.dumps(one)
 
 
-@pytest.mark.asyncio
+@run_async
 async def test_primary_outage_restoration_integrity_and_failback(reports, monkeypatch):
     docs, objects, seen, _ = reports
     photo = b"development jpeg"
@@ -116,7 +125,7 @@ async def test_primary_outage_restoration_integrity_and_failback(reports, monkey
         await store.get(key)
 
 
-@pytest.mark.asyncio
+@run_async
 async def test_no_bypass_of_denial_absence_or_integrity_failure(reports, monkeypatch):
     _, _, seen, _ = reports
     store = r2.R2Blobs("photos")
@@ -157,7 +166,7 @@ def test_stage_advice_is_allowlisted(reports):
     assert "private" not in json.dumps(missing)
 
 
-@pytest.mark.asyncio
+@run_async
 async def test_two_http_stores_real_sdk_transport(monkeypatch):
     import botocore.session
     from botocore.config import Config
@@ -221,7 +230,7 @@ async def test_two_http_stores_real_sdk_transport(monkeypatch):
             server.server_close()
 
 
-@pytest.mark.asyncio
+@run_async
 async def test_standby_denies_unreviewed_routes_and_signs_its_revision(monkeypatch):
     received, sent = [], []
 
