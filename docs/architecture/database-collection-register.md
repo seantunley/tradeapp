@@ -131,6 +131,7 @@ Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes b
 | discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
 | new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
 | accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
+| documents (#728) | On draft and submitted rows: a short list (id, kind, type, size, sha256, uploaded_at) of files sealed in R2; never the file. Removed with a discard. On acceptance copied, with `application_id`, to the dealership's `verification_documents`, which an admin can trim. JSON fields on existing tables: no table or index changes. |
 | declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
 
 The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
