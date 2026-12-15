@@ -114,6 +114,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     clearDraft,
     setResubmitFromId,
     setResubmitFromRef,
+    setResubmitDealershipId,
     manualEntry,
     setManualEntry,
     bumpForm,
@@ -260,7 +261,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setVariantYearRange(null);
     setError(null);
     clearDraft();
-    setResubmitFromId(null); setResubmitFromRef(null);
+    setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     setManualEntry(false);
   };
 

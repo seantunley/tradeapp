@@ -32,14 +32,16 @@ async def check_covers(sub, confirmation):
     return covers
 
 
-async def cancel_covers(sub, covers, revision, now):
+async def cancel_covers(sub, covers, revision, now, what="condition", link_id=None):
+    """`what` names the change in the notices: "condition" (condition, recon or panels) or "details" (the vehicle was
+    edited and loaded again as a new version, #1117). `link_id`: the car the notices open, when not this one."""
     from routes.scan_links import base_url
     from routes.submission_edits import OPEN_COVER
 
     sid = sub["id"]
     changed = await db.cover_offers.update_many(
         {"submission_id": sid, "status": {"$in": OPEN_COVER}},
-        {"$set": {"status": "cancelled", "cancelled_at": now, "cancelled_reason": "vehicle changed"}},
+        {"$set": {"status": "cancelled", "cancelled_at": now, "cancelled_reason": "vehicle details changed" if what == "details" else "vehicle changed"}},
     )
     if changed.modified_count != len(covers):
         raise HTTPException(409, "The covers changed. Reopen the editor to check the vehicle.")
@@ -49,7 +51,7 @@ async def cancel_covers(sub, covers, revision, now):
         {"_id": 0, "id": 1, "email": 1, "dealership_id": 1},
     ).to_list(None)} if agents else {}
     name = car_name(sub.get("year") or sub.get("year_registered"), sub.get("make_name"), sub.get("model_name"))
-    path = "/cover/" + quote(sid, safe="")
+    path = "/cover/" + quote(link_id or sid, safe="")
     base = base_url()
     for cover in covers:
         cid = cover["id"]
@@ -61,10 +63,10 @@ async def cancel_covers(sub, covers, revision, now):
         message = (f"{name or 'The vehicle'} changed after you covered it. Your cover of {amount} has been cancelled. "
                    "Check the vehicle again before giving a new cover.")
         await notify_outbox.enqueue(key + ":push", "push", [user["id"]], {
-            "title": "Vehicle condition changed", "message": message, "action_url": path,
+            "title": f"Vehicle {what} changed", "message": message, "action_url": path,
         })
         if user.get("email"):
             link = f'<p><a href="{escape(base + path)}">Review vehicle in Give cover</a></p>' if base else ""
             await notify_outbox.enqueue(key + ":email", "email", user["email"], {
-                "subject": "TradeAPP vehicle condition changed", "html": f"<p>{escape(message)}</p>{link}",
+                "subject": f"TradeAPP vehicle {what} changed", "html": f"<p>{escape(message)}</p>{link}",
             })
