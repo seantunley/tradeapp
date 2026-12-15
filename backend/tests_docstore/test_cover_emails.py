@@ -48,6 +48,7 @@ def test_cover_events_are_emailed_to_the_right_dealer(monkeypatch):
         raised = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 110000})).json()["cover"]
         await api.post(f"/api/submissions/sub-b/covers/{placed['id']}/decline", headers=b,
                        json={"expected_version": raised["updated_at"]})
+        await _drain()  # sent before the switch below: sending checks the switch again
         # The owner switches cover emails off: a new price after the decline sends them no email.
         await db.users.update_one({"id": "ub"}, {"$set": {"notification_preferences.cover_offer_received": False}})
         again = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 120000})).json()["cover"]
@@ -64,8 +65,7 @@ def test_cover_events_are_emailed_to_the_right_dealer(monkeypatch):
     assert rows, "no deliveries"
     assert cap.messages, rows
     sent = [(m.to, m.subject) for m in cap.messages]
-    assert (owner, "New cover on 2020 Toyota Hilux") in sent or any(s.startswith("New cover on") and t == owner
-                                                                   for t, s in sent)
+    assert (owner, "New cover on 2020 VW Polo") in sent
     assert any(t == owner and s.startswith("Cover raised on") for t, s in sent)
     assert any(t == agent and s.startswith("Your cover was declined") for t, s in sent)
     assert any(t == agent and s.startswith("Your cover was accepted") for t, s in sent)

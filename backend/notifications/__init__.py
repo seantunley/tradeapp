@@ -82,13 +82,14 @@ async def email(event: str, *, user_id: Optional[str], key: str, data: dict) -> 
     goes. The tables must be prepared before the caller's transaction opens (TABLES)."""
     if not user_id or not enabled():
         return None
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "notification_preferences": 1, "dealer_info": 1})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "notification_preferences": 1, "dealer_info": 1})
     pref = catalogue.EVENTS[event].get("pref")
     if not user or (pref and (user.get("notification_preferences") or {}).get(pref) is False):
         return None
     data = {"name": ((user.get("dealer_info") or {}).get("first_name") or "there"), **data}
     try:
-        return await notify(event, user_id=user_id, channel="email", key=key, data=data)
+        # Own key space: callers reuse their push key, and the outbox treats a repeated key as already queued.
+        return await notify(event, user_id=user_id, channel="email", key=f"email:{key}", data=data)
     except NotSendable:
         return None
 
