@@ -106,3 +106,23 @@ class DraftCommand(BaseModel):
     revision: int = Field(default=0, ge=0, le=10000)
     step: int = Field(default=0, ge=0, le=5)
     data: Optional[DraftFields] = None
+
+
+class AcceptApplication(BaseModel):
+    """An admin's acceptance: a new dealership from the application unless an existing one is named."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dealership_id: Optional[str] = Field(default=None, min_length=1, max_length=100, pattern=r"^[^\x00]*$")
+    manager: bool = False
+    cover_agent: bool = False
+
+
+class DeclineApplication(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def one_line(cls, value):
+        if any(c in value for c in "\r\n\x00<>"):
+            raise ValueError("Use plain text on one line.")
+        return value
