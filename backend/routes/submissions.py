@@ -410,10 +410,16 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
             # The token binds the confirmed covers' ids, prices and versions and the car's revision; with none confirmed,
             # no cover may have appeared. Any difference is a 409 (asking again) and nothing is saved.
             covers = await condition_covers.check_covers(now, confirm_covers)
-            stock_item_id = now.get("stock_item_id") or stock_item_id
-            stock_item = await db.stock_items.find_one({"id": stock_item_id}, {"_id": 0, "sold": 1}) if stock_item_id else None
+            # The car's stock link as it is now, never the one read before the wait. Stock sale, transfer and untransfer
+            # take this same lock (routes/stock._car_stock_lock), so the row is locked here and can't change before the
+            # trash below; one that is sold, or no longer this car's, stops the edit.
+            stock_item_id = now.get("stock_item_id")
+            stock_rows = await db.stock_items.find_locked({"id": stock_item_id}) if stock_item_id else []
+            stock_item = stock_rows[0] if stock_rows else None
             if stock_item and stock_item.get("sold") is True:
                 raise HTTPException(409, "This vehicle has been sold from stock and cannot be re-submitted.")
+            if stock_item and stock_item.get("submission_id") != original["id"]:
+                raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
 
             await db.submissions.insert_one(doc)
             await photo_store.put(new_id, media)
@@ -434,10 +440,16 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
                 "original_ref": base_ref,
             }
             retract_unset: dict = {"resubmit_in_progress": ""}
-            if stock_item:
-                # Delete the (unsold, checked above) stock item so it no longer clutters the active Stock report.
-                await trash.move_to_trash(db, "stock_items", {"id": stock_item_id}, label=f"Stock item {stock_item_id}",
-                                          reason=f"Vehicle re-submitted as {new_ref}")
+            if stock_item_id:
+                # Delete the (unsold, checked above) stock item so it no longer clutters the active Stock report: only
+                # the unsold row this car links, and the edit stops unless exactly that row went. A link to a row
+                # that no longer exists is simply cleared.
+                if stock_item:
+                    moved = await trash.move_to_trash(
+                        db, "stock_items", {"id": stock_item_id, "submission_id": original["id"], "sold": {"$ne": True}},
+                        label=f"Stock item {stock_item_id}", reason=f"Vehicle re-submitted as {new_ref}")
+                    if not moved or (moved.get("counts") or {}).get("stock_items") != 1:
+                        raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
                 retract_unset.update({"stock_item_id": "", "stock_number": "", "transferred_to_stock_at": "",
                                       "transferred_to_stock_by": ""})
                 logging.info("resubmit: auto-untransferred stock %s (submission %s → %s)", stock_item_id, original["id"], new_id)

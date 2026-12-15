@@ -205,3 +205,115 @@ def test_a_claim_left_by_a_dead_request_is_released_only_when_stale(monkeypatch)
         assert await db.submissions.count_documents({"replaces_id": sid}) == 1
 
     run(monkeypatch, scenario)
+
+
+# ----------------------------------------------------------------------------- second review of PR 1119: stock
+
+async def _stocked_car(api, db, a, number):
+    """A car of dealership A moved into stock through the stock endpoint; returns the car's and the stock row's ids."""
+    await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True, "dealer_info": {
+        "first_name": "Ann", "last_name": "A", "phone": "0820000000"}, "company_info": {"company_name": "A Motors"}}})
+    sid = (await api.post("/api/submissions", headers=a, json=CAR)).json()["id"]
+    offer = await api.patch(f"/api/submissions/{sid}/deal", headers=a, json={"dealer_offer_zar": 90000})
+    assert offer.status_code == 200, offer.text
+    moved = await api.post(f"/api/submissions/{sid}/transfer-to-stock", headers=a,
+                           json={"stock_number": number, "target_sell_price_zar": 150000})
+    assert moved.status_code == 200, moved.text
+    return sid, moved.json()["id"]
+
+
+def test_stock_writes_wait_for_an_edit_and_a_sold_car_is_never_trashed(monkeypatch):
+    """Sale, untransfer and transfer take the car's lock and refuse a car being saved as a new version; a sale that
+    lands before the edit's final step stops the edit; a sale and an edit run together never both succeed."""
+    import asyncio
+    from routes import submissions
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        sold = {"sale_price_zar": 160000}
+
+        # During the claim the stock endpoints refuse; the edit then trashes the unsold row, and a later sale finds none.
+        sid, stock_id = await _stocked_car(api, db, a, "S1")
+        valued = submissions._valued
+        during = {}
+
+        async def meanwhile(doc, quote_id, current):
+            during["sell"] = await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json=sold)
+            during["back"] = await api.post(f"/api/submissions/{sid}/untransfer-from-stock", headers=a)
+            return await valued(doc, quote_id, current)
+
+        monkeypatch.setattr(submissions, "_valued", meanwhile)
+        saved = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json=CAR)
+        monkeypatch.setattr(submissions, "_valued", valued)
+        assert saved.status_code == 200, saved.text
+        assert all(during[k].status_code == 409 and "new version" in during[k].text for k in ("sell", "back")), \
+            {k: (r.status_code, r.text) for k, r in during.items()}
+        # A car that is being saved as a new version (or was replaced) isn't moved into stock either.
+        assert (await api.post(f"/api/submissions/{sid}/transfer-to-stock", headers=a,
+                               json={"stock_number": "S9", "target_sell_price_zar": 1})).status_code == 409
+        assert await db.stock_items.find_one({"id": stock_id}) is None
+        old = await db.submissions.find_one({"id": sid})
+        assert not old.get("stock_item_id") and old["retracted"]
+        assert (await api.post(f"/api/stock/{stock_id}/mark-sold", headers=a, json=sold)).status_code == 404
+
+        # A sale that committed before the edit's final step: the edit stops and the sold row stays.
+        sid2, stock2 = await _stocked_car(api, db, a, "S2")
+
+        async def sold_first(doc, quote_id, current):
+            await db.stock_items.update_one({"id": stock2}, {"$set": {"sold": True}})
+            return await valued(doc, quote_id, current)
+
+        monkeypatch.setattr(submissions, "_valued", sold_first)
+        refused = await api.post(f"/api/submissions/{sid2}/resubmit", headers=a, json=CAR)
+        monkeypatch.setattr(submissions, "_valued", valued)
+        assert refused.status_code == 409 and "sold from stock" in refused.text
+        assert (await db.stock_items.find_one({"id": stock2}))["sold"] is True
+        car = await db.submissions.find_one({"id": sid2})
+        assert car["stock_item_id"] == stock2 and not car.get("retracted") and not car.get("resubmit_in_progress")
+        assert await db.submissions.count_documents({"replaces_id": sid2}) == 0
+
+        # The real sale endpoint and the edit at the same time: exactly one wins, and a sold row is never trashed.
+        sid3, stock3 = await _stocked_car(api, db, a, "S3")
+        sale, edit = await asyncio.gather(api.post(f"/api/stock/{stock3}/mark-sold", headers=a, json=sold),
+                                          api.post(f"/api/submissions/{sid3}/resubmit", headers=a, json=CAR))
+        row = await db.stock_items.find_one({"id": stock3})
+        if sale.status_code == 200:
+            assert edit.status_code == 409, edit.text
+            assert row["sold"] is True and await db.submissions.count_documents({"replaces_id": sid3}) == 0
+        else:
+            assert sale.status_code in (404, 409) and edit.status_code == 200, (sale.text, edit.text)
+            assert row is None
+
+    run(monkeypatch, scenario)
+
+
+def test_a_failure_after_the_stock_row_is_trashed_keeps_the_row_and_the_link(monkeypatch):
+    import trash
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        sid, stock_id = await _stocked_car(api, db, a, "S4")
+        move = trash.move_to_trash
+
+        async def fail_after(db_, collection, flt, **kwargs):
+            entry = await move(db_, collection, flt, **kwargs)
+            if kwargs.get("reason", "").startswith("Vehicle re-submitted"):
+                raise RuntimeError("injected failure")
+            return entry
+
+        monkeypatch.setattr(trash, "move_to_trash", fail_after)
+        failed = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json=CAR)
+        assert failed.status_code == 500
+        assert (await db.stock_items.find_one({"id": stock_id}))["sold"] is False
+        car = await db.submissions.find_one({"id": sid})
+        assert car["stock_item_id"] == stock_id and not car.get("retracted") and not car.get("resubmit_in_progress")
+        assert await db.submissions.count_documents({"replaces_id": sid}) == 0
+        assert await db[trash.TRASH].count_documents({"entity_id": stock_id}) == 0
+
+        monkeypatch.setattr(trash, "move_to_trash", move)
+        saved = await api.post(f"/api/submissions/{sid}/resubmit", headers=a, json=CAR)
+        assert saved.status_code == 200, saved.text
+        assert await db.stock_items.find_one({"id": stock_id}) is None
+        assert await db[trash.TRASH].count_documents({"entity_id": stock_id}) == 1
+
+    run(monkeypatch, scenario)
