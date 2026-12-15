@@ -101,34 +101,34 @@ describe("Profile notification switches", () => {
 
   it("sends only the key changed, one save at a time, then the latest choice", async () => {
     const h = await load();
-    await act(async () => { h.result.current.flip("a"); });
-    await act(async () => { h.result.current.flip("a"); }); // back on while the first save is still out
+    await act(async () => { h.result.current.flip("main:a"); });
+    await act(async () => { h.result.current.flip("main:a"); }); // back on while the first save is still out
     expect(puts()).toHaveLength(1);
     expect(JSON.parse(puts()[0].init.body)).toEqual({ preferences: { a: false } }); // nothing else, so unknown keys stay
     await reply(puts()[0], {});
     expect(puts()).toHaveLength(2);
     expect(JSON.parse(puts()[1].init.body)).toEqual({ preferences: { a: true } });
     await reply(puts()[1], {});
-    expect(h.result.current.shown).toEqual({ a: true, b: true });
+    expect(h.result.current.shown).toEqual({ "main:a": true, "main:b": true });
     expect(puts()).toHaveLength(2);
   });
 
   it("puts a switch back to what was saved when its save fails, without touching another", async () => {
     const h = await load();
-    await act(async () => { h.result.current.flip("a"); });
-    await act(async () => { h.result.current.flip("b"); });
+    await act(async () => { h.result.current.flip("main:a"); });
+    await act(async () => { h.result.current.flip("main:b"); });
     const [first, second] = puts();
     await reply(second, {}); // b's save answers first
     await fail(first);       // then a's fails
-    expect(h.result.current.shown).toEqual({ a: true, b: false });
+    expect(h.result.current.shown).toEqual({ "main:a": true, "main:b": false });
     expect(h.result.current.saveErrors).toEqual({ a: true, b: false });
     expect(puts()).toHaveLength(2);
   });
 
   it("never sends a queued choice after an account switch; the new account loads its own settings", async () => {
     const h = await load();
-    await act(async () => { h.result.current.flip("a"); });
-    await act(async () => { h.result.current.flip("a"); }); // queued behind the first save
+    await act(async () => { h.result.current.flip("main:a"); });
+    await act(async () => { h.result.current.flip("main:a"); }); // queued behind the first save
     await act(async () => { h.unmount(); });                // signed in as someone else (or another dealership)
     const next = await renderHook(() => usePrefs());
     const reload = mockCalls[mockCalls.length - 1];
@@ -136,7 +136,7 @@ describe("Profile notification switches", () => {
     await reply(puts()[0], {});                             // the old session's first save answers
     expect(puts()).toHaveLength(1);                         // its queued choice is dropped, not sent
     await reply(reload, { catalog: { a: { label: "A" } }, preferences: { a: false } });
-    expect(next.result.current.shown).toEqual({ a: false });
+    expect(next.result.current.shown).toEqual({ "main:a": false });
   });
 
   it("retries a failed initial load and uses the server’s settings when it succeeds", async () => {
@@ -146,6 +146,16 @@ describe("Profile notification switches", () => {
     await act(async () => h.result.current.retry());
     await reply(mockCalls[1], { catalog: { a: { label: "A" } }, preferences: { a: false } });
     expect(h.result.current.loadError).toBe(false);
-    expect(h.result.current.shown).toEqual({ a: false });
+    expect(h.result.current.shown).toEqual({ "main:a": false });
+  });
+
+  it("saves an email switch on its own, leaving the push switch alone (#1130)", async () => {
+    const h = await renderHook(() => usePrefs());
+    await reply(mockCalls[0], { catalog: { a: { label: "A" } }, preferences: { a: true }, email: { a: true } });
+    await act(async () => { h.result.current.flip("email:a"); });
+    expect(JSON.parse(puts()[0].init.body)).toEqual({ email: { a: false } });
+    await reply(puts()[0], {});
+    expect(h.result.current.shown).toEqual({ "main:a": true, "email:a": false });
+    expect(puts()).toHaveLength(1);
   });
 });
