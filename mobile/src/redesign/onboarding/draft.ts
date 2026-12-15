@@ -48,3 +48,10 @@ export async function removeDocument(token: string, id: string): Promise<Uploade
 export function documentSize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+/** The Review step's line for supporting documents: files the draft holds are always shown, even when uploads are
+ *  off on the server, because they will be sent (#728 review). Null hides the card. */
+export function documentSummary(documents: UploadedDocument[], available: boolean): string | null {
+  if (documents.length) return `${documents.length} ${documents.length === 1 ? "file" : "files"} uploaded`;
+  return available ? "None uploaded (optional)" : null;
+}

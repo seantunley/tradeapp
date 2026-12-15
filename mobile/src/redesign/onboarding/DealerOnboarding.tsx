@@ -11,7 +11,7 @@ import { useSecurityCheck } from "../auth/securityCheck";
 import { ApplicationBar, ContinueButton, Progress, Showroom, s } from "./Showroom";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, type UploadedDocument } from "./draft";
+import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, type UploadedDocument } from "./draft";
 import { DocumentsStep } from "./DocumentsStep";
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
 import { OnboardingStep } from "./steps";
@@ -252,7 +252,7 @@ function Wizard() {
                 disabled={busy || transitioning || conflict} wide={wide} edit={(n) => { void navigate(n, true); }} openPrivacy={() => router.push("/privacy" as never)}
                 documentsStep={<DocumentsStep token={token} documents={documents} setDocuments={setDocuments} available={documentsAvailable}
                   disabled={busy || transitioning || conflict} setWorking={setWorking} />}
-                documentSummary={documentsAvailable ? (documents.length ? `${documents.length} ${documents.length === 1 ? "file" : "files"} uploaded` : "None uploaded (optional)") : null} />
+                documentSummary={documentSummary(documents, documentsAvailable)} />
             </Animated.View>
             {last && check.widget}
             {error ? alert(error) : null}

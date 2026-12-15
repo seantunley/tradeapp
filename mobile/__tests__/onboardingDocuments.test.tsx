@@ -7,7 +7,7 @@ const mockApi = jest.fn<any>();
 jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
 
 import { DocumentsStep } from "@/src/redesign/onboarding/DocumentsStep";
-import type { UploadedDocument } from "@/src/redesign/onboarding/draft";
+import { documentSummary, type UploadedDocument } from "@/src/redesign/onboarding/draft";
 
 const doc: UploadedDocument = { id: "a".repeat(32), kind: "address", label: "Proof of trading address", type: "application/pdf",
   size: 2048, uploaded_at: "2026-12-15T18:00:00+00:00" };
@@ -43,5 +43,28 @@ describe("DocumentsStep removal", () => {
     fireEvent.press(screen.getByLabelText("Remove Proof of dealership trading address file 1"));
     await waitFor(() => expect(s.working).toEqual([true, false]));
     expect(s.documents()).toEqual([]);
+  });
+});
+
+describe("DocumentsStep when uploads are off on the server", () => {
+  it("still lists a resumed draft's files, lets them be removed and offers no upload", async () => {
+    mockApi.mockImplementation(async () => ({ documents: [] }));
+    const working: boolean[] = [];
+    let documents = [doc];
+    await render(<DocumentsStep token={"t".repeat(64)} documents={[doc]} available={false} disabled={false}
+      setDocuments={(update) => { documents = update(documents); }} setWorking={(on) => working.push(on)} />);
+    expect(screen.getByText(/File 1 · PDF/)).toBeTruthy();
+    expect(screen.queryByTestId("ob-upload-address")).toBeNull();
+    expect(screen.getByText(/Adding files is unavailable right now/)).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Remove Proof of dealership trading address file 1"));
+    await waitFor(() => expect(working).toEqual([true, false]));
+    expect(documents).toEqual([]);
+  });
+
+  it("keeps the Review summary for files the draft holds", () => {
+    expect(documentSummary([doc], false)).toBe("1 file uploaded");
+    expect(documentSummary([doc, { ...doc, id: "b".repeat(32) }], true)).toBe("2 files uploaded");
+    expect(documentSummary([], true)).toBe("None uploaded (optional)");
+    expect(documentSummary([], false)).toBeNull();
   });
 });

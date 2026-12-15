@@ -1,6 +1,7 @@
 /** Supporting documents step (#728): choose a PDF or image (or take a photo on a phone) for each kind of document.
  * Images are made smaller on the device before upload; every file goes up on its own, as its bytes. Optional: an
- * application can be sent without them. Without private storage on the server the step only lists what to prepare. */
+ * application can be sent without them. Without private storage on the server the step only lists what to prepare,
+ * unless the draft already holds files: those stay listed and removable, so nothing is sent unseen (#728 review). */
 import React, { useState } from "react";
 import { Platform, Text, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
@@ -35,7 +36,7 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
   const note = (label: string) => <Text style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>;
   const full = documents.length >= MAX_DOCUMENTS;
 
-  if (!available) return <>
+  if (!available && !documents.length) return <>
     {DOCUMENT_KINDS.map((d) => <View key={d.kind} style={{ borderBottomWidth: 1, borderColor: C.mist, paddingVertical: 12, gap: 6 }}>
       <Text style={[TYPE.textMd, { color: C.white }]}>{d.title}</Text>
       {note(d.note)}
@@ -93,16 +94,17 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
           <Btn small label="Remove" accessibilityLabel={`Remove ${d.title} file ${i + 1}`} disabled={!!busy || disabled}
             onPress={() => { void remove(doc); }} />
         </View>)}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {available && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Btn small label={busy === d.kind ? "Uploading…" : mine.length ? "Add another file" : "Upload file"}
             disabled={!!busy || disabled || full} onPress={() => { void choose(d.kind); }} testID={"ob-upload-" + d.kind} />
           {Platform.OS !== "web" && <Btn small label="Take photo" disabled={!!busy || disabled || full} onPress={() => { void photograph(d.kind); }} />}
-        </View>
+        </View>}
         {message?.kind === d.kind ? <Text accessibilityRole={message.text === "Uploaded." ? undefined : "alert"}
           style={[TYPE.textSm, { color: message.text === "Uploaded." ? C.sand : C.red }]}>{message.text}</Text> : null}
       </View>;
     })}
-    {note(`Optional. PDF, JPEG or PNG, up to ${MAX_DOCUMENT_MB} MB each and ${MAX_DOCUMENTS} in all. Files are stored encrypted and seen only by the TradeAPP team reviewing your application. Do not upload bank statements or identity documents unless we ask for them.`)}
-    {full && note("You've reached the limit. Remove a file to add another.")}
+    {!available && note("Adding files is unavailable right now. The files above will be sent with your application: remove any you don't want to send, or come back later to add more.")}
+    {available && note(`Optional. PDF, JPEG or PNG, up to ${MAX_DOCUMENT_MB} MB each and ${MAX_DOCUMENTS} in all. Files are stored encrypted and seen only by the TradeAPP team reviewing your application. Do not upload bank statements or identity documents unless we ask for them.`)}
+    {available && full && note("You've reached the limit. Remove a file to add another.")}
   </>;
 }
