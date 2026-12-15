@@ -15,6 +15,21 @@ export type Reading = {
   finding_id?: string;
   amount?: number;
   can_ack?: boolean;
+  affected?: number;
+  daily?: boolean;
+  renewals?: number;
+  first_at?: number;
+  last_at?: number;
+  updated_at?: number;
+  window_end?: number;
+  event_at?: number;
+  response?: number;
+  resource?: string;
+  budget?: number;
+  areas?: string[];
+  methods?: string[];
+  hours?: string;
+  change?: string;
 };
 export type EdgeGroup = {
   status: "sampled" | "empty" | "limited" | "unavailable";
@@ -29,7 +44,17 @@ export type Dataset = {
   edge: { status: string; start?: number; end?: number } & Partial<Record<EdgeFeed, EdgeGroup>>;
   current?: {
     mode: string;
+    read_mode?: "enforce" | "observe" | "off";
     mfa_exception: boolean;
+    mfa_scope?: number | null;
+    missing_edge?: string[];
+    scan?: {
+      next_at: string | null; running: boolean; error: boolean; new: number | null;
+      rules: number | null; complete: boolean | null; checks: string[];
+      failed: string[]; behind: string[]; capped: string[]; windows_pending: number | null;
+      notices_owed: number | null; notices_failed: number | null; notices_pending_delivery: number | null;
+      notices_nobody_to_send_to: boolean | null; notices_more_owed: boolean | null;
+    };
     scan_at: string | null;
     notice_failures: number;
     integrity: string;
@@ -61,6 +86,9 @@ export const labels: Record<string, string> = {
   detected: "Threat detected",
   signin_spray: "Possible password spray",
   signin_many_addresses: "Multiple sign-in sources",
+  trail_events_lost: "Audit events lost",
+  trail_degraded_entries: "Incomplete audit records",
+  trail_event_write_failures: "Audit writes retried",
   trail_tampered: "Audit verification failed",
   trail_unguarded: "Audit protection gap",
   trail_not_production_ready: "Audit readiness gap",
@@ -154,6 +182,19 @@ export function events(ds: Dataset): Reading[] {
   }
   return [...app, ...cf].sort((a, b) => a.at - b.at);
 }
+// A longer replay window can reclassify a login as a success after failures.
+export function replayKey(r?: Reading) {
+  if (!r) return undefined;
+  const kind = r.kind === "after" ? "login" : r.kind;
+  return [r.feed, r.at, kind, r.case || r.account || "", r.case ? "" : r.source || ""].join("|");
+}
+
+export function replayTarget(all: Reading[], focus?: string) {
+  if (!focus) return undefined;
+  const candidates = all.filter(r => replayKey(r) === focus);
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
 export function linked(a: Reading, b: Reading) {
   return !!((a.account && a.account === b.account) || (a.case && a.case === b.case));
 }
@@ -192,13 +233,40 @@ export function accounts(rows: Reading[]) {
         b.last.at - a.last.at,
     );
 }
+// Acknowledgement requires fresh data. Navigation follows the reading the operator opened.
+export function findingFilter(snapshot: Dataset, selected?: Reading) {
+  if (snapshot.replay || selected?.feed !== "findings" || !selected.case) return;
+  const row = snapshot.records.find(r => r.feed === "findings" && r.case === selected.case &&
+    r.kind !== "ack" && r.kind !== "finding");
+  return row ? { rule: row.kind, at: Math.floor(row.at) } : undefined;
+}
+
+export function eventTitle(r: Reading) {
+  if (r.kind === "admin_outside_hours" && r.renewals && r.renewals === r.affected) return "After-hours session renewal";
+  return labels[r.kind] ?? "Security event";
+}
 export const advisory = (r: Reading) => {
+  if (r.kind === "admin_outside_hours") {
+    if (r.renewals && r.renewals === r.affected)
+      return "Only session renewals in this batch. The app can renew automatically. Confirm the account was in use at this time.";
+    const what = r.affected ? number(r.affected) + (r.affected === 1 ? " request" : " requests") : "Admin activity";
+    const area = r.areas?.length ? " · " + r.areas.join(", ") : "";
+    return what + area + " · " + (r.first_at ? clock(r.first_at) + " SAST" : "outside working hours") + ". Confirm the work was authorised.";
+  }
+  if (r.kind === "trail_events_lost") return "Some activity was never saved to the audit trail. A successful signature check cannot fill this gap.";
+  if (r.kind === "trail_degraded_entries") return "Some audit entries were saved with missing details. Confirm changes against independent records.";
+  if (r.kind === "trail_event_write_failures") return "Audit writes needed retries. Check the outstanding queue and lost event count separately.";
+  if (r.kind === "factor") return "A second factor was rejected. Check for repeated attempts or a later successful sign-in on this account.";
+  if (r.kind === "staff_new_address") return "Staff signed in from an address absent from their previous 90 days of sign-ins. Confirm the network change with the account owner.";
+  if (r.kind === "refusals") return (r.affected == null ? "Requests" : number(r.affected) + " requests") + " were refused before the normal audit log. Check whether dealers can reach the app through the gateway.";
+  if (r.kind === "trail_tampered") return "Preserve the database and independent history. Check Audit integrity before restoring or changing either copy.";
+  if (r.kind.startsWith("trail_")) return "Check Audit integrity and the latest verification in Audit and logs. Resolve missing evidence before treating the trail as verified.";
   if (r.kind === "after")
     return "A successful sign-in followed at least three rejected passwords for this account in 15 minutes. Confirm it with the account owner and review subsequent access.";
   if (r.kind === "signin_many_addresses")
-    return "Failed sign-ins came from several addresses. Check for a successful sign-in and confirm recent activity with the account owner.";
+    return "Failed sign-ins came from " + (r.affected ?? "several") + " addresses in one hour. Check for a successful sign-in and confirm recent activity with the account owner.";
   if (r.kind === "signin_spray")
-    return "Several accounts had failures from one source. Check for a shared dealership network before attributing intent.";
+    return (r.affected ?? "Several") + " accounts had failures from one source in 15 minutes. Check for a shared dealership network before attributing intent.";
   if (r.kind === "ddos")
     return "DDoS-related firewall observations can overlap with blocks. Check API availability and dealer workflows separately.";
   if (r.kind.startsWith("crawler"))
@@ -224,11 +292,27 @@ export const advisory = (r: Reading) => {
   if (r.kind === "breadth")
     return "Unusually many distinct records were opened. Check whether this was authorised work.";
   if (r.kind === "privilege" || r.kind === "privilege_change")
-    return "Verify the permission or credential change against an approved request.";
-  return "Review the related records in the Security console and audit trail before taking action.";
+    return (r.change ? r.change + ". " : "") + "Verify the permission or credential change against an approved request.";
+  if (r.kind === "budget") return "This account reached its hourly read limit. Check whether the app refused the next request or only recorded the activity.";
+  if (r.kind === "rate") return "A burst of requests reached the detector threshold. Look for repeated retries from one screen.";
+  if (r.kind === "probing") return "Multiple requests were refused or could not find a record. Check whether an old link or a permission change explains the pattern.";
+  if (r.kind === "honeypot") return "A request reached a path the app does not use. Verify the source and the response recorded by the detector.";
+  if (r.kind === "dropped") return "The detector exceeded its recording limit. The visible events understate activity in that minute.";
+  if (r.kind === "restricted") return "An operator locked the account. Confirm the reason before restoring access.";
+  if (r.kind === "unlocked" || r.kind === "release") return "A restriction was lifted. Verify approval and check the next sign-in.";
+  if (r.kind === "password") return "The account password changed. Confirm who requested it and check later sign-ins.";
+  if (r.kind === "logout") return "A sign-out was recorded. Other sessions may still exist.";
+  if (r.kind === "login") return "A sign-in succeeded. Compare its source with recent attempts and subsequent access.";
+  return "This event has no more specific classification. Use its time and source to locate the original entry.";
 };
+export function mfaLabel(c: Dataset["current"]) {
+  if (!c) return "Unknown";
+  if (!c.mfa_exception) return "Off";
+  return c.mfa_scope == null ? "Scope unknown" : c.mfa_scope === 0 ? "All accounts" : number(c.mfa_scope) + " listed";
+}
+
 export function edgeNote(d: Dataset) {
-  if (d.edge.status === "not_configured") return "No zone feed";
+  if (d.edge.status === "not_configured") return "Setup needed";
   if (d.edge.status === "invalid_configuration") return "Check settings";
   if (d.edge.status !== "connected") return "Unavailable";
   if (d.edge.end && d.end - d.edge.end > 125) return "Delayed";

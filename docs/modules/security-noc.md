@@ -75,6 +75,25 @@ The [verifier](../../backend/core/audit_integrity.py) retains six comparison att
 
 Remaining days are an estimate from the latest confirmed object's modification time against the development 90-day target. The object identity cannot inspect policy duration. Only the lock probe demonstrates protection at check time. A failed, paused, stale, pending or local-only reading cannot show a green match. There is no independent upload history in incident replay. No additional storage, database or polling call runs when the panel opens.
 
+### Investigating an alert (#1145)
+
+The footer opens a [separate reading per control](../../mobile/src/features/operations/securityWall/investigation.ts). The evidence snapshot is timestamped when opened. Close and reopen it to review a fresh pass. The wall shows the MFA exception scope and, for a complete pass today, the SAST time and number of new findings across categories. **Setup needed** means the website analytics connection is missing settings. **Unavailable** means no reading could be obtained.
+
+| Control | Evidence and scope |
+| --- | --- |
+| App protection | Mode and recorded detector actions during the visible window. Active restrictions still require the Security console. |
+| MFA exception | Test scope count, rejection, sign-in and lock events. An address on the list does not prove that a bypass was used. |
+| Last scan | Last and next scheduler times, pending windows, new findings, failed, incomplete and capped rules. The scan covers all categories. |
+| Notice failures | Attempts since restart, outstanding notices, missing recipients and deliveries still pending. |
+| App sources | Event counts and coverage by source, including closure and acknowledgement records. |
+| Cloudflare | Missing setting names only, status per zone dataset and sample window. Missing zone data says nothing about Worker or storage health. |
+
+After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
+
+**Open findings** follows the rule and opening second in the pinned drawer, even after the live window moves on. Match the operator and check the original paths in the protected register. Clearing the rule restores the open status filter. Acknowledgement still requires a matching live reading. An invalid optional time leaves the alert visible. An unreadable revision time withholds the identity, evidence and acknowledgement action. Replay omits details from later revisions.
+
+The live projection reads selected evidence fields in the existing capped query. Path samples map to a closed list of areas. No new status endpoint or external request is made. Untrusted rule names, addresses, raw target identifiers and message text stay off the shared screen.
+
 ## Configuration
 
 The [configuration register](../architecture/configuration-register.md) defines the three optional Railway API variables. Leave them absent for application-only operation.
@@ -82,6 +101,16 @@ The [configuration register](../architecture/configuration-register.md) defines 
 1. **#1055** verifies an active zone and a TradeAPP hostname that actually passes through it. Check benign requests in the dashboard. Direct origin URLs and a shared `workers.dev` address do not contribute to a separate custom zone. Get explicit approval before routing or DNS changes.
 2. **#1056** verifies the zone plan and query limits, provisions an analytics-read token restricted to the intended resources, and sets `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together in the intended API environment. The host is a single hostname without scheme, port or path. Keep credentials outside the repository, app and ticket. Check the [Cloudflare token instructions](https://developers.cloudflare.com/analytics/graphql-api/getting-started/authentication/api-token-auth/) and [dataset limits](https://developers.cloudflare.com/analytics/graphql-api/limits/). No DNS or firewall edit grant is needed.
 3. **#1057** compares the result with the dashboard for the same hostname and completed UTC minutes. Confirm freshness, partial data and optional alert delivery separately. No live change is part of #1053.
+
+## Investigating a signal (#1154)
+
+The drawer pins the 15-minute reading while an operator is reviewing it. A new snapshot is announced. If a later pass changed the selected finding, reopen it before acknowledging. Compare the recorded response with active restrictions in Security. A recorded block is historical. An account and a shared address are separate scopes. Account history counts later audit activity after the underlying event or window end when available. A limited feed can omit activity. Source-only totals never identify a specific account.
+
+The [response guide](../../mobile/src/features/operations/securityWall/response.ts) pairs each type of event with an investigation, a conditional response and a check for recovery. For example, compare an unexpected permission grant with approval and check subsequent access. For missing audit events, preserve both histories. A later valid signature cannot account for missing events. The original consoles retain all changes to access or scanning. Opening a guide performs no remediation.
+
+The live host opens the existing Security tab or a fixed Audit and logs destination. A related finding can supply the scan rule and opening second, never an account or finding ID. Multiple results may share a batch. Replay uses a unique match on feed, time, event type and available case or account and source codes. A longer window can reveal preceding failures for the same sign-in. Ambiguous, expired or rotated codes leave replay unfiltered with a warning. The original finding time remains distinct from any updated evidence.
+
+The bounded queries also project permitted request areas and methods, refusal status, hourly resource class and limit, lost or retried audit counts, omitted detections and original event times when known. The read limit has its own mode. No new request is issued by opening a detail. Navigating to a separate console retains that console’s normal access checks and reads.
 
 ## Security and privacy
 
@@ -137,3 +166,5 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
 | 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
 | 2026-12-15 | 1.3 | Added audit comparison evidence, retention limits and scheduler readings (#1144). |
+| 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
+| 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |

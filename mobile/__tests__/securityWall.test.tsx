@@ -1,5 +1,7 @@
 import React from "react";
 import { auditSummary, estimatedDays } from "@/src/features/operations/securityWall/audit";
+import { eventFacts, response, sequence } from "@/src/features/operations/securityWall/response";
+import { incidentFacts, investigation } from "@/src/features/operations/securityWall/investigation";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
@@ -9,16 +11,24 @@ import {
   accounts,
   publicView,
   edgeTotal,
+  edgeNote,
+  mfaLabel,
+  eventTitle,
+  findingFilter,
   events,
   linked,
   priority,
   recordsAt,
+  replayKey,
+  replayTarget,
 } from "@/src/features/operations/securityWall/model";
 
 type Props = React.ComponentProps<
   typeof import("@/src/features/operations/securityWall/SecuritySurface").default
 >;
 let mockSurface: Props;
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ router: { push: (route: unknown) => mockPush(route) } }));
 const mockFetch = jest.fn<(path: string, opts?: { method?: string; body?: string }) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({
   apiFetch: (path: string, opts?: { method?: string }) => mockFetch(path, opts),
@@ -57,6 +67,37 @@ const data: Dataset = {
   records: [finding],
 };
 const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+
+test("security controls isolate action evidence, MFA scope, scan gaps, delivery and missing edge inputs", () => {
+  const ds: Dataset = { ...data, current: {
+    mode: "enforce", mfa_exception: true, mfa_scope: 2, notice_failures: 1, scan_at: null,
+    verified_at: null, integrity: "unknown", missing_edge: ["zone", "host", "token"],
+    scan: { complete: false, rules: 1, failed: ["failed_signins"], checks: ["failed_signins"],
+      behind: [], capped: [], next_at: null, running: false, error: false, new: 1,
+      windows_pending: 1, notices_owed: 1, notices_pending_delivery: 2, notices_failed: 1,
+      notices_nobody_to_send_to: false, notices_more_owed: false },
+  }, records: [finding, audit("factor", 145), { feed: "threats", at: 150, action: "held", kind: "breadth" }] };
+  expect(investigation("App protection", ds).facts).toContainEqual(["Account holds", "1"]);
+  expect(investigation("MFA exception", ds).facts).toContainEqual(["Scope", "2 listed addresses"]);
+  expect(investigation("Last scan", ds).facts).toContainEqual(["Failed sign-ins", "Failed"]);
+  expect(investigation("Notice failures", ds).facts).toContainEqual(["Pending delivery", "2"]);
+  expect(edgeNote(ds)).toBe("Setup needed");
+  expect(edgeNote({ ...ds, edge: { status: "unavailable" } })).toBe("Unavailable");
+  expect(mfaLabel(ds.current)).toBe("2 listed");
+  expect(mfaLabel({ ...ds.current!, mfa_scope: 0 })).toBe("All accounts");
+  expect(mfaLabel({ ...ds.current!, mfa_scope: null })).toBe("Scope unknown");
+  expect(mfaLabel({ ...ds.current!, mfa_exception: false })).toBe("Off");
+  expect(investigation("Cloudflare", ds).facts).toContainEqual(["Proxied hostname", "Missing"]);
+  expect(investigation("App sources", ds).facts).toContainEqual(["TradeAPP audit", "available · 1"]);
+  const facts = incidentFacts({ ...finding, kind: "admin_outside_hours", affected: 3, areas: ["Security"] });
+  expect(facts).toContainEqual(["Areas sampled", "Security"]);
+  expect(facts).toContainEqual(["Methods", "Not recorded"]);
+  expect(incidentFacts({ ...finding, kind: "admin_outside_hours", daily: true, affected: 2 }))
+    .toContainEqual(["After-hours requests that day", "2"]);
+  const renewal = { ...finding, kind: "admin_outside_hours", affected: 3, renewals: 3 };
+  expect(eventTitle(renewal)).toBe("After-hours session renewal");
+  expect(eventTitle({ ...renewal, affected: 4 })).toBe("After-hours admin activity");
+});
 
 test("audit health keeps failed, stale, local and partial evidence distinct from a confirmed match", () => {
   const at = new Date(data.end * 1000).toISOString();
@@ -165,6 +206,50 @@ test("no finding handle crosses the display boundary and acknowledgement fails c
   expect(ackId(data, "A9", "verified", 120001, false, false)).toBeNull();
   expect(ackId(data, "A9", "verified", 300001, false, true)).toBeNull();
 });
+test("replay requires one matching event and handles a longer history changing the login label", () => {
+  const focus = replayKey(audit("login", 30));
+  const same = audit("after", 30);
+  expect(replayTarget([audit("login", 2), same], focus)).toBe(same);
+  expect(replayTarget([same, same], focus)).toBeUndefined();
+  expect(replayTarget([{ ...same, account: "D2" }], focus)).toBeUndefined();
+  expect(replayTarget([{ ...finding, kind: "ack", at: 154 }], replayKey(finding))).toBeUndefined();
+});
+
+test("response separates shared sources and account activity, incomplete coverage and controls", () => {
+  const row = audit("failure", 10);
+  const rows = [row, { ...audit("login", 25), account: "other" }, audit("document", 28)];
+  const own = sequence(row, rows, data.sources);
+  expect(own).toContainEqual(["Successful sign-ins", "None shown"]);
+  expect(own).toContainEqual(["Later documents / permissions / refusals", "1 / 0 / 0"]);
+  expect(sequence({ ...finding, source: row.source }, rows, data.sources)).toContainEqual(["Account aliases seen", "2"]);
+  expect(sequence(row, rows, { ...data.sources, audit: "unavailable" })).toEqual([["Sign-in history", "Unavailable"]]);
+  expect(eventFacts({ ...row, action: "observed" })).toContainEqual(["Recorded response", "Observed only"]);
+  expect(response({ ...finding, kind: "trail_events_lost" }).destination).toBe("health");
+  expect(response({ ...finding, kind: "admin_outside_hours", affected: 2, renewals: 2 }).check).toContain("refreshed");
+});
+
+test("investigation buttons use only known screens and are inactive in replay", async () => {
+  const exit = jest.fn();
+  const root = await render(<SecurityHost onExit={exit} />);
+  await act(async () => { await mockSurface.onInspect("findings"); await mockSurface.onInspect("security"); });
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/governance", params: { tab: "findings" } });
+  expect(exit).toHaveBeenCalledWith("security");
+  const pinned = { ...finding, case: "outside-live-window", at: 1796378400.75 };
+  const scan = findingFilter({ ...data, records: [pinned] }, pinned);
+  expect(scan).toEqual({ rule: "signin_spray", at: 1796378400 });
+  expect(findingFilter(data, pinned)).toBeUndefined();
+  await mockSurface.onInspect("findings", scan);
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/governance", params: {
+    tab: "findings", rule: "signin_spray", seen: "1796378400",
+  } });
+  await mockSurface.onInspect("findings", { rule: "private_name", at: 1796378400 });
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/governance", params: { tab: "findings" } });
+  await act(async () => { await mockSurface.onSwitch(); });
+  await mockSurface.onInspect("audit");
+  expect(mockPush).toHaveBeenCalledTimes(3);
+  await root.unmount();
+});
+
 test("changing from live to replay stops polling and cannot replay a write", async () => {
   const root = await render(<SecurityHost onExit={() => {}} />);
   await act(async () => {});
