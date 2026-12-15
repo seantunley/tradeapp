@@ -726,6 +726,10 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 
 The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
 
+## Ownership in the covering dealer's Trust Report (#1124, in review)
+
+`GET /api/cover/submissions/{sub_id}/trust-report.pdf` keeps its contract (PDF, `no-store`, per-agent stored series). Its content now includes the car's ownership history and ownership report pages, printed as in the loading dealer's copy; see [reporting architecture](reporting-architecture.md). `GET /api/cover/submissions/{id}` still returns only the ownership report's status.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -780,3 +784,4 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
