@@ -623,3 +623,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.76 | Updated the read-only gallery, dealer contact, introduction playback, cover action and WhatsApp invitation (#1109). Review limited to this flow. |
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
+| 2026-12-15 | 3.78 | Delivery log names the cover and feed emails and the dealer-switched-off reason; Profile lists the new feed switch from the server (#1130). Only these rows were reviewed. |

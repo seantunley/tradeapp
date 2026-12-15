@@ -730,6 +730,10 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 
 Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
 
+## Notification preferences: feed ending (#1130)
+
+GET and PUT `/api/notifications/preferences` gain one key, `feed_ending` ("My car is leaving the live feed"), on unless the dealer switches it off. The shape and the save rule are unchanged: a save sets only the keys it sends, and unknown keys are ignored. The cover email switches reuse `cover_offer_received`, so a dealer who has switched new-cover pushes off gets no cover emails either. No cover route changes its request or response: the emails are queued beside the existing pushes.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -785,3 +789,4 @@ Two admin-only commands decide an application listed in Cockpit > Accounts > App
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
 | 2026-12-15 | 3.44 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
+| 2026-12-15 | 3.45 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |

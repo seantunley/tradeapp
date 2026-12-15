@@ -545,3 +545,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.28 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Sharing a car's valuation details (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.30 | The phone car page no longer opens the deal log (#1107). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |

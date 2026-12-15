@@ -194,6 +194,8 @@ accounts that have moved from the recorded dealership.
 
 An accepted dealer's account carries `password_setup` (a pending flag and a fingerprint of the unknown first password) until the dealer chooses a password, an admin resets it, or a reset link is used. Set-up grants sit in `password_resets` with the other grants and their retention. Using one records `auth.password_setup` in the same transaction as the password change. A decline note reads the address from the declined application only while that application is inside its 180-day retention. The delivery log keeps only the masked address, under its existing 180-day purge.
 
+Cover and feed emails (#1130 part C) carry what the matching push already shows the same dealer: the car's year, make and model, the cover amount and, for the car's owner, the covering dealer's first name and dealership (covers are not blind to the owner). They never carry a VIN, registration, identity number, a customer's details or a report link. The queued row holds those display values until it is sent, and the delivery log keeps only the event, masked address and status. The dealer's own switches in `notification_preferences` (including the new `feed_ending`) stop the email at queueing and again at sending.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -207,3 +209,4 @@ An accepted dealer's account carries `password_setup` (a pending flag and a fing
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.7 | Welcome set-up marker and applicant emails (#1130). Only this change was reviewed. |
+| 2026-12-15 | 3.8 | Cover and feed emails: what they carry and the switches that stop them (#1130). Only this paragraph was reviewed. |

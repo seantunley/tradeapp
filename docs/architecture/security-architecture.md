@@ -367,3 +367,4 @@ Both public draft start and final submission use the existing web access-request
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
