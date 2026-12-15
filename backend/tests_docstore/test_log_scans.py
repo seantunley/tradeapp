@@ -1073,3 +1073,71 @@ def test_a_request_is_named_in_words_without_its_ids():
     from core import log_scans
     assert log_scans._request_words("POST", "/api/admin/dealers/6f1c2a9e-0b7d-4c55-9a1e-2f3b4c5d6e7f/reset-password") == \
         "admin › dealers › reset password (POST)"
+
+
+def test_a_known_error_repeated_is_not_called_new_and_gives_its_real_span(monkeypatch):
+    """Review of #1149: a burst of an error already known is described over its window, not as a first sighting."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.errors,))
+        await db.system_logs.insert_one({"id": "old", "at": at(60 * 24), "level": "ERROR", "scope": "worker", "message": "queue full, dropped job 1"})
+        await scans.scan(db, NOW - timedelta(minutes=30))  # learns it
+        for i in range(20):  # 20:41 to 21:00 style: one a minute, oldest first
+            await db.system_logs.insert_one({"id": f"l{i}", "at": at(20 - i), "level": "ERROR", "scope": "worker",
+                                             "message": f"queue full, dropped job {i}", "where": "worker.py:9 in run"})
+        await scans.scan(db, NOW)
+        return await db.audit_findings.find({}, {"_id": 0}).to_list(None)
+
+    found = {f["rule"]: f for f in run(monkeypatch, scenario)}
+    assert "new_error" not in found
+    burst = found["repeated_error"]
+    assert "not logged before" not in burst["detail"]
+    assert burst["detail"].startswith("Background jobs logged the same error 20 times between 11:40 and 11:59 SAST on 2 Dec 2026.")
+
+
+def test_names_in_finding_emails_go_only_to_admins(monkeypatch):
+    """Review of #1149: an AUDIT_ALERT_EMAILS address that is not an active admin gets no names or e-mail addresses."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setenv("AUDIT_ALERT_EMAILS", "outside@example.com")
+        monkeypatch.setattr(scans, "RULES", (scans.privilege_changes,))
+        await db.users.insert_many([{"id": "adm", "role": "admin", "email": "admin@example.com", "active": True},
+                                    {"id": "new", "role": "staff", "email": "newstaff@example.com",
+                                     "dealer_info": {"first_name": "Nina", "last_name": "New"}}])
+        await scans.scan(db, NOW - timedelta(minutes=5))
+        await plant(db, event="security.admin_created", collection="users", entity_id="new", summary="Admin account created",
+                    actor_id="adm", actor_name="Ann Admin", actor_email="admin@example.com", actor_role="admin")
+        await scans.scan(db, NOW)
+        return {m["to"]: m["payload"]["html"] for m in await db.notify_outbox.find({"channel": "email"}, {"_id": 0}).to_list(None)}
+
+    mail = run(monkeypatch, scenario)
+    assert "Nina New" in mail["admin@example.com"] and "newstaff@example.com" in mail["admin@example.com"]
+    outside = mail["outside@example.com"]
+    assert not any(s in outside for s in ("Nina", "Ann Admin", "newstaff@example.com", "admin@example.com"))
+    assert "privilege change" in outside and "admin cockpit" in outside
+
+
+def test_an_admins_out_of_hours_finding_describes_the_whole_day_across_passes(monkeypatch):
+    """Review of #1149: a second pass on the same admin and day updates the headline with the day's total, keeps
+    the first change in the detail, and leaves the acknowledgement and its note alone."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.admin_actions_outside_hours,))
+        night = datetime(2026, 12, 2, 19, 0, tzinfo=timezone.utc)  # 21:00 in Johannesburg
+        await scans.scan(db, night - timedelta(minutes=5))
+        common = dict(event="api.request", actor_role="admin", actor_id="adm", actor_name="Ann Admin", actor_email="ann@example.com",
+                      method="POST", details={"status": 200})
+        await plant(db, path="/api/admin/dealers/6f1c2a9e-0b7d-4c55/active", summary="first", at=night.isoformat(), **common)
+        await scans.scan(db, night + timedelta(minutes=1))
+        f = await db.audit_findings.find_one({"rule": "admin_outside_hours"}, {"_id": 0})
+        await scans.acknowledge(db, f["id"], "Ann was on call", {"id": "adm", "email": "ann@example.com"})
+        await plant(db, path="/api/admin/dealerships/0b7d4c55-9a1e", summary="second", at=(night + timedelta(minutes=30)).isoformat(), **common)
+        await scans.scan(db, night + timedelta(minutes=31))
+        return f, await db.audit_findings.find_one({"rule": "admin_outside_hours"}, {"_id": 0})
+
+    first, later = run(monkeypatch, scenario)
+    assert first["title"] == "Ann Admin made 1 change outside working hours"
+    assert later["title"] == "Ann Admin made 2 changes outside working hours" and later["evidence"]["changes"] == 2
+    assert "21:00 admin › dealers › active (POST)" in later["detail"] and "21:30 admin › dealerships (POST)" in later["detail"]
+    assert "between 21:00 and 21:30" in later["detail"]
+    assert later["status"] == "acknowledged" and later["note"] == "Ann was on call" and later["count"] == 2
