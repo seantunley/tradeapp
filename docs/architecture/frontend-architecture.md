@@ -410,7 +410,7 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ## Regional invitations and account settings
 
-[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
 The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
 
@@ -481,6 +481,14 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 ## Billing monitoring surface (#1066)
 
 Operations loads BillingHost on demand and suspends its parent poll. The authenticated host delivers a user-scoped aggregate or a deliberately requested register to BillingSurface. On phones the six panels stack. Web users can make the wall full screen and export a filtered register. The disabled view has no automatic refresh or sample records. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Title holders beside owners (#1087)
+
+The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note, and only title holders: never an owner row, count or date. The admin reports card opens them from "View title holders".
+
+## Deleting a saved draft (#1098)
+
+[SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
 
 ## Revision history
 
@@ -559,4 +567,6 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-15 | 3.64 | Recon part photos offer Take photo and Choose photo tiles on touch screens (#1076). Review limited to this change. |
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
-| 2026-12-15 | 3.67 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |
+| 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
+| 2026-12-15 | 3.68 | Dealers can delete a saved draft after confirming (#1098). Review limited to this change. |
+| 2026-12-15 | 3.69 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |

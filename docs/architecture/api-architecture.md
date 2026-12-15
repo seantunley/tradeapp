@@ -594,7 +594,7 @@ Applications omit emails that already have accounts and page newest first. The d
 
 ## Regional invitations and account settings
 
-GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085).
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
@@ -697,6 +697,14 @@ The [topology builder](../../backend/routes/operations_insights.py) can mark an 
 
 The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## One dealer for the Accounts person page (#1086)
+
+The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py](../../backend/routes/admin_dealers.py) returns one dealer in the shape of a `GET /api/admin/dealers` row: name, email, phone, job title, company details, dealership, created, active, archived, Manager and Give Cover flags, `has_photos` and the lifetime submission count across every dealership. It reads one user row with a projection trimmed in Postgres, one submission count, one dealership row and one photo-manifest row. It carries no photo payload, ID numbers, referrer or reward balance. A missing account or a non-dealer returns 404. Opening it records a `viewed.user_details` entry, at most one per admin and person per repeat window. The [person page](../../mobile/src/features/admin-users/PersonPage.tsx) uses it instead of reading the person's whole dealership roster, which was capped at 2,000 newest accounts. The page offers its actions only while a current read shows the person at the dealership the admin opened; a moved or removed person, or a failed read, disables them. Rollout: only the route's own 404 (`"Dealer not found"`) is shown as a removed person. A server without the route answers the framework's `"Not Found"`, which the page shows as a failed read, so a web build that reaches an older API never claims the person left. Deploy the API first; rolling back, roll back the web build first.
+
+## Title holders in ownership callbacks (#1087)
+
+The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -745,3 +753,6 @@ The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to
 | 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
 | 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
 | 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
+| 2026-12-15 | 3.38 | Admin permission changes for one person merge under a row lock (#1085). Only this sentence was checked. |
+| 2026-12-15 | 3.39 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |
+| 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |

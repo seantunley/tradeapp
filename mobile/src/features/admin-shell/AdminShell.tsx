@@ -45,7 +45,8 @@ export function AdminShell() {
   const onGovernance = pathname.startsWith("/governance");
   const params = useLocalSearchParams<{ view?: string }>();
   const view = useMemo<CockpitView>(
-    () => (params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
+    // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there.
+    () => (params.view === "users" ? "dealers" : params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
     [params.view],
   );
   const setView = useCallback(
