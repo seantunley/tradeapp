@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from core import notify_outbox
 from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
-from notifications import catalogue, deliveries, recipients, settings
+from notifications import catalogue, deliveries, recipients, settings, templates
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
 from notifications.channels.email import postmark, smtp
 from notifications.channels.sms import bulksms
@@ -49,6 +49,26 @@ async def _destination(row: dict, to: dict):
     if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
         return None  # changed since it was queued: the new address does not inherit the message
     return dest
+
+
+async def _template_test(row: dict, data: dict) -> dict:
+    """An admin's test of a template's wording (#1130 part D): rendered in the copied event's wording, which the route
+    checked, with its sample values. The button, if the event has one, goes to the app's home page (never a set-up
+    link or a car); with no app address the test goes without it. The subject says it is a test."""
+    from routes import auth
+    event, parts = data.get("_event"), data.get("_parts")
+    if event not in catalogue.META or row["channel"] not in catalogue.EVENTS[event]["channels"] \
+            or not isinstance(parts, dict) or catalogue.lint(event, row["channel"], parts):
+        await deliveries.move(row, "skipped", reason="unknown_event")
+        raise Failed("unknown_event")
+    base = auth.setup_origin()
+    sample = {**catalogue.META[event]["sample"], "link": base + "/" if base.startswith("https://") else ""}
+    content = catalogue.render(event, row["channel"], sample, parts)
+    if row["channel"] == "email":
+        content["subject"] = "[Test] " + content["subject"]
+    else:
+        content["text"] = "[Test] " + content["text"]
+    return content
 
 
 async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
@@ -136,9 +156,14 @@ async def handle(to, payload: dict) -> bool:
         await deliveries.move(row, "skipped", reason="destination_changed")
         raise Failed("skipped: destination_changed")
     data = dict(payload.get("data") or {})
-    if spec.get("link"):
-        data["link"] = await _link(row, spec["link"], to or {}, dest, data)
-    content = catalogue.render(row["event"], row["channel"], data)
+    if row["event"] == "template_test":  # an admin's own test of a draft: that event's wording, sample values
+        content = await _template_test(row, data)
+    else:
+        if spec.get("link"):
+            data["link"] = await _link(row, spec["link"], to or {}, dest, data)
+        # An admin's published wording (#1130 part D), read when the message goes, else the code's.
+        content = catalogue.render(row["event"], row["channel"], data,
+                                   await templates.published(row["event"], row["channel"]))
     message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
                       html=content.get("html"))
 

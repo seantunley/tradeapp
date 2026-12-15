@@ -21,7 +21,8 @@ from core.auth import require_admin
 from core.db import db
 from routes.security_operators import operator_transaction, step_up
 import notifications
-from notifications import deliveries, dispatch, settings
+from notifications import catalogue, deliveries, dispatch, settings, templates
+from routes.auth import setup_origin
 from notifications.channels.base import ConfigError, NotSubmitted, SendFailure
 
 router = APIRouter(prefix="/api/admin/notifications")
@@ -348,3 +349,237 @@ async def get_delivery(delivery_id: str, current: dict = Depends(require_admin))
     row.pop("requested_by", None)
     row.pop("destination_fp", None)
     return row
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Templates (#1130 part D): an admin edits the wording of an event inside the fixed layout, previews it, sends a test
+# to themselves and publishes it. Reads need no step-up (nothing secret); every change does, compares the template's
+# revision and is audited in the same transaction. Previews are rendered here, so the screen shows exactly what is sent.
+
+class TemplateParts(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    subject: Optional[str] = Field(default=None, max_length=1000)
+    heading: Optional[str] = Field(default=None, max_length=1000)
+    text: Optional[str] = Field(default=None, max_length=10000)
+    button: Optional[str] = Field(default=None, max_length=1000)
+
+    def given(self) -> dict:
+        return {k: v for k, v in self.model_dump().items() if v is not None}
+
+
+class DraftBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    parts: TemplateParts
+
+
+class TemplateRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+
+
+class RestoreBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    version: int = Field(ge=0)  # 0: the standard wording from the code
+
+
+class PreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parts: Optional[TemplateParts] = None  # none: the published wording
+
+
+class TemplateTestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: uuid.UUID
+    parts: TemplateParts
+
+
+def _template(event: str, channel: str) -> None:
+    if not catalogue.editable(event) or channel not in catalogue.EVENTS[event]["channels"]:
+        raise HTTPException(404, "There is no such template.")
+
+
+def _parts(event: str, channel: str, given: dict) -> dict:
+    """The full set of editable parts: what was sent, the code's wording for the rest."""
+    return {**templates.standard(event, channel), **templates.clean(channel, given)}
+
+
+def _checked(event: str, channel: str, parts: dict) -> dict:
+    problems = catalogue.lint(event, channel, parts)
+    if problems:
+        raise HTTPException(422, {"code": "wording", "detail": problems[0], "problems": problems})
+    return parts
+
+
+def _sample(event: str, channel: str, parts: dict) -> dict:
+    data = dict(catalogue.META[event]["sample"])
+    if catalogue.EVENTS[event].get("link"):
+        data["link"] = (setup_origin() or "https://app.tradeapp.co.za") + "/"
+    return catalogue.render(event, channel, data, parts)
+
+
+@router.get("/templates")
+async def list_templates(current: dict = Depends(require_admin)):
+    """Every template an admin can edit, in the order of the screen's list, with its state."""
+    states = await templates.summaries()
+    out = []
+    for event, meta in catalogue.META.items():
+        for channel in catalogue.EVENTS[event]["channels"]:
+            row = states.get(templates.row_id(event, channel)) or {}
+            out.append({"event": event, "channel": channel, "group": meta["group"], "label": meta["label"],
+                        "when": meta["when"], "revision": int(row.get("revision") or 0),
+                        "draft_saved_at": (row.get("draft") or {}).get("saved_at"),
+                        "published_version": (row.get("published") or {}).get("version"),
+                        "published_at": (row.get("published") or {}).get("published_at")})
+    return {"templates": out}
+
+
+@router.get("/templates/{event}/{channel}")
+async def get_template(event: str, channel: Literal["email", "sms"], current: dict = Depends(require_admin)):
+    _template(event, channel)
+    state = await templates.get(event, channel)
+    spec = catalogue.EVENTS[event]
+    return {"event": event, "channel": channel, **{k: catalogue.META[event][k] for k in ("group", "label", "when")},
+            "variables": list(spec.get("variables", ())), "has_button": bool(spec.get("link")),
+            "editable": list(catalogue.EDITABLE[channel] if spec.get("link") else
+                             [p for p in catalogue.EDITABLE[channel] if p != "button"]),
+            "limits": {p: (catalogue.SMS_LIMIT if channel == "sms" else catalogue.LIMITS[p])
+                       for p in catalogue.EDITABLE[channel]},
+            "footer": spec[channel].get("footer", ""),
+            "standard": templates.standard(event, channel), **state}
+
+
+@router.post("/templates/{event}/{channel}/preview")
+async def preview_template(event: str, channel: Literal["email", "sms"], body: PreviewBody,
+                           current: dict = Depends(require_admin)):
+    """The message as it would be sent, filled with sample values, and what would stop it being published."""
+    _template(event, channel)
+    if body.parts is None:
+        parts = await templates.published(event, channel) or templates.standard(event, channel)
+    else:
+        parts = _parts(event, channel, body.parts.given())
+    problems = catalogue.lint(event, channel, parts)
+    if problems:
+        return {"problems": problems, "rendered": None}
+    return {"problems": [], "rendered": _sample(event, channel, parts)}
+
+
+async def _template_change(request: Request, current: dict, event: str, channel: str, revision: int, changes: dict,
+                           audit: str, summary: str, details: dict) -> dict:
+    await _prepared()
+    async with operator_transaction(request, current, operator=False):
+        if not await templates.write(event, channel, revision, changes):
+            raise HTTPException(409, "Someone else changed this template. Reload it and try again.")
+        await governance.record(audit, summary, entity_type="notification_settings",
+                                entity_id=templates.row_id(event, channel),
+                                details={"event": event, "channel": channel, **details}, must_commit_with_change=True)
+    templates.forget(event, channel)
+    return await get_template(event, channel, current)
+
+
+@router.put("/templates/{event}/{channel}/draft")
+async def save_draft(event: str, channel: Literal["email", "sms"], body: DraftBody, request: Request,
+                     current: dict = Depends(require_admin)):
+    """Save the wording being worked on. Nothing sent changes until it is published."""
+    if (ask := step_up(request)) is not None:
+        return ask
+    _template(event, channel)
+    parts = _checked(event, channel, _parts(event, channel, body.parts.given()))
+    return await _template_change(request, current, event, channel, body.revision,
+                                  {"draft": {"parts": parts, "saved_at": _now(), "saved_by": current["id"]}},
+                                  "notifications.template_draft_saved", "Notification template draft saved", {})
+
+
+@router.delete("/templates/{event}/{channel}/draft")
+async def discard_draft(event: str, channel: Literal["email", "sms"], revision: int, request: Request,
+                        current: dict = Depends(require_admin)):
+    if (ask := step_up(request)) is not None:
+        return ask
+    _template(event, channel)
+    return await _template_change(request, current, event, channel, revision, {"draft": None},
+                                  "notifications.template_draft_discarded", "Notification template draft discarded", {})
+
+
+@router.post("/templates/{event}/{channel}/publish")
+async def publish_template(event: str, channel: Literal["email", "sms"], body: TemplateRevision, request: Request,
+                           current: dict = Depends(require_admin)):
+    """The saved draft becomes the wording every message of this event uses, from the next one sent."""
+    if (ask := step_up(request)) is not None:
+        return ask
+    _template(event, channel)
+    state = await templates.get(event, channel)
+    if state["revision"] != body.revision:
+        raise HTTPException(409, "Someone else changed this template. Reload it and try again.")
+    if not state["draft"]:
+        raise HTTPException(422, "Save a draft before publishing.")
+    parts = _checked(event, channel, _parts(event, channel, state["draft"]["parts"]))
+    old = state["published"]
+    version = int((old or {}).get("version") or 0) + 1
+    new = {"parts": parts, "version": version, "published_at": _now(), "published_by": current["id"]}
+    versions = ([old] if old else []) + state["versions"]
+    return await _template_change(request, current, event, channel, body.revision,
+                                  {"published": new, "draft": None, "versions": versions[:templates.VERSIONS_KEPT]},
+                                  "notifications.template_published", "Notification template published",
+                                  {"version": version, "parts": parts})
+
+
+@router.post("/templates/{event}/{channel}/restore")
+async def restore_template(event: str, channel: Literal["email", "sms"], body: RestoreBody, request: Request,
+                           current: dict = Depends(require_admin)):
+    """Copy an earlier published wording (or, with version 0, the standard wording) into the draft, to publish."""
+    if (ask := step_up(request)) is not None:
+        return ask
+    _template(event, channel)
+    state = await templates.get(event, channel)
+    if body.version == 0:
+        parts = templates.standard(event, channel)
+    else:
+        found = [v for v in [state["published"], *state["versions"]] if v and v.get("version") == body.version]
+        if not found:
+            raise HTTPException(404, "That version is no longer kept.")
+        parts = found[0]["parts"]
+    return await _template_change(request, current, event, channel, body.revision,
+                                  {"draft": {"parts": parts, "saved_at": _now(), "saved_by": current["id"],
+                                             "restored_from": body.version}},
+                                  "notifications.template_draft_saved", "Notification template draft restored",
+                                  {"restored_from": body.version})
+
+
+@router.post("/templates/{event}/{channel}/test")
+async def test_template(event: str, channel: Literal["email", "sms"], body: TemplateTestBody, request: Request,
+                        current: dict = Depends(require_admin)):
+    """The wording on screen, filled with sample values, to the admin's own address or number. Counts against the
+    same five tests an hour as the provider test. A repeated request_id is the same message."""
+    if (ask := step_up(request)) is not None:
+        return ask
+    _template(event, channel)
+    parts = _checked(event, channel, _parts(event, channel, body.parts.given()))
+    await _prepared()
+    await docstore.prepare(db, ["users"])
+    key = f"template_test:{channel}:{body.request_id}"
+    doc = await settings.load()
+    provider = settings.provider_for(channel, doc)
+    try:
+        async with docstore.transaction(db):
+            await docstore.lock(f"notifications:test:{current['id']}")
+            if await db[deliveries.COLL].find_one({"id": key}, {"_id": 0, "id": 1}):
+                return {"delivery_id": key}
+            since = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            recent = await db[deliveries.COLL].count_documents(
+                {"event": {"$in": ["admin_test", "template_test"]}, "requested_by": current["id"],
+                 "created_at": {"$gt": since}})
+            if recent >= TESTS_PER_HOUR:
+                raise HTTPException(429, "Five test messages an hour. Try again later.")
+            delivery_id = await notifications.notify(
+                "template_test", user_id=current["id"], channel=channel, key=key, actor_id=current["id"],
+                pinned=settings.identity(provider, doc), provider=provider,
+                data={**catalogue.META[event]["sample"], "_event": event, "_parts": parts, "path": "/"})
+    except notifications.NotSendable:
+        raise HTTPException(422, "Your account has no email address." if channel == "email"
+                            else "Your profile has no mobile number.") from None
+    await governance.record("notifications.test_requested", f"Test of the {event} {channel} wording requested",
+                            entity_type="notification_deliveries", entity_id=delivery_id,
+                            details={"provider": provider, "event": event})
+    notify_outbox.kick()
+    return {"delivery_id": delivery_id}

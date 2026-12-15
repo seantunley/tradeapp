@@ -10,7 +10,9 @@ when the message goes out (see dispatch), so the queue never holds a live link.
 """
 from __future__ import annotations
 
+import re
 from string import Formatter
+from typing import Optional
 
 from notifications import layout
 
@@ -113,27 +115,123 @@ EVENTS.update({
     },
 })
 
-# Template parts that are not wording to fill in.
-_FIXED = ("button", "footer")
+# A test of a template's draft (#1130 part D): one message to the admin who asked, in the wording of the event it
+# copies (`data["_event"]`, `data["_parts"]`), sent even with the channel off, as admin_test is. Its button goes to the
+# app's home page, never to a set-up link or a car.
+EVENTS["template_test"] = {"channels": ("email", "sms"), "required": True, "expires_s": 3600, "link": "app",
+                           "variables": ()}
+
+# Editing (#1130 part D, owner 15 Dec 2026: wording inside one fixed layout). An admin may change these parts of an
+# event's wording in Cockpit > Notifications > Templates; the layout, the footer and the variables an event offers stay
+# in code. `label`, `group` and `when` describe the event to the admin; `sample` fills a preview and a test.
+EDITABLE = {"email": ("subject", "heading", "text", "button"), "sms": ("text",)}
+LIMITS = {"subject": 150, "heading": 150, "text": 3000, "button": 40}
+SMS_LIMIT = 300
+_COVER_SAMPLE = {"name": "Ann", "who": "Thabo · Sandton Motors", "amount": "R185,000", "car": "2020 VW Polo"}
+META = {
+    "dealer_welcome": {"group": "Accounts", "label": "Welcome to a new dealer",
+                       "when": "An admin accepts an application. The button opens the set-password page.",
+                       "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "application_declined": {"group": "Accounts", "label": "Application declined",
+                             "when": "An admin declines an application. The admin's reason is never sent.",
+                             "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "cover_offer_received": {"group": "Covers", "label": "New cover on a dealer's car",
+                             "when": "Another dealer gives a cover on the car. Goes to the car's dealer.",
+                             "sample": _COVER_SAMPLE},
+    "cover_changed": {"group": "Covers", "label": "A cover was raised or reduced",
+                      "when": "A covering dealer changes their price. Goes to the car's dealer.",
+                      "sample": {**_COVER_SAMPLE, "was": "R180,000", "direction": "raised"}},
+    "cover_declined": {"group": "Covers", "label": "Cover declined",
+                       "when": "The car's dealer declines a cover. Goes to the covering dealer.",
+                       "sample": {**_COVER_SAMPLE, "next": "You can give another price while it's in the live feed."}},
+    "cover_won": {"group": "Covers", "label": "Cover accepted",
+                  "when": "The car's dealer sells to this cover. Goes to the covering dealer.",
+                  "sample": _COVER_SAMPLE},
+    "cover_cancelled_condition": {"group": "Covers", "label": "Cover cancelled after a condition change",
+                                  "when": "The car's dealer confirms a material condition change. Goes to the "
+                                          "covering dealer.",
+                                  "sample": _COVER_SAMPLE},
+    "feed_ending": {"group": "Cars", "label": "Car leaving the live feed",
+                    "when": "The day before a car leaves the live feed. Goes to the car's dealer.",
+                    "sample": {"name": "Ann", "car": "2020 VW Polo", "until": "Wednesday 16 December at 14:00",
+                               "covers": "It has 2 active covers."}},
+}
+
+# The wording rules (CLAUDE.md): nothing a dealer reads mentions AI or names a data supplier. Matched as whole words,
+# ignoring case. TransUnion and NaTIS may be named; "TU" may not.
+BANNED = ("AI", "ChatGPT", "OpenAI", "Gemini", "prompt", "generated", "OutVIN", "Kredo", "CarTrust", "Bimmervin",
+          "mbtools", "JLR OSH", "OSH", "TU", "LLM", "GPT")
+_BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(w) for w in BANNED) + r")\b", re.IGNORECASE)
 
 
 class TemplateError(ValueError):
     pass
 
 
-def render(event: str, channel: str, data: dict) -> dict:
-    """{"subject", "text", "html"} for email, {"text"} for SMS. Unknown variables are refused, missing ones blank.
-    `data["link"]` is the button's address, added by the sender at send time for an event with a `link`."""
+def editable(event: str) -> bool:
+    return event in META
+
+
+def wording(event: str, channel: str, parts: Optional[dict] = None) -> dict:
+    """The event's wording for this channel: the code's, with an admin's published (or draft) parts over it."""
+    base = dict(EVENTS[event][channel])
+    for part in EDITABLE.get(channel, ()):
+        if parts and isinstance(parts.get(part), str):
+            base[part] = parts[part]
+    return base
+
+
+def lint(event: str, channel: str, parts: dict) -> list:
+    """What stops these parts being saved or published, as plain sentences for the admin. Empty means fine."""
     spec = EVENTS[event]
-    template = spec[channel]
+    allowed = set(spec.get("variables", ()))
+    problems = []
+    for part in EDITABLE.get(channel, ()):
+        text = parts.get(part)
+        label = "Message" if part == "text" else part.capitalize()
+        if part == "button" and not spec.get("link"):
+            if text:
+                problems.append("This email has no button.")
+            continue
+        if not isinstance(text, str) or not text.strip():
+            problems.append(f"{label} is empty.")
+            continue
+        limit = SMS_LIMIT if channel == "sms" else LIMITS[part]
+        if len(text) > limit:
+            problems.append(f"{label} is longer than {limit} characters.")
+        if part in ("subject", "heading", "button") and ("\n" in text or "\r" in text):
+            problems.append(f"{label} must be one line.")
+        try:
+            fields = list(Formatter().parse(text))
+        except ValueError:
+            problems.append(f"{label} has a brace without its pair. Use {{name}} for a value, as shown.")
+            continue
+        for _, name, spec_, conv in fields:
+            if name is None:
+                continue
+            if name not in allowed or spec_ or conv:
+                shown = "{" + name + "}" if name else "{}"
+                problems.append(f"{label} uses {shown}, which this message doesn't have. It can use: "
+                                + (", ".join("{" + v + "}" for v in spec.get("variables", ())) or "no values") + ".")
+        for word in sorted({m.group(1) for m in _BANNED_RE.finditer(text)}):
+            problems.append(f"{label} says \"{word}\". Dealers never see AI wording or data-supplier names.")
+    return problems
+
+
+def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -> dict:
+    """{"subject", "text", "html"} for email, {"text"} for SMS, in the event's wording (`parts`: an admin's published
+    or draft wording over the code's). Unknown variables, format specs and conversions are refused, missing values
+    blank. `data["link"]` is the button's address, added by the sender at send time for an event with a `link`."""
+    spec = EVENTS[event]
+    template = wording(event, channel, parts)
     allowed = set(spec.get("variables", ()))
     values = {k: str(data.get(k, ""))[:200] for k in allowed}
     out = {}
     for part, text in template.items():
         if part in _FIXED:
             continue
-        for _, name, _, _ in Formatter().parse(text):
-            if name is not None and name not in allowed:
+        for _, name, fmt, conv in Formatter().parse(text):
+            if name is not None and (name not in allowed or fmt or conv):
                 raise TemplateError(f"{event}/{channel}: unknown variable {name!r}")
         out[part] = text.format_map(values)
     if channel == "email":
@@ -146,3 +244,7 @@ def render(event: str, channel: str, data: dict) -> dict:
         out["html"] = layout.wrap(heading=heading, body_html=layout.paragraphs(body), button=button, footer=footer)
         out["text"] = "\n\n".join(filter(None, (body, f"{button[0]}: {link}" if button else "", footer)))
     return out
+
+
+# Template parts that are not wording to fill in.
+_FIXED = ("button", "footer")

@@ -44,7 +44,7 @@ async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key
         raise ValueError(f"{event} is not sent by {channel}")
     if bool(user_id) == bool(application_id):
         raise ValueError("name one recipient: a user or an application")
-    if event != "admin_test" and not enabled():
+    if not spec.get("required") and not enabled():  # tests prove settings before the layer is switched on
         return None
     target = {"application": application_id} if application_id else {"user": user_id}
     to = await recipients.address(target, channel)
