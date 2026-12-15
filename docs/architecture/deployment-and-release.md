@@ -363,6 +363,16 @@ After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each
 
 From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
 
+## When Vercel builds the web app (#1171, in review)
+
+[mobile/vercel.json](../../mobile/vercel.json) carries an `ignoreCommand`, which Vercel runs before each build in the `mobile/` folder. Exit 0 skips the build; anything else builds.
+
+- A push to any branch other than `main` is skipped. Branch previews are not built: CI builds the web app as a required check, and testing uses the test site and the local preview.
+- A push to `main` is skipped when nothing under `mobile/` differs from the last commit Vercel deployed for `main` (`VERCEL_GIT_PREVIOUS_SHA`).
+- It fails open. If the comparison cannot run (no previous commit, or the commit is not in Vercel's shallow clone), `git diff` exits with an error and Vercel builds.
+
+A skipped build leaves the current deployment serving. To force a build, redeploy from the Vercel dashboard. The build machine size and concurrent builds are dashboard settings, not in the repository.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -410,3 +420,4 @@ From this change on, a pull request that adds a secret must add its entry to [co
 | 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
+| 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |

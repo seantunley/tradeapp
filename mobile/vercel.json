@@ -1,4 +1,5 @@
 {
+  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != main ] || git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- .",
   "buildCommand": "yarn build:web && node scripts/measure-web-build.mjs dist --summary",
   "routes": [
     {
