@@ -237,7 +237,7 @@ cached a removed name simply never asks for it again.
 
 ## Role and audit rollout
 
-Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). For development only, install the five audit settings together after the [R2 commissioning checks](audit-and-logging.md#daily-fingerprints-in-development-641). Confirm publication and independent read-back before recording success. Remove the entire group to disable automatic transfer. Rolling back the application must preserve the keys required to verify signed history.
 
 ## Notification layer release (#866, stage 1)
 
@@ -337,6 +337,20 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
 
+Supporting documents (#728) need the R2 settings and FIELD_ENCRYPTION_KEY already used for media; without R2 the wizard's step stays informational. The CORS list now allows `X-Draft-Token`. No migration: the file lists are JSON fields on existing rows. Rolling back leaves sealed files in R2 that the older code never reads; the next release's retention job removes unnamed ones.
+
+## Postmark email rollout (#1127, in review)
+
+No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
+
+Steps: deploy the API, then in Cockpit, Notifications install the Postmark server token with "Check connection and save" (it reads the Postmark server and proves only the token), send a test email through Postmark (the only proof of the sender domain and stream), then switch to Postmark with "Use for email" if the mail server was in use, and switch email on. `NOTIFICATIONS_ENABLED` stays false until producers move over, so only test messages are sent. The `POSTMARK_*` Railway variables in [`.env.example`](../../backend/.env.example) are optional and used only when an admin switches to them.
+
+Scope: only the notification layer (`notify.v1`) uses Postmark. The legacy `send_email` path (outbox email, password resets, support and other producers) still sends through Resend until stage 4 of #866 moves them, so keep the Resend key until then.
+
+Pausing and draining: switching email off holds optional messages only; required ones (today the cockpit test) still go. To stop every send, use "Pause all sending" (`dispatch_paused`). Test messages queued by an older build carry the old pin format (without the provider name) and are skipped as `settings_changed` after the deploy; send a new test.
+
+Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -378,3 +392,5 @@ Deploy the API supporting draft commands before exposing the new registration li
 | 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
+| 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |

@@ -129,6 +129,11 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `TRASH_RETENTION_DAYS` | Review classification | Private | 0 | See source and feature-specific reference. |
 | `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Generate at least 32 random bytes in the hosting secret store. Encode as hex or base64. Keep the previous key during rotation so the entire trail can be verified. |
 | `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
+| `AUDIT_R2_ACCOUNT_ID` | Yes / protect | Private | Blank | Development account for the fixed EU object endpoint. Configure all five audit settings together. |
+| `AUDIT_R2_BUCKET` | Yes / protect | Private | Blank | Dedicated private evidence bucket with full retention coverage. |
+| `AUDIT_R2_ACCESS_KEY_ID` | Yes / protect | Private | Secret / withheld | Dedicated identity scoped to object read/write on that bucket only. |
+| `AUDIT_R2_SECRET_ACCESS_KEY` | Yes / protect | Private | Secret / withheld | Paired object secret held only by the development API. |
+| `AUDIT_R2_SEED_SHA256` | Yes / protect | Private | Blank | Lowercase SHA-256 of the independently approved [seed bytes](audit-and-logging.md#daily-fingerprints-in-development-641). |
 | `AUDIT_GUARD_REQUIRED` | Review classification | Private | false | See source and feature-specific reference. |
 | `DB_SCHEMA_MODE` | No | Private | manage | Set runtime only after the [owner migration and restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access). Unknown modes stop startup. |
 | `AUDIT_APP_ROLE` | No | Private | Blank | Separate direct login for the schema job and restricted service. The owner grants execution of maintenance and checkpoint functions. |
@@ -138,6 +143,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `WEB_DIST_DIR` | Review classification | Private | Blank | Serving and release info (set by the hosting platform or the build) |
 | `GIT_COMMIT` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `RAILWAY_GIT_COMMIT_SHA` | Review classification | Private | Blank | See source and feature-specific reference. |
+| `RAILWAY_ENVIRONMENT_NAME` | No | Private | Platform supplied | Railway sets this automatically. Leave it unset locally. Hosted audit storage requires the environment named `development` and `APP_STAGE=development`. |
 | `TRADEAPP_TEST_ADMIN_PASSWORD` | Yes / protect | Private | Secret / withheld | Tests only (real-account passwords for the legacy live-server tests; never set in production) |
 | `TRADEAPP_TEST_DAVE_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `TRADEAPP_TEST_DEALER_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
@@ -259,8 +265,10 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` | No | Private | Blank | The owner's outgoing mail server, used only as a complete set, when no cockpit settings were ever installed or an admin switched to them. Port 587 with `starttls` or 465 with `tls`. |
 | `SMTP_PASSWORD` | Yes / protect | Private | Secret / withheld | Its password. Normally installed in the cockpit instead (sealed in the database). |
 | `SMTP_REPLY_TO`, `SMTP_BOUNCE_ADDRESS` | No | Private | Blank | Optional. The bounce address must be on the from address's domain. |
+| `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
+| `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
 
 ## Recon photo uploads (#1029)
 
@@ -323,4 +331,6 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
-| 2026-12-15 | 2.18 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
+| 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
+| 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |

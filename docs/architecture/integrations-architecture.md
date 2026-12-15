@@ -142,10 +142,20 @@ field, alongside the VIN and registration. Paid tests on development (15 Decembe
 - TransUnion's codes are 8 digits. The catalogue stores some without their leading zero, which TransUnion doesn't
   recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)).
 
+"No car" means a confirmed MSG039 with no trade or retail price, read from either reply shape (`_vin_missed`). A priced
+reply without its code, or an empty reply, keeps what the VIN gave and is never asked again by the code.
+
 Cost: a second paid call only for a car whose VIN finds no car and that has a code. A VIN already answered "no car" for
 the same inputs goes straight to the code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
-is reused only for a car with that code, and a quote by code values only a car with that code. A car's earlier "no
-car" answer, from before it had a code, is asked again once by the code. See
+fits only a car with exactly that code: not another code, and not none, so removing the code (manual entry) asks the VIN
+again rather than reusing the code's price (`_misfits`). A quote by code values only a car with that code. A car's
+earlier "no car" answer, from before it had a code, is asked again once by the code.
+
+Concurrency: the pre-submit lock is by the VIN inputs, not the code, so requests naming equivalent codes, or one with
+a code beside one without, take turns and reuse each other's answers. When the VIN missed and the code was asked, the
+quote log keeps both paid answers, so a later request without a code reuses the VIN's "no car". A car's lookup checks
+the car's code again after waiting on another lookup's claim, and saves the answer only while the car still has the
+code it was asked for; otherwise it replies "details changed" (409). See
 [the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
 
 ## Dedicated module contracts
@@ -161,7 +171,7 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 
 ## Notification providers (#866, stage 1)
 
-The notification layer (`backend/notifications/`) sends email through the owner's outgoing mail server over SMTP, and SMS through BulkSMS. Each channel has one account, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
+The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
 
 The Home deal picker reuses the dealer's current summary when switching between the
 last 30 days and this month. The server selects earlier completions from the same scoped
@@ -212,3 +222,4 @@ The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or f
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
 | 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
+| 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |

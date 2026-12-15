@@ -24,6 +24,7 @@ import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { ConfirmEditCovers } from "./ConfirmEditCovers";
 import { draftStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
 import { StepRecon } from "./StepRecon";
@@ -116,6 +117,10 @@ export function SubmitRedesign() {
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
   const busy = vm.submitting || checking || (!desk && vm.savingDraft);
+  // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
+  const editing = !!vm.resubmitFromId;
+  const confirmCovers = <ConfirmEditCovers count={vm.coverConfirm?.count ?? null} busy={vm.submitting}
+    onCancel={() => vm.setCoverConfirm(null)} onConfirm={vm.confirmCoverCancellation} />;
   const focused = useIsFocused();
   const previous = React.useCallback(() => {
     if (busy) return;
@@ -134,12 +139,18 @@ export function SubmitRedesign() {
   const back = <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />;
   const forward = step < last
     ? <Btn kind="primary" label="Continue" disabled={!desk && busy} onPress={next} testID="continue" />
-    : <Btn kind="primary" label={busy ? "Submitting…" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
+    : <Btn kind="primary" label={busy ? (editing ? "Saving…" : "Submitting…") : editing ? "Save changes" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
   const nextText = QUOTE_TEXT[quote.state](quote.trade);
 
   const body = (
     <>
-      {linked ? (
+      {editing ? (
+        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-editing">
+          {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers.`}
+        </Text>
+      ) : vm.resubmitLoading ? (
+        <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-edit-loading">Loading the vehicle…</Text>
+      ) : linked ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-linked-dealership">
           {`This car is for ${linkedName ?? "the dealership the scan link was sent for"} (from the scan link).`}
         </Text>
@@ -174,29 +185,32 @@ export function SubmitRedesign() {
   if (desk) {
     return (
       <Page testID="submit-desktop">
-        <PageHead title={steps[step - 1]} sub={`New valuation · Step ${step} of ${last}`}
-          right={<Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
+        <PageHead title={steps[step - 1]} sub={`${editing ? "Edit vehicle" : "New valuation"} · Step ${step} of ${last}`}
+          right={editing ? undefined : <Btn small label="Saved drafts" onPress={() => router.push("/saved-drafts" as never)} />} />
         <WizardSteps step={step} go={go} />
         <View style={[s.wz, width < 1160 && s.stacked]}>
           <View style={s.form}>
             <View key={step}>{body}</View>
             <View style={s.footer}>
-              {step > 1 ? back : <Btn label="Get cover" onPress={() => router.push("/get-cover")} testID="rail-back" />}
+              {step > 1 ? back : editing ? <Btn label="My Valuations" onPress={() => router.push("/submissions" as never)} testID="rail-back" />
+                : <Btn label="Get cover" onPress={() => router.push("/get-cover")} testID="rail-back" />}
               <View style={s.desktopActions}>
-                <Btn kind="link" label="Reset" onPress={reset} testID="reset" />
-                <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />
+                {/* A draft doesn't keep the car being edited, so an edit has no draft or reset (#1117). */}
+                {editing ? null : <Btn kind="link" label="Reset" onPress={reset} testID="reset" />}
+                {editing ? null : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />}
                 {forward}
               </View>
             </View>
           </View>
           <Summary vm={vm} />
         </View>
+        {confirmCovers}
       </Page>
     );
   }
   return (
     <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
-      <PhoneHeader title="Get cover" back={previous} right={
+      <PhoneHeader title={editing ? "Edit vehicle" : "Get cover"} back={previous} right={editing ? undefined :
         <Btn kind="link" small label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save}
           disabled={busy} style={{ minHeight: 44 }} textStyle={{ color: C.green }} testID="save-draft" />
       } />
@@ -208,8 +222,9 @@ export function SubmitRedesign() {
           <Btn label="Back" disabled={busy} onPress={previous} testID="back" />
           {forward}
         </View>
-        <Btn kind="link" small label="Reset" disabled={busy} onPress={reset} testID="reset" />
+        {editing ? null : <Btn kind="link" small label="Reset" disabled={busy} onPress={reset} testID="reset" />}
       </ScrollView>
+      {confirmCovers}
     </SafeAreaView>
   );
 }

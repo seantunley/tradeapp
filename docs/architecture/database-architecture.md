@@ -230,6 +230,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | photo_blobs | Content-addressed binary representation in database mode or migration copies |
 | photo_uploads | Staged upload ownership, dealership context, expiry and claim |
 | stored_documents | submission_id, kind, audience, version, fingerprint, created_at, requested_by, size_bytes, sha256; R2 pointer or inline pdf_b64 |
+| access_requests.documents, dealerships.verification_documents | id, kind, type, size, sha256, uploaded_at (and application_id on the dealership); the file itself is sealed in R2 under applications/<application id>/<id> (#728) |
 | counters | _id=submission_ref, seq; atomic increment; collision check skips used reference, TA- prefix; historic FB- references retained |
 
 Writers: [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py), [photo store](../../backend/core/photo_store.py), [documents](../../backend/core/stored_documents.py), [counter](../../backend/core/dealerships.py).
@@ -337,7 +338,7 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect stock and resubmit multi-step paths rather than implying universal atomicity. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
 
 ### Separating schema ownership from runtime access
 
@@ -535,6 +536,8 @@ The docstore TTL deletes a row at `purge_at`, the moment it ends. Rows last at m
 
 The [dealer application](../modules/dealer-onboarding.md) uses the existing access request collection. Start, draft commands, promotion and retention serialize on `access-requests:all`. Browser verification finishes before this lock is acquired. Promotion reuses the ID, replaces the sealed draft with the submitted record, and enqueues the support notification in one transaction. The separate encryption contexts bind each payload to its record and stage. A retry can recover the reference without creating another notification.
 
+Accepting or declining an application (#724, in review) takes `access-requests:all` (so the daily purge and submissions wait), then `onboarding-decision:<id>`, and reads the row locked (`FOR UPDATE`) only while it is still new, pending or under review and before its `purge_at`. Adding the person to an existing dealership takes `dealership-write:<id>` before the admin recheck, the order `admin_update_dealership` and `tenancy.write_guard` use, and reads the dealership locked, so a suspension or archive is either seen or waits. A new dealership takes `dealership-name:<canonical lower-case name>` through `claim_dealership_name`, which admin creation and admin rename take too, so none of those three can claim a name another holds. Names are stored canonical (outer spaces trimmed, inner runs made one) and compared ignoring case and spacing, so older names stored with odd spacing still count; they are not rewritten or merged. Legacy per-user dealerships made by `core.dealerships._ensure_dealership_for_user` (startup and lazy repair) are outside this check and are never linked by name. The email is checked against users (the unique email index is the final guard). The status change is conditional on the row still being open; if it matches nothing, the whole decision rolls back. The dealership, the user, the status change and the named events commit in one transaction. No table or index is added.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -569,3 +572,4 @@ The [dealer application](../modules/dealer-onboarding.md) uses the existing acce
 | 2026-12-15 | 2.26 | Owner job record, schema shape and named missing-migration failures (#1103). Only this change was reviewed. |
 | 2026-12-15 | 2.27 | Owner job record: complete only after a catalogue check, hashed index definitions, validated values (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 2.29 | stock_items moved into TX_COLLECTIONS: stock routes and the vehicle edit write it under the car lock (#1117 review). Only this change was reviewed. |

@@ -5,9 +5,9 @@ import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
 import { formatClock, formatSpan } from "../model";
 import { WallBoard } from "./WallBoard";
-import { Dot } from "./parts";
+import { Dot, WallTools } from "./parts";
 import { buildWall, type Inputs, type Target, type Wall } from "./readings";
-import { Icon, type Glyph } from "./Icon";
+import { Icon } from "./Icon";
 import { Inspector } from "./Inspector";
 import { styles } from "./styles";
 
@@ -51,13 +51,6 @@ function Clock({ w }: { w: Wall }) {
         {text}
       </div>
     </div>
-  );
-}
-function Tool({ id, icon, label, run }: { id: string; icon: Glyph; label: string; run: () => void }) {
-  return (
-    <button className="tbtn" data-testid={id} aria-label={label} title={label} onClick={run}>
-      <Icon name={icon} />
-    </button>
   );
 }
 
@@ -230,21 +223,7 @@ export default function WallSurface(props: Props) {
               </div>
             </div>
             <Clock w={w} />
-            <Tool
-              id={manual ? "noc-refresh" : "noc-pause"}
-              icon={manual ? "RefreshCw" : held ? "Play" : "Pause"}
-              label={manual ? "Refresh readings" : held ? "Resume readings" : "Pause readings"}
-              run={toggle}
-            />
-            <div id="full">
-              <Tool
-                id="noc-full"
-                icon={full ? "Minimize" : "Maximize"}
-                label={full ? "Exit full screen" : "Full screen"}
-                run={toggleFull}
-              />
-            </div>
-            {/* Exit stays in Monitoring so the phone header keeps its full server label. */}
+            <WallTools manual={manual} held={held} full={full} toggle={toggle} toggleFull={toggleFull} onExit={onExit} />
           </div>
         </header>
         <WallBoard w={w} open={open} />

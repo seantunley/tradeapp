@@ -1,4 +1,5 @@
 import React from "react";
+import { auditSummary, estimatedDays } from "@/src/features/operations/securityWall/audit";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
@@ -56,6 +57,40 @@ const data: Dataset = {
   records: [finding],
 };
 const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+
+test("audit health keeps failed, stale, local and partial evidence distinct from a confirmed match", () => {
+  const at = new Date(data.end * 1000).toISOString();
+  const current: NonNullable<Dataset["current"]> = {
+    mode: "enforce", mfa_exception: false, scan_at: null, notice_failures: 0, integrity: "ok", verified_at: at,
+    audit: { configured: true, running: false, job_failed: false, signed: true, guarded: true, checked: 8,
+      confirmed_at: at, next_at: null, uploads: [], comparisons: [{ at, count: 2, seal: 8, outcome: "matched" }] },
+  };
+  const live = { ...data, current };
+  const a = current.audit!;
+  expect(auditSummary(data).tone).toBe("amber");
+  expect(auditSummary(live).label).toBe("Matched");
+  expect(auditSummary(live, true).tone).toBe("amber");
+  expect(auditSummary({ ...live, end: live.end + 36 * 3600 + 1 }).label).toBe("Overdue");
+  a.job_failed = true;
+  expect(auditSummary(live).label).toBe("Job failed");
+  a.job_failed = false;
+  a.comparisons[0].outcome = "write_uncertain";
+  expect(auditSummary(live).tone).toBe("amber");
+  a.comparisons[0].outcome = "mismatch";
+  expect(auditSummary(live, true).tone).toBe("red");
+  a.comparisons = [];
+  expect(auditSummary(live).label).toBe("Pending");
+  a.configured = false;
+  expect(auditSummary(live).label).toBe("Local only");
+  current.integrity = "incomplete";
+  expect(auditSummary(live)).toMatchObject({ label: "Incomplete", tone: "amber" });
+  current.integrity = "failed";
+  expect(auditSummary(live).tone).toBe("red");
+  expect(estimatedDays(data.end + 12 * 86400, at)).toBe(78);
+  expect(estimatedDays(data.end + 95 * 86400, at)).toBe(0);
+  expect(estimatedDays(data.end - 1, at)).toBeNull();
+  expect(estimatedDays(data.end, null)).toBeNull();
+});
 beforeEach(() => {
   jest.useFakeTimers();
   process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";

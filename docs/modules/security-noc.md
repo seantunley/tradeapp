@@ -57,6 +57,24 @@ Queries order newest first, read one extra row to signal truncation and return a
 
 The timeline shows the full recording with a 24-hour or one-hour scale. The log, related events and outcomes stop at the selected time. A provider minute is replayed at its end. The arrow keys step between distinct times. P advances through recorded times, skipping quiet gaps. A case and an account have different scopes. Neither proves that all activity belongs to a single session.
 
+### Audit integrity (#1144)
+
+An incomplete local verification displays **Incomplete** even with independent storage off. Open Trail health to investigate. The attempt and upload lists belong to the live wall only. The regular governance health response omits both lists.
+
+Open **Audit integrity** in the live footer. The [panel](../../mobile/src/features/operations/securityWall/AuditPanel.tsx) uses only `current.audit` from the existing admin response. It shows the last check, R2 read or publication outcome, last verified upload, signed seal count, database guard, last confirmed match and next scheduled attempt. All times use SAST. The scheduler can change the next attempt on restart.
+
+```mermaid
+flowchart TD
+ A[Scheduled verification] --> B[Compare signed history and confirm lock]
+ B --> C[Record outcome and confirmed uploads]
+ C --> D[Live admin wall]
+ D --> E[Audit integrity panel]
+```
+
+The [verifier](../../backend/core/audit_integrity.py) retains six comparison attempts per process. Five verified upload timestamps and seal numbers are reconstructed from the existing object listing after a confirmed comparison. An unchanged comparison never refreshes the upload timestamp. An uncertain publication leaves the previous verified upload visible. A mismatch requires preserving both histories. Review the critical finding before intervening.
+
+Remaining days are an estimate from the latest confirmed object's modification time against the development 90-day target. The object identity cannot inspect policy duration. Only the lock probe demonstrates protection at check time. A failed, paused, stale, pending or local-only reading cannot show a green match. There is no independent upload history in incident replay. No additional storage, database or polling call runs when the panel opens.
+
 ## Configuration
 
 The [configuration register](../architecture/configuration-register.md) defines the three optional Railway API variables. Leave them absent for application-only operation.
@@ -118,3 +136,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-14 | 1.0 | Initial implementation and activation checks for #1053. In review. |
 | 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
 | 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
+| 2026-12-15 | 1.3 | Added audit comparison evidence, retention limits and scheduler readings (#1144). |
