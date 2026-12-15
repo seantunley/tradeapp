@@ -2,10 +2,11 @@ import React, { useEffect, useRef } from "react";
 import { Icon } from "../wall/Icon";
 import { auditSummary, auditTime, estimatedDays, resultLabel } from "./audit";
 import { number, type Dataset } from "./model";
+import type { Actions } from "./SecuritySurface";
 
-type Props = { d: Dataset; paused: boolean; stale: boolean; close: () => void };
+type Props = { onInspect: Actions["onInspect"]; d: Dataset; paused: boolean; stale: boolean; close: () => void };
 
-export function AuditPanel({ d, paused, stale, close }: Props) {
+export function AuditPanel({ d, paused, stale, close, onInspect }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -36,6 +37,16 @@ export function AuditPanel({ d, paused, stale, close }: Props) {
         </div>
         <p className="lede">{status.message}</p>
         <small>{paused ? "Paused" : stale ? "Stale reading" : "As of"} · {auditTime(new Date(d.end * 1000).toISOString())} SAST</small>
+        {status.tone !== "green" && <section className="sec-plan" aria-label="Audit follow-up">
+          <p><b>Check</b>{status.tone === "red"
+            ? "Record the seal number and last confirmed match. Ask the audit owner to compare the stored history before any repair."
+            : paused || stale ? "Reopen a fresh reading before relying on these results."
+            : latest?.outcome === "write_uncertain" ? "Allow the next comparison to read storage first. Do not manually upload another copy."
+            : !a?.configured ? "Ask the storage owner to check the independent archive settings and retention policy."
+            : "Compare the last run and next verification with the audit job in Operations. Check storage access if the read failed."}</p>
+          <p><b>Verify</b>Confirm a new signed match, database protection and a confirmed retention lock. Investigate any earlier gap separately.</p>
+        </section>}
+        <button className="primary quiet" onClick={() => void onInspect("health")}><Icon name="FileSearch" />Open trail health</button>
         <div className="audit-grid">
           <div><small><Icon name="Cloud" /> R2 last check</small>
             <strong>{storage}</strong><small>{auditTime(latest?.at)}</small></div>

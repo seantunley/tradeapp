@@ -92,5 +92,9 @@ test("two independent HTTP origins, primary failure, standby proof, write isolat
   status = 200;
   assert.equal(await (await request()).text(), "primary");
   assert.equal(reads, 5);
+  assert.equal(proofCount, 3);
+  status = 503;
+  assert.equal((await request(path, "GET", { ...env, STANDBY_PROOF_KEY: secret() })).status, 503);
+  assert.equal(proofCount, 4);
   assert.equal(primaryWrites, 2);
 });

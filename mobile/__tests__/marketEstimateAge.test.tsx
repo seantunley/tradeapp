@@ -4,8 +4,21 @@ import { describe, expect, it, jest } from "@jest/globals";
 import React from "react";
 import { render, screen } from "@testing-library/react-native";
 
+jest.mock("@/src/components/ComparableListingsCard", () => () => null);
+jest.mock("@/src/components/WeBuyCarsListingsCard", () => () => null);
+jest.mock("@/src/features/admin-shell/ui", () => {
+  const React = require("react");
+  const { Pressable, Text, View } = require("react-native");
+  return {
+    useAdminUi: () => ({ c: {} }),
+    Card: ({ children, actions }: any) => React.createElement(View, null, actions, children),
+    Button: ({ label, onPress, testID }: any) => React.createElement(Pressable, { testID, onPress }, React.createElement(Text, null, label)),
+    formatRand: (v: number) => `R ${v}`,
+  };
+});
+
 import { MarketAnalysisCard } from "@/src/components/vehicle/MarketAnalysisCard";
-import { SubmissionAiAnalysis } from "@/src/features/admin-dashboard/sections/SubmissionAiAnalysis";
+import { MarketCard } from "@/src/features/admin-dashboard/sections/car/ReportsTab";
 
 const estimate = {
   generated_at: "2026-11-01T10:00:00+00:00",
@@ -41,10 +54,10 @@ describe("Admin cockpit: market estimate age", () => {
   // path agrees on an old, missing or unreadable date (#371 review: react-hooks/purity).
   function cockpit(market_analysis: any) {
     const vm = {
-      styles: {}, colors: { primary: "#000", accent: "#000", success: "#000" }, selected: { market_analysis },
+      selected: { market_analysis },
       analysing: false, handleAnalyse: jest.fn(), estimatingTyres: false, handleTyreEstimate: jest.fn(),
     } as any;
-    return render(<SubmissionAiAnalysis screen={vm} />);
+    return render(<MarketCard screen={vm} />);
   }
 
   it("says how many days old the server found it", async () => {

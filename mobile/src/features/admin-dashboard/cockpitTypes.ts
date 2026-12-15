@@ -8,6 +8,10 @@ export type CoverOffer = {
     agent_name?: string | null;
     agent_phone?: string | null;
     agent_dealership_name?: string | null;
+    /** active, accepted, closed, declined (by the owner), cancelled; none on the oldest covers. */
+    status?: string | null;
+    last_price_change?: { previous?: number | null; amount?: number | null; at?: string | null } | null;
+    history?: { price_zar?: number | null; at?: string | null }[];
   };
 
 export type MtdStats = {

@@ -38,6 +38,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [API architecture and contracts](api-architecture.md)
 - [Disaster recovery and restoration runbook](disaster-recovery.md)
 - [Deployment, CI/CD and release management](deployment-and-release.md)
+  - [Development web origin, release and rollback](deployment-and-release.md#cloudflare-development-web-origin-1174)
 - [Performance and capacity architecture](performance-architecture.md)
 - [External integrations and failure handling](integrations-architecture.md)
 - [File and media architecture](media-architecture.md)
@@ -144,3 +145,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
 | 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
 | 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
+| 2026-12-16 | 3.8 | Indexed the development web migration and rollback instructions (#1174). |

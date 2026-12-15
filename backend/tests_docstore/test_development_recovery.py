@@ -153,6 +153,22 @@ def test_expired_pointer_refuses_media(reports):
     assert seen == ["state/verified.json"]
 
 
+def test_failed_pointer_is_cached_without_blocking_reports(reports, monkeypatch):
+    _, _, _, now = reports
+    calls = []
+
+    def unavailable(*args):
+        assert not status._lock.locked()
+        calls.append(1)
+        raise ValueError()
+
+    monkeypatch.setattr(status, "record", unavailable)
+    for _ in range(3):
+        with pytest.raises(ValueError):
+            status.current(now)
+    assert calls == [1]
+
+
 def test_stage_advice_is_allowlisted(reports):
     docs, _, _, now = reports
     docs["copy"].update(ok=False, stage="database_snapshot")
@@ -221,7 +237,7 @@ async def test_two_http_stores_real_sdk_transport(monkeypatch):
         store = r2.R2Blobs("photos")
         for primary.code in (200, 503, 200):
             assert await store.get(key) == (data, "image/jpeg")
-        assert hits == ["/source/photos/" + key] * 2 + ["/backup/state/verified.json",
+        assert hits == ["/source/photos/" + key] * 3 + ["/backup/state/verified.json",
                         "/backup/mirror/" + run + "/photos/" + key, "/source/photos/" + key]
         assert status._meter["served"] == 1
     finally:
