@@ -1,0 +1,169 @@
+"""The admin Submissions queue's states and a car's records (#1126): one state per car from the dealer app's model, a
+count for each, and the Documents tab's metadata (never a PDF, a seal or a link's secret)."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from test_api_core import RECENT, URL, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+def _ago(days):
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+def test_each_queue_state_has_its_cars_and_its_count(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT, "tu_values_trade": 600000,
+               "company_name": "A Motors", "submitted_by_name": "Sipho Dlamini", "reference": "TA-1"}
+        await db.submissions.insert_many([
+            {**car, "id": "live"},
+            {**car, "id": "live30", "created_at": _ago(20), "feed_days": 30},
+            {**car, "id": "no-tu", "tu_values_trade": None},                      # live, and needs attention
+            {**car, "id": "out", "created_at": _ago(20)},                          # out of the 14 days, no outcome
+            {**car, "id": "declined", "status": "declined"},                       # no outcome, "Check valuation"
+            {**car, "id": "done", "deal": {"done": True, "buyer": {"kind": "outside"}, "sale_price_zar": 1}},
+            {**car, "id": "lost", "deal": {"done": False, "no_deal_reason": "price"}},
+            {**car, "id": "old", "created_at": "2000-01-01T00:00:00+00:00"},      # archived
+            {**car, "id": "old-no-tu", "created_at": "2000-01-01T00:00:00+00:00", "tu_values_trade": None},
+            {**car, "id": "withdrawn", "retracted": True},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": "c1", "submission_id": "live", "price_zar": 650000, "status": "active", "agent_user_id": "ub", "created_at": RECENT},
+            {"id": "c2", "submission_id": "live", "price_zar": 640000, "status": "active", "agent_user_id": "ub", "created_at": RECENT},
+            {"id": "c3", "submission_id": "live", "price_zar": 700000, "status": "declined", "agent_user_id": "ub", "created_at": RECENT},
+        ])
+        headers = auth(tokens["admin"])
+        counts = (await api.get("/api/admin/submissions/counts", headers=headers)).json()
+        page = (await api.get("/api/admin/submissions", headers=headers)).json()
+        ids = {}
+        for state in ("live", "no_outcome", "done", "nodeal", "archived", "attention"):
+            got = await api.get(f"/api/admin/submissions?state={state}", headers=headers)
+            assert got.status_code == 200
+            ids[state] = sorted(row["id"] for row in got.json()["submissions"])
+            assert got.json()["state_counts"] == counts["state_counts"]
+        by_bucket = (await api.get("/api/admin/submissions?bucket=archived", headers=headers)).json()
+        both = (await api.get("/api/admin/submissions?bucket=archived&state=live", headers=headers)).json()
+        bad = await api.get("/api/admin/submissions?state=waiting", headers=headers)
+        paged = (await api.get("/api/admin/submissions?state=live&limit=2", headers=headers)).json()
+        return counts, page, ids, by_bucket, both, bad, paged
+
+    counts, page, ids, by_bucket, both, bad, paged = run(monkeypatch, scenario)
+    assert ids == {"live": ["live", "live30", "no-tu"], "no_outcome": ["declined", "out"], "done": ["done"], "nodeal": ["lost"],
+                   "archived": ["old", "old-no-tu"], "attention": ["declined", "no-tu"]}
+    assert counts["state_counts"] == {"live": 3, "no_outcome": 2, "done": 1, "nodeal": 1, "archived": 2, "attention": 2}
+    # The old buckets are as they were: the same keys, the same meaning.
+    assert set(counts["counts"]) == {"incoming", "priced", "archived", "retracted"}
+    assert counts["counts"]["archived"] == 2 and counts["counts"]["retracted"] == 1
+    assert counts["counts"] == page["counts"] and page["state_counts"] == counts["state_counts"]
+    assert sorted(r["id"] for r in by_bucket["submissions"]) == ["old", "old-no-tu"]
+    assert both["submissions"] == []
+    assert bad.status_code == 422
+    assert len(paged["submissions"]) == 2 and paged["has_more"]
+    rows = {r["id"]: r for r in page["submissions"]}
+    live = rows["live"]
+    assert (live["state"], live["attention"], rows["no-tu"]["attention"], rows["withdrawn"]["state"]) == ("live", False, True, None)
+    assert live["dealership_name"] == "A Motors" and live["submitter_name"] == "Sipho Dlamini" and live["reference"] == "TA-1"
+    assert live["cover_count"] == 3 and live["top_cover_zar"] == 650000 and live["highest_cover_zar"] == 650000
+    assert live["can_place_cover"] is True and live["feed_until"] and live["tu_values_trade"] == 600000
+    assert rows["live30"]["can_place_cover"] is True and rows["out"]["can_place_cover"] is False
+    assert rows["done"]["outcome"] == {"done": True, "buyer_kind": "outside", "no_deal_reason": None}
+    assert rows["lost"]["outcome"] == {"done": False, "buyer_kind": None, "no_deal_reason": "price"}
+    assert live["outcome"] == {"done": None, "buyer_kind": None, "no_deal_reason": None}
+
+
+def test_records_are_admin_only_and_missing_cars_are_404(monkeypatch):
+    async def scenario(api, tokens, db):
+        url = "/api/admin/submissions/sub-b/records"
+        return [(await api.get(url, headers=auth(tokens[who]))).status_code for who in ("a", "b")] + [
+            (await api.get(url)).status_code,
+            (await api.get("/api/admin/submissions/nope/records", headers=auth(tokens["admin"]))).status_code,
+            (await api.get(url, headers=auth(tokens["admin"]))).status_code]
+
+    assert run(monkeypatch, scenario) == [403, 403, 401, 404, 200]
+
+
+def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secrets(monkeypatch):
+    async def scenario(api, tokens, db):
+        vin = "WVWZZZ1KZAW000009"
+        await db.submissions.insert_one({
+            "id": "c1", "dealership_id": "DA", "dealer_id": "ua", "company_name": "A Motors", "vin": vin, "status": "priced",
+            "created_at": RECENT, "tu_quote_id": "q1", "id_number": "8001015009087",
+            "tu_values_attempt": {"at": _ago(0.1), "trade": 658200, "retail": 741500, "mm_used": "29035470"},
+            "tu_values_failure": {"at": _ago(3), "count": 1},
+            "reports": {"kredo_cartrust": {"ack": {"client_guid": "g1"}, "owners": ["Secret Owner"]}}})
+        secret = "SEALED-PDF-BYTES"
+        doc = {"submission_id": "c1", "sha256": "abc", "size_bytes": 1234, "stored": {"pdf_b64": secret}, "requested_by": {"id": "ua"}}
+        await db.stored_documents.insert_many([
+            {**doc, "id": "d1", "kind": "valuation", "audience": "owner", "version": 1, "created_at": _ago(2)},
+            {**doc, "id": "d2", "kind": "valuation", "audience": "owner", "version": 2, "created_at": _ago(1)},
+            {**doc, "id": "d3", "kind": "valuation:customer-offer", "audience": "owner", "version": 1, "created_at": _ago(0.5)},
+            {**doc, "id": "d4", "kind": "valuation:dealer-file", "audience": "owner", "version": 1, "created_at": _ago(0.4)},
+            {**doc, "id": "d5", "kind": "valuation", "audience": "agent:ub", "version": 1, "created_at": _ago(0.3)},
+            {**doc, "id": "d6", "kind": "valuation", "audience": "agent:gone", "version": 1, "created_at": _ago(0.2)},
+            {**doc, "id": "other", "submission_id": "sub-b", "kind": "valuation", "audience": "owner", "version": 9,
+             "created_at": _ago(0.1)}])
+        await db.report_orders.insert_one({"id": "o1", "submission_id": "c1", "type": "vin_history"})
+        await db.dealer_groups.insert_one({"id": "G1", "name": "Group One", "dealership_ids": ["DA"]})
+        charge = {"dealership_id": "DA", "status": "pending", "actor_id": "ua"}
+        await db["billing_charges"].insert_many([
+            {**charge, "_id": "trust:c1", "id": "trust:c1", "item": "trust_report", "payer": "dlr-DA", "at": _ago(2)},
+            {**charge, "_id": "report:o1", "id": "report:o1", "item": "accident_report", "payer": "dlr-DA", "at": _ago(1)},
+            {**charge, "_id": "report:g1", "id": "report:g1", "item": "ownership_report", "payer": "grp-G1", "at": _ago(3)},
+            {**charge, "_id": "trust:sub-b", "id": "trust:sub-b", "item": "trust_report", "payer": "dlr-DB", "at": _ago(1)}])
+        await db.share_links.insert_many([
+            {"id": "hash-live", "submission_id": "c1", "created_at": _ago(0.2), "expires_at": (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat(),
+             "shared_by": {"phone": "0821234567"}},
+            {"id": "hash-old", "submission_id": "c1", "created_at": _ago(2), "expires_at": _ago(1)},
+            {"id": "hash-other", "submission_id": "sub-b", "created_at": _ago(0.1), "expires_at": _ago(0)}])
+        log = {"vin": vin, "user_email": "sipho@example.com", "user_name": "Sipho Dlamini"}
+        await db.tu_lookup_log.insert_many([
+            {**log, "id": "q1", "timestamp": _ago(1), "fetched_at": _ago(1), "trade": 640000, "retail": 700000},
+            {**log, "id": "q0", "timestamp": _ago(2), "fetched_at": _ago(2), "trade": None, "retail": None, "result_code": "MSG039"},
+            {"id": "q9", "vin": "OTHERVIN00000000", "timestamp": _ago(0.1), "trade": 1}])
+        got = await api.get("/api/admin/submissions/c1/records", headers=auth(tokens["admin"]))
+        await db.share_links.insert_many([{"id": f"bulk{i}", "submission_id": "sub-b", "created_at": _ago(1 + i / 1000),
+                                           "expires_at": _ago(0)} for i in range(105)])
+        capped = (await api.get("/api/admin/submissions/sub-b/records", headers=auth(tokens["admin"]))).json()
+        return got, capped
+
+    got, capped = run(monkeypatch, scenario)
+    assert got.status_code == 200
+    body = got.json()
+    assert set(body) == {"documents", "charges", "shares", "tu_lookups"}
+
+    docs = body["documents"]
+    assert [(d["kind"], d["edition"], d["audience"], d["for_name"], d["version"], d["versions"]) for d in docs] == [
+        ("valuation", "standard", "agent", None, 1, 1),                  # a covering dealer whose user is gone
+        ("valuation", "standard", "agent", "B Motors", 1, 1),            # agent:ub -> that dealer's dealership
+        ("valuation", "dealer-file", "owner", "A Motors", 1, 1),
+        ("valuation", "customer-offer", "owner", "A Motors", 1, 1),
+        ("valuation", "standard", "owner", "A Motors", 2, 2)]
+    assert all(set(d) == {"kind", "edition", "audience", "for_name", "version", "versions", "created_at", "sealed", "size_bytes"}
+               and d["size_bytes"] == 1234 and isinstance(d["sealed"], bool) for d in docs)
+
+    charges = body["charges"]
+    assert [(c["item"], c["payer_name"], c["amount_zar"]) for c in charges] == [
+        ("Accident and claims history report", "A Motors", None), ("TradeAPP Trust Report", "A Motors", None),
+        ("Ownership history report", "Group One", None)]
+
+    shares = body["shares"]
+    assert [s["status"] for s in shares] == ["active", "expired"] and all(s["opened"] is None for s in shares)
+    assert all(set(s) == {"created_at", "expires_at", "status", "opened"} for s in shares)
+
+    lookups = body["tu_lookups"]
+    assert [(x["by"], x["mm_used"], x["result"], x["trade_zar"], x["who"]) for x in lookups] == [
+        ("mm_code", "29035470", "found", 658200, None),   # the car's own last answer (carries mm_used with #1122)
+        ("vin", None, "found", 640000, "Sipho Dlamini"),  # the quote it was valued at
+        ("vin", None, "no_match", None, "Sipho Dlamini"),
+        ("vin", None, "error", None, None)]               # the failure three days ago
+    assert all(x["at"] for x in lookups)
+
+    # Never a PDF, a seal, a link's secret, an ID number, a contact detail or another car's rows.
+    text = got.text
+    for leak in ("SEALED-PDF-BYTES", "pdf_b64", "stored", "hash-live", "0821234567", "8001015009087", "Secret Owner",
+                 "sipho@example.com", "sha256", "OTHERVIN", "sub-b"):
+        assert leak not in text, leak
+    assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "TradeAPP Trust Report"
