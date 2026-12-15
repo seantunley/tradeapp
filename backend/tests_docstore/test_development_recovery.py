@@ -144,6 +144,15 @@ def test_expired_pointer_refuses_media(reports):
     assert seen == ["state/verified.json"]
 
 
+def test_stage_advice_is_allowlisted(reports):
+    docs, _, _, now = reports
+    docs["copy"].update(ok=False, stage="database_snapshot")
+    failure = status.report(now)
+    assert "Database capture" in failure["source"] and "SELECT" in failure["recovery"]["action"]
+    docs["copy"]["stage"] = "private-provider-message"
+    assert "private-provider-message" not in json.dumps(status.report(now))
+
+
 @pytest.mark.asyncio
 async def test_two_http_stores_real_sdk_transport(monkeypatch):
     import botocore.session

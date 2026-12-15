@@ -53,6 +53,8 @@ S3 public access is blocked. TLS, versioning and server-side encryption protect 
 
 ## Diagnose and roll back
 
+Failed tasks write only a fixed stage code, success flag, report type, format version and timestamp. The API maps recognised stages to operator actions locally. An unknown stage falls back to generic copy or verification guidance. If the task never starts or cannot write a report, age and absence still trigger the stale or missing checks.
+
 [Recovery status](../../backend/core/recovery_status.py) shares one background read per API process for three minutes. Missing, malformed, expired and mismatched readings cannot report success. A new copy has 90 minutes to be verified. Confirmed failures use the existing P2 incident path. Independent alert delivery depends on a working operations store and delivery configuration. Check it separately with a test incident. The media counters cover this process since startup.
 
 - A failed database snapshot needs current read grants, a direct verified TLS connection and stable counters. A failed media inventory needs read access, available space and a stable object listing. Re-run the writer after fixing the source.

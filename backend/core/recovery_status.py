@@ -17,6 +17,20 @@ FRESH = 26 * 3600
 GRACE = 90 * 60
 REGION = "af-south-1"
 RUN = re.compile(r"[0-9]{10}-[a-f0-9]{32}")
+# Whitelist the job's public stage codes. Provider strings and object keys never
+# become incident text, even if a private state document is malformed.
+REMEDIES = {
+    "configuration": ("Task setup", "Verify the task role, development settings, region and secret bindings."),
+    "database_snapshot": ("Database capture", "Check the direct TLS connection and SELECT grants. Retry in a quiet interval."),
+    "media_snapshot": ("Media capture", "Check R2 list and read access, file limits and concurrent uploads."),
+    "encryption": ("Archive encryption", "Check the archive size and the writer’s KMS data key grant."),
+    "upload": ("Archive upload", "Check bucket versioning, conditional write access and the S3 checksum."),
+    "read_archive": ("Archive read", "Check the latest copy time and the verifier’s read permission."),
+    "authenticate_archive": ("Archive integrity", "Preserve the previous version. Check the KMS key and archive integrity."),
+    "restore_and_reconcile": ("Restore comparison", "Keep the previous point. Check schema dependencies, media references and historical field keys."),
+    "mirror": ("Media mirror", "Check media authentication and mirror write permission before retrying."),
+    "publish_verified_point": ("Restore reporting", "Check state write permission and rerun the verifier."),
+}
 _meter = {"served": 0, "errors": 0, "last_served": None}
 _lock = threading.Lock()
 _pointer = None
@@ -67,7 +81,7 @@ def record(kind, now):
             or type(doc["at"]) is not int or not 0 < doc["at"] <= now + 60):
         raise ValueError()
     if not doc["ok"]:
-        return {"ok": False, "at": doc["at"]}
+        return {"ok": False, "at": doc["at"], "stage": doc.get("stage") if doc.get("stage") in REMEDIES else None}
     if not RUN.fullmatch(doc["run"]) or int(doc["run"][:10]) > doc["at"]:
         raise ValueError()
     if any(type(doc[k]) is not int or not 0 <= doc[k] < 10**12 for k in ("tables", "rows", "objects", "mirrored")):
@@ -145,6 +159,12 @@ def report(now):
         except Exception:
             return None  # unavailable evidence must not clear an incident
 
+    def failed(doc, title, action):
+        if doc["stage"]:
+            label, action = REMEDIES[doc["stage"]]
+            title += " · " + label
+        return result("failed", title, action)
+
     copy, verified, restore = (load(k) for k in ("copy", "verified", "restore"))
     if verified and verified["ok"]:
         details.update(restored=verified["at"], point=int(verified["run"][:10]),
@@ -154,12 +174,12 @@ def report(now):
     if not copy:
         return result("failed", "No valid backup report", "Check the Cape Town reader and scheduled copy task.")
     if not copy["ok"]:
-        return result("failed", "Encrypted backup failed", "Inspect the copy task stage, fix access or capacity and rerun.")
-    age = now - int(copy["run"][:10])
+        return failed(copy, "Encrypted backup failed", "Inspect the copy task stage, fix access or capacity and rerun.")
+    age = max(0, now - int(copy["run"][:10]))
     if age > FRESH:
         return result("failed", "Daily backup overdue", "Check the copy schedule and last task exit. Run a new copy.")
     if restore and not restore["ok"] and restore["at"] >= copy["at"]:
-        return result("failed", "Restore failed", "Preserve the last verified point. Check the restore task stage and retry.")
+        return failed(restore, "Restore failed", "Preserve the last verified point. Check the restore task stage and retry.")
     if not restore or not verified or not verified["ok"] or not restore["ok"] or \
             restore.get("run") != copy["run"] or verified["run"] != copy["run"] or \
             not copy["at"] <= verified["at"] <= restore["at"] or not verified["mirrored"] or \

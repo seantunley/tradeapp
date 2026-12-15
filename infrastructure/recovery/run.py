@@ -193,7 +193,7 @@ def main(args):
     except Exception:
         if s3 is not None and mode in {"copy", "restore"}:
             try:
-                publish(s3, bucket, mode, False)
+                publish(s3, bucket, mode, False, stage=STAGE)
             except Exception:
                 print('{"evidence":"unavailable"}')
         print(json.dumps({"result": "failed", "stage": STAGE}))
