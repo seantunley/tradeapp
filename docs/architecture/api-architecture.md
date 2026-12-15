@@ -258,6 +258,10 @@ without refusing it. `GET /api/operations/security` adds `request_budgets` to
 its admin response with aggregate peaks and limits in account, dealership order.
 The existing `summary` and event pagination contracts stay unchanged.
 
+### Deal log reads (#829, #1101)
+
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block, and on a phone the button in the header ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)). The client hides the row and the button from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
