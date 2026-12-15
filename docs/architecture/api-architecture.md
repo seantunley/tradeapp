@@ -262,6 +262,13 @@ The existing `summary` and event pagination contracts stay unchanged.
 
 [`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
 
+### Admin queue states and a car's records (#1126, in review)
+
+Both routes are admin only (`require_admin`) and live in [admin_submissions.py](../../backend/routes/admin_submissions.py). The queue no longer speaks of "waiting for a price" (TradeAPP stopped pricing in #331).
+
+- `GET /api/admin/submissions` takes `state=live|no_outcome|done|nodeal|archived|attention` beside the older `bucket=`, which works as before; both given means both must match. Each row also carries `state`, `attention`, `dealership_name`, `submitter_name` and `outcome` (`done`, `buyer_kind`, `no_deal_reason`), with the cover figures and `feed_until` the list already had. `GET /api/admin/submissions/counts` and the list return `state_counts` beside `counts` (which is unchanged). Both count the newest 4,000 cars, as before; the states are worked out in the application from a small read of each car (the date fields, `deal.done`, `tu_values_trade`, and the last answer's time and prices with the valuation's time), the covers of one page in a single read. `attention` means no outcome and either declined or no current TransUnion value: no trade value, or a newer answer without a price over the older valuation (`core.value_estimate.latest_no_price`, the app's rule). The counts and every page read use the same fields.
+- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -351,7 +358,7 @@ sequenceDiagram
  end
 ```
 
-POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, priced status, unretracted, 14-day window, chained version; do not infer generic idempotency support.
+POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, the deal still open (pending or priced, no outcome, not archived or retracted; #1117 replaced the 14-day window), the acting dealership is the one that loaded the car, chained version; do not infer generic idempotency support. A car with active covers returns 409 `{code: confirm_cover_cancellation, count, token}` until the request repeats with the query parameter `confirm_covers=<token>`; the token binds those exact covers and the car's revision. The confirmed covers are cancelled in the new version's transaction, and the response lists them in `cancelled_covers`.
 
 | Route | Inputs/output and scope |
 | --- | --- |
@@ -616,6 +623,11 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+The car form (`submission_id`) also returns `value_estimate`: the estimate dealers see, worked out from the car as it is
+after this answer, for a fresh or a reused answer, or null when TransUnion's value stands (#1126). It is the same
+`core.value_estimate.estimate` the car read gives, from one small projected read of the car, so a screen needn't read
+the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
+
 ## Notification cockpit routes (#866, stage 1)
 
 `backend/notifications/admin.py` adds `/api/admin/notifications/*`, mounted on the app beside the staff routes. Every route needs an admin. A route that changes something also needs a passkey or authenticator sign-in within 10 minutes. Without it, the route answers 403 `{"step_up": "mfa"}`.
@@ -691,6 +703,12 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 ## Operations traffic details (#1060)
 
+### Postmark readings (#1141)
+
+Scoped revision 2, 15 December 2026, based on `4490e8f` plus the changes for #1141. The existing admin flows and topology responses use two additional fixed keys, `Postmark` for submission attempts and `Postmark check` for server access checks. Only the send row includes `message_refusals`, a count of HTTP 422 responses with message error codes 300, 402, 403 or 406. These contribute to `requests` and `client_errors` and are excluded from `failures`. Accepted submissions equal `requests - failures - message_refusals`. Account errors and unrecognised replies remain failures. A malformed success reply adds a failure without adding an HTTP server error. Only validated acknowledgements advance `provider_last_success.Postmark`. A successful connection check alone leaves the Email node unknown in the absence of other evidence. The five-minute wall uses the same rows and series. No new endpoint, access scope or recipient fields.
+
+### Route and gateway measurements
+
 Unmatched API requests remain in the overall endpoint meter under `(unmatched)` and are excluded from classified web traffic. The flows response groups outbound requests by product for display. The background collector groups them by host provider for alert evaluation. HTTP 401 responses from Kredo count against Kredo even on product paths.
 
 In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` lists up to five distinct routes ordered by their maximum duration in the requested window. Each entry carries `route` (method and registered template), `peak_ms`, HTTP `status` and UTC `at` for that same request. The [inbound meter](../../backend/core/ops_inbound.py) excludes raw paths, IDs, query strings, headers and bodies. A route peak can be available before there are enough samples for p95.
@@ -725,6 +743,26 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 ## Dealer onboarding commands (#968, in review)
 
 The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
+
+Supporting documents (#728): POST `/api/access-requests/draft/documents?kind=…` takes one file as the raw body (not base64 in JSON) with the capability in the `X-Draft-Token` header, which CORS now allows; it answers 201 with the file's listing, 413 over 10 MB, 422 for a refused file, 409 at a limit or once the application is sent, and 503 without R2. POST `/api/access-requests/draft/documents/delete` removes one. Admins read files at GET `/api/admin/onboarding/{id}/documents/{document_id}` and, after acceptance, under `/api/admin/dealerships/{id}/verification-documents`; files go out as attachments with `no-store`.
+
+### Accepting and declining applications (#724, in review)
+
+Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
+
+## Notification preferences per channel (#1130)
+
+GET and PUT `/api/notifications/preferences` gain two keys, `feed_ending` ("My car is leaving the live feed", email) and `cover_outcome` (the covering dealer's accepted, declined or cancelled emails), both on unless switched off. GET also returns `email`: the separate email switch of each item sent by push and email (today `cover_offer_received`), which follows the push switch until the dealer sets it; each catalogue item names its `channels`, `always` and `linked`. PUT takes `email` beside `preferences`; the save rule is unchanged (only the keys sent, unknown keys and keys without their own email switch ignored), and an older app that sends only `preferences` still works. No cover route changes its request or response: the emails are queued beside the existing pushes.
+
+GET and PUT also return `email_follows` (review of PR 1140): for each email switch, whether the dealer has never set it, so it still moves with the push switch. The app mirrors such a switch when push changes and stops following once the dealer sets the email switch (back to following if that first change fails). From a save's reply it reads only what that save decided, never other switches, since a reply may be older than a save that landed after it. `cover_wanted` is one linked switch for every channel a saved search alerts by (push, email or WhatsApp, as each search is set).
+
+## Notification templates (#1130)
+
+Admin only, under `/api/admin/notifications/templates`. GET lists every editable template with its state (revision, draft saved, live version). GET `/{event}/{channel}` returns one template: its variables, the parts an admin may edit and their limits, the fixed footer, the standard wording, the draft, the published wording and the last 10 published versions. POST `/{event}/{channel}/preview` renders the given parts (or the published wording) with sample values and returns `{problems, rendered}`; it changes nothing. The changes need step-up and the template's `revision` (409 when another admin changed it first), and are audited in the same transaction: PUT `/draft` (`{revision, parts}`), DELETE `/draft?revision=`, POST `/publish` (`{revision}`: the saved draft becomes the next version), POST `/restore` (`{revision, version}`, 0 for the standard wording, into the draft) and POST `/test` (`{request_id, parts}`: to the admin's own address, five tests an hour with the provider test, a repeated `request_id` is the same message). Wording that breaks the rules is refused with 422 `{code: "wording", detail, problems}`. An unknown event, or `admin_test`, is 404.
+
+## Admin car page reads (#1126, in review)
+
+The admin car page uses the existing one-car read (`/api/submissions/{id}?light=1&recon_links=1`), the covers read, and `/api/admin/audit?collection=submissions&entity_id={id}&limit=100` for History. Documents, charges, shares and TransUnion lookups come from `/api/admin/submissions/{id}/records`, read only when the Documents tab opens. The [earlier-valuations route](../../backend/routes/admin_submissions.py) (`vin-history`) now also returns overall condition, accident damage, the TransUnion trade value and price source, and each earlier valuation's highest standing cover (`highest_cover_zar`: not declined or cancelled), so the compare card needs no second read. That figure comes from one read of two cover fields trimmed in Postgres, with no agent-name lookup: for 50 matches with 20 covers each the response fell from 29.4 KB to 9.2 KB (review of PR 1136). The covers read (`/api/submissions/{id}/covers`) lists at most 100 covers: the open ones first, then the accepted one, then the rest, each group highest first, so a sold car's buyer is always listed; its `counts` (`open`, `all`) are for the whole book.
 
 ## Ownership in the covering dealer's Trust Report (#1124, in review)
 
@@ -784,4 +822,18 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
-| 2026-12-15 | 3.44 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
+| 2026-12-15 | 3.44 | Re-submit edits any open car and confirms its covers first (`confirm_covers`, #1117). Only this change was reviewed. |
+| 2026-12-15 | 3.45 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
+| 2026-12-15 | 3.46 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
+| 2026-12-15 | 3.47 | Notification template routes (#1130). Only this section was checked. |
+| 2026-12-15 | 3.48 | Notification preferences per channel (#1130). Only this section was checked. |
+| 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.51 | Defined the Postmark message refusal count in the existing admin readings (#1141). |
+| 2026-12-15 | 3.52 | Admin queue states and a car's records (#1126, in review). Only this section was checked. |
+| 2026-12-15 | 3.53 | Admin car page reads and the fuller earlier-valuations response (#1126). Only this change was reviewed. |
+| 2026-12-15 | 3.54 | Earlier valuations' highest cover from a two-field read; the covers read lists the accepted cover (review of PR 1136). Only the car page reads section was reviewed. |
+| 2026-12-15 | 3.55 | Records: a car valued before answers were kept lists its valuation's lookup (#1126). Only the records paragraph was checked. |
+| 2026-12-15 | 3.56 | Queue attention on no current value; records: shares order, quote once, `who` without contacts, `no_price` (review of PR 1135). Only these two paragraphs were checked. |
+| 2026-12-15 | 3.57 | The TransUnion lookup's car form returns `value_estimate` (review of PR 1136). Only this paragraph was checked. |
+| 2026-12-15 | 3.58 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |

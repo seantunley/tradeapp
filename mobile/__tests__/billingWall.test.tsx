@@ -1,7 +1,8 @@
 import React from "react";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
-import { conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, type Reading, share, stamp } from "@/src/features/operations/billingWall/model";
+import { followUp, oldestRefusal } from "@/src/features/operations/billingWall/followUp";
+import { conflictText, csv, exact, exceptions, filterInvoices, fromSast, type Invoice, lineDifference, type Reading, share, stamp } from "@/src/features/operations/billingWall/model";
 
 type Props = React.ComponentProps<typeof import("@/src/features/operations/billingWall/BillingSurface").default>;
 let mockSurface: Props;
@@ -13,6 +14,29 @@ jest.mock("@/src/features/operations/billingWall/BillingSurface", () => ({
   default: (p: Props) => { mockSurface = p; return null; },
 }));
 const BillingHost = require("@/src/features/operations/billingWall/BillingHost").default;
+test("payment and check queues keep signed differences and exclude older balances", () => {
+  const pending = { selected: true, net: 1234, lines: [["subscription", 1, 1200]], settlement_pending: true } as Invoice;
+  const checking = { ...pending, net: 1166, settlement_pending: false, check_pending: true };
+  const rows = [pending, checking, { ...pending, net: 1200, settlement_pending: false },
+    { ...pending, selected: false, check_pending: true }];
+  expect(filterInvoices(rows, "settling")).toEqual([pending]);
+  expect(filterInvoices(rows, "checking")).toEqual([checking]);
+  expect(filterInvoices(rows, "difference").map(lineDifference)).toEqual([34, -34]);
+});
+
+test("billing recovery distinguishes invoice month, all-month refusals and missing history", () => {
+  const reading = {
+    cycle: "2026-12", jobs: { webhook_ready: true }, hooks: { available: false }, charges: [{ rejected: 1 }],
+    backlog: { rejected: 3, exhausted: 2, oldest_rejected: "2026-10-31T22:02:00Z" },
+    marks: { refused: 1 },
+  } as unknown as Reading;
+  expect(followUp("rejected", reading)?.scope).toBe("3 refused across all months · 1 captured in Dec 2026");
+  expect(oldestRefusal(reading)).toBe("1 Nov 2026 · 00:02");
+  expect(followUp("marks", reading)?.action).toContain("receipt");
+  expect(followUp("hooks", reading)?.scope).toContain("unavailable");
+  reading.backlog.rejected = 0;
+  expect(followUp("rejected", reading)).toBeNull();
+});
 const economy = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
 const base = "/api/operations/billing/wall?months_ago=";
 beforeEach(() => {
@@ -86,6 +110,11 @@ test("debt includes older balances but item and invoice lists respect the issue 
   expect(filterInvoices([cycle, old], "age/older")).toEqual([old]);
   expect(filterInvoices([cycle, old], "partial")).toEqual([cycle]);
   expect(filterInvoices([cycle, old], "item/trust_report")).toEqual([cycle]);
+  const flagged = { ...cycle, state: "paid" as const, pdf: "blocked", settlement_refused: true, check_incomplete: true };
+  const waiting = { ...cycle, pdf: "waiting" };
+  const rows = [cycle, flagged, { ...flagged, selected: false }, waiting, { ...waiting, selected: false }];
+  for (const key of ["refused", "blocked", "incomplete"]) expect(filterInvoices(rows, key)).toEqual([flagged]);
+  expect(filterInvoices(rows, "waiting")).toEqual([waiting]);
 });
 
 test("conflict alert only reports the count and the register explains affected payers", () => {

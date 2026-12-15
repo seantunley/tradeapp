@@ -149,3 +149,22 @@ def test_timing_summary_includes_unshown_covers_and_compares_real_instants(monke
         }
 
     run(monkeypatch, scenario)
+
+
+def test_the_accepted_cover_is_listed_past_a_hundred_closed_ones(monkeypatch):
+    """#1126 review: a sold car's buyer is always in the list, however many higher covers closed, and the counts are the
+    whole book's."""
+    async def scenario(api, tokens, db):
+        at = datetime.now(timezone.utc).isoformat()
+        await db.cover_offers.insert_many([
+            {"id": f"closed-{i}", "submission_id": "sub-b", "agent_user_id": f"dealer-{i}", "status": "closed",
+             "price_zar": 120000 + i, "created_at": at} for i in range(100)
+        ] + [{"id": "won", "submission_id": "sub-b", "agent_user_id": "ua", "status": "accepted", "price_zar": 90000,
+              "created_at": at}])
+        r = await api.get("/api/submissions/sub-b/covers", headers=auth(tokens["b"]))
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert len(data["covers"]) == 100 and data["covers"][0]["id"] == "won"
+        assert data["counts"] == {"open": 0, "all": 101}
+
+    run(monkeypatch, scenario)

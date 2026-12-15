@@ -1,4 +1,5 @@
 import React from "react";
+import { investigation, type Control } from "./investigation";
 import { Icon, type Glyph } from "../wall/Icon";
 import { Dot, Head } from "../wall/parts";
 import { Micro } from "../wall/Charts";
@@ -21,6 +22,9 @@ import {
 } from "./model";
 
 export type Detail = {
+  facts?: [string, string][];
+  control?: Control;
+  next?: string;
   title: string;
   text: string;
   rows: Reading[];
@@ -90,7 +94,9 @@ export function Metrics({ d, rows, open }: WallProps) {
           <button
             className="metric"
             key={title}
-            onClick={() => open({ title, text, rows: rows.filter((r) => keys.includes(r.kind)), keys })}
+            onClick={() => open(feed && n == null ? investigation("Cloudflare", d)
+              : !feed && n == null ? investigation("App sources", d)
+              : { title, text, rows: rows.filter((r) => keys.includes(r.kind)), keys })}
           >
             <span className="mlab">
               <Icon name={icon} />
@@ -206,11 +212,10 @@ export function Passwords({ d, rows, open }: WallProps) {
 export function EdgeMap({ d, rows, open }: WallProps) {
   const show = (title: string, keys?: string[]) =>
     open({
+      ...investigation("Cloudflare", d),
       title,
-      text: edgeContext,
       rows: rows.filter((r) => r.feed === "edge" && (!keys || keys.includes(r.kind))),
       keys,
-      coverage: true,
     });
   const outcomes: [Tone, string, Glyph, string][] = [
     ["blue", "Challenges", "ShieldCheck", "challenge"],
@@ -405,6 +410,7 @@ export function Crawlers({ d, rows, open }: WallProps) {
   const percent = total && denied != null ? Math.round((denied * 100) / total) : null;
   const show = () =>
     open({
+      ...investigation("Cloudflare", d),
       title: "AI crawler hints",
       text: crawlerContext,
       rows: rows.filter((r) => crawlerKeys.includes(r.kind)),

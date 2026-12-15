@@ -22,18 +22,39 @@ from typing import Optional, Union
 
 from core import field_crypto
 from core.db import db
+from notifications.channels.email.postmark import PostmarkSettings
 from notifications.channels.email.smtp import SmtpSettings
 from notifications.channels.sms.bulksms import BulkSmsSettings
 
 logger = logging.getLogger(__name__)
 COLL = "notification_settings"
 ID = "notifications"
-PROVIDERS = {"smtp": "email", "bulksms": "sms"}  # provider -> channel; one account per channel, no failover
-CHANNEL_PROVIDER = {v: k for k, v in PROVIDERS.items()}
-SECRET = {"smtp": "password", "bulksms": "token_secret"}
-PUBLIC = {"smtp": ("host", "port", "security", "username", "from_address", "from_name", "reply_to", "bounce_address"),
+PROVIDERS = {"postmark": "email", "smtp": "email", "bulksms": "sms"}  # provider -> channel
+# Each channel sends through ONE provider at a time, chosen by an admin (`channels.<channel>.provider`); there is no
+# automatic failover between them (owner, 14 Dec 2026). Email defaults to Postmark (owner, 15 Dec 2026, #1127):
+# Railway blocks outbound SMTP below Pro, so the outgoing mail server is the alternative, not the default.
+CHANNEL_PROVIDERS = {"email": ("postmark", "smtp"), "sms": ("bulksms",)}
+DEFAULT_PROVIDER = {"email": "postmark", "sms": "bulksms"}
+SECRET = {"postmark": "server_token", "smtp": "password", "bulksms": "token_secret"}
+PUBLIC = {"postmark": ("from_address", "from_name", "reply_to", "message_stream"),
+          "smtp": ("host", "port", "security", "username", "from_address", "from_name", "reply_to", "bounce_address"),
           "bulksms": ("token_id",)}
-Settings = Union[SmtpSettings, BulkSmsSettings]
+Settings = Union[PostmarkSettings, SmtpSettings, BulkSmsSettings]
+
+
+def provider_for(channel: str, doc: dict) -> str:
+    """The provider this channel sends through now: the admin's choice. A row from before #1127 has no choice; if it
+    already had a mail server (installed in the cockpit, or a complete Railway set that was never replaced), it keeps
+    sending through it until an admin switches, audited. Only an installation without one defaults to Postmark.
+    `doc` needs `channels` and `providers`."""
+    chosen = ((doc.get("channels") or {}).get(channel) or {}).get("provider")
+    if chosen in CHANNEL_PROVIDERS[channel]:
+        return chosen
+    if channel == "email":
+        source = ((doc.get("providers") or {}).get("smtp") or {}).get("source")
+        if source == "cockpit" or (source in (None, "environment") and environment("smtp") is not None):
+            return "smtp"  # legacy mail server: never switched away from without an admin's change
+    return DEFAULT_PROVIDER[channel]
 
 
 def _now() -> str:
@@ -65,6 +86,10 @@ def _build(provider: str, values: dict, secret: str) -> Settings:
                             username=values["username"], password=secret, from_address=values["from_address"],
                             from_name=values.get("from_name") or "TradeAPP", reply_to=values.get("reply_to") or None,
                             bounce_address=values.get("bounce_address") or None)
+    if provider == "postmark":
+        return PostmarkSettings(server_token=secret, from_address=values["from_address"],
+                                from_name=values.get("from_name") or "TradeAPP", reply_to=values.get("reply_to") or None,
+                                message_stream=values.get("message_stream") or "outbound")
     return BulkSmsSettings(token_id=values["token_id"], token_secret=secret)
 
 
@@ -78,6 +103,11 @@ def environment(provider: str) -> Optional[Settings]:
                     "reply_to": os.environ.get("SMTP_REPLY_TO"), "bounce_address": os.environ.get("SMTP_BOUNCE_ADDRESS")}
             secret = os.environ.get("SMTP_PASSWORD")
             required = ("host", "port", "security", "username", "from_address")
+        elif provider == "postmark":
+            vals = {"from_address": os.environ.get("EMAIL_FROM_ADDRESS"), "from_name": os.environ.get("EMAIL_FROM_NAME"),
+                    "reply_to": os.environ.get("POSTMARK_REPLY_TO"),
+                    "message_stream": os.environ.get("POSTMARK_MESSAGE_STREAM")}
+            secret, required = os.environ.get("POSTMARK_SERVER_TOKEN"), ("from_address",)
         else:
             vals = {"token_id": os.environ.get("BULKSMS_TOKEN_ID")}
             secret, required = os.environ.get("BULKSMS_TOKEN_SECRET"), ("token_id",)
@@ -129,8 +159,10 @@ def view(doc: dict) -> dict:
                            "installed_at": p.get("installed_at"), "checked_at": p.get("checked_at"),
                            "environment_available": environment(name) is not None,
                            "health": (doc.get("health") or {}).get(name) or {"state": "unknown"}, **shown}
+    channels = {ch: {"enabled": bool(((doc.get("channels") or {}).get(ch) or {}).get("enabled")),
+                     "provider": provider_for(ch, doc)} for ch in CHANNEL_PROVIDERS}
     return {"revision": int(doc.get("revision") or 0), "dispatch_paused": bool(doc.get("dispatch_paused")),
-            "channels": doc.get("channels") or default()["channels"], "providers": providers,
+            "channels": channels, "providers": providers,
             "updated_at": doc.get("updated_at")}
 
 
@@ -184,8 +216,8 @@ def suspended(provider: str, doc: dict) -> bool:
 
 
 def identity(provider: str, doc: dict) -> str:
-    """Which bundle a message would use now: its source and generation. A test message is pinned to it, so a test
-    proves the settings the admin was looking at, not ones saved after it was queued."""
+    """Which bundle a message would use now: its provider, source and generation. A test message is pinned to it, so
+    a test proves the settings the admin was looking at, not ones saved after it was queued."""
     p = (doc.get("providers") or {}).get(provider) or {}
     generation = int(p.get("generation") or 0)
-    return f"{source_of(provider, doc)}:{generation}"
+    return f"{provider}:{source_of(provider, doc)}:{generation}"

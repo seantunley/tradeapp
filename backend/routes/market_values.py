@@ -181,10 +181,20 @@ async def fetch_tu_values(
                                           request.headers.get("x-dealership-id"))
 
         try:
-            return await _fetch_tu_values(payload, current, token, actor)
+            reply = await _fetch_tu_values(payload, current, token, actor)
         finally:  # only this request's claim, if it took one
             await db.submissions.update_one({"id": payload.submission_id, "tu_values_claim.by": token},
                                             {"$unset": {"tu_values_claim": ""}})
+        # The estimate dealers see, from the car as it is after this answer (set, or None when TransUnion's value
+        # stands), for a fresh or a reused answer alike: a screen shows it with the answer, without reading the car
+        # again, a read that can start the market guide's own supplier fetch (#1126). One small projected read.
+        from core.value_estimate import estimate
+        from routes.submissions import _LIST_VALUE_FIELDS
+        car = await db.submissions.find_one({"id": payload.submission_id}, {
+            "_id": 0, **_LIST_VALUE_FIELDS, **dict.fromkeys((
+                "make_name", "model_name", "derivative_name", "year_of_production", "mileage", "mm_code",
+                "tu_values_trade", "tu_values_retail"), 1)})
+        return {**reply, "value_estimate": estimate(car) if car else None}
     async with tu_valuation.lookup_lock(current.get("id"), current.get("dealership_id"), payload):
         return await _fetch_tu_values(payload, current)
 

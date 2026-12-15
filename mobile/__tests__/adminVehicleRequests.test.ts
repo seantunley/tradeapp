@@ -62,7 +62,7 @@ test("media cannot overwrite record identity and omitted photos clear old values
   expect(merged.photos).toBeUndefined();
 });
 
-test("switching A to B to A ignores late reads and actions and opens VIN compare once", async () => {
+test("switching A to B to A ignores late reads and actions, and never opens VIN compare on its own", async () => {
   const reads: { path: string; resolve: (value: unknown) => void }[] = [];
   mockFetch.mockImplementation((path: string) => path.startsWith("/api/admin/submissions?") || path.endsWith("/covers")
     ? Promise.resolve({}) : new Promise(resolve => reads.push({ path, resolve })));
@@ -89,8 +89,11 @@ test("switching A to B to A ignores late reads and actions and opens VIN compare
   await finish("A");
   expect(hook.result.current.selected?.id).toBe("A");
   expect(hook.result.current.selectionLoading).toBe(false);
+  expect(hook.result.current.vinCompareOpen).toBe(false);  // never opened on its own (#1126): the admin asks for it
+  await act(() => hook.result.current.setVinCompareOpen(true));
   expect(hook.result.current.vinCompareOpen).toBe(true);
   await act(() => hook.result.current.setVinCompareOpen(false));
+  expect(hook.result.current.selected?.id).toBe("A");  // closing the compare keeps the car open
   await select("B");
   await select("A");
   await finish("A");

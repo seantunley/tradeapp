@@ -7,7 +7,10 @@ import type { Tone } from "@/src/features/admin-shell/ui";
 
 export const BASE = "/api/admin/notifications";
 
-export type Provider = "smtp" | "bulksms";
+export type Provider = "postmark" | "smtp" | "bulksms";
+/** The providers that can send each channel; an admin picks one (no automatic failover). */
+export const CHANNEL_PROVIDERS: Record<"email" | "sms", Provider[]> = { email: ["postmark", "smtp"], sms: ["bulksms"] };
+export const isEmail = (p: Provider) => p !== "bulksms";
 export type Channel = "email" | "sms";
 export type Source = "cockpit" | "environment" | "removed" | "none";
 export type HealthState = "ok" | "needs_attention" | "unreachable" | "unknown";
@@ -30,6 +33,8 @@ export type ProviderView = {
   from_name?: string | null;
   reply_to?: string | null;
   bounce_address?: string | null;
+  /** Postmark's message stream ("outbound" unless changed). */
+  message_stream?: string | null;
   /** Masked by the server: "•••• 3B1C". */
   token_id?: string | null;
 };
@@ -37,7 +42,8 @@ export type ProviderView = {
 export type SettingsView = {
   revision: number;
   dispatch_paused: boolean;
-  channels: Record<Channel, { enabled: boolean }>;
+  /** `provider` is the one the channel sends through now (email: Postmark unless an admin chose the mail server). */
+  channels: Record<Channel, { enabled: boolean; provider?: Provider }>;
   providers: Record<Provider, ProviderView>;
   updated_at?: string | null;
 };
@@ -64,10 +70,42 @@ export type Delivery = {
 
 export type DeliveryPage = { deliveries: Delivery[]; next_cursor: string | null };
 
-export const PROVIDER_NAME: Record<Provider, string> = { smtp: "Outgoing mail server", bulksms: "BulkSMS" };
-export const PROVIDER_SHORT: Record<Provider, string> = { smtp: "Mail server", bulksms: "BulkSMS" };
+/** Templates (#1130 part D): an admin's wording for an event, inside the fixed layout. */
+export type TemplatePart = "subject" | "heading" | "text" | "button";
+export type TemplateParts = Partial<Record<TemplatePart, string>>;
+export type TemplateSummary = {
+  event: string; channel: Channel; group: string; label: string; when: string; revision: number;
+  draft_saved_at?: string | null; published_version?: number | null; published_at?: string | null;
+};
+export type TemplateVersion = { parts: TemplateParts; version: number; published_at: string; published_by: string };
+export type TemplateDetail = TemplateSummary & {
+  variables: string[]; has_button: boolean; editable: TemplatePart[]; limits: Record<string, number>; footer: string;
+  notice?: string; // fixed wording after the message (the set-password link's lifetime), never editable
+  standard: TemplateParts; draft: { parts: TemplateParts; saved_at: string; restored_from?: number } | null;
+  published: TemplateVersion | null; versions: TemplateVersion[];
+};
+export type TemplatePreview = { problems: string[]; rendered: { subject?: string; html?: string; text: string } | null };
+export const PART_LABEL: Record<TemplatePart, string> = { subject: "Subject", heading: "Heading", text: "Message", button: "Button label" };
+
+export const PROVIDER_NAME: Record<Provider, string> = { postmark: "Postmark", smtp: "Outgoing mail server", bulksms: "BulkSMS" };
+export const PROVIDER_SHORT: Record<Provider, string> = { postmark: "Postmark", smtp: "Mail server", bulksms: "BulkSMS" };
+
+/** The provider a channel sends through now. Email defaults to Postmark, as the server does. */
+export const providerFor = (s: SettingsView, channel: Channel): Provider =>
+  s.channels[channel]?.provider || CHANNEL_PROVIDERS[channel][0];
 export const CHANNEL_NAME: Record<Channel, string> = { email: "Email", sms: "SMS" };
-export const EVENT_NAME: Record<string, string> = { admin_test: "Test message" };
+export const EVENT_NAME: Record<string, string> = {
+  admin_test: "Test message",
+  dealer_welcome: "Welcome (application accepted)",
+  application_declined: "Application declined",
+  cover_offer_received: "New cover on a car",
+  cover_changed: "Cover raised or reduced",
+  cover_declined: "Cover declined",
+  cover_won: "Cover accepted",
+  cover_cancelled_condition: "Cover cancelled (condition change)",
+  feed_ending: "Car leaving the live feed",
+  template_test: "Template test",
+};
 
 export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }> = {
   queued: { label: "Queued", tone: "info" },
@@ -114,6 +152,12 @@ export const REASON: Record<string, string> = {
   settings_changed: "The settings changed after it was queued",
   destination_changed: "The address or number changed after it was queued",
   unknown_event: "Unknown message type",
+  no_app_url: "Waiting for the app address (APP_BASE_URL) to make its link",
+  setup_not_pending: "Not sent: the account no longer waits for its first password",
+  switched_off_by_user: "Not sent: the dealer switched these off",
+  recipient_moved: "Not sent: the dealer no longer works for that dealership",
+  no_scope: "Not sent: it named no dealership",
+  no_longer_needed: "Not sent: the car was sold, relisted or left the live feed first",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",
@@ -126,6 +170,10 @@ export const REASON: Record<string, string> = {
   from_name_invalid: "The from name can't contain line breaks or angle brackets",
   reply_to_invalid: "Enter a valid reply-to address",
   bounce_invalid: "The bounce mailbox must be on the from address domain",
+  server_token_invalid: "Enter the server token",
+  message_stream_invalid: "The message stream is not valid on this Postmark server",
+  account_pending: "The Postmark account is still pending approval",
+  recipient_inactive: "The recipient bounced or complained before, so Postmark won't send to it",
 };
 
 export const reasonText = (code?: string | null) => (code ? REASON[code] || code.replace(/_/g, " ") : "");
