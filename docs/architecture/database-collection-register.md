@@ -121,6 +121,16 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 
 Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes both rows; `check` (restricted login) only sets the verification fields, after every required object passes. Nothing else reads them. They hold no personal data. The runtime login can write this table, so the rows are operational metadata, not tamper-proof evidence; values read back are validated before they are printed.
 
+## Dealer application records (#968, in review)
+
+| access_requests state | Stored data and removal |
+| --- | --- |
+| draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
+| discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
+| new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
+
+The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
+
 ## Revision history
 
 | Date | Version | Change |

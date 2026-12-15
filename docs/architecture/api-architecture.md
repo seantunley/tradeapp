@@ -722,6 +722,10 @@ The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged
 
 Every read answers 410 for no token, an unknown or expired one, or a link whose car has ended: sold, withdrawn, out of the feed, moved to another dealership, or relisted since (a new stay in the feed). The page tells 410 (ended) apart from any other failure (try again). The access log prints the token redacted, and answers are no-store.
 
+## Dealer onboarding commands (#968, in review)
+
+The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -2,13 +2,14 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-310 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+313 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/access-requests` | no session |  |
+| POST | `/api/access-requests/draft` | no session | Start, resume, save or discard a short-lived encrypted application draft with its capability. |
 
 ## admin/access-network
 
@@ -143,6 +144,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/notifications/providers/{provider}/test` | admin | One fixed message to the admin's own address or number, through this provider. A repeated request_id is the same message (a double click sends once). |
 | GET | `/api/admin/notifications/settings` | admin |  |
 | PATCH | `/api/admin/notifications/settings` | admin |  |
+
+## admin/onboarding
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/onboarding` | admin | List submitted dealer applications awaiting review; never expose unfinished drafts. |
+| GET | `/api/admin/onboarding/{application_id}` | admin | Read a submitted dealer application after authorisation and record the access. |
 
 ## admin/partner-clients
 

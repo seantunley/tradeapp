@@ -198,6 +198,7 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                doc->>'surname' AS surname, doc->>'email' AS email, doc->>'mobile' AS mobile,
                doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
                doc->>'role' AS role, doc->>'referral_code' AS referral_code,
+               (doc ? 'onboarding_details_enc') AS full_application,
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
         WHERE doc->>'status' IN ('new', 'pending', 'under_review')

@@ -6,6 +6,10 @@
 
 This index is the entry point for historical repository engineering contracts. The private client technical-pack PDFs are the canonical client-facing architecture backup; detailed runtime snapshots, provider settings and recovery evidence belong in the private reports store. Public source contracts are canonical only for their explicitly reviewed revision. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
+## Dealer application (#968, in review)
+
+[Dealer onboarding](../modules/dealer-onboarding.md) covers the public application, encrypted draft lifecycle, manual admin intake and outstanding release decisions for #701. This entry describes the PR branch only.
+
 ## Documentation governance — proposed for owner decision
 
 - [Engineering documentation standard](../../DOCUMENTATION_STANDARD.md)

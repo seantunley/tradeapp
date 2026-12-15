@@ -325,6 +325,10 @@ What a link shows is an allowlist of the fields the page renders, [`cover_view.f
 
 The page's screenshot guards are deterrents, not a lock: a camera, or a copy made before the link ended, cannot be revoked.
 
+## Dealer application boundary (#968, in review)
+
+Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
+
 ## Revision history
 
 | Date | Version | Change |

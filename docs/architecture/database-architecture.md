@@ -531,6 +531,10 @@ A shared link is one row in `share_links`. The row's id is the SHA-256 of the li
 
 The docstore TTL deletes a row at `purge_at`, the moment it ends. Rows last at most 24 hours, so the table stays small. Sharing writes one row. Opening the page reads the row, the car and its report types and statuses once; the open page then repeats only the small status read (the row and the car's access fields) every minute while visible.
 
+## Application promotion (#968, in review)
+
+The [dealer application](../modules/dealer-onboarding.md) uses the existing access request collection. Start, draft commands, promotion and retention serialize on `access-requests:all`. Browser verification finishes before this lock is acquired. Promotion reuses the ID, replaces the sealed draft with the submitted record, and enqueues the support notification in one transaction. The separate encryption contexts bind each payload to its record and stage. A retry can recover the reference without creating another notification.
+
 ## Revision history
 
 | Date | Version | Change |

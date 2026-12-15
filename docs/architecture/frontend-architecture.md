@@ -507,6 +507,10 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 
 [My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) starts on the In Progress chip (`DEFAULT_FILTER` in [board.ts](../../mobile/src/redesign/submissions/board.ts)), on desktop and phone. A car with Deal Done or No Deal recorded needs nothing more there. All, Deal Done and No Deal stay one press away. Turning off Check submission returns to In Progress. The first read asks the server for `outcome=progress`, so decided cars are not sent until a dealer picks their chip, and the facet counts still cover every chip. [List tests](../../mobile/__tests__/dealerVehicleLists.test.tsx) check the default and both chips.
 
+## Dealer application (#968, in review)
+
+The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the complete desktop width and a compact mobile header. It creates a draft only after Start. Five seconds of inactivity coalesce edits into one save. Step changes and Save and exit flush pending edits immediately. After a stale revision, automatic writes stop and Reload replaces local changes with the server copy. The normal retry control remains available for transient save failures. Review edits return directly to Review.
+
 ## Revision history
 
 | Date | Version | Change |
