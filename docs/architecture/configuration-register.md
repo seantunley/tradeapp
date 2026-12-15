@@ -307,6 +307,47 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
 
+## Secrets register (#1163)
+
+Today, on this branch: a catalogue of every secret, credential and outside account the deployment depends on lives in
+[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under Set-up,
+Secrets register ([admin-secrets](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx)). It records what
+each one is for, where its value lives (a Railway variable, a key installed in the cockpit, a Cloudflare Worker
+secret, a GitHub Actions secret, or the provider's own account) and how to change it. It never holds a value. The
+values stay in the hosting provider's variables, the sealed cockpit settings and the owner's password manager.
+
+```mermaid
+flowchart LR
+  Code[Catalogue in the code] --> View[Admin API view]
+  Row[One settings row: owner, date, where the copy is kept, notes, added accounts] --> View
+  Env[Is each setting set on this server: yes or no] --> View
+  Installed[Install dates of cockpit keys] --> View
+  View --> Screen[Cockpit: Secrets register]
+  Screen -->|text checked, value-like text refused| Row
+```
+
+| Part | Where | Behaviour |
+| --- | --- | --- |
+| Catalogue | `ENTRIES` in the module | 70 entries at this change, backfilled from `.env.example`, the sealed cockpit credentials, the workflow and Worker secrets and these documents. Six outside accounts the repository does not fully name are marked "To confirm". |
+| Not secret | `NOT_SECRET` | Every other setting in `.env.example`. The two lists are an exact partition of that file. |
+| Admin details | `operations_settings` row `secrets_register` | Owner, the day the value last changed, where the backup copy is kept, notes, and accounts an admin added. Unrecorded details stay blank. No new table or index. |
+| API | [routes/admin_secrets.py](../../backend/routes/admin_secrets.py) | `GET /api/admin/secrets-register` and four writes, admin only, revision compared (409), audited in the same transaction. No step-up: nothing here is a credential. |
+| Refusal | `looks_secret` | Text shaped like a key, a token, a connection string with a password, or "password: ..." is answered 422. Best effort: it cannot recognise every password, and the screen says never to type one. |
+
+**Kept current by CI.** [test_secrets_register.py](../../backend/tests_docstore/test_secrets_register.py) fails when a
+setting in `.env.example`, a sealed credential field, a workflow secret or a Worker binding is not classified in the
+catalogue, and when a setting named like a secret is not registered as one. A pull request that introduces a secret
+therefore has to register it. Outside accounts with no setting cannot be detected this way; add them to the catalogue
+or on the screen.
+
+**Speed and cost.** The catalogue costs no database read. Opening the screen reads three small settings rows once
+(the two that also hold sealed keys through a projection of their install dates only). Nothing is polled and no
+supplier is called.
+
+**What the server discloses about a value:** whether a setting is set on this server, and when a cockpit key was
+installed. Never the value, its length or any part of it. No environment was inspected or changed for this
+document; whether each hosted variable is set shows on the screen of that environment.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -333,3 +374,4 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |

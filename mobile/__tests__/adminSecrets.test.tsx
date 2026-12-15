@@ -1,0 +1,188 @@
+/**
+ * Cockpit > Secrets register (#1163): the list shows what is recorded and says "Not recorded" for what is not (it
+ * invents nothing); a cockpit-installed key shows its install date; the filters and search narrow the list on the
+ * device; the panel shows where the value lives and how to change it, has no field for a value, saves the details
+ * with the register's revision, shows the server's refusal of text that looks like a value, and reads the register
+ * again when another admin saved first; and an outside account can be added and removed. Backend mocked.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import SecretsRegisterScreen from "@/src/features/admin-secrets/SecretsRegisterScreen";
+import { matches, needsDetails, recordedDay, type Entry } from "@/src/features/admin-secrets/api";
+import { NAV_GROUPS } from "@/src/features/admin-shell/nav";
+
+const entry = (over: Partial<Entry>): Entry => ({
+  id: "x", group: "core", name: "X", purpose: "", lives: ["railway"], rotate: "Replace it.", provider: "", confirmed: true,
+  unconfirmed: "", custom: false, settings: [], also: [], elsewhere: [], set_here: {}, installed_in_cockpit: null,
+  installed_at: null, owner: "", last_changed: null, kept_in: "", notes: "", ...over,
+});
+const VIEW = () => ({
+  revision: 3,
+  groups: [{ id: "core", label: "Sign-in and encryption keys" }, { id: "messages", label: "Email, SMS and push" },
+    { id: "accounts", label: "Account sign-ins" }, { id: "added", label: "Added here" }],
+  places: { railway: "Railway variable", cockpit: "Installed in the cockpit (sealed in the database)",
+    account: "The provider's own account (its sign-in)" },
+  entries: [
+    entry({ id: "jwt-signing", name: "Session signing key", purpose: "Signs every sign-in session.",
+      settings: ["JWT_SECRET", "JWT_PREVIOUS_SECRETS"], set_here: { JWT_SECRET: true, JWT_PREVIOUS_SECRETS: false },
+      rotate: "Put the new value in JWT_SECRET.", owner: "Sean", last_changed: "2026-12-01", kept_in: "Password manager" }),
+    entry({ id: "postmark", group: "messages", name: "Postmark server token", purpose: "Sends notification email.",
+      lives: ["cockpit", "railway"], provider: "Postmark", settings: ["POSTMARK_SERVER_TOKEN"],
+      set_here: { POSTMARK_SERVER_TOKEN: false }, installed_in_cockpit: true, installed_at: "2026-12-15T07:00:00Z" }),
+    entry({ id: "acct-domain", group: "accounts", name: "Domain registrar", purpose: "The domain.", lives: ["account"],
+      confirmed: false, unconfirmed: "No document names the registrar." }),
+  ],
+});
+
+let mockError: unknown = null;
+let mockView: any = null;
+const mockCalls: { path: string; method: string; body?: any }[] = [];
+jest.mock("@/src/api", () => ({
+  apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
+    const method = opts.method || "GET";
+    const body = opts.body ? JSON.parse(opts.body) : undefined;
+    mockCalls.push({ path, method, body });
+    if (method === "GET") return mockView;
+    if (mockError) {
+      const e = mockError;
+      mockError = null;
+      throw e;
+    }
+    const p = path.replace("/api/admin/secrets-register", "");
+    const next = { ...mockView, revision: mockView.revision + 1, entries: [...mockView.entries] };
+    if (p === "/custom" && method === "POST") {
+      next.entries.push(entry({ id: "custom-1", group: "added", custom: true, lives: [], name: body.name, purpose: body.purpose, where: body.where }));
+    } else if (p.startsWith("/custom/") && method === "DELETE") {
+      next.entries = next.entries.filter((e: Entry) => e.id !== "custom-1");
+    } else if (p.startsWith("/entries/")) {
+      const id = p.slice("/entries/".length);
+      next.entries = next.entries.map((e: Entry) => (e.id === id ? { ...e, ...body, revision: undefined } : e));
+    }
+    mockView = next;
+    return next;
+  }),
+}));
+
+beforeEach(() => {
+  mockCalls.length = 0;
+  mockError = null;
+  mockView = VIEW();
+});
+
+describe("the register's model", () => {
+  test("an entry needs details until it has an owner and a date; a cockpit install date counts", () => {
+    expect(needsDetails(entry({}))).toBe(true);
+    expect(needsDetails(entry({ owner: "Sean" }))).toBe(true);
+    expect(needsDetails(entry({ owner: "Sean", last_changed: "2026-12-01" }))).toBe(false);
+    expect(needsDetails(entry({ owner: "Sean", installed_at: "2026-12-15T07:00:00Z" }))).toBe(false);
+  });
+  test("filters and search", () => {
+    const e = entry({ name: "Postmark server token", lives: ["cockpit", "railway"], settings: ["POSTMARK_SERVER_TOKEN"], confirmed: false });
+    expect(matches(e, "cockpit", "")).toBe(true);
+    expect(matches(e, "account", "")).toBe(false);
+    expect(matches(e, "confirm", "")).toBe(true);
+    expect(matches(e, "all", "postmark_server")).toBe(true);
+    expect(matches(e, "all", "bulksms")).toBe(false);
+  });
+  test("a recorded day is shown as written, whatever the time zone", () => {
+    expect(recordedDay("2026-12-01")).toBe("1 Dec 2026");
+    expect(recordedDay("")).toBe("");
+  });
+  test("the cockpit menu has the register under Set-up", () => {
+    const setup = NAV_GROUPS.find((g) => g.label === "Set-up");
+    expect(setup?.items.some((i) => i.key === "secrets" && i.label === "Secrets register")).toBe(true);
+  });
+});
+
+describe("the register screen", () => {
+  test("shows what is recorded, invents nothing and counts what is missing", async () => {
+    await render(<SecretsRegisterScreen />);
+    await waitFor(() => expect(screen.getByTestId("secrets-row-jwt-signing")).toBeTruthy());
+    expect(screen.getByTestId("secrets-rule")).toBeTruthy();
+    expect(screen.getByText("1 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("Installed 15 Dec 2026")).toBeTruthy(); // from the cockpit's own record
+    expect(screen.getAllByText("Not recorded").length).toBe(3); // postmark's owner; the registrar's owner and date
+    expect(screen.getAllByText("To confirm").length).toBe(3); // the filter, the count and the registrar's badge
+    expect(screen.getByTestId("secrets-stat-owner")).toHaveTextContent(/^2/);
+    expect(screen.getByTestId("secrets-stat-changed")).toHaveTextContent(/^1/);
+    expect(mockCalls.filter((c) => c.method === "GET").length).toBe(1); // one read, nothing polled
+  });
+
+  test("filters narrow the list on the device", async () => {
+    await render(<SecretsRegisterScreen />);
+    await waitFor(() => expect(screen.getByTestId("secrets-row-jwt-signing")).toBeTruthy());
+    await fireEvent.press(screen.getByTestId("secrets-filter-needs"));
+    expect(screen.queryByTestId("secrets-row-jwt-signing")).toBeNull();
+    expect(screen.getByTestId("secrets-row-postmark")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("secrets-filter-all"));
+    await fireEvent.changeText(screen.getByTestId("secrets-search"), "registrar");
+    expect(screen.queryByTestId("secrets-row-postmark")).toBeNull();
+    expect(screen.getByTestId("secrets-row-acct-domain")).toBeTruthy();
+    expect(mockCalls.length).toBe(1);
+  });
+
+  test("the panel explains the secret, has no field for a value and saves the details with the revision", async () => {
+    await render(<SecretsRegisterScreen />);
+    await waitFor(() => expect(screen.getByTestId("secrets-row-postmark")).toBeTruthy());
+    await fireEvent.press(screen.getByTestId("secrets-row-postmark"));
+    expect(screen.getByTestId("secrets-sheet-installed")).toHaveTextContent("Installed in the cockpit on 15 Dec 2026.");
+    expect(screen.getByTestId("secrets-set-POSTMARK_SERVER_TOKEN")).toHaveTextContent("Not set on this server");
+    expect(screen.getByTestId("secrets-sheet-rotate")).toBeTruthy();
+    expect(screen.queryByTestId("secrets-name")).toBeNull(); // a catalogue entry's name is not editable
+    expect(screen.queryByLabelText(/value$/i)).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("secrets-owner"), " Sean ");
+    await fireEvent.changeText(screen.getByTestId("secrets-kept-in"), "Password manager > Postmark");
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    await waitFor(() => expect(screen.queryByTestId("secrets-sheet")).toBeNull());
+    const put = mockCalls.find((c) => c.method === "PUT");
+    expect(put?.path).toBe("/api/admin/secrets-register/entries/postmark");
+    expect(put?.body).toEqual({ revision: 3, owner: "Sean", last_changed: null, kept_in: "Password manager > Postmark", notes: "" });
+    expect(screen.getAllByText("Sean").length).toBe(2); // the session key's owner, and now Postmark's
+  });
+
+  test("a bad date is caught before sending; the server's refusal of a value is shown; a stale copy is read again", async () => {
+    await render(<SecretsRegisterScreen />);
+    await waitFor(() => expect(screen.getByTestId("secrets-row-acct-domain")).toBeTruthy());
+    await fireEvent.press(screen.getByTestId("secrets-row-acct-domain"));
+    expect(screen.getByTestId("secrets-sheet-unconfirmed")).toHaveTextContent(/No document names the registrar/);
+    await fireEvent.changeText(screen.getByTestId("secrets-changed"), "1 Dec");
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    expect(screen.getByTestId("secrets-sheet-error")).toHaveTextContent(/YYYY-MM-DD/);
+    expect(mockCalls.some((c) => c.method === "PUT")).toBe(false);
+    await fireEvent.changeText(screen.getByTestId("secrets-changed"), "");
+    await fireEvent.changeText(screen.getByTestId("secrets-notes"), "password: Summer2026");
+    mockError = Object.assign(new Error("refused"), { status: 422, data: { detail: { code: "looks_secret", field: "notes",
+      detail: "That looks like a secret value. This register never holds values." } } });
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    await waitFor(() => expect(screen.getByTestId("secrets-sheet-error")).toHaveTextContent(/looks like a secret value/));
+    await fireEvent.changeText(screen.getByTestId("secrets-notes"), "Ask the web agency.");
+    mockError = Object.assign(new Error("stale"), { status: 409, data: { detail: "Someone else changed the register." } });
+    const reads = mockCalls.filter((c) => c.method === "GET").length;
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    await waitFor(() => expect(mockCalls.filter((c) => c.method === "GET").length).toBe(reads + 1));
+    expect(screen.getByTestId("secrets-sheet-error")).toHaveTextContent(/Another admin changed the register/);
+  });
+
+  test("an outside account can be added with its details, then removed", async () => {
+    await render(<SecretsRegisterScreen />);
+    await waitFor(() => expect(screen.getByTestId("secrets-add")).toBeTruthy());
+    await fireEvent.press(screen.getByTestId("secrets-add"));
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    expect(screen.getByTestId("secrets-sheet-error")).toHaveTextContent("Give the entry a name.");
+    await fireEvent.changeText(screen.getByTestId("secrets-name"), "Business bank account");
+    await fireEvent.changeText(screen.getByTestId("secrets-where"), "The bank's own site");
+    await fireEvent.changeText(screen.getByTestId("secrets-owner"), "Sean");
+    await fireEvent.press(screen.getByTestId("secrets-sheet-save"));
+    await waitFor(() => expect(screen.getByTestId("secrets-row-custom-1")).toBeTruthy());
+    const writes = mockCalls.filter((c) => c.method !== "GET");
+    expect(writes.map((c) => [c.method, c.path, c.body.revision])).toEqual([
+      ["POST", "/api/admin/secrets-register/custom", 3],
+      ["PUT", "/api/admin/secrets-register/entries/custom-1", 4], // the second write carries the first one's revision
+    ]);
+    await fireEvent.press(screen.getByTestId("secrets-row-custom-1"));
+    await fireEvent.press(screen.getByTestId("secrets-sheet-remove"));
+    await fireEvent.press(screen.getByTestId("secrets-sheet-remove-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("secrets-row-custom-1")).toBeNull());
+    expect(mockCalls[mockCalls.length - 1]).toMatchObject({ method: "DELETE", path: "/api/admin/secrets-register/custom/custom-1?revision=5" });
+  });
+});

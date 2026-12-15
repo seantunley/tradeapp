@@ -98,10 +98,13 @@
       "globs": [
         "backend/.env.example",
         "backend/core/config.py",
+        "backend/core/secrets_register.py",
+        "backend/routes/admin_secrets.py",
         "backend/services/*.py",
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app.json",
         "mobile/eas.json",
+        "mobile/src/features/admin-secrets/**",
         "mobile/vercel.json"
       ]
     },
