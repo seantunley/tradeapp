@@ -57,7 +57,7 @@ export function CarHeader({ screen, now }: { screen: WebAdminDashboardVM; now: n
         <Text style={{ color: c.textSecondary, fontSize: 13 }}>/  {selected.reference ?? ""}</Text>
       </View>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
-        <View style={{ flex: 1, minWidth: 280, gap: 5 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 620, minWidth: 280, gap: 5 }}>{/* below ~1100 px the buttons drop under the title, as the mockup at 1280 */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 26, fontWeight: "700", letterSpacing: -0.4 }}>{title}</Text>
             {feed ? <Badge label={feed} tone={feed.startsWith("In the live feed") ? "info" : "neutral"} testID="admin-feed-badge" /> : null}
