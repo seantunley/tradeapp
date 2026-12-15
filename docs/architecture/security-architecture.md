@@ -225,7 +225,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
 | WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
-| APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links; notification email buttons (#1130) are this https origin plus a path the sender checks against a fixed character set, so a queued row can never point an email at another site |
+| APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
 | CORS_ALLOWED_ORIGINS | Railway | browser allowlist, not auth |
 | TRADEAPP_ORIGIN_MODE | Railway | staged origin gate; verify value and Worker routing |
 | TRUSTED_PROXY_HOPS | Railway | match actual proxy chain |
@@ -328,6 +328,10 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 ## Dealer application boundary (#968, in review)
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
+
+## Notification email links (#1130)
+
+Every button in a notification email is built by the sender at send time from a plain https `APP_BASE_URL` origin (the same check as the welcome link) and a path queued with the message. The path must match a fixed pattern (a leading slash, then letters, digits and `/_?=&.-`, at most 200 characters). A path that does not match skips the message; no usable origin leaves it waiting as `no_app_url`. Neither sends a link elsewhere. Cover and feed emails carry no token: the app asks the dealer to sign in as usual. The dealer's own switches stop an email both when it is queued and when it is sent.
 
 ## Revision history
 
