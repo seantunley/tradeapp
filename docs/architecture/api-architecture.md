@@ -262,6 +262,13 @@ The existing `summary` and event pagination contracts stay unchanged.
 
 [`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
 
+### Admin queue states and a car's records (#1126, in review)
+
+Both routes are admin only (`require_admin`) and live in [admin_submissions.py](../../backend/routes/admin_submissions.py). The queue no longer speaks of "waiting for a price" (TradeAPP stopped pricing in #331).
+
+- `GET /api/admin/submissions` takes `state=live|no_outcome|done|nodeal|archived|attention` beside the older `bucket=`, which works as before; both given means both must match. Each row also carries `state`, `attention`, `dealership_name`, `submitter_name` and `outcome` (`done`, `buyer_kind`, `no_deal_reason`), with the cover figures and `feed_until` the list already had. `GET /api/admin/submissions/counts` and the list return `state_counts` beside `counts` (which is unchanged). Both count the newest 4,000 cars, as before; the states are worked out in the application from a small read of each car (the date fields, `deal.done`, `tu_values_trade`), the covers of one page in a single read.
+- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -784,3 +791,4 @@ Two admin-only commands decide an application listed in Cockpit > Accounts > App
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Admin queue states and a car's records (#1126, in review). Only this section was checked. |
