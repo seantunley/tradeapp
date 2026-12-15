@@ -14,6 +14,26 @@ import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 import type { useVehicleActions } from "@/src/features/vehicle/hooks/useVehicleActions";
 
+// The report endpoint also returns 404 for a missing valuation. Match only the known
+// no-charge results from vehicle_reports.py. Unknown errors keep their usual handling.
+function reportNotice(type: ReportOrder["type"], error: { status?: number; message?: string; cancelled?: boolean } | null) {
+  if (error?.status !== 404 || error.cancelled) return null;
+  const message = error.message ?? "";
+  if (type === "outvin_spec" && (message.startsWith("This VIN couldn't be decoded just now.") ||
+      message.startsWith("The factory options report couldn't be fetched just now."))) {
+    return { title: "Factory lookup unavailable", detail: "We couldn’t check this VIN. Try again in a few minutes." };
+  }
+  if ((type === "outvin_spec" && message.startsWith("No factory options are on file for this VIN")) ||
+      (type === "mb_options" && (message.startsWith("No Mercedes-Benz factory data is on file for this VIN") ||
+        message.startsWith("No Mercedes factory data is available for this VIN")))) {
+    return { title: "No factory data for this VIN", detail: "Some vehicles aren’t covered. Try again in a few weeks." };
+  }
+  if (message === "Nothing was found for this VIN.") {
+    return { title: "No records for this VIN", detail: "Check the VIN on the vehicle before ordering again." };
+  }
+  return null;
+}
+
 /** Ordering reports, the valuation and reconditioning PDFs, resubmitting and deleting. */
 export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData> & ReturnType<typeof useVehicleActions>) {
   const {
@@ -77,13 +97,10 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       setConfirmReport(null);
       toast.success("Report Ordered", `${confirmReport.name} has been ordered. Results will populate once the provider responds.`);
     } catch (e: any) {
-      // 404 means the vendor reported "no data for this VIN" (not our
-      // fault, not a system error). Show a soft "no data
-      // available" info alert instead of a red "Order failed" — this is
-      // very common for grey-imports and brand-new models.
-      if (e?.status === 404) {
-        toast.error("No factory data available", e, "The vehicle spec provider has no data on file for this VIN yet. " +
-            "Not all models are in their dataset — please try again in a few weeks.");
+      const notice = reportNotice(confirmReport.type, e);
+      if (notice) {
+        setConfirmReport(null);
+        toast.reportUnavailable(notice.title, notice.detail);
       } else {
         toast.error("Couldn't order the report", e);
       }

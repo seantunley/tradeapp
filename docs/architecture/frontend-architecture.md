@@ -113,6 +113,32 @@ TradeAPP design assets are versioned in docs/design; screenshots/prototypes are 
 
 Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
+### VIN report feedback (#1111)
+
+Scoped revision 1, 15 December 2026. Reviewed the report order path on main at `b6e744c4` and the changes for #1111. This records source behaviour only.
+
+```mermaid
+flowchart TD
+  A[Dealer confirms a report] --> B[Submit one report order]
+  B -->|Delivered| C[Update reports and close confirmation]
+  B -->|Recognised empty or temporary result| D[Close confirmation and show No charge]
+  B -->|Other failure| E[Keep standard error handling]
+  B -->|Session changed| F[Suppress feedback]
+```
+
+[The vehicle hook](../../mobile/src/features/vehicle/hooks/useVehicleDocuments.ts) checks the status and message from
+`POST /api/submissions/{id}/reports`. The [report route](../../backend/routes/vehicle_reports.py) can return 404
+for a missing valuation as well as an unsuccessful lookup. Only known factory report messages for the matching
+report type and the explicit empty VIN result qualify for the badge. These exits precede billing capture.
+The API has no separate result code. If its wording changes, review the matcher and its fixtures together.
+Unknown responses keep the standard error path without a billing assurance.
+
+[ToastPill](../../mobile/src/redesign/ToastPill.tsx) displays a fixed message without the VIN. It suggests minutes for
+a temporary failure, weeks for missing factory coverage or checking the VIN for an empty record search. Hover or
+keyboard focus pauses dismissal. The classic host uses the same no-charge hint. No automatic retry, additional
+request, storage or billing change is involved. Reverting the client restores the previous presentation.
+The `r3-4-regressions` and `redesignFoundation` tests cover classification, order state, focus and dismissal.
+
 ### Market search lifetime (#921)
 
 The vehicle summary in `useMarket.ts` keys figures by submission, make, model, derivative, comparison year, production range, fuel, gearbox and catalogue code (`mm_code`). The server reads the car's drive from that code. Correcting a search field clears the previous figures from view. Unrelated renders leave all three site requests alone. A site without enough search data finishes as unavailable. Each set of reads shares an abort signal, and the listings dialog owns a separate signal so closing it leaves the summary intact. A late response skips matching and state updates. Exact, wider and similar matches keep the same definitions, with the wider count calculated once per response. See `mobile/__tests__/liveListings.test.tsx`.

@@ -7,7 +7,7 @@
  * and what to do about it (no connection, signed out, no permission, busy, a conflicting change and so on).
  */
 export type ToastKind = "success" | "error" | "warning" | "info";
-export type Toast = { id: number; kind: ToastKind; title: string; detail?: string; hint?: string };
+export type Toast = { id: number; kind: ToastKind; title: string; detail?: string; hint?: string; noCharge?: boolean };
 
 const MAX = 4;
 const listeners = new Set<(list: Toast[]) => void>();
@@ -18,9 +18,9 @@ function emit() {
   listeners.forEach((fn) => fn(list));
 }
 
-function show(kind: ToastKind, title: string, detail?: string, hint?: string): number {
+function show(kind: ToastKind, title: string, detail?: string, hint?: string, noCharge?: boolean): number {
   const id = nextId++;
-  list = [...list, { id, kind, title, detail: detail || undefined, hint: hint || undefined }].slice(-MAX);
+  list = [...list, { id, kind, title, detail: detail || undefined, hint: hint || undefined, noCharge }].slice(-MAX);
   emit();
   return id;
 }
@@ -62,6 +62,8 @@ export const toast = {
   info: (title: string, detail?: string) => show("info", title, detail),
   /** Needs attention but nothing failed: a missing field, a limit reached. */
   warning: (title: string, detail?: string) => show("warning", title, detail),
+  /** An empty report lookup. Only for confirmed no-charge responses, never an ambiguous failed request. */
+  reportUnavailable: (title: string, detail: string) => show("warning", title, detail, "No charge", true),
   /** A failure: what failed (the title), why (from the error) and what to do. */
   error: (title: string, cause?: unknown, fallback?: string) => {
     if ((cause as { cancelled?: boolean } | null)?.cancelled) return 0; // not sent: the session changed (api.ts)

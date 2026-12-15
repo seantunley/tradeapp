@@ -122,6 +122,30 @@ describe("one toast host", () => {
     expect(screen.getAllByText("Cover placed")).toHaveLength(1);
   });
 
+  it("shows a dismissible no-charge result without deleted-record advice", async () => {
+    await render(<><ToastHost /><Redesign on /></>);
+    await act(async () => { toast.reportUnavailable("No factory data for this VIN", "Try again in a few weeks."); });
+    expect(screen.getByText("No charge")).toBeTruthy();
+    expect(screen.getByText("Try again in a few weeks.")).toBeTruthy();
+    expect(screen.queryByText(/deleted or moved/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Dismiss report message"));
+    expect(screen.queryByTestId("toast-report-result")).toBeNull();
+  });
+
+  it("keeps the report visible while focused, then gives the reader seven seconds", async () => {
+    jest.useFakeTimers();
+    try {
+      await render(<><ToastHost /><Redesign on /></>);
+      await act(async () => { toast.reportUnavailable("No records", "Check the VIN."); });
+      await fireEvent(screen.getByTestId("dismiss-report-result"), "focus");
+      await act(async () => { jest.advanceTimersByTime(8000); });
+      expect(screen.getByText("No charge")).toBeTruthy();
+      await fireEvent(screen.getByTestId("dismiss-report-result"), "blur");
+      await act(async () => { jest.advanceTimersByTime(7000); });
+      expect(screen.queryByText("No charge")).toBeNull();
+    } finally { jest.useRealTimers(); }
+  });
+
   it("stays classic with the flag off (or for an admin)", async () => {
     await render(<><ToastHost /><Redesign on={false} /></>);
     await act(async () => { toast.info("Copied"); });

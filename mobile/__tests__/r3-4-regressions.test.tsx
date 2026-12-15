@@ -129,6 +129,44 @@ describe("report purchase", () => {
     expect(toastSuccess).toHaveBeenCalledWith("Report Ordered", expect.stringContaining("Lightstone Verification has been ordered"));
   });
 
+  test.each([
+    ["outvin_spec", "No factory options are on file for this VIN yet. Not all models are covered; try again in a few weeks. Nothing was charged.", "No factory data for this VIN", "a few weeks"],
+    ["outvin_spec", "This VIN couldn't be decoded just now. Nothing was charged.", "Factory lookup unavailable", "a few minutes"],
+    ["outvin_spec", "The factory options report couldn't be fetched just now. Nothing was charged.", "Factory lookup unavailable", "a few minutes"],
+    ["mb_options", "No Mercedes-Benz factory data is on file for this VIN.", "No factory data for this VIN", "a few weeks"],
+    ["landrover_osh", "Nothing was found for this VIN.", "No records for this VIN", "Check the VIN"],
+  ])("a no-charge result for %s has one clear next step: %s", async (type, message, title, next) => {
+    const prev = { ...base(), confirmReport: { type, name: "Report" } };
+    mockRoute = () => { throw Object.assign(new Error(message), { status: 404 }); };
+    const notice = jest.spyOn(toast, "reportUnavailable");
+    toastError.mockClear();
+    try {
+      const { result } = await renderHook(() => useVehicleDocuments(prev as never));
+      await act(() => result.current.submitReportOrder());
+      expect(notice).toHaveBeenCalledWith(title, expect.stringContaining(next));
+      expect(toastError).not.toHaveBeenCalled();
+      expect(prev.setConfirmReport).toHaveBeenCalledWith(null);
+      expect(prev.setOrderingReportType).toHaveBeenLastCalledWith(null);
+      expect(prev.setSub).not.toHaveBeenCalled();
+      expect(calls("POST")).toHaveLength(1);
+    } finally { notice.mockRestore(); }
+  });
+
+  test.each<[number, string]>([[404, "Valuation not found"], [404, "HTTP 404"], [502, "Service unavailable"]])(
+    "a real report error (%s, %s) never promises no charge", async (status, message) => {
+      const prev = { ...base(), confirmReport: { type: "outvin_spec", name: "Report" } };
+      const error = Object.assign(new Error(message), { status });
+      mockRoute = () => { throw error; };
+      const notice = jest.spyOn(toast, "reportUnavailable");
+      toastError.mockClear();
+      try {
+        const { result } = await renderHook(() => useVehicleDocuments(prev as never));
+        await act(() => result.current.submitReportOrder());
+        expect(notice).not.toHaveBeenCalled();
+        expect(toastError).toHaveBeenCalledWith("Couldn't order the report", error);
+      } finally { notice.mockRestore(); }
+    });
+
   test("Kredo VIN history uses its live lookup, not the reports endpoint", async () => {
     const prev = { ...base(), confirmReport: { type: "kredo_vin_history", name: "VIN history" } };
     mockRoute = () => ({ submission: { id: "sub-1" } });
