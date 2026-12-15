@@ -244,7 +244,7 @@ export default function WallSurface(props: Props) {
                 run={toggleFull}
               />
             </div>
-            {/* Exit stays in Monitoring so the phone header keeps its full server label. */}
+            <Tool id="noc-close" icon="X" label="Back to Operations" run={() => void onExit()} />
           </div>
         </header>
         <WallBoard w={w} open={open} />

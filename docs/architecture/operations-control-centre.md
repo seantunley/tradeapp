@@ -326,6 +326,8 @@ flowchart TD
 
 ### Investigate and hand over
 
+The header **X** returns to the previous Operations view and clears any wall pause (#1142). It uses the same exit action as **Monitoring → Exit NOC wall**. The X inside a detail panel closes only that panel. The header keeps the wall controls and server identity on narrow screens, hiding the wordmark at 350 px and below.
+
 Open a panel to inspect evidence without losing the rest of the board. Use Monitoring to review all services, inspect sources, refresh or exit. On a keyboard, F requests full screen where supported, P pauses or resumes automatic reads and refreshes in manual mode, and Esc closes the current overlay or leaves the wall. Acknowledgement requires an eligible, open, unacknowledged shared incident, a fresh reading, an available store and permission. Enter a trimmed note of 3–500 characters. The host rejects overlapping submissions and waits for a fresh reading after success. The API remains responsible for authorisation. An acknowledgement records a handover and leaves the incident open.
 
 ### Scope and polling
@@ -412,3 +414,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
 | 2026-12-15 | 3.14 | Measured Postmark submissions and connection checks separately in Email (#1141). Scoped review. |
+| 2026-12-15 | 3.15 | Added the Operations wall header exit (#1142). Tested in Chromium from 320 to 1440 px against the changes from 4490e8f. |
