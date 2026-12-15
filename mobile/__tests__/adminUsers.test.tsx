@@ -38,6 +38,9 @@ jest.mock("@/src/api", () => ({
     const method = opts.method || "GET";
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body, generation: opts.generation });
+    // Like apiFetch: a request decided under one session never goes out under another.
+    if (opts.generation !== undefined && opts.generation !== require("@/src/context/authGeneration").authGeneration())
+      throw mockError("Your session changed", 409);
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "group", name: "A Group", kind: "group", size: 1 }] };
     if (path.startsWith("/api/admin/people?role=network")) return {
       total: 2, people: [
@@ -57,13 +60,13 @@ jest.mock("@/src/api", () => ({
     if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
     if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
     if (path === "/api/admin/users/d1/regional-scope") return { scope_version: 1 };
-    if ("generation" in opts) throw mockError("Unexpected session generation", 409);
     if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
     if (method !== "GET" && mockStepUpNeeded) {
       mockStepUpNeeded = false;
       throw mockError("Confirm with your passkey or authenticator code", 403, { step_up: "mfa" });
     }
     if (method !== "GET" && mockRefuse) throw mockError(mockRefuse, 409);
+    if (path === "/api/admin/users/d1/mfa") return { ok: true, passkeys_removed: 1 };
     if (path === "/api/admin/regional-managers") return { id: "r1", email: "r@example.com", scope_version: 0, invitation_sent: true };
     if (path === "/api/admin/users/r1/regional-scope") return { scope_version: 1 };
     if (path.includes("/hierarchy")) return { groups: [{ id: "group", name: "A Group" }] };
@@ -90,7 +93,9 @@ jest.mock("@/src/features/admin-users/YourSignIn", () => ({
 jest.mock("@/src/features/profile/StepUpPrompt", () => {
   const { Pressable, Text } = require("react-native");
   function MockStepUpPrompt({ onDone }: { onDone: () => void }) {
-    return <Pressable testID="mock-step-up-done" onPress={onDone}><Text>Enter your code</Text></Pressable>;
+    // Like the real prompt: storing the renewed session moves the session on by one, then the change is retried.
+    const renewed = () => { require("@/src/context/authGeneration").bumpAuthGeneration(); onDone(); };
+    return <Pressable testID="mock-step-up-done" onPress={renewed}><Text>Enter your code</Text></Pressable>;
   }
   return MockStepUpPrompt;
 });
@@ -241,6 +246,36 @@ describe("cockpit Accounts", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length).toBe(reads);
     expect(screen.queryByText("Allow sign-in")).toBeNull();
+  });
+
+  test("a two-factor reset that needs a fresh code goes through under the renewed session", async () => {
+    const { authGeneration } = require("@/src/context/authGeneration");
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    const opened = authGeneration();
+    await fireEvent.press(screen.getByTestId("person-reset-factors"));
+    mockStepUpNeeded = true;
+    await fireEvent.press(screen.getByTestId("person-factors-confirm"));
+    await fireEvent.press(await screen.findByTestId("mock-step-up-done"));  // the renewal moves the session on by one
+    await waitFor(() => expect(screen.queryByTestId("person-factors-confirm-dialog")).toBeNull());
+    const resets = mockCalls.filter(c => c.path === "/api/admin/users/d1/mfa");
+    expect(resets.map(c => [c.method, c.generation])).toEqual([["DELETE", opened], ["DELETE", opened + 1]]);
+  });
+
+  test("a two-factor reset is not retried when the session changed some other way", async () => {
+    const { bumpAuthGeneration } = require("@/src/context/authGeneration");
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    await fireEvent.press(screen.getByTestId("person-reset-factors"));
+    mockStepUpNeeded = true;
+    await fireEvent.press(screen.getByTestId("person-factors-confirm"));
+    const done = await screen.findByTestId("mock-step-up-done");
+    await act(async () => { bumpAuthGeneration(); });  // e.g. signed out and in again meanwhile
+    await fireEvent.press(done);
+    expect(await screen.findByTestId("person-factors-confirm-error")).toBeTruthy();
+    expect(mockCalls.filter(c => c.path === "/api/admin/users/d1/mfa")).toHaveLength(1);
   });
 
   test("saved regional reporting is what the person page shows, and a second change starts from it", async () => {

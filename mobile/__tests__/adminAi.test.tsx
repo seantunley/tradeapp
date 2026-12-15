@@ -100,7 +100,9 @@ jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "a
 jest.mock("@/src/features/profile/StepUpPrompt", () => {
   const { Pressable, Text } = require("react-native");
   function MockStepUpPrompt({ onDone }: { onDone: () => void }) {
-    return <Pressable testID="mock-step-up-done" onPress={onDone}><Text>Enter your code</Text></Pressable>;
+    // Like the real prompt: storing the renewed session moves the session on by one, then the change is retried.
+    const renewed = () => { require("@/src/context/authGeneration").bumpAuthGeneration(); onDone(); };
+    return <Pressable testID="mock-step-up-done" onPress={renewed}><Text>Enter your code</Text></Pressable>;
   }
   return MockStepUpPrompt;
 });

@@ -3,6 +3,7 @@ import { Pressable, Text, TextInput, View, useWindowDimensions } from "react-nat
 import Eye from "lucide-react-native/icons/eye";
 import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { ActionDialog } from "../admin-shell/ActionDialog";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
 import { Field } from "../admin-users/Field";
@@ -13,7 +14,8 @@ const modes: Record<Mode, string> = { none: "Off", province: "By province", dire
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id];
 const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
 const wrap = { ...row, flexWrap: "wrap", gap: 8 } as const;
-type Confirmation = { title: string; message: string; run: () => Promise<void> };
+/** `run` gets the session the change is authorised under (ActionDialog, including a completed step-up). */
+type Confirmation = { title: string; message: string; run: (generation: number) => Promise<void> };
 
 function Choice({ name, active, disabled, pick, radio }: {
   name: string; active: boolean; disabled?: boolean; pick: () => void; radio?: boolean;
@@ -83,8 +85,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
 
   function invite() {
     setConfirm({ title: "Confirm invitation", message: "Invite " + form.email + " to " + org.name + " group office? Reporting starts off.",
-      run: async () => {
-        const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }) });
+      run: async (generation) => {
+        const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }), generation });
+        if (generation !== authGeneration()) return; // answered under another session: shown nowhere
         setUser({ ...result, name: form.first_name + " " + form.last_name, office: true, status: "invited", mode: "none", manager: false,
           cover: false, provinces: [], direct: [], reporting_group_id: org.id, base: "Group office" });
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
@@ -121,9 +124,10 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }:
       const policy = home && mode !== "none" && user.mode === "none" && !user.manager && !user.group_name
         ? "They must set up two-factor sign-in if needed. Their idle sign-out limit drops from 60 to 30 minutes. " : "";
       setConfirm({ title: "Confirm access", message: user.email + " · " + changes + policy + "Saving replaces current permissions and signs this person out.",
-        run: async () => {
+        run: async (generation) => {
           const result = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope",
-            { method: "PUT", body: JSON.stringify({ ...request, home: update }) });
+            { method: "PUT", body: JSON.stringify({ ...request, home: update }), generation });
+          if (generation !== authGeneration()) return; // a late answer under another session changes nothing here
           const saved = { ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version };
           setUser(saved);
           onSaved?.(saved);

@@ -218,13 +218,12 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         onSaved={() => { setEditing(false); changed(); }} />
       <DealerPhotosModal dealer={photos && dealer ? { id: dealer.id, name, profile_pic: dealer.profile_pic, cover_photo: dealer.cover_photo } : null}
         onClose={() => setPhotos(false)} onSaved={() => { setPhotos(false); changed(); }} />
-      <ActionDialog visible={factors !== null} testPrefix="person-factors" title={"Reset two-factor for " + name + "?"} confirmLabel="Reset two-factor"
+      <ActionDialog visible={factors !== null} generation={factors ?? undefined} testPrefix="person-factors" title={"Reset two-factor for " + name + "?"} confirmLabel="Reset two-factor"
         message="Their passkeys and authenticator app are removed and they are signed out. They set up a new one straight after their next password sign-in."
         note="Needs your passkey or authenticator code from the last 10 minutes."
-        run={async () => {
-          const asked = factors ?? -1;
-          await apiFetch(`/api/admin/users/${person.id}/mfa`, { method: "DELETE", generation: asked });
-          if (asked === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
+        run={async (generation) => {
+          await apiFetch(`/api/admin/users/${person.id}/mfa`, { method: "DELETE", generation });
+          if (generation === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
         }}
         onClose={() => setFactors(null)} />
     </AdminPage>
