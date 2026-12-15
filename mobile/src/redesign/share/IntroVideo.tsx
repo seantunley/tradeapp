@@ -23,7 +23,7 @@ export function IntroVideo({ desk }: { desk: boolean }) {
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel="What is TradeApp? Watch video, 1 minute 41 seconds"
       onPress={() => { setFailed(false); setOpen(true); }} style={[s.tile, desk && { padding: 22 }]} testID="share-intro">
-      <Image source={{ uri: "/media/tradeapp-poster.jpg" }} style={s.poster} accessible={false} />
+      <Image source={{ uri: "/media/tradeapp-poster.ca6a7469.jpg" }} style={s.poster} accessible={false} />
       <Text style={[s.title, width < 350 && { fontSize: 20 }, desk && { fontSize: 27, lineHeight: 34 }]}>What is TradeApp?</Text>
       <Text style={[s.copy, { width: "62%" }, width < 350 && { fontSize: 12 }]}>Get cover on trade-ins.{"\n"}Find stock for your floor.</Text>
       <View style={s.row}>
@@ -39,8 +39,8 @@ export function IntroVideo({ desk }: { desk: boolean }) {
         <video aria-label="How dealers get and give cover on TradeApp" controls autoPlay playsInline
           controlsList="nodownload" disablePictureInPicture onError={() => setFailed(true)}
           style={{ width: "100%", height: Math.min(700, height * 0.68), backgroundColor: "black", borderRadius: 10 }}
-          src="/media/tradeapp-intro.mp4">
-          <track kind="captions" src="/media/tradeapp-intro.vtt" srcLang="en" label="English" />
+          src="/media/tradeapp-intro.4c71da0f.mp4">
+          <track kind="captions" src="/media/tradeapp-intro.01b54476.vtt" srcLang="en" label="English" />
         </video>
       ))}
     </Sheet>
