@@ -19,6 +19,10 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
+## Give cover preferences (#1159)
+
+The user record carries optional `cover_picks` and `cover_learning`. The personalised worklist uses existing `cover_vehicle_views`, `cover_offers` and `submissions` to order cards. The reader excludes the agent's `cover_declines` before the cap. That existing table moves to the startup preparation list, which is already part of the runtime allowlist. No collection or grant is added.
+
 ## Database objects that are not collections
 
 | Object | Purpose |

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, Line, Path, RadialGradient, Stop } from "react-native-svg";
 import { heading } from "../fonts";
@@ -65,7 +65,7 @@ function move(balls: Ball[], w: number, h: number, targets: number[], t: number,
 }
 
 function Speedometer({ index, vote, colour, still }: { index: number; vote: number; colour: string; still: boolean }) {
-  const angle = useRef(new Animated.Value(-84)).current;
+  const [angle] = useState(() => new Animated.Value(-84));
   useEffect(() => {
     const target = vote === 2 ? 70 : vote === 1 ? 24 : vote < 0 ? -80 : -60 + index * 30;
     if (still) { angle.setValue(target); return; }
@@ -87,21 +87,24 @@ function Speedometer({ index, vote, colour, still }: { index: number; vote: numb
   </>;
 }
 
+// Each gesture owns one origin. Only the simulation moves balls, independent of React rendering.
+function dragResponder(ball: Ball, still: boolean) {
+  let x = 0, y = 0;
+  const release = () => { ball.held = false; };
+  return PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
+    onPanResponderGrant: () => { x = ball.x; y = ball.y; ball.held = true; },
+    onPanResponderMove: (_, g) => { ball.x = x + g.dx; ball.y = y + g.dy; },
+    onPanResponderRelease: release, onPanResponderTerminate: release,
+  });
+}
+
 function Sphere({ a, step, index, vote, still, choose }: {
   a: Ball; step: number; index: number; vote: number; still: boolean; choose: (pass: boolean) => void;
 }) {
   const label = [makes, bodies, bands][step][index];
   const colour = vote === 2 ? "#ffcf84" : vote === 1 ? "#78efbc" : "#b4c7da";
-  const pan = useMemo(() => {
-    let x = 0, y = 0;
-    const release = () => { a.held = false; };
-    return PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
-      onPanResponderGrant: () => { x = a.x; y = a.y; a.held = true; },
-      onPanResponderMove: (_, g) => { a.x = x + g.dx; a.y = y + g.dy; },
-      onPanResponderRelease: release, onPanResponderTerminate: release,
-    });
-  }, [a, still]);
+  const pan = useMemo(() => dragResponder(a, still), [a, still]);
   const mark = vote === 2 ? "★" : vote === 1 ? "♥" : "−";
   const desc = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote < 0 ? "Passed" : "No preference";
   const size = a.size;

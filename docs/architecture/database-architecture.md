@@ -538,10 +538,15 @@ The [dealer application](../modules/dealer-onboarding.md) uses the existing acce
 
 Accepting or declining an application (#724, in review) takes `access-requests:all` (so the daily purge and submissions wait), then `onboarding-decision:<id>`, and reads the row locked (`FOR UPDATE`) only while it is still new, pending or under review and before its `purge_at`. Adding the person to an existing dealership takes `dealership-write:<id>` before the admin recheck, the order `admin_update_dealership` and `tenancy.write_guard` use, and reads the dealership locked, so a suspension or archive is either seen or waits. A new dealership takes `dealership-name:<canonical lower-case name>` through `claim_dealership_name`, which admin creation and admin rename take too, so none of those three can claim a name another holds. Names are stored canonical (outer spaces trimmed, inner runs made one) and compared ignoring case and spacing, so older names stored with odd spacing still count; they are not rewritten or merged. Legacy per-user dealerships made by `core.dealerships._ensure_dealership_for_user` (startup and lazy repair) are outside this check and are never linked by name. The email is checked against users (the unique email index is the final guard). The status change is conditional on the row still being open; if it matches nothing, the whole decision rolls back. The dealership, the user, the status change and the named events commit in one transaction. No table or index is added.
 
+## Personalised Waiting query (#1159)
+
+The [ranked window](../../backend/core/cover_picks.py) excludes declined and already covered submissions before sorting. Startup now prepares `cover_declines` with `submissions` and `cover_offers` so the first personalised read can use the joined tables immediately. The runtime table set stays unchanged. The optional history read uses existing rows and returns a bounded set of vehicle attributes, without storing another copy of a user's activity.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | #1159 | Added the Waiting query and startup preparation for declines. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
