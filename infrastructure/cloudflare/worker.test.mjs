@@ -404,3 +404,60 @@ for (const [name, path, status, originHeaders, expected] of [
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+
+test('bound web origin receives public asset metadata only and never handles the API', async t => {
+  const { calls, request, env } = setup(t);
+  let count = 0;
+  let forwarded;
+  env.WEB_DEV = { fetch: async req => {
+    count++;
+    forwarded = req;
+    return new Response('static');
+  } };
+  delete env.VERCEL_PROTECTION_BYPASS;
+  const res = await request('/media/intro.12345678.mp4?q=unused', { headers: {
+    Cookie: 'unrelated=example', Authorization: 'test', 'X-Session-Reference': 'test', Range: 'bytes=1-2' } });
+  assert.equal(await res.text(), 'static');
+  assert.equal(new URL(forwarded.url).search, '');
+  assert.equal(forwarded.headers.get('Range'), 'bytes=1-2');
+  for (const key of ['Cookie','Authorization','X-Session-Reference','X-TradeApp-Origin-Secret']) {
+    assert.equal(forwarded.headers.has(key), false);
+  }
+  assert.equal(calls.fetch.length, 0);
+  await request('/api/operations/live', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });
+  assert.equal(count, 1);
+  assert.equal(calls.fetch.length, 1);
+  env.WEB_DEV.fetch = async () => { throw new Error('down'); };
+  assert.equal((await request('/')).status, 502);
+  assert.equal(calls.fetch.length, 1);
+});
+
+// Screening happens before the service call. A failed origin is still a passed screen.
+test('WEB_DEV counts one decision per allowed request even when the origin fails', async t => {
+  const { env, request, calls } = setup(t);
+  const points = [];
+  env.TRADEAPP_DEV_SIGNALS = { writeDataPoint: point => points.push(point) };
+  env.WEB_DEV = { fetch: async () => new Response('static') };
+  delete env.VERCEL_PROTECTION_BYPASS;
+  assert.equal((await request('/why?source=fixture')).status, 200);
+  const passed = { indexes: ['dev-v1'], blobs: ['passed'] };
+  assert.deepEqual(points, [passed]);
+
+  env.WEB_DEV.fetch = async () => { throw new Error('offline'); };
+  assert.equal((await request('/')).status, 502);
+  assert.deepEqual(points, [passed, passed]);
+  assert.equal(calls.fetch.length, 0);
+});
+
+test('a failed development counter does not interrupt WEB_DEV or change API routing', async t => {
+  const { env, request, calls } = setup(t);
+  let attempts = 0;
+  env.TRADEAPP_DEV_SIGNALS = { writeDataPoint() { attempts++; throw new Error('unavailable'); } };
+  env.WEB_DEV = { fetch: async () => new Response('static') };
+  assert.equal(await (await request('/')).text(), 'static');
+  assert.equal(attempts, 1);
+  assert.equal(calls.fetch.length, 0);
+  assert.equal((await request('/api/operations/live', { headers: ip })).status, 200);
+  assert.equal(attempts, 2);
+  assert.equal(calls.fetch.length, 1);
+});

@@ -389,6 +389,24 @@ For visual checks, compare a phone and a desktop with passkeys available. Check 
 
 Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_api.py) in the isolated PostgreSQL harness. Cover rejected browser starts before persistence, reserved capacity, revision conflicts, draft expiry and replay. Submit one application and leave another in draft, then assert the administrator receives only the submitted ID and dealers receive 403. The [mobile model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover conditional fields and contact normalization. In the [wizard](../modules/dealer-onboarding.md), simulate a stale autosave and check that further writes stop until Reload. Verify a separate web check at final submission.
 
+## Web export check (#1171, in review)
+
+The required `mobile` job in [ci.yml](../../.github/workflows/ci.yml) ends with a web export step. It runs Vercel's own build command, read from [mobile/vercel.json](../../mobile/vercel.json), so CI and Vercel cannot drift apart: the Expo web export, the exported WASM check and the bundle measurement. It exists because Vercel no longer builds branch previews; without it a broken web bundle would first fail on `main`.
+
+The `changes` job decides whether it runs, through [web-export-needed.sh](../../.github/scripts/web-export-needed.sh). A pull request whose diff under `mobile/` is proven empty skips the step and spends no build minutes; everything else runs it, including a push to `main`, a manual run, and a diff that cannot be worked out. The diff is scoped to the folder, so a file moved out of `mobile/` with its contents unchanged still counts. [web-export-needed.test.mjs](../../.github/scripts/web-export-needed.test.mjs) covers those cases and runs in the `changes` job before the rule is used.
+
+The step reads the build command on its own line before running it. A missing or blank command, or JSON that cannot be read, fails the step; it cannot pass by running nothing. The `mobile` job itself always runs, so the required check is never skipped, and it runs the export when the `changes` job failed.
+
+[vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs Vercel's skip script against a real Git repository: a named branch is skipped, `main` is skipped only when `mobile/` is unchanged, and a blank branch name or a missing or unreachable previous commit builds. It runs with the other Jest tests in the same job.
+
+## Development web release checks (#1174)
+
+The [workflow](../../.github/workflows/ci.yml) now also exports when the static origin or CI workflow changes. The existing Expo job validates file sizes, essential files, headers and the entry bundle through [validate.mjs](../../infrastructure/cloudflare/web/validate.mjs). A PR only tests the bundle. It cannot use the environment token. On enabled main builds the required public Turnstile site key and development API URL must be in the built JS or retention fails. The matching artifact, `tradeapp-web-${{ github.sha }}`, expires after one day. Only the same workflow run consumes it. This is a development export, never a production release.
+
+Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs`. The [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise navigation, missing files, API isolation, content headers and single-range MP4 responses. The gateway suite checks that a service binding receives no session headers or query string. An absent binding still exercises the Vercel route. CI uses mocks for these checks. Real browser, device and rollback evidence is required at [activation](deployment-and-release.md#cloudflare-development-web-origin-1174).
+
+The origin test also loads the generated Worker module with a bare asset response to verify the actual CSP on the shell. It exercises the four static file types through direct script invocation, as well as a range across chunks that cancels the upstream video early. These tests do not substitute for a live service binding test or Safari CPU measurement. See [the activation checklist](deployment-and-release.md#binding-and-header-checks-before-switching-testers).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -403,3 +421,7 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 | 2026-12-14 | 3.5 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |
 | 2026-12-14 | 3.6 | Listed the recon photo submit test (#1029). Only that entry was checked. |
 | 2026-12-14 | 3.7 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-16 | 3.8 | Web export check in the mobile job and the Vercel skip script's test (#1171). Only this section was reviewed. |
+| 2026-12-16 | 3.9 | Web export check: folder-scoped diff with its tests; a blank or unreadable build command fails (second review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
+| 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |

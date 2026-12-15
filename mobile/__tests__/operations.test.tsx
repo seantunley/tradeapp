@@ -4,7 +4,7 @@
  */
 import { describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { currentIssues, formatMs, headline, serviceGroups, vitals } from "@/src/features/operations/model";
+import { currentIssues, formatMs, headline, incidentAge, serviceGroups, vitals } from "@/src/features/operations/model";
 import { OperationsScreen } from "@/src/features/operations/OperationsScreen";
 import type { Snapshot, Workflow } from "@/src/features/operations/types";
 import type { OperationsData } from "@/src/features/operations/useOperationsData";
@@ -95,6 +95,9 @@ describe("operations model", () => {
       title: "The database is responding slowly",
       alert: "not sent",
     });
+    expect(incidentAge(issues[0].openedAt, "2026-11-30T18:03:00Z")).toBe("7 min");
+    expect(incidentAge(issues[0].openedAt, "2026-11-30T17:55:00Z")).toBe("—");
+    expect(incidentAge(issues[0].openedAt, "invalid")).toBe("—");
   });
 
   test("without the incident store, live problems are still listed but cannot be acknowledged", () => {

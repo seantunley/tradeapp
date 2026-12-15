@@ -1,6 +1,14 @@
 # TradeApp Cloudflare Worker — development
 
-This directory contains the development Worker source captured for v12 (`tradeapp-test`) on 9 December 2026. Verify the active Cloudflare version against the deployment record before release.
+The repository contains proposed changes beyond the deployed gateway. Verify Cloudflare deployment history and bindings before every release.
+
+## Development web switch (16 December 2026)
+
+Development gateway `tradeapp-test` v14 (`f012863a-7d6c-46b9-892b-bfe296a05206`) received 100% of development traffic. The only change from the verified v13 source is the WEB_DEV path from #1174 with one passed decision before forwarding. It calls the private `tradeapp-web-dev` v1 (`b7f0d379-cde1-47e3-a1ca-d1a0fec9a61f`). The live gateway retains all six v13 bindings, sampling and query redaction. Post-switch checks confirmed the sign-in page, /why, API liveness and readiness, and fresh screening decisions. A passed decision measures screening only, including when the web call fails.
+
+For an immediate fallback while v14 is current, first verify the retained Vercel release and access settings, then restore gateway v13 (`6815fc75-b963-4d33-98a6-79554d4323b5`) with its original bindings. Recheck sign-in, PWA refresh, both API health routes and counters. If a newer gateway has shipped, preserve its changes and remove only WEB_DEV from a verified candidate. Vercel Git builds are disconnected. See [release checks](../../docs/architecture/deployment-and-release.md#cloudflare-development-web-origin-1174).
+
+The review changes for `proxy_missing` and `ip_missing` still require a separate gateway release. Neither v13 nor v14 emits those two labels. A GitHub web publish updates the static origin only.
 
 ## Development counter release (#1155, 15 December 2026)
 
@@ -66,7 +74,7 @@ normal traffic as well as health. An account or plan change needs owner approval
 
 1. Review source and run regression tests.
 2. Verify active deployment ID and existing binding names, settings and rate limits.
-3. Upload a version without deploying; inherit the five required bindings and the optional development counter when present, strictly from the current latest version only when that version matches the expected deployed version. Preserve compatibility date and flags. Never include secret values in source.
+3. Upload a version without deploying. Preserve all seven v14 bindings including TRADEAPP_DEV_SIGNALS and WEB_DEV. Inherit from the latest version only after confirming it matches the active deployment. Preserve compatibility date and flags. Never include secret values in source.
 4. Check version metadata and bindings. Test authenticated and anonymous traffic, hashed assets, PWA updates, range/conditional requests, origin bypass and privacy.
 5. Deploy to development, then verify deployment and monitoring. Use a controlled rollout for production. If any unexpected errors occur, redeploy the last known-good version through Cloudflare Deployments. A code rollback does not revert account-level observability changes.
 6. Confirm query-string redaction and trace sampling after every deployment.

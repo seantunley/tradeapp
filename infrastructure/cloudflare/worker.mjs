@@ -306,6 +306,23 @@ export default {
       publicUrl.pathname === "/api" ||
       publicUrl.pathname.startsWith("/api/");
 
+    // Optional, development only. The existing gateway remains the public origin.
+    // Send the static service no cookies, identity headers or query strings.
+    if (!isApi && env.WEB_DEV) {
+      recordDecision(env, "passed");
+      const url = new URL(publicUrl);
+      url.search = "";
+      const headers = new Headers();
+      for (const key of ["Accept", "Range", "If-Range", "If-None-Match", "If-Modified-Since"]) {
+        if (request.headers.has(key)) headers.set(key, request.headers.get(key));
+      }
+      try {
+        return await env.WEB_DEV.fetch(new Request(url, { method: request.method, headers }));
+      } catch {
+        return unavailable("Web application temporarily unavailable.", 502);
+      }
+    }
+
     const secret = isApi
       ? env.TRADEAPP_ORIGIN_SECRET
       : env.VERCEL_PROTECTION_BYPASS;
