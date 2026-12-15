@@ -282,11 +282,45 @@ The desktop vehicle page's green status pill reads "Open for covers" (it read "L
 
 ## Shared links release (#1092)
 
-Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). The `share_links` table is created with the other collections at start-up, and its TTL index is registered on first use.
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). Its TTL index is registered in the process on first use, with no database work. The `share_links` table is new: a server in `DB_SCHEMA_MODE=manage` creates it at start-up, but a restricted (`runtime`) server cannot, so the owner job must run first (see Schema changes below). Development was missed: its first deploy of #1096 stopped at the pre-deploy check until the owner job ran on 15 December 2026 (#1103).
 
 Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
 
 Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
+## Schema changes and the owner job (#1103)
+
+A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+
+**The shape.** `database_roles.py shape` lists every table, unique index and query index the owner job prepares, each index by name with a short hash of its definition. `shape-hash` prints its 16-character fingerprint.
+
+**A changed index gets a new name.** The owner job never drops or rebuilds an index. A rebuild would race other jobs and the app's own index builds, and an older build rolled back to would lose its index, or a uniqueness rule, without warning. So a changed definition is additive: give it a new name, release it, and remove the old index in a later PR once no build in use needs it. The `schema-migration` check fails any PR that changes a definition under the same name, whatever its body says.
+
+**Before merging a PR that adds or changes a table or an index:**
+
+1. The `schema-migration` check runs `shape` on the PR head and on its base and lists the difference. Nothing listed means nothing to do. The check fails closed. If the head can't produce its shape, it fails. If the base has shape support but can't run it, it fails. Only a base from before #1103, with no shape support at all, is skipped as the one-time bootstrap.
+2. If it lists anything, run the owner job in development from a checkout of the PR head: `DATABASE_URL` set to the owner connection (`sslmode=verify-full`), `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`, then `PYTHONPATH=backend python backend/scripts/database_roles.py prepare`. The owner credentials stay with the person running the job, never in the API, a file in the repo or a log. Creating tables and indexes ahead of the merge is safe: the running build ignores tables it doesn't use. The job prints the shape fingerprint.
+3. Run `check` with the restricted login (`DB_SCHEMA_MODE=runtime`). It must pass. Keep its output for the reviewer.
+4. Put the line the `schema-migration` check prints, `Owner job: done in development for shape <fingerprint>`, alone in the PR body's "## Database migration" section. Only that exact line, for this head's fingerprint, passes. A line outside the section, with extra text, inside a comment, or for an older shape does not. A later commit that changes the shape changes the fingerprint, so the line must be renewed.
+5. The reviewer confirms the declaration against the `check` output. Merge. The deploy's pre-deploy check passes.
+
+**A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The proof is the restricted `check`: the reviewer reads its output before merging, and Railway runs it again before every deploy. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
+
+**Owner job results.**
+- **One at a time.** `prepare` holds a lock on the schema (`owner_job:<schema>`) from its first change to its record. A second job finds the lock taken and stops before changing anything.
+- **Complete means checked.** `prepare` is complete only when every required object is in the catalogue, valid, and built as the code says.
+  - If another build holds the query-index lock, or a build fails, the missing indexes are left out of the record. The record says `incomplete` and lists them, and the job exits with an error naming them, so it is run again.
+  - Query indexes and statistics objects are compared with the code. Postgres builds each expected definition on an empty copy of its table, inside a transaction that is rolled back, then compares the two as it wrote them. One built differently under the same name is treated like a missing one, and left in place for a person to fix.
+  - Unique indexes are compared by key and filter, in both modes. One built differently fails the job, naming it, before anything is recorded.
+- This also holds for the first record, so an old definition already in the database is never recorded as prepared.
+
+**The record.** `prepare` writes to the `migrations` table one current row, `owner_job`: the shape prepared so far, this build's fingerprint, the commit, environment, time, result and any missing items. The shape keeps what earlier jobs prepared, because nothing drops it. It also writes one small history row per run. `check` (restricted login) treats query indexes as required: any missing or invalid one stops the deploy. It then compares the build's shape with the record, and anything missing stops the deploy, naming the items and the last owner job's commit, environment, time and result. Only after all of that passes does `check` add its verification time and commit to the row. Owner preparation and runtime verification are separate fields. The record sits in a table the runtime login can write, so it is operational metadata, not tamper-proof evidence. The catalogue checks are what stop a bad deploy, and values read back from the record are validated before they are printed. A database prepared before #1103 has no record. The catalogue checks still apply, and the next owner job writes one.
+
+**Messages.** The pre-deploy log prints a missing-migration reason in full, because it names only tables, indexes and validated record values. Every other failure still prints only its type, because connection errors can contain credentials.
+
+**Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
+
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: about a hundred empty-table builds, rolled back, a few seconds. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
 
 ## Revision history
 
@@ -324,4 +358,7 @@ Opening the car in the installed app from a link needs the app's associated doma
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
-| 2026-12-15 | 3.28 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
+| 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Review round: the check fails closed and needs an exact hashed declaration; the declaration is not evidence; owner job results, rebuilt changed indexes and the validated record (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
