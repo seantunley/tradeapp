@@ -45,28 +45,30 @@ Directory pages use name and ID cursors, 50 rows per request (max 100), server-s
 
 
 ## Dedicated regional workspace and provisioning
-Open Users & permissions, choose a dealer group, then Add user and Invite regional manager. Use Edit access on a row to update an existing account. After recent strong authentication, the administrator invites a dedicated account by email. The one-time link expires after 30 minutes and uses the existing password setup page. Email delivery failure leaves an account with no assigned dealerships. Password recovery can issue a new link. First sign-in requires MFA. Administrators preview the distinct live dealership count before replacing assignments. Membership can change between preview and confirmation.
+Open Accounts, choose a dealer group, then Add person and Invite regional manager. Open a group office account's row to update it; for a dealer, open their row and choose Change under Regional reporting. After recent strong authentication, the administrator invites a dedicated account by email. The one-time link expires after 30 minutes and uses the existing password setup page. Email delivery failure leaves an account with no assigned dealerships. Password recovery can issue a new link. First sign-in requires MFA. Administrators preview the distinct live dealership count before replacing assignments. Membership can change between preview and confirmation.
 
 The regional workspace offers a scoped team list, password change, passkey and authenticator settings and a command to end all sessions. It skips push registration. Former staff remain visible with their names, job titles and archived status. Team records exclude group identifiers, contact details and identity numbers. A regional session cannot open the admin cockpit or dealer write tools.
 
-## Users and permissions by dealership
+## Accounts: people by dealership
 
-[Dealers and users](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own users, or an individual branch to include active external reporting readers. Find any user searches dealer and regional accounts by name or email without requiring a group selection. It shows missing and deleted homes without offering a write to a missing dealership. A live home links to its organisation. Platform admins have a separate tab with protected security operator controls. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
+Cockpit > [Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081, 15 Dec 2026) replaces the separate Dealers and Users & permissions screens. Its first tab, Dealer network, starts with a searchable organisation list. Select a group for its office and branches, an independent dealership for its own people, or an individual branch to include active external reporting readers. With a group open, people are grouped by dealership. A selected dealership shows its on and off switch, Edit dealership details and Add person. New dealership, Dealer groups, Find a person, Applications and Performance are on the same page. Find a person searches dealer and regional accounts by name or email without requiring a group selection. It shows missing and deleted homes without offering a write to a missing dealership. The second tab, Admins and platform users, holds the platform admins with their protected security operator controls, and the signed-in admin's own password, passkeys and authenticator app. Unassigned regional accounts can be attached to one group office. Suspensions cancel pending invitations and revoke sessions. Restoration retains the prior assignment.
 
-The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews live branches and all reasons for each. Leaving the editor warns about unsaved changes. Saving compares the version and any edited home permissions, writes both changes in one transaction and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile in the dealer layout. A first reporting grant for a standard dealer explains two-factor sign-in and the 30-minute idle limit. The existing operational group manager capability remains separate.
+Opening a dealer opens their [person page](../../mobile/src/features/admin-users/PersonPage.tsx), the one place for everything about them: details and photos, Manager and Give Cover, password reset, two-factor reset (with the admin's own recent step-up), suspend or allow sign-in, archive, restore or remove, and a summary of regional reporting with a Change button. The page reads the person's own dealership roster once when it opens and after each change. The old dealer management cards are no longer reachable from the cockpit.
+
+The [access editor](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) edits regional reporting only; a dealer's day-to-day permissions are on their person page, so each is changed in one place. It previews live branches and all reasons for each. Leaving the editor warns about unsaved changes. Saving compares the version, writes the change and ends sessions. Group office invitations start with reporting off. Dealer readers open Regional reporting from Profile in the dealer layout. A first reporting grant for a standard dealer explains two-factor sign-in and the 30-minute idle limit. The existing operational group manager capability remains separate.
 
 ```mermaid
 flowchart LR
-  A[Users and permissions] --> B[Platform admins]
+  A[Accounts] --> B[Admins and platform users]
   A --> C[Dealer network]
   C --> D[Group office]
-  C --> E[Home dealership]
+  C --> E[Dealership]
+  E --> P[Person page]
+  P --> G[Details, sign-in, Manager and Give Cover]
   D --> F[Read-only reporting within group]
-  E --> G[Manager and Give Cover]
-  E -->|Group member| F
+  P -->|Group member| F
   F --> H[Preview live dealerships]
   H --> I[Confirm and verify]
-  G --> I
 ```
 
 ## Regional network analytics
