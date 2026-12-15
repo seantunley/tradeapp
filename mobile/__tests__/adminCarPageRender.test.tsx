@@ -19,13 +19,11 @@ const mockApi = jest.fn(async (path: string): Promise<any> => {
   }
   if (path.includes("/admin/audit")) return { items: [{ seq: 2, at: "2026-12-15T15:19:00Z", event: "cover.placed", summary: "Cover of R655 000 placed on TA-000026", actor_name: "Thandi" }] };
   if (path === "/api/kredo/tu-values") return mockLookup;
-  if (path.startsWith("/api/submissions/S1?light=1")) return { submission: { id: "S1", ...mockFresh } };
   return {};
 });
-// What "Look up again" answers, and the car as the server holds it afterwards (its free re-read).
-const PRICED = { trade: 661000, retail: 744000, list_price: null, mm_code: "29035470", key: "K", fetched_at: "2026-12-15T18:00:00Z", last_attempt_at: "2026-12-15T18:00:00Z" };
+// What "Look up again" answers: the server sends the estimate dealers see with it (null: TransUnion's value stands).
+const PRICED = { trade: 661000, retail: 744000, list_price: null, mm_code: "29035470", key: "K", fetched_at: "2026-12-15T18:00:00Z", last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: null };
 let mockLookup: any = PRICED;
-let mockFresh: any = {};
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
 const mockConfirm = jest.fn(async () => true);
 jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
@@ -140,25 +138,24 @@ describe("the car page", () => {
     await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
     await act(async () => {});
     expect(mockConfirm).toHaveBeenCalledTimes(2);
-    expect(mockCalls).toEqual(["/api/kredo/tu-values", "/api/submissions/S1?light=1&recon_links=1"]);
+    expect(mockCalls).toEqual(["/api/kredo/tu-values"]);  // the car isn't read again: the answer carries the estimate
     expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "S1", tu_values_trade: 661000, tu_values_retail: 744000 }));
   });
 
   test.each([
-    ["a price, then no car: the server's new estimate", { trade: null, retail: null, list_price: null, mm_code: null, result_code: "MSG039", key: "K", fetched_at: null, last_attempt_at: "2026-12-15T18:00:00Z" },
+    ["a price, then no car: the server's new estimate", { trade: null, retail: null, list_price: null, mm_code: null, result_code: "MSG039", key: "K", fetched_at: null, last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: { trade: 195000, retail: 221000 } },
       { trade: 195000, retail: 221000 }],
     ["the estimate, then a price: the estimate cleared", PRICED, null],
-  ])("Look up again then reads the car again, never TransUnion: %s", async (_name, answer, estimate) => {
+    ["no car and no current guide: no estimate", { trade: null, retail: null, result_code: "MSG039", key: "K", last_attempt_at: "2026-12-15T18:00:00Z", value_estimate: null }, null],
+  ])("Look up again takes the estimate dealers see from the answer: %s", async (_name, answer, estimate) => {
     mockLookup = answer;
-    mockFresh = { tu_values_trade: answer.trade, value_estimate: estimate };
     const setSelected = jest.fn();
-    await render(<CarPage screen={vm({ setSelected })} />);
+    await render(<CarPage screen={vm({ setSelected, selected: { ...vm().selected, value_estimate: { trade: 1, retail: 1 } } })} />);
     await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
     await act(async () => {});
-    expect(mockCalls.filter((p) => p === "/api/kredo/tu-values")).toHaveLength(1);  // one paid lookup, then a free read
+    expect(mockCalls).toEqual(["/api/kredo/tu-values"]);  // one lookup; no other read that could fetch the guide
     expect(setSelected).toHaveBeenLastCalledWith(expect.objectContaining({ id: "S1", value_estimate: estimate }));
     mockLookup = PRICED;
-    mockFresh = {};
   });
 
   test("covers still loading or failed are never shown as none; a retry reads again", async () => {

@@ -56,7 +56,7 @@ export function CoversTab({ car, book }: { car: Car; book: CoverBook }) {
         {book.status === "loading" ? <View style={{ padding: 16 }}><Muted>Loading the covers…</Muted></View>
           : book.status === "failed" ? (
             <View style={{ padding: 16, flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <Muted>Couldn't load the covers.</Muted>
+              <Muted>Couldn&apos;t load the covers.</Muted>
               <Link label="Try again" onPress={book.reload} testID="admin-covers-tab-retry" />
             </View>
           ) : covers.length ? (

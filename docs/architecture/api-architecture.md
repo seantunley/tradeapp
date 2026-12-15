@@ -623,6 +623,11 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+The car form (`submission_id`) also returns `value_estimate`: the estimate dealers see, worked out from the car as it is
+after this answer, for a fresh or a reused answer, or null when TransUnion's value stands (#1126). It is the same
+`core.value_estimate.estimate` the car read gives, from one small projected read of the car, so a screen needn't read
+the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
+
 ## Notification cockpit routes (#866, stage 1)
 
 `backend/notifications/admin.py` adds `/api/admin/notifications/*`, mounted on the app beside the staff routes. Every route needs an admin. A route that changes something also needs a passkey or authenticator sign-in within 10 minutes. Without it, the route answers 403 `{"step_up": "mfa"}`.
@@ -826,3 +831,4 @@ The admin car page uses the existing one-car read (`/api/submissions/{id}?light=
 | 2026-12-15 | 3.54 | Earlier valuations' highest cover from a two-field read; the covers read lists the accepted cover (review of PR 1136). Only the car page reads section was reviewed. |
 | 2026-12-15 | 3.55 | Records: a car valued before answers were kept lists its valuation's lookup (#1126). Only the records paragraph was checked. |
 | 2026-12-15 | 3.56 | Queue attention on no current value; records: shares order, quote once, `who` without contacts, `no_price` (review of PR 1135). Only these two paragraphs were checked. |
+| 2026-12-15 | 3.57 | The TransUnion lookup's car form returns `value_estimate` (review of PR 1136). Only this paragraph was checked. |

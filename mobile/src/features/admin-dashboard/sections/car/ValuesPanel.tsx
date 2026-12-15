@@ -121,7 +121,7 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
           {lookups && records.loading ? <Muted>Loading the lookups…</Muted> : null}
           {lookups && records.failed ? (
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <Muted>Couldn't load the lookups.</Muted>
+              <Muted>Couldn&apos;t load the lookups.</Muted>
               <Link label="Try again" onPress={records.reload} testID="admin-tu-lookups-retry" />
             </View>
           ) : null}

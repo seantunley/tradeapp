@@ -151,7 +151,7 @@ export function MarketCard({ screen }: { screen: Pick<WebAdminDashboardVM, "sele
             {a.listings_summary ? <Muted>{a.listings_summary}</Muted> : null}
             {Array.isArray(a.key_factors) && a.key_factors.length ? <Chips>{a.key_factors.map((f: string) => <Chip key={f} label={f} />)}</Chips> : null}
             <Muted>
-              {ma?.generated_at ? `Made ${fullTime(ma.generated_at)} from the car's current details. ` : ""}Dealers see this as "Market estimate", never as AI.
+              {ma?.generated_at ? `Made ${fullTime(ma.generated_at)} from the car's current details. ` : ""}Dealers see this as &quot;Market estimate&quot;, never as AI.
             </Muted>
           </>
         ) : (

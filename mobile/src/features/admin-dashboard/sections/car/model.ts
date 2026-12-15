@@ -101,6 +101,8 @@ export function tuLookupPatch(r: Car): Car {
     ...(trade != null || retail != null || listPrice != null
       ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at }
       : {}),
+    // The estimate dealers see, as the server worked it out with this answer (null: TransUnion's value stands).
+    ...(r && "value_estimate" in r ? { value_estimate: r.value_estimate ?? null } : {}),
   };
 }
 

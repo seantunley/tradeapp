@@ -12,7 +12,7 @@ type Doc = CarRecords["documents"][number];
 export function DocumentsTab({ carId, records }: { carId: string; records: Lazy<CarRecords> }) {
   const { c } = useAdminUi();
   const { opening, open } = useAdminPdfOpener(carId);
-  if (records.loading) return <Muted>Loading the car's documents…</Muted>;
+  if (records.loading) return <Muted>Loading the car&apos;s documents…</Muted>;
   if (records.failed || !records.value) {
     return <Card><EmptyState icon={FileX} title="Not available yet" detail="This car's documents, charges and shared links could not be read just now." /></Card>;
   }

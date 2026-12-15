@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
-import { toast } from "@/src/components/feedback/toast";
-import { adminVehicleRequests } from "@/src/features/admin-dashboard/hooks/adminVehicleRequests";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { Tabs, useAdminUi, useNow } from "@/src/features/admin-shell/ui";
 import { CarHeader } from "./CarHeader";
@@ -77,16 +75,11 @@ export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
       {cur.tab === "history" ? <HistoryTab carId={selected.id} audit={audit} /> : null}
     </View>
   );
-  // After "Look up again": the car's TransUnion fields at once, then the car read again (a free read, never another
-  // lookup), so what the server works out from them, such as the estimate dealers see (`value_estimate`, set or
-  // cleared), is current too. setSelected ignores an answer once another car is open. The lookups and history are
-  // read again if their tabs were opened.
+  // After "Look up again": the car's TransUnion fields and the estimate dealers see, both from the lookup's answer
+  // (tuLookupPatch; the server sends `value_estimate` with it, null included), so the car isn't read again. The
+  // lookups and history are read again if their tabs were opened.
   const lookedUp = (patch: Car) => {
-    const set = screen.setSelected;
-    set({ ...selected, ...patch });
-    adminVehicleRequests(selected.id).record()
-      .then((fresh) => { if (fresh) set(fresh); })
-      .catch((e) => toast.error("Couldn't refresh this car", e));
+    screen.setSelected({ ...selected, ...patch });
     records.reload();
     audit.reload();
   };

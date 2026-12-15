@@ -64,7 +64,7 @@ export function PhotosTab({ car, panels, open }: { car: Car; panels: Lazy<Record
           {panels.loading ? <Muted>Loading the panel photos…</Muted> : null}
           {panels.failed ? (
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }} testID="admin-panel-photos-failed">
-              <Muted>Couldn't load the panel photos.</Muted>
+              <Muted>Couldn&apos;t load the panel photos.</Muted>
               <Link label="Try again" onPress={panels.reload} testID="admin-panel-photos-retry" />
             </View>
           ) : null}
