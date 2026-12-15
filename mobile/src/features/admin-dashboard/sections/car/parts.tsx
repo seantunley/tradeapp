@@ -9,7 +9,7 @@ export const NUMS = { fontVariant: ["tabular-nums" as const] };
 export function Fact({ label, value, note, small }: { label: string; value: React.ReactNode; note?: string | null; small?: boolean }) {
   const { c } = useAdminUi();
   return (
-    <View style={{ flexGrow: 1, flexBasis: 200, minWidth: 160, backgroundColor: c.cardElev, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14 }}>
+    <View style={{ flexGrow: 1, flexBasis: 140, minWidth: 130, backgroundColor: c.cardElev, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14 }}>
       <Text style={{ color: c.textSecondary, fontSize: 12 }}>{label}</Text>
       <Text style={[{ color: c.text, fontSize: small ? 16 : 20, fontWeight: "700", marginTop: 2 }, NUMS]}>{value}</Text>
       {note ? <Text style={{ color: c.textSecondary, fontSize: 12.5, marginTop: 2 }}>{note}</Text> : null}

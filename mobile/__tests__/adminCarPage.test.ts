@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   coverEarlier, coverFacts, coverStatus, documentOpen, feedFacts, headerState, mmBadge, offerInfo, outcomeOf, readRecords,
-  reportRows, tuCard, valuationInfo, compareRows, marketGuide,
+  reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult,
 } from "@/src/features/admin-dashboard/sections/car/model";
 
 const market = { trade_price_zar: 800166, retail_price_zar: 874242, new_list_price_zar: 1_000_000, mm_code: "99999999", fetched_at: "2026-12-15T10:20:00Z" };
@@ -104,7 +104,7 @@ describe("values panel", () => {
     expect(v.lastChange).toEqual({ from: 650000, to: 658200, at: "2026-12-15T12:38:00Z" });
   });
   it("no valuation set is not 'no TransUnion valuation' when TransUnion did value the car", () => {
-    expect(valuationInfo({ price: null, tu_values_trade: 500000 }).source).toMatch(/TransUnion's trade value is on the left/);
+    expect(valuationInfo({ price: null, tu_values_trade: 500000 }).source).toMatch(/TransUnion's trade value is in the TransUnion card/);
     expect(valuationInfo({ price: null }).source).toBe("No valuation set on the car");
   });
   it("My Offer: the current figure, its time and the earlier one", () => {
@@ -161,5 +161,19 @@ describe("earlier valuations", () => {
     );
     const differs = Object.fromEntries(rows.map((r) => [r.label, r.differs]));
     expect(differs).toMatchObject({ Loaded: false, Dealer: true, Mileage: true, Colour: false, "TransUnion trade": true, Outcome: true });
+  });
+});
+
+describe("History and lookups in words", () => {
+  it("a raw database event reads as a plain sentence, with who did it", () => {
+    expect(eventText({ event: "submissions.update", changed_fields: ["tu_values_trade", "tu_values_retail", "deal"], actor_name: "Sipho" }))
+      .toBe("Changed: TransUnion values, outcome or My Offer · Sipho");
+    expect(eventText({ event: "submissions.insert" })).toBe("Car loaded");
+    expect(eventText({ event: "submissions.update", changed_fields: [] })).toBe("Record updated");
+    expect(eventText({ event: "submission.created", summary: "TA-000016 submitted" })).toBe("TA-000016 submitted");
+  });
+  it("a TransUnion lookup result is a word, never the route's code", () => {
+    expect([lookupResult("found"), lookupResult("no_match"), lookupResult("error"), lookupResult(null)])
+      .toEqual(["Found", "No car found", "Failed", "No answer"]);
   });
 });

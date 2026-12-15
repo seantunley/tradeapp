@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { Badge, Card, formatRand } from "@/src/features/admin-shell/ui";
 import { Chip, Chips, Cols, Fact, Facts, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
 import {
@@ -48,7 +48,7 @@ export function VehicleTab({ car }: { car: Car }) {
           </View>
           <Facts>
             {ratings.map((r) => (
-              <Fact key={r.label} label={r.label} value={r.value != null ? `${r.value} / 10` : "—"} />
+              <Fact key={r.label} label={r.label} value={r.value != null ? <>{r.value}<Text style={{ fontSize: 13, fontWeight: "400" }}>{" / 10"}</Text></> : "—"} />
             ))}
           </Facts>
         </View>

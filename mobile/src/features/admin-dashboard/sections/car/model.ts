@@ -93,7 +93,7 @@ export function valuationInfo(s: Car): ValuationInfo {
   const newest = [...history].sort((a, b) => String(b?.at ?? "").localeCompare(String(a?.at ?? "")))[0];
   const tu = tuCard(s);
   const source = price == null
-    ? tu.state === "found" ? "No valuation set on the car; TransUnion's trade value is on the left" : "No valuation set on the car"
+    ? tu.state === "found" ? "No valuation set on the car; TransUnion's trade value is in the TransUnion card" : "No valuation set on the car"
     : s.price_source === "transunion"
       ? `TransUnion trade${tu.foundBy === "M&M code" ? ", found by M&M code" : ""}`
       : "An earlier TradeAPP offer";
@@ -410,7 +410,23 @@ export function documentOpen(d: CarRecords["documents"][number], id: string): { 
   return { title: String(d.kind).replace(/[:_]/g, " "), path: null };
 }
 
-export type AuditEntry = { seq?: number; at?: string; event?: string; summary?: string; actor_name?: string | null; actor_role?: string | null; details?: Car | null };
+export type AuditEntry = { seq?: number; at?: string; event?: string; summary?: string; actor_name?: string | null; actor_role?: string | null; details?: Car | null; changed_fields?: string[] | null };
+
+/** What a changed field of the car is, in words (the audit trail records every write with the fields it changed). */
+const FIELD_WORDS: [RegExp, string][] = [
+  [/^tu_values/, "TransUnion values"], [/^market_values/, "market guide figures"], [/^deal/, "outcome or My Offer"],
+  [/^price/, "valuation"], [/^(thumbnail|photos|front_photo|panel_photo|license_disk_photo)/, "photos"],
+  [/^billing_/, "billing"], [/^(reports|report_orders|kredo_|outvin_|bimmer_|landrover_)/, "reports"],
+  [/^(marked_panels|body_panels)/, "body panels"], [/^recondition/, "reconditioning"],
+  [/(^condition|_condition$)/, "condition"], [/(^reference|_reference$)/, "reference"],
+  [/^(feed_days|cover_relisted_at)/, "days in the live feed"],
+  [/^(market_analysis|vehicle_insights|tyre_estimate)/, "market analysis"], [/^status$/, "status"],
+];
+
+export function changedWords(fields?: string[] | null): string[] {
+  const words = (fields ?? []).map((f) => FIELD_WORDS.find(([re]) => re.test(f))?.[1] ?? f.replace(/_/g, " "));
+  return [...new Set(words)];
+}
 
 /** A TransUnion lookup's result in words (the records route sends found, no_match or error). */
 export const lookupResult = (r?: string | null) =>
@@ -427,7 +443,11 @@ export function eventTone(event?: string): "ok" | "info" | "warn" | "neutral" {
 
 /** The sentence for a history line: the server's own plain summary, with who did it when it does not say. */
 export function eventText(e: AuditEntry): string {
-  const base = text(e.summary) ?? text(e.event)?.replace(/[._]/g, " ") ?? "Changed";
+  const kind = (e.event ?? "").split(".").pop();
+  const words = changedWords(e.changed_fields);
+  const plain = kind === "insert" ? "Car loaded" : kind === "delete" ? "Car deleted"
+    : kind === "update" ? (words.length ? `Changed: ${words.join(", ")}` : "Record updated") : null;
+  const base = text(e.summary) ?? plain ?? text(e.event)?.replace(/[._]/g, " ") ?? "Changed";
   const who = text(e.actor_name);
   return who && !base.includes(who) ? `${base} · ${who}` : base;
 }
