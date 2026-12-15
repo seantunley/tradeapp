@@ -1,7 +1,5 @@
 # Frontend structure and design system
 
-The [Give cover preferences module](../modules/cover-picks.md) uses a shared web and native setup on the first Give cover visit. Animated badges allow likes, favourites and passes. My picks reopens the draft. Search, filters and desktop sort remain independent.
-
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -539,10 +537,17 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 
 The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx), #728) uploads each file on its own as a Blob with the draft capability in a header. Phones can choose a file or take a photo; images are shrunk to 2400 px JPEG on the device first. Navigation and Submit wait while a file uploads. Without server storage the step shows the preparation checklist only. In the cockpit, an application's review lists its documents with Open, and a dealership's Verification documents dialog lists what is on file with Open and Remove ([VerificationDocuments](../../mobile/src/features/admin-users/VerificationDocuments.tsx)). `openAuthedPdf` takes a MIME type so images open the same way.
 
+## Give cover personalisation (#1159, in review)
+
+The shared Expo screen opens when the first focused Give cover load returns null picks. Make logos, body photos and five odometer dials support tap, second tap and hold. Dragging moves neighbouring bubbles without selecting them. Reduced motion stops drift. My picks reopens saved choices. The pager resets on preference changes and keeps the current car on routine reloads. Desktop column headers override the personalised order. Choose For you in Sort vehicles to restore it.
+
+See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | #1159 | Documented the three-step picker and personalised Waiting order. |
 | 2026-12-14 | 3.24.1 | Documented in-memory image reuse on dealer list refreshes (#586). |
 | 2026-12-14 | 3.24.2 | Added list pagination, full-window controls and continuation failures (#586). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |

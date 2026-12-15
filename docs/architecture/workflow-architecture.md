@@ -1,7 +1,5 @@
 # Application workflows and business lifecycle
 
-The [Give cover preferences module](../modules/cover-picks.md) orders Waiting before the discovery cap. A scoped, optional history query breaks ties between equal explicit preferences. A passed attribute never drops a favourite below liked cars. Giving, declining and re-pricing are unchanged.
-
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -507,10 +505,17 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+## Give cover personalisation (#1159, in review)
+
+Waiting applies explicit preferences before its discovery limit. Every favourite outranks liked stock, including favourites that conflict with a pass. When enabled, distinct vehicle views and non-cancelled covers within the signed-in agent’s current reach break ties. A cover replaces that vehicle’s view. Open, decline and give-cover eligibility are rechecked independently. Reset removes the saved choices and disables learning on save. Existing operational records remain intact.
+
+See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | #1159 | Documented explicit priorities and behaviour-based ties in Give cover. |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
 | 2026-12-14 | 3.12 | Opening photos on repair lines in review for #609. Scope limited to this change. |

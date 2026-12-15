@@ -1,7 +1,5 @@
 # API architecture and contracts
 
-The [Give cover preferences module](../modules/cover-picks.md) adds a cover-agent-only PUT to replace the caller’s picks and learning flag. Only submissions requests with both worklist and personal enabled receive those fields. An older client continues to see the ordinary queue.
-
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -750,10 +748,17 @@ GET and PUT also return `email_follows` (review of PR 1140): for each email swit
 
 Admin only, under `/api/admin/notifications/templates`. GET lists every editable template with its state (revision, draft saved, live version). GET `/{event}/{channel}` returns one template: its variables, the parts an admin may edit and their limits, the fixed footer, the standard wording, the draft, the published wording and the last 10 published versions. POST `/{event}/{channel}/preview` renders the given parts (or the published wording) with sample values and returns `{problems, rendered}`; it changes nothing. The changes need step-up and the template's `revision` (409 when another admin changed it first), and are audited in the same transaction: PUT `/draft` (`{revision, parts}`), DELETE `/draft?revision=`, POST `/publish` (`{revision}`: the saved draft becomes the next version), POST `/restore` (`{revision, version}`, 0 for the standard wording, into the draft) and POST `/test` (`{request_id, parts}`: to the admin's own address, five tests an hour with the provider test, a repeated `request_id` is the same message). Wording that breaks the rules is refused with 422 `{code: "wording", detail, problems}`. An unknown event, or `admin_test`, is 404.
 
+## Give cover personalisation (#1159, in review)
+
+`PUT /api/cover/preferences` accepts only the known make, body and mileage keys with integer votes plus an optional Boolean learning setting. Its cover-agent dependency also protects `GET /api/cover/submissions?worklist=1&personal=1`. The server derives the account and dealership scope. The response distinguishes null picks from an empty object. Only a positive aggregate activity score is attached to a matching card. Home and older callers keep their current contract.
+
+See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | #1159 | Documented the caller’s cover preferences and the scoped submission read. |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
 | 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |
