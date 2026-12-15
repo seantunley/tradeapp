@@ -13,8 +13,11 @@ import { toast } from "@/src/components/feedback/toast";
 
 const SETTINGS = () => ({
   revision: 4, dispatch_paused: false, updated_at: "2026-12-14T07:12:00Z",
-  channels: { email: { enabled: false }, sms: { enabled: false } },
+  channels: { email: { enabled: false, provider: "smtp" }, sms: { enabled: false, provider: "bulksms" } },
   providers: {
+    postmark: { channel: "email", source: "cockpit", state: "ok", secret_set: true, installed_at: "2026-12-15T07:00:00Z",
+      environment_available: false, health: { state: "unknown" }, from_address: "notifications@tradeapp.example",
+      from_name: "TradeAPP", reply_to: null, message_stream: "outbound" },
     smtp: { channel: "email", source: "cockpit", state: "ok", secret_set: true, installed_at: "2026-12-14T07:00:00Z",
       checked_at: "2026-12-14T07:12:00Z", environment_available: false, health: { state: "ok", at: "2026-12-14T05:12:00Z" },
       host: "mail.tradeapp.example", port: 587, security: "starttls", username: "notifications@tradeapp.example",
@@ -70,7 +73,8 @@ jest.mock("@/src/api", () => ({
       }
       return { ...SETTINGS(), revision: 5 };
     }
-    if (p === "/providers/smtp/test") return { delivery_id: "admin_test:email:x" };
+    if (p === "/providers/smtp/test" || p === "/providers/postmark/test") return { delivery_id: "admin_test:email:x" };
+    if (p === "/providers/postmark/credentials" && method === "PUT") return { ...SETTINGS(), revision: 5 };
     if (mockPageError && p.includes(`cursor=${mockPageError.cursor}`)) {
       await mockPageError.release;
       throw Object.assign(new Error("Old page failed"), { status: 500, data: { detail: "Old page failed" } });
@@ -141,6 +145,34 @@ describe("channels and providers", () => {
     expect(screen.getByText("Not set up")).toBeTruthy();
     expect(screen.getByTestId("notifications-bulksms-edit")).toBeTruthy();
     expect(screen.queryByTestId("notifications-bulksms-test")).toBeNull(); // nothing to test until it is set up
+  });
+
+  test("email shows both providers, marks the one sending, and switching provider is a confirmed change (#1127)", async () => {
+    await open();
+    expect(screen.getByTestId("notifications-smtp-in-use")).toBeTruthy();
+    expect(screen.queryByTestId("notifications-postmark-in-use")).toBeNull();
+    expect(screen.getByText("Server token •••• set")).toBeTruthy(); // never the token itself
+    expect(screen.queryByTestId("notifications-smtp-use")).toBeNull(); // already in use
+    await fireEvent.press(screen.getByTestId("notifications-postmark-use"));
+    await fireEvent.press(await screen.findByTestId("notifications-confirm"));
+    await waitFor(() => expect(calls("PATCH", "/settings")).toHaveLength(1));
+    expect(calls("PATCH", "/settings")[0].body).toEqual({ revision: 4, email_provider: "postmark" });
+  });
+
+  test("saving Postmark sends the token, from, reply-to and stream; a blank token is kept as null", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-postmark-edit"));
+    await screen.findByTestId("notifications-sheet");
+    expect(screen.getByTestId("notifications-postmark-token").props.value).toBe("");
+    await fireEvent.changeText(screen.getByTestId("notifications-postmark-from"), "Trade Desk <desk@tradeapp.example>");
+    await fireEvent.changeText(screen.getByTestId("notifications-postmark-reply-to"), "help@tradeapp.example");
+    await fireEvent.press(screen.getByTestId("notifications-sheet-save"));
+    await waitFor(() => expect(calls("PUT", "/providers/postmark/credentials")).toHaveLength(1));
+    expect(calls("PUT", "/providers/postmark/credentials")[0].body).toEqual({
+      revision: 4, server_token: null, from_address: "desk@tradeapp.example", from_name: "Trade Desk",
+      reply_to: "help@tradeapp.example", message_stream: "outbound",
+    });
+    await waitFor(() => expect(screen.queryByTestId("notifications-sheet")).toBeNull());
   });
 
   test("saving the mail server sends 465 for TLS, keeps a blank password as null and splits the from field", async () => {

@@ -74,6 +74,7 @@ Document shape::
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import io
 import logging
@@ -89,9 +90,10 @@ from core.auth import is_manager, is_cover_agent, get_current_user
 from core.car_fields import car_fields
 from core.db import db
 from core.dealerships import _get_user_dealership_id
-from core.tenancy import owns, visible_dealerships
+from core.tenancy import owns, visible_dealerships, write_guard
 from core.deals import _sanitise_deal_int
 from core.util import SAST, now_utc
+import trash
 
 
 router = APIRouter()
@@ -208,6 +210,30 @@ async def _scope_query(current: dict) -> dict:
             ]
         }
     return {"dealer_id": current.get("id")}
+
+
+@contextlib.asynccontextmanager
+async def _car_stock_lock(sub_id: Optional[str], dealership_id: Optional[str], current: dict):
+    """One transaction holding the dealership's write lock and then the car's cover-state lock (#1117 review), the
+    order an edit of the car (routes/submissions resubmit) takes them. Every write to a car's stock link or to its
+    stock row's sale state runs inside it, so a sale, transfer or untransfer and an edit that trashes the stock row
+    never interleave: each re-reads under the locks and sees the other's committed result."""
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    await docstore.prepare(db, ["submissions", "stock_items", trash.TRASH])  # before the transaction takes its connection
+    async with write_guard(dealership_id, current):
+        if sub_id:
+            await docstore.lock(cover_state_lock(sub_id))
+        yield
+
+
+def _being_replaced(sub: dict) -> Optional[str]:
+    """Why a car's stock can't change now: it is being saved as a new version, or has been replaced."""
+    if sub.get("resubmit_in_progress"):
+        return "This vehicle is being saved as a new version. Try again in a moment."
+    if sub.get("retracted") is True:
+        return "This vehicle has been replaced by a new version."
+    return None
 
 
 def _norm_stock_number(raw: str) -> str:
@@ -389,26 +415,38 @@ async def transfer_to_stock(
         "created_at": now_iso,
         "updated_at": now_iso,
     }
-    try:
-        await db.stock_items.insert_one(doc)
-    except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
-        if "duplicate" not in str(e).lower():
-            raise
-        raise HTTPException(409, "This vehicle is already in the stock list.")
+    async with _car_stock_lock(sid, dealership_id, current):
+        # Checked again under the car's lock (#1117 review): not being saved as a new version, not replaced, not
+        # already in stock. An edit of the car takes the same lock, so it can't trash or replace it meanwhile.
+        held = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id", "retracted", "resubmit_in_progress"))
+        if not held:
+            raise HTTPException(404, "Valuation not found")
+        if _being_replaced(held):
+            raise HTTPException(409, _being_replaced(held))
+        if held.get("stock_item_id"):
+            raise HTTPException(400, "This valuation is already in the stock list.")
+        try:
+            await db.stock_items.insert_one(doc)
+        except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
+            if "duplicate" not in str(e).lower():
+                raise
+            raise HTTPException(409, "This vehicle is already in the stock list.")
 
-    # Flag the submission so the vehicle-detail screen shows the badge
-    # and locks the My Offer price.
-    await db.submissions.update_one(
-        {"id": sid},
-        {
-            "$set": {
-                "stock_item_id": new_id,
-                "stock_number": stock_number,
-                "transferred_to_stock_at": now_iso,
-                "transferred_to_stock_by": current.get("id"),
-            }
-        },
-    )
+        # Flag the submission so the vehicle-detail screen shows the badge
+        # and locks the My Offer price.
+        linked = await db.submissions.update_one(
+            {"id": sid, "stock_item_id": {"$exists": False}},
+            {
+                "$set": {
+                    "stock_item_id": new_id,
+                    "stock_number": stock_number,
+                    "transferred_to_stock_at": now_iso,
+                    "transferred_to_stock_by": current.get("id"),
+                }
+            },
+        )
+        if linked.matched_count != 1:
+            raise HTTPException(409, "This vehicle changed while it was being moved into stock. Try again.")
     logging.info("stock.transfer: submission %s → stock %s (%s)", sid, new_id, stock_number)
     await business_events.emit("stock.transferred", f"Submission {sid} moved into stock as {stock_number}", "stock_items", new_id,
                                dealership_id=doc.get("dealership_id"), submission_id=sid,
@@ -433,12 +471,6 @@ async def untransfer_from_stock(
     if not sub:
         raise HTTPException(404, "Valuation not found")
 
-    stock_id = sub.get("stock_item_id")
-    if not stock_id:
-        raise HTTPException(400, "This valuation is not currently in the stock list.")
-
-    stock = await db.stock_items.find_one({"id": stock_id}, {"_id": 0})
-
     # Managerial-only.
     if current.get("role") != "admin":
         if not is_manager(current):
@@ -446,27 +478,43 @@ async def untransfer_from_stock(
         if not await owns(current, sub):
             raise HTTPException(403, "You can only un-transfer stock from your dealership.")
 
-    if stock and stock.get("sold") is True:
-        raise HTTPException(
-            400,
-            "This vehicle has been marked as sold and cannot be un-transferred.",
+    async with _car_stock_lock(sid, sub.get("dealership_id"), current):
+        # Read again under the car's lock (#1117 review): the link as it is now, and its stock row locked, so a sale
+        # or an edit of the car either finished first (and is seen) or waits for this.
+        held = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id", "retracted", "resubmit_in_progress"))
+        if not held:
+            raise HTTPException(404, "Valuation not found")
+        if _being_replaced(held):
+            raise HTTPException(409, _being_replaced(held))
+        stock_id = held.get("stock_item_id")
+        if not stock_id:
+            raise HTTPException(400, "This valuation is not currently in the stock list.")
+        rows = await db.stock_items.find_locked({"id": stock_id})
+        stock = rows[0] if rows else None
+        if stock and stock.get("sold") is True:
+            raise HTTPException(
+                400,
+                "This vehicle has been marked as sold and cannot be un-transferred.",
+            )
+        if stock:
+            moved = await trash.move_to_trash(db, "stock_items", {"id": stock_id, "sold": {"$ne": True}},
+                                              label=f"Stock item {stock.get('stock_number') or stock_id}",
+                                              reason="Un-transferred from stock")
+            if not moved:
+                raise HTTPException(409, "This vehicle changed while it was being moved out of stock. Try again.")
+        unlinked = await db.submissions.update_one(
+            {"id": sid, "stock_item_id": stock_id},
+            {
+                "$unset": {
+                    "stock_item_id": "",
+                    "stock_number": "",
+                    "transferred_to_stock_at": "",
+                    "transferred_to_stock_by": "",
+                }
+            },
         )
-
-    if stock:
-        import trash
-        await trash.move_to_trash(db, "stock_items", {"id": stock_id},
-                                  label=f"Stock item {stock.get('stock_number') or stock_id}", reason="Un-transferred from stock")
-    await db.submissions.update_one(
-        {"id": sid},
-        {
-            "$unset": {
-                "stock_item_id": "",
-                "stock_number": "",
-                "transferred_to_stock_at": "",
-                "transferred_to_stock_by": "",
-            }
-        },
-    )
+        if unlinked.matched_count != 1:
+            raise HTTPException(409, "This vehicle changed while it was being moved out of stock. Try again.")
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
     await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id, submission_id=sid)
     return {"submission_id": sid, "removed_stock_id": stock_id}
@@ -594,13 +642,19 @@ async def patch_stock(
         payload["stock_number"] = sn
 
     payload["updated_at"] = now_utc()
-    await db.stock_items.update_one({"id": sid}, {"$set": payload})
-    # Denormalised stock_number on the submission for the badge.
-    if "stock_number" in payload and item.get("submission_id"):
-        await db.submissions.update_one(
-            {"id": item["submission_id"]},
-            {"$set": {"stock_number": payload["stock_number"]}},
-        )
+    async with _car_stock_lock(item.get("submission_id"), item.get("dealership_id"), current):
+        rows = await db.stock_items.find_locked({"id": sid})  # trashed or sold meanwhile (#1117 review)
+        if not rows:
+            raise HTTPException(404, "Stock item not found")
+        if rows[0].get("sold") is True:
+            raise HTTPException(400, "Sold vehicles cannot be edited from the stock list.")
+        await db.stock_items.update_one({"id": sid}, {"$set": payload})
+        # Denormalised stock_number on the submission for the badge, only while it still links this row.
+        if "stock_number" in payload and item.get("submission_id"):
+            await db.submissions.update_one(
+                {"id": item["submission_id"], "stock_item_id": sid},
+                {"$set": {"stock_number": payload["stock_number"]}},
+            )
     updated = await db.stock_items.find_one({"id": sid}, {"_id": 0})
     return _row_for_api(updated or item)
 
@@ -641,7 +695,22 @@ async def mark_sold(
         "days_to_sell": days_to_sell,
         "updated_at": now_iso,
     }
-    await db.stock_items.update_one({"id": sid}, {"$set": update})
+    async with _car_stock_lock(item.get("submission_id"), item.get("dealership_id"), current):
+        # Read again under the car's lock (#1117 review): an edit of the car may have trashed this row, or be saving the
+        # car as a new version now; the sale must not succeed on a row that is gone or about to go.
+        rows = await db.stock_items.find_locked({"id": sid})
+        if not rows:
+            raise HTTPException(404, "Stock item not found")
+        if rows[0].get("sold") is True:
+            raise HTTPException(400, "This vehicle has already been sold.")
+        if item.get("submission_id"):
+            car = await db.submissions.find_one({"id": item["submission_id"]},
+                                                car_fields("stock_item_id", "retracted", "resubmit_in_progress"))
+            if car and _being_replaced(car):
+                raise HTTPException(409, _being_replaced(car))
+        sold = await db.stock_items.update_one({"id": sid, "sold": {"$ne": True}}, {"$set": update})
+        if sold.matched_count != 1:
+            raise HTTPException(409, "This vehicle changed while it was being marked sold. Try again.")
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
     await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}", "stock_items", sid,
                                sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)

@@ -149,7 +149,8 @@ def test_cover_rules(monkeypatch):
     r = run(monkeypatch, scenario)
     assert r == {"archived": 409, "retracted": 409, "R1": 400, "huge": 400, "fraction": 422, "true": 422, "text": 422, "long note": 422,
                  "covers so far": 0, "placed": 200, "raised": 200, "lowered": 200, "covers": 1, "fee rows": 0}
-    assert [title for _, title in pushes] == ["New Cover Offer", "Cover reduced"] and pushes[1][0] == ["ub"]
+    # A raise pushes too since #1130 part C, so the owner hears of every price change.
+    assert [title for _, title in pushes] == ["New Cover Offer", "Cover raised", "Cover reduced"] and pushes[2][0] == ["ub"]
 
 
 def test_request_size_limit(monkeypatch):

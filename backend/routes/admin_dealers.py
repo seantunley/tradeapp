@@ -495,7 +495,8 @@ async def admin_reset_dealer_password(
         target = (await db.users.find_locked({"id": dealer_id}) or [None])[0]
         if not target or target.get("role") != "dealer":
             raise HTTPException(409, "This account changed while the password was being reset, so nothing was changed.")
-        await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash}}))
+        await db.users.update_one({"id": dealer_id}, end_sessions({"$set": {"password_hash": new_hash},
+                                                                    "$unset": {"password_setup": ""}}))  # ends a welcome set-up (#1130)
         await business_events.emit("admin.dealer_password_reset", "An admin reset a dealer's password; their sessions ended",
                                    "users", dealer_id, dealership_id=target.get("dealership_id"),
                                    generated=not payload.new_password)

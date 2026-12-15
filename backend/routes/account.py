@@ -19,35 +19,65 @@ from core.util import now_utc
 router = APIRouter()
 
 
-# Notification preference keys. Each user document stores an optional
-# `notification_preferences` sub-doc. A missing key takes the entry's
-# `default` (opted-IN when it has none); an explicit bool always wins.
-# Keep this list authoritative — the /notifications/preferences
-# endpoint returns exactly these keys, in this order (the Profile screen's
-# order, dealer portal redesign #211), with their labels.
+# Notification preference keys, in the Profile screen's order (dealer portal redesign #211), with their labels.
+#
+# Per channel (#1130 part E). `channels` lists how the item can reach the dealer; `always` the channels it always uses
+# (shown locked). Each key has one main switch, `notification_preferences.<key>`: the push switch, or the email switch
+# for an email-only item. An item that goes by push and email has its own email switch too,
+# `notification_email.<key>`: until the dealer sets it, email follows the push switch (as before #1130 part E).
+# `linked` means one switch for both channels (the weekly summary sends both from one choice). A missing key takes the
+# entry's `default` (opted in when it has none); an explicit bool always wins. Older apps read and write only
+# `preferences`, which keeps its meaning.
 NOTIFICATION_PREF_KEYS = {
     "cover_offer_received": {
         "label": "New cover on my vehicles",
-        "description": "When a dealer places a binding cover on your vehicle.",
+        "description": "When a dealer gives, raises or reduces a cover on your vehicle.",
         "roles": ["dealer"],
+        "channels": ["push", "email"],
+    },
+    "cover_outcome": {
+        "label": "My covers: accepted, declined or cancelled",
+        "description": "When a dealer sells you a car you covered, declines your cover, or cancels it after a "
+                       "condition change.",
+        "roles": ["dealer"],
+        "channels": ["email"],
+        "always": ["push"],
     },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
-        "description": "When a new car matches one of your saved Give cover searches.",
+        "description": "When a new car matches one of your saved Give cover searches, by push, email or WhatsApp as "
+                       "each search is set. Off stops them all.",
         "roles": ["dealer"],
+        "channels": ["push", "email"],
+        "linked": True,  # one switch for every channel a saved search alerts by (core/saved_searches.PREF)
     },
     "vehicle_priced": {
         "label": "TradeAPP valuation ready",
         "description": "When valuation checks are complete for a vehicle you sent for cover.",
         "roles": ["dealer"],
+        "channels": ["push"],
+    },
+    "feed_ending": {
+        "label": "My car is leaving the live feed",
+        "description": "The day before one of your cars leaves the live feed.",
+        "roles": ["dealer"],
+        "channels": ["email"],
     },
     "weekly_summary": {
         "label": "Weekly trading summary",
         "description": "Every Monday, by email and push: last week's cars, covers and deals (your dealership's for managers, your own otherwise).",
         "roles": ["dealer"],
         "default": False,
+        "channels": ["push", "email"],
+        "linked": True,
     },
 }
+
+
+def _own_email(key: str) -> bool:
+    """An item with a push switch and its own email switch."""
+    meta = NOTIFICATION_PREF_KEYS[key]
+    return "push" in meta["channels"] and "email" in meta["channels"] and not meta.get("linked")
 
 
 class RegisterPushBody(BaseModel):
@@ -123,16 +153,11 @@ async def push_event(event_id: str, current: dict = Depends(get_current_user)):
 
 @router.get("/notifications/preferences")
 async def get_notification_preferences(current: dict = Depends(get_current_user)):
-    """Return the caller's per-type push notification preferences.
-
-    Missing keys take the catalogue default (opted-IN unless it says otherwise). The response always
-    contains every key in NOTIFICATION_PREF_KEYS so the client can
-    render the full toggle list without knowing the taxonomy.
-    """
-    return {
-        "preferences": _effective(current.get("notification_preferences")),
-        "catalog": NOTIFICATION_PREF_KEYS,
-    }
+    """The caller's notification choices. `preferences` has every catalogue key (its main switch: push, or email for
+    an email-only item); `email` has the separate email switch of each item that has one. Missing keys take the
+    catalogue default (opted in unless it says otherwise), and an unset email switch follows the main one. The
+    client renders the list from `catalog` without knowing the taxonomy."""
+    return {**_view(current), "catalog": NOTIFICATION_PREF_KEYS}
 
 
 def _effective(stored: Optional[dict]) -> Dict[str, bool]:
@@ -142,8 +167,20 @@ def _effective(stored: Optional[dict]) -> Dict[str, bool]:
             for k, meta in NOTIFICATION_PREF_KEYS.items()}
 
 
+def _view(user: dict) -> dict:
+    main = _effective(user.get("notification_preferences"))
+    email = user.get("notification_email") or {}
+    own = [k for k in NOTIFICATION_PREF_KEYS if _own_email(k)]
+    # `email_follows`: the email switches not set yet, which move with the push switch (PR 1140 review). The app
+    # shows them following, and changes them with the push switch until the dealer sets one.
+    return {"preferences": main,
+            "email": {k: email[k] if isinstance(email.get(k), bool) else main[k] for k in own},
+            "email_follows": {k: not isinstance(email.get(k), bool) for k in own}}
+
+
 class NotificationPreferencesUpdate(BaseModel):
-    preferences: Dict[str, bool]
+    preferences: Dict[str, bool] = Field(default_factory=dict)
+    email: Dict[str, bool] = Field(default_factory=dict)  # the separate email switches (#1130 part E)
 
 
 @router.put("/notifications/preferences")
@@ -153,13 +190,17 @@ async def update_notification_preferences(
 ):
     """Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so
     two saves at once can't undo each other and stored keys this client doesn't know about are kept. Keys outside
-    the catalogue and non-bool values are ignored. Returns every key as it now stands."""
+    the catalogue (or, under `email`, without their own email switch) and non-bool values are ignored. Returns every
+    key as it now stands."""
     clean = {f"notification_preferences.{k}": v for k, v in (body.preferences or {}).items()
              if k in NOTIFICATION_PREF_KEYS and isinstance(v, bool)}
+    clean.update({f"notification_email.{k}": v for k, v in (body.email or {}).items()
+                  if k in NOTIFICATION_PREF_KEYS and _own_email(k) and isinstance(v, bool)})
     if clean:
         await db.users.update_one({"id": current["id"]}, {"$set": clean})
-    fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1}) or {}
-    return {"preferences": _effective(fresh.get("notification_preferences"))}
+    fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1,
+                                                            "notification_email": 1}) or {}
+    return _view(fresh)
 
 
 # ============ The dealer's dealership ============

@@ -62,6 +62,18 @@ describe("Dealer vehicle lists", () => {
     expect(mockPush).toHaveBeenCalledWith("/vehicle/open");
   });
 
+  it("offers Edit beside Open only on a car still in progress, opening it in Submit to save as a new version (#1117)", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
+    expect(screen.queryByTestId("subs-edit-sold")).toBeNull();
+    const edit = screen.getByTestId("subs-edit-open");
+    expect(edit.props.accessibilityLabel).toBe("Edit 2022 Ford Ranger 2.0 Auto");
+    await fireEvent.press(edit);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
+  });
+
   it("shows a sort indicator on every data heading and reverses the row order on a second press", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);

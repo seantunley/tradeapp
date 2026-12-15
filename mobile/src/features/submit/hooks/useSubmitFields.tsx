@@ -136,6 +136,8 @@ export function useSubmitFields() {
   // same call and stamps the new record with `-vN` chain metadata.
   const [resubmitFromId, setResubmitFromId] = useState<string | null>(null);
   const [resubmitFromRef, setResubmitFromRef] = useState<string | null>(null);
+  // The dealership that loaded the car being edited (#1117): the new version is sent for it, whatever the switcher says.
+  const [resubmitDealershipId, setResubmitDealershipId] = useState<string | null>(null);
   const [resubmitLoading, setResubmitLoading] = useState(false);
   // Free-text vehicle entry — turned on when the dealer taps "Enter
   // vehicle manually" at the bottom of the Vehicle Specification
@@ -357,6 +359,8 @@ export function useSubmitFields() {
     setResubmitFromId,
     resubmitFromRef,
     setResubmitFromRef,
+    resubmitDealershipId,
+    setResubmitDealershipId,
     resubmitLoading,
     setResubmitLoading,
     manualEntry,

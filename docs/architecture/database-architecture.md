@@ -230,6 +230,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | photo_blobs | Content-addressed binary representation in database mode or migration copies |
 | photo_uploads | Staged upload ownership, dealership context, expiry and claim |
 | stored_documents | submission_id, kind, audience, version, fingerprint, created_at, requested_by, size_bytes, sha256; R2 pointer or inline pdf_b64 |
+| access_requests.documents, dealerships.verification_documents | id, kind, type, size, sha256, uploaded_at (and application_id on the dealership); the file itself is sealed in R2 under applications/<application id>/<id> (#728) |
 | counters | _id=submission_ref, seq; atomic increment; collision check skips used reference, TA- prefix; historic FB- references retained |
 
 Writers: [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py), [photo store](../../backend/core/photo_store.py), [documents](../../backend/core/stored_documents.py), [counter](../../backend/core/dealerships.py).
@@ -337,7 +338,7 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect stock and resubmit multi-step paths rather than implying universal atomicity. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
 
 ### Separating schema ownership from runtime access
 
@@ -571,3 +572,4 @@ Accepting or declining an application (#724, in review) takes `access-requests:a
 | 2026-12-15 | 2.26 | Owner job record, schema shape and named missing-migration failures (#1103). Only this change was reviewed. |
 | 2026-12-15 | 2.27 | Owner job record: complete only after a catalogue check, hashed index definitions, validated values (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 2.29 | stock_items moved into TX_COLLECTIONS: stock routes and the vehicle edit write it under the car lock (#1117 review). Only this change was reviewed. |
