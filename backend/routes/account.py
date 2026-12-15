@@ -38,7 +38,7 @@ NOTIFICATION_PREF_KEYS = {
     "cover_outcome": {
         "label": "My covers: accepted, declined or cancelled",
         "description": "When a dealer sells you a car you covered, declines your cover, or cancels it after a "
-                       "condition change. The app always tells you.",
+                       "condition change.",
         "roles": ["dealer"],
         "channels": ["email"],
         "always": ["push"],
