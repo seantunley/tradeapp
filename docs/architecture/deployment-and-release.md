@@ -292,7 +292,9 @@ Opening the car in the installed app from a link needs the app's associated doma
 
 A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
 
-**The shape.** `database_roles.py shape` lists every table, unique index and query index the owner job prepares, each with a short hash of its definition, so a changed definition under the same name counts as a change. `shape-hash` prints its 16-character fingerprint.
+**The shape.** `database_roles.py shape` lists every table, unique index and query index the owner job prepares, each index by name with a short hash of its definition. `shape-hash` prints its 16-character fingerprint.
+
+**A changed index gets a new name.** The owner job never drops or rebuilds an index. A rebuild would race other jobs and the app's own index builds, and an older build rolled back to would lose its index, or a uniqueness rule, without warning. So a changed definition is additive: give it a new name, release it, and remove the old index in a later PR once no build in use needs it. The `schema-migration` check fails any PR that changes a definition under the same name, whatever its body says.
 
 **Before merging a PR that adds or changes a table or an index:**
 
@@ -304,15 +306,21 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 **A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The proof is the restricted `check`: the reviewer reads its output before merging, and Railway runs it again before every deploy. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
 
-**Owner job results.** `prepare` is complete only when every required object is in the catalogue and valid. If another build holds the query-index lock, or a build fails, the missing indexes are left out of the record. The record then says `incomplete` and lists them, and the job exits with an error naming them, so it is run again. A query index or statistics object whose definition changed since the last recorded owner job is dropped and built again: `CREATE ... IF NOT EXISTS` would otherwise keep the old definition. Without an earlier record, changed definitions cannot be detected; the next owner job writes the record.
+**Owner job results.**
+- **One at a time.** `prepare` holds a lock on the schema (`owner_job:<schema>`) from its first change to its record. A second job finds the lock taken and stops before changing anything.
+- **Complete means checked.** `prepare` is complete only when every required object is in the catalogue, valid, and built as the code says.
+  - If another build holds the query-index lock, or a build fails, the missing indexes are left out of the record. The record says `incomplete` and lists them, and the job exits with an error naming them, so it is run again.
+  - Query indexes and statistics objects are compared with the code. Postgres builds each expected definition on an empty copy of its table, inside a transaction that is rolled back, then compares the two as it wrote them. One built differently under the same name is treated like a missing one, and left in place for a person to fix.
+  - Unique indexes are compared by key and filter, in both modes. One built differently fails the job, naming it, before anything is recorded.
+- This also holds for the first record, so an old definition already in the database is never recorded as prepared.
 
-**The record.** `prepare` writes to the `migrations` table one current row, `owner_job`: the shape it prepared, its fingerprint, the commit, environment, time, result and any missing items. It also writes one small history row per run. `check` (restricted login) treats query indexes as required: any missing or invalid one stops the deploy. It then compares the build's shape with the record, and anything missing stops the deploy, naming the items and the last owner job's commit, environment, time and result. Only after all of that passes does `check` add its verification time and commit to the row. Owner preparation and runtime verification are separate fields. The record sits in a table the runtime login can write, so it is operational metadata, not tamper-proof evidence. The catalogue checks are what stop a bad deploy, and values read back from the record are validated before they are printed. A database prepared before #1103 has no record. The catalogue checks still apply, and the next owner job writes one.
+**The record.** `prepare` writes to the `migrations` table one current row, `owner_job`: the shape prepared so far, this build's fingerprint, the commit, environment, time, result and any missing items. The shape keeps what earlier jobs prepared, because nothing drops it. It also writes one small history row per run. `check` (restricted login) treats query indexes as required: any missing or invalid one stops the deploy. It then compares the build's shape with the record, and anything missing stops the deploy, naming the items and the last owner job's commit, environment, time and result. Only after all of that passes does `check` add its verification time and commit to the row. Owner preparation and runtime verification are separate fields. The record sits in a table the runtime login can write, so it is operational metadata, not tamper-proof evidence. The catalogue checks are what stop a bad deploy, and values read back from the record are validated before they are printed. A database prepared before #1103 has no record. The catalogue checks still apply, and the next owner job writes one.
 
 **Messages.** The pre-deploy log prints a missing-migration reason in full, because it names only tables, indexes and validated record values. Every other failure still prints only its type, because connection errors can contain credentials.
 
-**Rollback.** Redeploying an older build needs no owner job: an older build needs a subset of what is prepared.
+**Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
 
-**Cost.** One small row per owner job and an update per deploy check. The CI check installs the backend packages and reads the code: no database, about a minute.
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: about a hundred empty-table builds, rolled back, a few seconds. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
 
 ## Revision history
 
@@ -352,3 +360,4 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 | 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
 | 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Review round: the check fails closed and needs an exact hashed declaration; the declaration is not evidence; owner job results, rebuilt changed indexes and the validated record (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |

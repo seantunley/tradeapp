@@ -41,6 +41,17 @@ def test_a_later_commit_that_changes_the_shape_needs_a_new_declaration():
     assert not ok and shape_hash(later) in message
 
 
+def test_a_definition_changed_under_the_same_name_fails_even_when_declared():
+    base = BASE + ["query:users__s_id:0000aaaa", "unique:passkeys:credential_id_1:1111bbbb"]
+    for old, new in (("query:users__s_id:0000aaaa", "query:users__s_id:0000cccc"),
+                     ("unique:passkeys:credential_id_1:1111bbbb", "unique:passkeys:credential_id_1:2222dddd")):
+        head = [i for i in base if i != old] + [new]
+        ok, message = decide(base, head, body(f"Owner job: done in development for shape {shape_hash(head)}"))
+        assert not ok and "Changed under the same name" in message and old.rsplit(":", 1)[0] in message
+    renamed = [i for i in base if i != "query:users__s_id:0000aaaa"] + ["query:users__s_id_v2:0000cccc"]
+    assert decide(base, renamed, body(f"Owner job: done in development for shape {shape_hash(renamed)}"))[0]
+
+
 def test_the_hash_matches_the_owner_jobs():
     from scripts import database_roles
 
