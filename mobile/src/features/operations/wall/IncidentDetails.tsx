@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { formatDateTime, incidentAge, parseTime, type Issue } from "../model";
 import { runbookFor } from "../noc/runbooks";
-import { count, ms, names, type Wall } from "./readings";
+import { diagnosis, jobLabel } from "./diagnosis";
+import { colour, count, jobFailed, ms, names, type Wall } from "./readings";
 import { Dot, type Open } from "./parts";
 import { Icon } from "./Icon";
-import { Jump, Links, Note, Readouts, Part, type DetailProps } from "./sections";
+import { Jump, Links, Note, Readouts, Steps, Part, type DetailProps } from "./sections";
 
 function Ack({
   w,
@@ -78,16 +79,23 @@ function Ack({
 export function IncidentDetails(props: DetailProps) {
   const { w, open, id, actions } = props;
   const { frame: f } = w;
-  const i = f.issues.find((q) => q.key === id.slice(id.indexOf(":") + 1));
+  const key = id.slice(id.indexOf(":") + 1);
+  const i = f.issues.find((q) => q.key === key);
   if (id === "list" || !i) {
     const recent = f.incidents.filter((q) => q.resolved_at);
+    const resolved = w.live && f.store === "available" ? recent.find(row => row.id === key) : undefined;
     return (
       <>
-        {id !== "list" && (
+        {id !== "list" && (resolved ? (
+          <Note tone="green">
+            The collector closed this incident at {formatDateTime(parseTime(resolved.resolved_at))} SAST.
+            Check the affected workflow for a successful request since then.
+          </Note>
+        ) : (
           <Note tone="amber">
             This incident is no longer in the current reading. Check its record before assuming recovery.
           </Note>
-        )}
+        ))}
         <p>
           {f.open} recorded open · {f.issues.filter((row) => !row.incidentId).length} live observations outside
           the records shown here
@@ -131,19 +139,24 @@ export function IncidentDetails(props: DetailProps) {
   const stored = f.incidents.find((x) => x.id === i.incidentId);
   const related = w.sameServer(i);
   const guide = runbookFor(i.service);
+  const view = guide.view === "security" ? null : guide.view;
   const api = i.service === "api";
   const failedJobs = related && i.service === "background_jobs"
-    ? f.jobs.filter((job) => job.health === "failed" || job.status === "failed" || job.status === "stopped")
+    ? f.jobs.filter(jobFailed)
     : [];
   // The store projects the outbox next_attempt under the legacy last_attempt field.
   const retry = i.alert === "retrying" ? parseTime(stored?.last_attempt) : null;
   const checks = api
     ? w.affected
-    : w.rows.filter((r) => ["trust_report", "photos"].includes(r.key) && i.service === "storage");
+    : w.rows.filter((r) => (["trust_report", "photos"].includes(r.key) && guide.id === "storage") ||
+      (i.service === "authentication" && r.key === "sign_in"));
   const provider = i.service.startsWith("provider:") ? i.service.slice(9) : null;
   const relevant = w.providers.filter(
     (r) => r.key === provider || (api && ["failed", "degraded"].includes(r.status ?? "")),
   );
+  const destination = provider ? "flow:" + provider : i.service === "background_jobs" ? "jobs"
+    : i.service === "database_tls" ? "tls" : i.service.startsWith("database") ? "database"
+    : api ? "api" : w.node(i.service) ? "node:" + i.service : "services";
   const status = i.acknowledged ? "Acknowledged" : i.incidentId ? "Open" : "Live observation";
   return (
     <>
@@ -154,18 +167,21 @@ export function IncidentDetails(props: DetailProps) {
       {id.startsWith("ack:") ? (
         <Ack key={i.key} issue={i} actions={actions} w={w} open={open} />
       ) : id.startsWith("guide:") ? (
-        <Part title={guide?.title || "Runbook"}>
-          {guide?.steps.map((s, index) => (
+        <Part title={guide.title}>
+          {!related && <Note tone="amber">Use the named server’s records. Local readings belong to a different server.</Note>}
+          {guide.steps.map((s, index) => (
             <p key={s}>
               {index + 1}. {s}
             </p>
           ))}
-          <button className="primary quiet" onClick={() => void actions.onExit("runbooks")}>
-            Open runbooks
-          </button>
+          {related && view && <button className="primary quiet" onClick={() => void actions.onExit(view)}>
+            Open {view === "protection" ? "Encryption & backups" : view}
+          </button>}
+          <button className="primary quiet" onClick={() => open("issue:" + i.key)}>Return to incident</button>
         </Part>
       ) : (
         <>
+          {related && <Steps plan={diagnosis(i.service, w)} />}
           {stored && (
             <>
               <Readouts rows={[
@@ -179,6 +195,7 @@ export function IncidentDetails(props: DetailProps) {
                 : "Check the alert outbox for the next attempt."}</Note>}
               {i.alert === "sent" && <Note>Send recorded. Confirm receipt with the on-call operator.</Note>}
               {i.alert === "not sent" && <Note tone="amber">No send recorded. Check alert settings and the outbox before assuming someone was notified.</Note>}
+              {i.alert && i.alert !== "sent" && <Jump id="alert" title="Check alert delivery" icon="BellRing" open={open} />}
               {i.handedOver && <Note tone="amber">Server handover recorded. Check the replacement server for a fresh reading.</Note>}
             </>
           )}
@@ -205,7 +222,7 @@ export function IncidentDetails(props: DetailProps) {
             <Part title={"Failed or stopped jobs · " + count(failedJobs.length)}>
               {failedJobs.slice(0, 5).map((job) => (
                 <p key={job.id}>
-                  <b>{job.id}</b> · {job.status === "stopped" ? "Stopped" : "Failed"} · Backlog {count(job.backlog)}
+                  <b>{jobLabel(job.id)}</b> · {job.status === "stopped" ? "Stopped" : "Failed"} · Backlog {count(job.backlog)}
                   <br />Last success {formatDateTime(parseTime(job.last_success))} · Next run {formatDateTime(parseTime(job.next_run))} SAST
                 </p>
               ))}
@@ -245,7 +262,7 @@ export function IncidentDetails(props: DetailProps) {
                     open={open}
                     detail={r.requests + " samples · " + r.server_errors + " failed · " + ms(r.p95_ms) + " p95"}
                     icon="FileText"
-                    tone={r.status === "failed" ? "red" : "amber"}
+                    tone={colour(r.status)}
                   />
                 ))}
                 {relevant.map((r) => (
@@ -260,20 +277,10 @@ export function IncidentDetails(props: DetailProps) {
                     }
                   />
                 ))}
-                <Jump
-                  id={
-                    api
-                      ? "api"
-                      : i.service.startsWith("database")
-                        ? "database"
-                        : w.node(i.service)
-                          ? "node:" + i.service
-                          : "services"
-                  }
-                  title={api ? "API traffic" : "Service evidence"}
-                  open={open}
-                  icon="ChartSpline"
-                />
+                {(!provider || !relevant.length) && <Jump id={destination}
+                  title={api ? "API traffic" : provider ? "Check " + provider :
+                    destination === "jobs" ? "Inspect scheduled jobs" : "Service evidence"}
+                  open={open} icon="ChartSpline" />}
               </Links>
               <Note tone="amber">
                 The readings cover different time windows. A slowdown alone cannot confirm the cause of a failure.

@@ -356,6 +356,17 @@ Open an incident to compare its age at the snapshot, last observation and latest
 
 For the reporting server, compare one-minute API p95 with its limit and five-minute server errors with request volume. Database incidents show probe status, latency and the server threshold when present. Job incidents show up to five failed or stopped jobs with backlog, last success and next run. These are current snapshot readings. Other servers’ incidents exclude local measurements. No extra polling, provider calls or raw job errors are needed.
 
+### Verifying recovery (#1154)
+
+Use the recorded message and time to establish what triggered the alert. The investigation panel adds the latest evidence for the reporting server, the next check and how to confirm recovery. The runbook opens the relevant console view. Connection pool saturation, database encryption, background jobs, heartbeat, storage and delivery each have their own guidance. An unknown check opens service investigation. Local measurements and shortcuts are withheld on another server’s incident.
+
+* For API incidents, inspect failures, request count, time, the slowest route and its sample size in the last complete minute. Compare five-minute endpoint activity and 15-minute dealer workflows separately. The server checks the failure rate above its critical limit from 20 calls or five failures, and latency above its limit from five calls. Check two distinct complete minutes with sufficient activity before relying on recovery.
+* For providers, compare the rolling five-minute view with the collector’s completed five-minute blocks. Look for two distinct blocks, each with five or more successes and a failure rate below the limit. No traffic leaves the outcome unknown.
+* For a full pool, compare the busy connections with the limit on that API server and check waiting locks. For a failed job check the last success, the next run and whether processing is still active before intervening. Check the delivery queue and receiver separately. Older stopped retries remain visible for seven days.
+* Refresh uses the existing server read. A closed incident needs a fresh stored resolution for the exact record. A disappearing observation, acknowledgement or a send timestamp cannot establish that the dealer workflow recovered. Verify the workflow after the recorded closure.
+
+The guidance reads the existing snapshot. It adds no polling or provider calls and performs no restarts, resends or configuration changes.
+
 ## Web and supplier diagnostics (#1060)
 
 Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
@@ -398,4 +409,5 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
 | 2026-12-15 | 3.12.1 | Detailed incident investigation and billing register links (#1148). |
+| 2026-12-15 | 3.12.2 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |

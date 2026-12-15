@@ -47,6 +47,39 @@ const lazyLoader = jest.spyOn(react, "lazy").mockImplementation(() =>
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
 lazyLoader.mockRestore();
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
+const { runbookFor } = require("@/src/features/operations/noc/runbooks");
+const { apiEvidence, diagnosis, delivery } = require("@/src/features/operations/wall/diagnosis");
+
+test("operator steps distinguish the failing component from an external outage", () => {
+  for (const [service, expected] of Object.entries({
+    database_pool: "pool", background_jobs: "jobs", database_tls: "tls", heartbeat: "heartbeat",
+    certificates: "certificate", "provider:E-mail": "email", "provider:Storage": "storage",
+    "provider:New supplier": "provider", unknown: "probe",
+  })) expect(runbookFor(service).id).toBe(expected);
+  const frame = { db: { poolBusy: 9, poolMax: 10 }, limits: { db_connections_pct: 85 } };
+  const live = diagnosis("database_pool", { live: true, frame });
+  expect(live.evidence).toContain("9 of 10");
+  expect(live.evidence).toContain("85%");
+  expect(diagnosis("database_pool", { live: false, held: true, frame }).next).toContain("Resume");
+  expect(delivery({ store: "available", alerting: { webhook: true }, outbox: { dead: 1, pending: 2 } }).next)
+    .toContain("on-call");
+});
+
+test("API diagnosis uses the actual minute, sample gates and strict server limits", () => {
+  const read = (requests: number | null, errors: number | null, p95_ms: number | null) => apiEvidence({
+    limits: { api_error_rate: 0.1, api_p95_ms: 600 },
+    api: { requests, errors, p95_ms, minute: "2026-12-15T18:11:00Z" },
+  });
+  expect(read(null, null, null)).toContain("No complete minute");
+  expect(read(0, 0, null)).toContain("unconfirmed");
+  expect(read(4, 4, 700)).not.toContain("exceeded");
+  expect(read(19, 4, 600)).not.toContain("exceeded");
+  expect(read(20, 2, 600)).not.toContain("exceeded");
+  expect(read(20, 3, 600)).toContain("Failures exceeded 10%");
+  expect(read(5, 5, 700)).toContain("5 of 5 requests failed");
+  expect(read(5, 5, 700)).toContain("Response time exceeded 600 ms");
+  expect(read(5, 5, 700)).toContain("20:11");
+});
 let mockStored: any;
 
 const minute = (i: number, requests: number, errors = 0) =>

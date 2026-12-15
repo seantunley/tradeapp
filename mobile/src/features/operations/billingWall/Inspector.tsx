@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Icon } from "../wall/Icon";
 import { Case, Empty } from "./Panels";
+import { followUp, oldestRefusal } from "./followUp";
 import { Ledger, needsRegister } from "./Register";
 import {
   type Reading, type Select, type Snapshot, count, dateLabel, exact, exceptions, labels, monthLabel, outstanding,
@@ -15,6 +16,7 @@ const titles: Record<string, string> = {
   sent: "Accepted charges", off: "Billing off", held: "Payers on hold", risk: "Upcoming holds", active: "Active payers",
   conflicts: "Billing client conflicts", balances: "Balances by payer", invoice: "Invoice details", person: "Payer details", receipts: "Manual receipts",
   all: "Cycle invoices", paid: "Paid in full", partial: "Part-paid invoices", unpaid: "Unpaid invoices",
+  settling: "Payments awaiting sync", checking: "Pending invoice checks", difference: "Invoice line differences",
   refused: "Refused settlements", incomplete: "Incomplete invoice checks",
   blocked: "Blocked PDFs", waiting: "Pending PDFs",
   open: "All open invoices", age: "Invoice ageing",
@@ -98,20 +100,20 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
     {block("Items · " + count(units(d)) + " reports", d.mix.map(r =>
       [labels[r.code] + " × " + count(r.units), exact(r.amount), r.code === "other" ? undefined : "item/" + r.code]))}
     {block("Invoice totals", [["Incomplete checks", d.checks.incomplete, "list/incomplete"],
-      ["Not allocated to lines", exact(d.unallocated)], ["VAT", exact(inv.vat)], ["Total", exact(inv.gross), "list/all"]])}
+      ["Subtotal less listed items", exact(d.unallocated), "list/difference"], ["VAT", exact(inv.vat)], ["Total", exact(inv.gross), "list/all"]])}
     {note("Amounts come from issued invoice lines. Bars compare each amount with the largest item. Missing lines and adjustments can leave an unallocated balance.")}
   </>;
   if (["sync", "sent", "pending", "rejected"].includes(page)) {
     const field = page === "pending" || page === "sent" || page === "rejected" ? page : "total";
     return <>
-      {amount("Selected month · " + field, count(usage(d, field)))}
-      {block("By report", d.charges.map(c => [labels[c.code] || "Other", c[field]]))}
+      {amount(monthLabel(d.cycle) + " captures · " + field, count(usage(d, field)))}
+      {block("By report · selected month", d.charges.map(c => [labels[c.code] || "Other", c[field]]))}
       {block("Current queue · all months", [["Sync worker", j.sync.health, "schedule"],
         ["Running now", j.sync.running ? "Yes" : "No"], ["Next sync · SAST", stamp(j.sync.next)],
-        ["Last successful run", stamp(j.sync.last)], ["Circuit", j.circuit_open ? "Open" : "Closed"],
-        ["Waiting", b.pending], ["Oldest waiting", stamp(b.oldest)], ["Refused", b.rejected], ["Retries exhausted", b.exhausted]])}
-      {(j.circuit_open || j.sync.health === "failed") && note("Check the worker and Lago availability. After the next successful run, check whether the oldest waiting charge has cleared.")}
-      {!!b.rejected && note("Compare refused charges by report and month with the Lago records before retrying. The queue includes earlier months.")}
+        ["Last successful run", stamp(j.sync.last)], ["Sending paused by errors", j.circuit_open ? "Yes" : "No"],
+        ["Waiting", b.pending, page === "pending" ? undefined : "pending"], ["Oldest waiting", stamp(b.oldest)],
+        ["Refused", b.rejected, page === "rejected" ? undefined : "rejected"], ["Oldest refused capture", oldestRefusal(d)],
+        ["Below retry limit", Math.max(0, b.rejected - b.exhausted)], ["Retries exhausted", b.exhausted]])}
       {note("A successful sync run is local worker evidence. The wall makes no provider calls. Captures are units awaiting invoicing and have no stored final price.")}
     </>;
   }
@@ -124,25 +126,22 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
   if (page === "marks") return <>
     {block("Paid invoices · " + monthLabel(d.cycle), [["Confirmed locally", inv.paid, "list/paid"],
       ["Payment sent to Lago", d.marks.done], ["Confirmed through Lago", d.marks.external],
-      ["Awaiting sync", pendingMarks(d)], ["Refused", d.marks.refused, "list/refused"], ["Part paid", inv.partial, "list/partial"]])}
-    {!!d.marks.refused && note("Open Refused to match invoice numbers and payments with Lago. A refused update does not mean the payer owes the amount again.")}
+      ["Awaiting sync", pendingMarks(d), "list/settling"], ["Refused", d.marks.refused, "list/refused"], ["Part paid", inv.partial, "list/partial"]])}
     {note("Only full payments are sent to Lago. Part payments reduce the balance in TradeAPP.")}</>;
   if (page === "pdf") return <>
     {block("Invoice files", [["Seller details", j.seller_ready ? "Present" : "Missing"],
       ["Sealed", d.pdf.sealed], ["Waiting", d.pdf.waiting, "list/waiting"], ["Blocked", d.pdf.blocked, "list/blocked"],
       ["Incomplete checks", d.checks.incomplete, "list/incomplete"]])}
-    {!!d.pdf.blocked && note(j.seller_ready ? "Open Blocked and verify the billing period and invoice lines before regenerating a PDF." : "Complete the seller details in Billing, then check the blocked invoices again.")}
     {note("A seal timestamp confirms generation. The display never opens a PDF or verifies stored file contents.")}
     {link("list/all", "View invoices")}</>;
   if (page === "recon") return <>
-    {block("Selected invoice cycle", [["Checked", d.checks.done], ["Waiting", d.checks.pending],
+    {block("Selected invoice cycle", [["Checked", d.checks.done], ["Waiting", d.checks.pending, "list/checking"],
       ["Incomplete", d.checks.incomplete, "list/incomplete"], ["Carry-overs sent this month", b.carried]])}
     {block("Current carry-over queue", [["Waiting", b.late], ["Refused", b.late_failed]])}
     {note("A late charge can be sent to the next invoice. A successful send alone does not confirm that it appears on that invoice.")}</>;
   if (page === "mail") return <>
     {block("Billing outbox", [["Sent in selected month", d.mail.sent], ["Reminders queued this month", d.mail.reminders],
       ["Waiting · all months", d.mail.pending], ["Failed · all months", d.mail.failed]])}
-    {!!d.mail.failed && note("Review failed messages in the billing outbox and compare sender records before resending. Failures include all months.")}
     {note("Sent means accepted by the sender. Delivery to a mailbox is unconfirmed.")}</>;
   return <>
     {block("Current server · SAST", [["Sync worker", j.sync.health], ["Last successful sync", stamp(j.sync.last)],
@@ -154,9 +153,11 @@ function Insights({ d, page, open, choose }: { d: Reading; page: string; open: S
 }
 
 type Props = {
+  asOf: string; held: boolean; stale: boolean; refresh: () => void;
   data: Snapshot; page: string; open: Select; back?: () => void; close: () => void; web: boolean; choose: (n: number) => void;
 };
-export function Inspector({ data, page, open, back, close, web, choose }: Props) {
+export function Inspector({ data, page, open, back, close, web, choose, asOf, held, stale, refresh }: Props) {
+  const plan = data.enabled ? followUp(page, data) : null;
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -177,11 +178,20 @@ export function Inspector({ data, page, open, back, close, web, choose }: Props)
         <button className="square" aria-label="Close details" id="close" onClick={close}><Icon name="X" /></button>
       </div>
       <div className="scroll" ref={body}>
+        {data.enabled && (held || stale) && <p role="status" className="gold">{held ? "Refresh paused" : "Reading is stale"} · {asOf} SAST. Get a fresh reading before acting.</p>}
+        {plan && <section className="follow-up" aria-label="How to investigate">
+          <b>{plan.scope}</b><p>{plan.action}</p>
+          <p><strong>Confirm recovery</strong> {plan.verify}</p>
+        </section>}
         {!data.enabled ? <Empty title="Billing is inactive" off note="No billing records were read. This display cannot enable billing, charge a dealership or place an account on hold." /> :
           needsRegister(page) ? data.register && <Ledger key={page} data={data.register} page={page} open={open} web={web} cycle={data.cycle} /> :
           <Insights d={data} page={page} open={open} choose={choose} />}
       </div>
-      <div className="panelFoot">ZAR · SAST · {data.enabled && data.register ? "Fixed register reading" : "Operations"}</div>
+      <div className="panelFoot"><span>ZAR · SAST · {data.enabled && data.register ? "Fixed at " : "Read at "}{asOf}</span>
+        {data.enabled && !held && <button className="btn" onClick={data.register ? close : refresh}>
+          <Icon name="RefreshCw" />{data.register ? "Recheck wall" : "Refresh"}
+        </button>}
+      </div>
     </div>
   </dialog>;
 }

@@ -209,6 +209,11 @@ export const styles = `
 :where(.ops-noc) .jump b{font-size:.99rem;font-weight:610}
 :where(.ops-noc) .jump>.ico{transform:rotate(180deg);color:var(--grey);width:.97rem;height:.97rem}
 :where(.ops-noc) .jump small,:where(.ops-noc) .step small{margin-top:.2rem;font-size:.85rem}
+:where(.ops-noc) .ops-steps{background:#191f25;border:1px solid #2f383f;border-radius:.68rem;padding:.1rem .95rem;overflow-wrap:anywhere}
+:where(.ops-noc) .ops-steps p{padding:.75rem 0}
+:where(.ops-noc) .ops-steps p+p{border-top:1px solid #2f383f}
+:where(.ops-noc) .ops-steps b{color:#e9edf0;display:block;margin-bottom:.16rem}
+:where(.ops-noc) .ops-steps p:last-child b{color:var(--blue)}
 :where(.ops-noc) .readouts{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#30383e}
 :where(.ops-noc) .readouts>div{background:#191f25;padding:.9rem .4rem .9rem .91rem}
 :where(.ops-noc) .readouts b{display:block;font-size:1.3rem;font-weight:630;margin-top:.24rem;letter-spacing:-.047em}

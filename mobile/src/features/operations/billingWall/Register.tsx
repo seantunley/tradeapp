@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { Icon } from "../wall/Icon";
-import { type Invoice, type Register, type Select, bands, conflictText, count, csv, dateLabel, exact, filterInvoices,
+import { type Invoice, type Register, type Select, bands, conflictText, count, csv, dateLabel, exact, filterInvoices, lineDifference,
   labels, stamp, stateName } from "./model";
 
 export const needsRegister = (key: string) => ["list", "item", "age", "held", "risk", "balances", "active",
@@ -45,10 +45,15 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
     <button className="entry" onClick={() => open("person/" + person(row.payer).i)}>
       <span><b>{person(row.payer).name}</b><small>View payer and linked dealerships</small></span><Icon name="ChevronLeft" /></button>
     {row.settlement_refused && <p className="rose">Paid locally. Lago refused the settlement update. Match the receipt against this invoice in Lago before retrying.</p>}
+    {row.settlement_pending && <p className="gold">Paid locally. Check the next settlement sync before recording another payment.</p>}
+    {row.check_pending && <p className="gold">Charges are waiting for reconciliation. Check the next invoice job.</p>}
+    {row.balance > 0 && row.age === "unknown" && <p className="gold">Due date unavailable. Confirm the invoice terms before assessing a hold.</p>}
+    {row.pdf === "blocked" && <p className="rose">PDF generation blocked. Match the period, invoice lines and seller details before retrying.</p>}
     {row.check_incomplete && <p className="gold">Reconciliation incomplete. Check the invoice period and charge lines.</p>}
     {row.trigger && <p className="rose">This invoice triggered the active hold.</p>}
     <h3>Invoice lines · excl. VAT</h3>
     {row.lines.map(([code, n, amount], i) => <div className="line" key={i}><span>{labels[code] || "Other fees"} × {count(n)}</span><b>{exact(amount)}</b></div>)}
+    {lineDifference(row) !== 0 && <div className="line"><span>Subtotal less listed items</span><b className="gold">{exact(lineDifference(row))}</b></div>}
     <div className="line"><span>Subtotal</span><b>{exact(row.net)}</b></div>
     <div className="line"><span>VAT</span><b>{exact(row.vat)}</b></div>
     <div className="line"><span>Collected</span><b className="mint">{exact(row.paid)}</b></div>
@@ -79,10 +84,11 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
   const accounts = conflicts || ["active", "held", "risk", "balances"].includes(kind);
   const cash = kind === "day" || kind === "receipts";
   if (kind === "list" && invoices.some(r => r.selected && (
+    (key === "settling" && r.settlement_pending == null) || (key === "checking" && r.check_pending == null) ||
     (key === "refused" && r.settlement_refused == null) || (key === "incomplete" && r.check_incomplete == null)
   ))) return <p role="alert">This register lacks the selected check. Refresh the billing data to inspect affected invoices.</p>;
-  const gross = kind === "list" && ["all", "incomplete", "blocked", "waiting", "refused"].includes(key);
-  const amount = kind === "item" ? "Item excl. VAT" : kind === "active" ? "Monthly fee" :
+  const gross = kind === "list" && ["all", "incomplete", "blocked", "waiting", "refused", "settling", "checking"].includes(key);
+  const amount = key === "difference" ? "Net difference excl. VAT" : kind === "item" ? "Item excl. VAT" : kind === "active" ? "Monthly fee" :
     kind === "risk" ? "Past due" : cash || key === "paid" ? "Received" : gross ? "Invoiced" : "Outstanding";
   const money = (cents: number) => (cents / 100).toFixed(2);
   const rows: Entry[] = [];
@@ -110,6 +116,7 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
     });
   } else {
     columns = ["Payer", "Invoice", "Issued", "Due", "State", "Net ZAR", "VAT ZAR", "Total ZAR", "Paid ZAR", "Balance ZAR"];
+    if (key === "difference") columns.push("Subtotal less lines ZAR");
     if (kind === "item") columns.push("Item", "Item excl VAT ZAR");
     const selected = new Set(filterInvoices(invoices, kind === "list" ? key : page));
     invoices.forEach((r, index) => {
@@ -117,8 +124,9 @@ export function Ledger({ data, page, open, web, cycle }: Props) {
       const { name } = person(r.payer);
       const cells = [name, r.number, r.issued, r.due || "", stateName[r.state], money(r.net), money(r.vat),
         money(r.total), money(r.paid), money(r.balance)];
-      const value = kind === "item" ? r.lines.reduce((n, l) => n + (l[0] === key ? l[2] : 0), 0) :
+      const value = key === "difference" ? lineDifference(r) : kind === "item" ? r.lines.reduce((n, l) => n + (l[0] === key ? l[2] : 0), 0) :
         gross ? r.total : key === "paid" ? r.paid : r.balance;
+      if (key === "difference") cells.push(money(value));
       if (kind === "item") cells.push(labels[key] || key, money(value));
       rows.push({ name, search: name + " " + r.number, date: r.issued, value, cells, index });
     });

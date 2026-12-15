@@ -123,6 +123,8 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
                 **({
                     "settlement_refused": state == "paid" and row["mark"] == "refused",
                     "check_incomplete": row["check_state"] == "incomplete",
+                    "settlement_pending": state == "paid" and row["mark"] in ("pending", "sending"),
+                    "check_pending": row["check_state"] == "pending",
                 } if row["selected"] else {}),
                 "trigger": holds.get(payer, {}).get("invoice") == row["id"],
             })

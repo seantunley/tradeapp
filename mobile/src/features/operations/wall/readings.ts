@@ -95,6 +95,8 @@ export function snapshotView(s: Snapshot | null, phase: Phase) {
       latency_ms: db.latency_ms,
       tls: db.tls,
       measurement: db.measurement,
+      poolBusy: db.pool_size != null && db.pool_idle != null ? db.pool_size - db.pool_idle : null,
+      poolMax: db.pool_max,
       size: db.size_bytes,
     },
     workflows: s?.workflows,
@@ -224,6 +226,8 @@ export const providerLabel = (r: MeterRow) =>
   !r.requests ? "No calls" : ["degraded", "failed"].includes(r.status ?? "") && !(r.failures ?? r.server_errors) ? "Slow" : nameOf(providerTone(r));
 
 export type Flag = { id: string; name: string; value: string; tone: Tone; detail: string };
+export const jobFailed = (j: Frame["jobs"][number]) =>
+  j.health === "failed" || j.status === "failed" || j.status === "stopped";
 function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
   const services = (key: string) => nodes.find((n) => n.id === key) ?? f.services.find((n) => n.id === key);
   const jobs = services("background_jobs"),
@@ -234,7 +238,7 @@ function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
     connected = f.store === "available",
     out = f.outbox;
   const delivery = connected && f.alerting?.webhook && !f.alerting.preview;
-  const jobTone = f.jobs.some((j) => j.health === "failed") ? "red" : colour(jobs?.status);
+  const jobTone = f.jobs.some(jobFailed) ? "red" : colour(jobs?.status);
   const known = !!f.at;
   return [
     {

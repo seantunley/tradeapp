@@ -7,7 +7,7 @@ export type Invoice = {
   number: string; payer: string; issued: string; due: string | null; selected: boolean;
   net: number; vat: number; total: number; paid: number; balance: number; trigger: boolean;
   state: "partial" | "paid" | "unpaid"; age: string; hold_on: string | null; pdf: string;
-  settlement_refused?: boolean; check_incomplete?: boolean;
+  settlement_refused?: boolean; check_incomplete?: boolean; settlement_pending?: boolean; check_pending?: boolean;
   lines: [string, number, number][];
 };
 export type Conflict = "missing_group" | "duplicate_payer" | "missing_held_group";
@@ -22,7 +22,7 @@ export type Reading = {
   daily: Counts; payments: Counts; mix: { code: string; units: number; amount: number }[];
   unallocated: number; marks: Counts; pdf: Counts; checks: Counts;
   charges: { code: string; total: number; sent: number; rejected: number; pending: number }[];
-  backlog: { pending: number; rejected: number; oldest: string | null; exhausted: number; late: number; carried: number; late_failed: number };
+  backlog: { pending: number; rejected: number; oldest: string | null; oldest_rejected?: string | null; exhausted: number; late: number; carried: number; late_failed: number };
   hooks: { available: boolean; received: number; latest: string | null; created: number; changes: number };
   mail: Counts;
   jobs: { sync: Job; checks: Job; circuit_open: boolean; webhook_ready: boolean; seller_ready: boolean };
@@ -88,7 +88,7 @@ export function exceptions(d: Reading) {
     alerts.push(["schedule", "rose", "Clock3", "Billing checks failed", "Review the daily worker", "Inspect"]);
   if (a.held) alerts.push(["held", "rose", "LockKeyhole", count(a.held) + " on hold", count(a.sites) + (d.anomalies ? " known sites affected" : a.sites === 1 ? " dealership affected" : " dealerships affected"), rand(a.held_due)]);
   if (a.at_risk) alerts.push(["risk", "gold", "BellRing", count(a.at_risk) + " at risk", "Hold date · " + dateLabel(a.next_check), rand(a.risk_due)]);
-  if (b.rejected) alerts.push(["rejected", "gold", "TriangleAlert", "Charges refused", count(b.exhausted) + " out of retries", count(b.rejected)]);
+  if (b.rejected) alerts.push(["rejected", "gold", "TriangleAlert", "Charges refused", "All months · " + count(b.exhausted) + " out of retries", count(b.rejected)]);
   if (b.late_failed || b.late)
     alerts.push(["recon", "gold", "RefreshCw", "Carry-over issues", count(b.late_failed) + " refused", count(b.late) + " pending"]);
   if (pdf.blocked || !j.seller_ready)
@@ -98,12 +98,17 @@ export function exceptions(d: Reading) {
   if (marks.refused) alerts.push(["marks", "rose", "CircleAlert", "Settlement refused", "Review paid invoices", count(marks.refused)]);
   if (d.mail.failed) alerts.push(["mail", "gold", "Mail", "Email failures", "Review the billing outbox", count(d.mail.failed)]);
   if (checks.incomplete || d.unallocated)
-    alerts.push(["mix", "gold", "FileSearch", "Incomplete invoices", "Inspect the item breakdown", checks.incomplete ? count(checks.incomplete) : "Inspect"]);
+    alerts.push(["mix", "gold", "FileSearch", checks.incomplete ? "Incomplete invoice checks" : "Invoice line difference",
+      monthLabel(d.cycle) + " · Check the item breakdown", checks.incomplete ? count(checks.incomplete) : rand(d.unallocated)]);
   if (a.buckets.unknown.count) alerts.push(["outstanding", "gold", "Clock3", "Missing due date", "Review open balances", count(a.buckets.unknown.count)]);
   return alerts;
 }
 
+export const lineDifference = (r: Invoice) => r.net - r.lines.reduce((sum, line) => sum + line[2], 0);
 export function filterInvoices(rows: Invoice[], key: string) {
+  if (key === "settling") return rows.filter(r => r.selected && r.settlement_pending);
+  if (key === "checking") return rows.filter(r => r.selected && r.check_pending);
+  if (key === "difference") return rows.filter(r => r.selected && lineDifference(r) !== 0);
   if (key === "refused") return rows.filter(r => r.selected && r.settlement_refused);
   if (key === "incomplete") return rows.filter(r => r.selected && r.check_incomplete);
   if (key === "blocked" || key === "waiting") return rows.filter(r => r.selected && r.pdf === key);
