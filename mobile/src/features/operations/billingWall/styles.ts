@@ -222,6 +222,10 @@ export const styles = `
 :where(.billing-noc) .listTop{justify-content:space-between;border-bottom:1px solid #41515c;font-weight:630}
 :where(.billing-noc) .nothing{text-align:center;padding:2.6rem 0}
 :where(.billing-noc) .panelFoot{padding:.85rem var(--pad);border-top:1px solid #2d3741;font-size:.8rem}
+:where(.billing-noc) .follow-up{margin:0 0 1rem;padding:.95rem 1rem;background:#19232d;border-radius:.64rem;border:1px solid #334658;overflow-wrap:anywhere}
+:where(.billing-noc) .follow-up p{margin-top:.55rem;line-height:1.5;color:#d2dfe9}
+:where(.billing-noc) .follow-up strong{color:#8ecbff;display:block}
+:where(.billing-noc) .panelFoot{justify-content:space-between;flex-wrap:wrap}
 :where(.billing-noc) .panelFoot .ico{width:1rem}
 @media(min-width:1161px){
 .billing-noc{--u:clamp(11.84px,min(.938vw,1.667vh),42px)}

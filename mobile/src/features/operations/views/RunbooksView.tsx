@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { RUNBOOKS } from "../noc/runbooks";
+import { RUNBOOKS, runbookViews } from "../noc/runbooks";
 import { Button, Card, useOpsStyles } from "../ui";
 
 /** The security and operations runbook: what each incident looks like and the steps, linked to the view that shows it. */
@@ -10,7 +10,7 @@ export function RunbooksView({ openView, focus }: { openView: (view: string) => 
   const [open, setOpen] = useState<string | null>(focus ?? null);
   return (
     <View style={{ gap: 10 }}>
-      <Text style={s.meta}>The same runbook is in the Operations Centre technical document (section 7).</Text>
+      <Text style={s.meta}>For checks by symptom, see section 8 of the Operations Centre technical document.</Text>
       {RUNBOOKS.map((r) => {
         const expanded = open === r.id;
         return (
@@ -29,7 +29,7 @@ export function RunbooksView({ openView, focus }: { openView: (view: string) => 
                   <Text key={i} style={s.body}>{`${i + 1}. ${step}`}</Text>
                 ))}
                 <View style={{ alignItems: "flex-start", marginTop: 6 }}>
-                  <Button label="Open the view" icon="open-outline" onPress={() => openView(r.view)} />
+                  <Button label={`Open ${runbookViews[r.view]}`} icon="open-outline" onPress={() => openView(r.view)} />
                 </View>
               </View>
             ) : null}

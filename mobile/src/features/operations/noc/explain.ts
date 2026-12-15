@@ -1,7 +1,7 @@
 /**
  * What an incident means, the evidence behind it and what to do, from the report of the server that raised it.
  * Pure, so the wording is tested without rendering. Keep the steps in line with runbooks.ts and the Operations
- * Centre document, section 7.
+ * Centre document's symptom checks in section 8.
  */
 import { limitsOf, formatClock, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
 import type { Identity, Instance, Snapshot } from "../types";
