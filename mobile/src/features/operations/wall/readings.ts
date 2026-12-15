@@ -132,7 +132,7 @@ export function buildWall(input: Inputs, now: number) {
   const rows = f.workflows?.rows ?? [];
   const tasks = rows.slice().sort((a, b) => priority(a.status) - priority(b.status));
   const affected = tasks.filter((r) => ["failed", "degraded"].includes(r.status));
-  const preferred = ["File storage SDK", "Kredo", "TransUnion", "CarTrust", "OutVIN", "Google (FCM)"];
+  const preferred = ["File storage SDK", "Kredo", "TransUnion", "CarTrust", "Postmark", "OutVIN", "Google (FCM)"];
   const order = (key: string) => (preferred.includes(key) ? preferred.indexOf(key) : preferred.length);
   const providers = flows
     .slice()
@@ -300,7 +300,7 @@ function coverage(f: Frame, nodes: TopologyNode[]): Flag[] {
     },
     {
       id: "email",
-      name: "Email",
+      name: f.topology?.flows.some((r) => r.key === "Postmark" && r.requests) ? "Email · Postmark" : "Email",
       value: colour(mail?.status) === "grey" ? "Unmeasured" : nameOf(colour(mail?.status)),
       tone: colour(mail?.status),
       detail: mail?.source || "No measured calls or service check.",

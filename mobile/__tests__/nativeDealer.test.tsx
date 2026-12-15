@@ -333,7 +333,7 @@ it("offers Back while the car loads and after a failed read", async () => {
 it.each([
   ["declined", "Declined"],
   ["expired", "Expired"],
-  ["cancelled", "Cancelled · vehicle condition changed"],
+  ["cancelled", "Cancelled · vehicle changed"],
   ["closed", "Closed"],
 ])("labels a %s cover", async (status, label) => {
   await render(<CoverItem c={{ id: "A", status, price_zar: 100000 }} best={false} deal={undefined} valuation={null} now={0} />);

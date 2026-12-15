@@ -108,6 +108,13 @@ class DraftCommand(BaseModel):
     data: Optional[DraftFields] = None
 
 
+class DocumentRemoval(BaseModel):
+    """The applicant removes one of their draft's supporting documents (#728)."""
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
 class AcceptApplication(BaseModel):
     """An admin's acceptance: a new dealership from the application unless an existing one is named."""
     model_config = ConfigDict(extra="forbid", strict=True)

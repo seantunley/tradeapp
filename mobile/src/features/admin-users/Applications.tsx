@@ -10,6 +10,7 @@ import { AdminPage, Badge, Button, PageHeader, useAdminUi } from "../admin-shell
 import { useRead, useSearch } from "./access";
 import { openAcceptApplication, openDeclineApplication, type Applicant } from "./ApplicationDecision";
 import { SearchBox } from "./SearchBox";
+import { DocumentList, type FiledDocument } from "./VerificationDocuments";
 
 type Application = Applicant & {
   mobile: string; province: string; status: string; created_at: string; referral_code?: string; full_application?: boolean;
@@ -37,7 +38,7 @@ function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: App
 /** One full application, read when the admin opens it (the server records the read). */
 function ApplicationDetail({ dlg, row, back, decided }: { dlg: Dialog; row: Application; back: () => void; decided: () => void }) {
   const { c } = useAdminUi();
-  const { data, error } = useRead<{ application: Record<string, unknown> }>("/api/admin/onboarding/" + encodeURIComponent(row.id));
+  const { data, error } = useRead<{ application: Record<string, unknown>; documents?: FiledDocument[] }>("/api/admin/onboarding/" + encodeURIComponent(row.id));
   const muted = { color: c.textSecondary, fontSize: 13 };
   const entries = Object.entries(data?.application || {}).filter(([key]) => key !== "id");
   return <AdminPage scroll testID="accounts-application-detail">
@@ -53,6 +54,9 @@ function ApplicationDetail({ dlg, row, back, decided }: { dlg: Dialog; row: Appl
         <Text selectable style={{ color: c.text, fontSize: 15 }}>{key.endsWith("_at") && typeof value === "string" ? sastLocaleString(value, "en-ZA") : shown(value)}</Text>
       </View>)}
     </View>
+    {data && <DocumentList title="Supporting documents" documents={data.documents || []}
+      path={(id) => `/api/admin/onboarding/${encodeURIComponent(row.id)}/documents/${id}`}
+      empty="No documents were uploaded with this application." />}
   </AdminPage>;
 }
 
