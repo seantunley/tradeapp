@@ -492,7 +492,7 @@ The vehicle page has a Share button while the car is open for covers: in the des
 
 The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
 
-While open, the page asks `GET /api/share/status` every minute when visible and again when it comes back into view, and ends by itself at the link's end. An ended link (410) clears the car and shows "This link has expired"; any other failure keeps what is shown and offers Try again.
+While open, the page asks `GET /api/share/status` every minute when visible, and ends by itself at the link's end. When the page comes back into view it covers the details ("Checking the link is still live…") until that check passes. The page fails closed: an ended link (410) clears the car and shows "This link has expired" for good; a check that can't be answered (offline, a server error, or no answer within 10 seconds) also clears the car and offers Try again, which shows it again only after a full read succeeds. Only one check runs at a time, and the link's end wins over a pending retry.
 
 Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
 ## Deleting a saved draft (#1098)
@@ -580,3 +580,4 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 | 2026-12-15 | 3.68 | Dealers can delete a saved draft after confirming (#1098). Review limited to this change. |
 | 2026-12-15 | 3.69 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.70 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.71 | Shared page fails closed: a failed or slow check hides the car, focus covers it until checked (#1092 review 2). Only this change was reviewed. |

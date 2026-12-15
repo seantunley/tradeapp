@@ -8,7 +8,7 @@
  * Wording: "valuation details", never the Trust Report.
  */
 import { useIsFocused, useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -44,59 +44,92 @@ export const waNumber = (phone: string) => phone.replace(/\D/g, "").replace(/^0/
 /** How often the open page asks whether its link still works (a tiny status read, never the car). */
 export const RECHECK_MS = 60_000;
 
-/** A read of the link: its answer, "gone" (410: ended for good), or "failed" (anything else: try again). */
+/** The longest a read of the link may take before it counts as failed. */
+export const ASK_TIMEOUT_MS = 10_000;
+
+/** A read of the link: its answer, "gone" (410: ended for good), or "failed" (anything else, or too slow: try again). */
 async function ask<T>(path: string): Promise<T | "gone" | "failed"> {
+  const ctl = new AbortController();
+  const slow = setTimeout(() => ctl.abort(), ASK_TIMEOUT_MS);
   try {
-    const r = await fetch(buildAssetUrl(path));
+    const r = await fetch(buildAssetUrl(path), { signal: ctl.signal });
     if (r.status === 410) return "gone";
     return r.ok ? ((await r.json()) as T) : "failed";
   } catch {
     return "failed";
+  } finally {
+    clearTimeout(slow);
   }
 }
 
+type State = "loading" | "ok" | "checking" | "gone" | "failed";
+
 /**
  * The page's data while it is open: the car once, then a check that the link still works every RECHECK_MS while the
- * page is visible, when it comes back into view, and at the link's end. An ended link (sold, withdrawn, out of the
- * feed, expired) clears what is shown; a failed read keeps it and tries again. Owned by one token (the caller keys it).
+ * page is visible, and at once (details covered until it passes) when the page comes back into view. It fails closed:
+ * an ended link (sold, withdrawn, out of the feed, expired) shows the expired page for good; a check that can't be
+ * answered (offline, slow, server error) clears the car and offers Try again, which shows it again only after a full
+ * read succeeds. The link's end wins over everything, a pending retry included. Owned by one token (the caller keys it).
  */
 export function useShared(token: string) {
   const [data, setData] = useState<Shared | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "gone" | "failed">(token ? "loading" : "gone");
+  const [state, setState] = useState<State>(token ? "loading" : "gone");
+  const [end, setEnd] = useState<string | null>(null); // kept after a failed check, so the end still fires
   const [now, setNow] = useState(Date.now);
   const [attempt, setAttempt] = useState(0);
+  const over = useRef(!token); // ended for good: no later answer brings the car back
+  const busy = useRef(false); // one check at a time
   const q = `token=${encodeURIComponent(token)}`;
-  useEffect(() => {
+  const gone = useCallback(() => { over.current = true; setData(null); setState("gone"); }, []);
+  const fail = useCallback(() => { if (!over.current) { setData(null); setState("failed"); } }, []);
+
+  useEffect(() => { // full read: first load and Try again
     if (!token) return;
     let live = true;
     ask<Shared>(`/api/share?${q}`).then((d) => {
-      if (!live) return;
-      if (d === "gone" || d === "failed") setState(d);
-      else { setData(d); setState("ok"); }
+      if (!live || over.current) return;
+      if (d === "gone") gone();
+      else if (d === "failed") fail();
+      else { setData(d); setEnd(d.expires_at); setState("ok"); }
     });
     return () => { live = false; };
-  }, [token, q, attempt]);
-  const end = data?.expires_at;
-  useEffect(() => {
-    if (state !== "ok" || !end) return;
+  }, [token, q, attempt, gone, fail]);
+
+  useEffect(() => { // the link's end
+    if (!end) return;
+    const t = setTimeout(gone, Math.max(0, Date.parse(end) - Date.now()));
+    return () => clearTimeout(t);
+  }, [end, gone]);
+
+  const shown = state === "ok" || state === "checking";
+  useEffect(() => { // re-checks while the car is shown
+    if (!shown) return;
     let live = true;
-    const gone = () => { if (live) { setData(null); setState("gone"); } };
-    const check = () => {
+    const check = (cover: boolean) => {
       setNow(Date.now());
-      if (typeof document !== "undefined" && document.hidden) return;
-      ask<{ expires_at: string }>(`/api/share/status?${q}`).then((r) => { if (r === "gone") gone(); });
+      if (busy.current || (typeof document !== "undefined" && document.hidden)) return;
+      busy.current = true;
+      if (cover) setState("checking");
+      ask<{ expires_at: string }>(`/api/share/status?${q}`).then((r) => {
+        busy.current = false;
+        if (!live || over.current) return;
+        if (r === "gone") gone();
+        else if (r === "failed") fail();
+        else setState("ok");
+      });
     };
-    const every = setInterval(check, RECHECK_MS);
-    const atEnd = setTimeout(gone, Math.max(0, Date.parse(end) - Date.now()));
+    const every = setInterval(() => check(false), RECHECK_MS);
     const web = Platform.OS === "web" && typeof document !== "undefined";
-    const onShow = () => { if (!document.hidden) check(); };
-    if (web) { document.addEventListener("visibilitychange", onShow); window.addEventListener("focus", check); }
+    const onShow = () => { if (!document.hidden) check(true); };
+    const onFocus = () => check(true);
+    if (web) { document.addEventListener("visibilitychange", onShow); window.addEventListener("focus", onFocus); }
     return () => {
-      live = false; clearInterval(every); clearTimeout(atEnd);
-      if (web) { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", check); }
+      live = false; clearInterval(every);
+      if (web) { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", onFocus); }
     };
-  }, [state, end, q]);
-  return { data, state, now, retry: () => { setState("loading"); setAttempt((n) => n + 1); } };
+  }, [shown, q, gone, fail]);
+
+  return { data, state, now, retry: () => { if (!over.current) { setState("loading"); setAttempt((n) => n + 1); } } };
 }
 
 export function SharedValuation({ token }: { token: string }) {
@@ -117,7 +150,16 @@ export function SharedValuation({ token }: { token: string }) {
     );
   }
   if (!x.data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
-  return <Valuation data={x.data} now={x.now} />;
+  return (
+    <View style={s.page}>
+      <Valuation data={x.data} now={x.now} />
+      {x.state === "checking" ? (
+        <View style={s.veil} testID="share-checking">
+          <Text style={s.sand}>Checking the link is still live…</Text>
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 function Expired() {
@@ -298,6 +340,7 @@ body.shr-hidden .shr-away{display:flex}
 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.void },
+  veil: { ...StyleSheet.absoluteFillObject, backgroundColor: C.void, alignItems: "center", justifyContent: "center", padding: 24 },
   cols: { gap: 18 },
   gallery: { borderRadius: 14, overflow: "hidden" },
   head: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },

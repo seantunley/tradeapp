@@ -319,7 +319,7 @@ A shared link is a deliberate bearer capability: 24 random bytes, URL-safe, that
 
 Only the dealership that loaded a car can share it, and only while the car is in the live feed. Each dealer may hold about 200 live links; the count is a soft cap, not serialised.
 
-A link belongs to one stay of the car in the feed and to the sharing dealership. It ends 24 hours after sharing or when that stay ends, whichever comes first. Every read checks: a car sold, withdrawn, moved to another dealership or out of the feed stops showing at once, and a car relisted later never reopens an older link. The open page checks again every minute while visible, and clears what it shows once the link has ended. An unknown, expired and ended link all answer the same 410.
+A link belongs to one stay of the car in the feed and to the sharing dealership. It ends 24 hours after sharing or when that stay ends, whichever comes first. Every read checks: a car sold, withdrawn, moved to another dealership or out of the feed stops showing at once, and a car relisted later never reopens an older link. The open page checks again every minute while visible and before showing the car again when it comes back into view. It fails closed: it clears what it shows once the link has ended, and also when a check can't be answered, until a full read succeeds. An unknown, expired and ended link all answer the same 410.
 
 What a link shows is an allowlist of the fields the page renders, [`cover_view.for_share`](../../backend/core/cover_view.py), built from the covering dealer's cleaned view. It drops all ownership detail (owner and title-holder names, dates, count, last change, even that an ownership report exists), covers, offers, the plate, the licence disc, the submitter, market data and its source, the estimate's model, and every supplier result. Reports show as a public label and delivered or pending. Photos are the car's own display copies only; older image-host links are left out. `test_share_links.py` plants supplier names, identifiers and model names in those places and walks the whole answer, keys included. The tenancy sweep probes the routes with a made-up token.
 
@@ -361,3 +361,4 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 | 2026-12-14 | 3.22 | Billing wall access boundary (#1066). Review limited to this change. |
 | 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |

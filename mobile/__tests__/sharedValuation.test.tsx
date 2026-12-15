@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
-import { leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
+import { ASK_TIMEOUT_MS, leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockUser: object | null = null;
@@ -43,7 +43,7 @@ describe("the shared valuation page", () => {
   it("reads the link without a session and calls it valuation details, never the Trust Report", async () => {
     const f = answer(true, shared);
     await open(f);
-    expect(f).toHaveBeenCalledWith("https://api.test/api/share?token=tok_abcdefghijklmnopqrstuvwx");
+    expect(f).toHaveBeenCalledWith("https://api.test/api/share?token=tok_abcdefghijklmnopqrstuvwx", expect.anything());
     expect(screen.getByText("Valuation details")).toBeTruthy();
     expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
     expect(screen.queryByText(/Trust Report/)).toBeNull();
@@ -89,7 +89,7 @@ describe("the shared valuation page", () => {
       await open(f as never);
       expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
       await act(async () => { jest.advanceTimersByTime(RECHECK_MS); await Promise.resolve(); await Promise.resolve(); });
-      expect(f).toHaveBeenLastCalledWith("https://api.test/api/share/status?token=tok_abcdefghijklmnopqrstuvwx");
+      expect(f).toHaveBeenLastCalledWith("https://api.test/api/share/status?token=tok_abcdefghijklmnopqrstuvwx", expect.anything());
       expect(screen.queryByText("Thandi Mokoena")).toBeNull();
       expect(screen.getByTestId("share-expired")).toBeTruthy();
     } finally {
@@ -109,6 +109,69 @@ describe("the shared valuation page", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe("fails closed when the live check can't be answered", () => {
+    const res = (status: number, body: unknown = {}) => ({ ok: status === 200, status, json: () => Promise.resolve(body) });
+    const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+    const tick = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); await flush(); });
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    /** The first read answers with `first`; status checks answer 503; later full reads come from `again`. */
+    function server(first: unknown, again: (url: string) => Promise<unknown>) {
+      let reads = 0;
+      return jest.fn((url: string) => {
+        if (url.includes("/status")) return Promise.resolve(res(503));
+        return reads++ === 0 ? Promise.resolve(res(200, first)) : again(url);
+      });
+    }
+
+    it("a failed check hides the car; Try again answered 410 stays expired", async () => {
+      await open(server(shared, () => Promise.resolve(res(410))) as never);
+      expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
+      await tick(RECHECK_MS);
+      expect(screen.queryByText("Thandi Mokoena")).toBeNull();
+      expect(screen.queryByTestId("share-give-cover")).toBeNull();
+      expect(screen.getByTestId("share-failed")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("share-retry"));
+      await act(flush);
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+      expect(screen.queryByText("Thandi Mokoena")).toBeNull();
+    });
+
+    it("a full read that succeeds after a failed check shows the car again", async () => {
+      await open(server(shared, () => Promise.resolve(res(200, shared))) as never);
+      await tick(RECHECK_MS);
+      expect(screen.getByTestId("share-failed")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("share-retry"));
+      await act(flush);
+      expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
+    });
+
+    it("the link's end wins while a retry is still waiting", async () => {
+      const soon = { ...shared, expires_at: new Date(Date.now() + RECHECK_MS + 30_000).toISOString() };
+      let answerRetry: (v: unknown) => void = () => {};
+      await open(server(soon, () => new Promise((r) => { answerRetry = r; })) as never);
+      await tick(RECHECK_MS);
+      await fireEvent.press(screen.getByTestId("share-retry"));
+      await tick(31_000);
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+      await act(async () => { answerRetry(res(200, soon)); await flush(); });
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+      expect(screen.queryByText("Thandi Mokoena")).toBeNull();
+    });
+
+    it("a check that hangs counts as failed after the time limit", async () => {
+      const f = jest.fn((url: string, init?: { signal?: AbortSignal }) => url.includes("/status")
+        ? new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(new Error("aborted"))))
+        : Promise.resolve(res(200, shared)));
+      await open(f as never);
+      await tick(RECHECK_MS);
+      expect(screen.getByText("Thandi Mokoena")).toBeTruthy(); // still waiting
+      await tick(ASK_TIMEOUT_MS);
+      expect(screen.getByTestId("share-failed")).toBeTruthy();
+    });
   });
 
   it("formats the time left and a WhatsApp number", () => {
