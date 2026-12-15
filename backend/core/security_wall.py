@@ -188,5 +188,6 @@ async def snapshot(db, replay: bool, operator: bool):
             "notice_failures": log_scans.COUNTS.get("notice_failures"),
             "integrity": status if status in {"ok", "failed", "incomplete"} else "unknown",
             "verified_at": verified.get("at"),
+            "audit": audit_integrity.wall_evidence(),
         }
     return data
