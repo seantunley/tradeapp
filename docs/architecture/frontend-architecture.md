@@ -551,6 +551,16 @@ Pure logic (values, outcome wording, cover status, report rows) is in [model.ts]
 
 The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
+## Cockpit secrets register (#1163, in review)
+
+Set-up gains "Secrets register" ([nav.ts](../../mobile/src/features/admin-shell/nav.ts), cockpit view `secrets`), rendered by [SecretsRegisterScreen](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx). The screen uses the shared cockpit blocks (`AdminPage`, `PageHeader`, `Card`, `Table`) and fills the page width: four count tiles, filter chips with a search box, then one table card per group.
+
+A row opens [EntrySheet](../../mobile/src/features/admin-secrets/EntrySheet.tsx), the right-hand panel used by Notifications. It shows where the value lives, the settings that carry it with "Set on this server" or "Not set on this server", and how to change it, above four inputs: owner, value last changed, where the backup copy is kept, and notes. There is no input for a value, and a dashed note says never to type one. The server's refusal of value-like text shows in the panel. "Add an account" opens the same panel for an outside account, which can later be removed.
+
+One read when the screen opens; each save is one request and returns the whole register, so nothing is read again. Filtering and search run on the device.
+
+A draft in the panel belongs to the register as it was when the panel opened: every save sends that revision, kept in a ref that a refreshed list never moves. After a 409 the screen reads the register again and the panel stops saving: Save and Remove are replaced by Close, and the message says nothing was saved and to open the entry again. The panel still holds the admin's older fields, so letting it retry would send them over the other admin's change. Reopening starts a new draft from the current entry and revision. If the re-read fails, the panel says so and the list shows a "may be out of date" note with "Read it again". The date field accepts only a real day, and an added account goes to the server with its details in a single request. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -651,3 +661,5 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 | 2026-12-15 | 3.88 | Look up again takes the estimate dealers see from the answer, not a car read (third review of PR 1136). Only this paragraph was reviewed. |
 | 2026-12-15 | 3.89 | Focus ring on framed fields (#1132). Only this section was reviewed. |
 | 2026-12-15 | 3.90 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.91 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
+| 2026-12-15 | 3.92 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |

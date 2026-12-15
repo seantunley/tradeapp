@@ -770,6 +770,26 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 
 The admin car page uses the existing one-car read (`/api/submissions/{id}?light=1&recon_links=1`), the covers read, and `/api/admin/audit?collection=submissions&entity_id={id}&limit=100` for History. Documents, charges, shares and TransUnion lookups come from `/api/admin/submissions/{id}/records`, read only when the Documents tab opens. The [earlier-valuations route](../../backend/routes/admin_submissions.py) (`vin-history`) now also returns overall condition, accident damage, the TransUnion trade value and price source, and each earlier valuation's highest standing cover (`highest_cover_zar`: not declined or cancelled), so the compare card needs no second read. That figure comes from one read of two cover fields trimmed in Postgres, with no agent-name lookup: for 50 matches with 20 covers each the response fell from 29.4 KB to 9.2 KB (review of PR 1136). The covers read (`/api/submissions/{id}/covers`) lists at most 100 covers: the open ones first, then the accepted one, then the rest, each group highest first, so a sold car's buyer is always listed; its `counts` (`open`, `all`) are for the whole book.
 
+## Ownership in the covering dealer's Trust Report (#1124, in review)
+
+`GET /api/cover/submissions/{sub_id}/trust-report.pdf` keeps its contract (PDF, `no-store`, per-agent stored series). Its content now includes the car's ownership history and ownership report pages, printed as in the loading dealer's copy; see [reporting architecture](reporting-architecture.md). `GET /api/cover/submissions/{id}` still returns only the ownership report's status.
+
+## Secrets register (#1163, in review)
+
+[routes/admin_secrets.py](../../backend/routes/admin_secrets.py) serves the cockpit's register of deployment secrets. Every route needs an admin. None returns or accepts a secret value: the request models have no field for one and refuse unknown fields.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/admin/secrets-register` | The catalogue from [core/secrets_register.py](../../backend/core/secrets_register.py) merged with the recorded details. For each setting it says only whether this server has a value; for a cockpit-installed key, when it was installed. `Cache-Control: private, no-store`. |
+| `PUT /api/admin/secrets-register/entries/{entry_id}` | Records the owner, the day the value last changed (`YYYY-MM-DD`, not in the future), where the backup copy is kept and notes. |
+| `POST`, `PUT`, `DELETE /api/admin/secrets-register/custom[/{entry_id}]` | Adds, changes or removes an outside account the code does not know about (at most 100). `POST` and `PUT` carry the account and its details (owner, last changed, where the copy is kept, notes) in one body and write both in one transaction, so a refused detail leaves no account behind and the revision unmoved. A name must differ from every catalogue name and every other added entry, ignoring case and outer spaces, on create and on rename; a rename may keep its own name. |
+
+Each write is one request. It carries the register's `revision` as the client read it and gets 409 when another admin saved first; the client must then read the register again and start a new change from the current entry, never resend the old body with the new revision. Other answers: 404 for an unknown entry and 422 for "nothing to change". Text that looks like a key, a token, a connection string with a password or "password: ..." gets 422 with `{"code": "looks_secret", "field": ...}`. Each write and its audit event (`secrets_register.*`) commit in one transaction under the `secrets.register` lock. The writes ask for no step-up, since nothing stored is a credential. The details live in the existing `operations_settings` table. See the [configuration register](configuration-register.md#secrets-register-1163).
+
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -838,3 +858,7 @@ The admin car page uses the existing one-car read (`/api/submissions/{id}?light=
 | 2026-12-15 | 3.55 | Records: a car valued before answers were kept lists its valuation's lookup (#1126). Only the records paragraph was checked. |
 | 2026-12-15 | 3.56 | Queue attention on no current value; records: shares order, quote once, `who` without contacts, `no_price` (review of PR 1135). Only these two paragraphs were checked. |
 | 2026-12-15 | 3.57 | The TransUnion lookup's car form returns `value_estimate` (review of PR 1136). Only this paragraph was checked. |
+| 2026-12-15 | 3.58 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
+| 2026-12-15 | 3.59 | Secrets register routes (#1163). Only this section was checked. |
+| 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
+| 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |

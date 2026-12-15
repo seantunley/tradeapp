@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { AuditPanel } from "./AuditPanel";
+import { development, readWorker } from "./worker";
+import { WorkerMinutes } from "./WorkerPanels";
 import { auditSummary } from "./audit";
 import { incidentFacts, investigation, type Control, type Fact } from "./investigation";
 import { Head } from "../wall/parts";
@@ -44,6 +46,8 @@ const text = eventTitle;
 function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (target: Detail) => void; paused: boolean; stale: boolean; onInspect: Actions["onInspect"] }) {
   const [auditOpen, showAudit] = useState(false);
   const audit = auditSummary(d, paused || stale);
+  const sample = development(d);
+  const worker = sample && readWorker(sample, d.end);
   const c = d.current,
     full = Object.values(d.sources).every((v) => v === "available");
   const scan = c?.scan;
@@ -74,7 +78,9 @@ function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (ta
     ],
     ["Mail", "Notice failures", c?.scan?.notices_nobody_to_send_to ? "No recipient" : c?.scan?.notices_owed ? number(c.scan.notices_owed) + " owed" : number(c?.notice_failures), c?.notice_failures || c?.scan?.notices_owed || c?.scan?.notices_nobody_to_send_to ? "amber" : "grey"],
     ["Database", "App sources", full ? "Available" : "Partial", full ? "blue" : "amber"],
-    ["Cloud", "Cloudflare", edgeNote(d), edgeNote(d) === "Sampled" ? "blue" : "amber"],
+    ["Cloud", "Cloudflare", worker ? (paused ? "Paused" : stale ? "Stale" : worker.status) : edgeNote(d),
+      worker ? (worker.failed || worker.errors ? "red" : worker.partial || worker.delays || worker.attention ? "amber" : "blue")
+        : edgeNote(d) === "Sampled" ? "blue" : "amber"],
   ];
   return (
     <footer>
@@ -94,6 +100,8 @@ function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (ta
 }
 function Coverage({ d }: { d: Dataset }) {
   const c = d.current;
+  const sample = development(d);
+  const worker = sample && readWorker(sample, d.end);
   return (
     <>
       <div className="ledger">
@@ -112,6 +120,11 @@ function Coverage({ d }: { d: Dataset }) {
           </p>
         </div>
         <div>
+          {worker ? <>
+            <b>Development Worker · {worker.status}</b>
+            <p>{worker.window} · Traffic {worker.trafficLabel} · Screening {worker.decisionLabel}</p>
+            <p>Firewall, DDoS and crawler analytics await the production domain. Worker activity covers requests that reached the script.</p>
+          </> : <>
           <b>Cloudflare · {edgeNote(d)}</b>
           {d.edge.start && d.edge.end ? (
             <p>
@@ -127,6 +140,7 @@ function Coverage({ d }: { d: Dataset }) {
             Only the configured hostname is included. A separate zone connection supplies these samples.
             Worker performance metrics cannot fill a missing security reading.
           </p>
+          </>}
         </div>
         <div>
           <b>Current API instance</b>
@@ -220,7 +234,11 @@ function Inspector({ detail, close, props, snapshot }: { detail: Detail; close: 
           <p className="sec-next">{stale || paused ? "Resume or refresh before acting." : "A newer reading is available."} This panel keeps the original evidence. Reopen it for current results.</p>
         )}
         {!selected && detail.next && <p className="sec-next">{detail.next}</p>}
+        {!selected && detail.checks?.map(([title, action], index) => index === 0 ?
+          <div className="sec-plan" key={title}><p><b>{title}</b>{action}</p></div> :
+          <details className="worker-check" key={title}><summary>{title}</summary><p>{action}</p></details>)}
         {!selected && detail.facts && <Facts facts={detail.facts} />}
+        {!selected && detail.worker && snapshot.worker && <WorkerMinutes sample={snapshot.worker} at={snapshot.end} />}
         {selected && !detail.selected && <button className="primary quiet" disabled={busy} onClick={() => {
           choose(undefined); setNote(""); report("idle");
         }}><Icon name="ChevronLeft" />Back to {detail.title}</button>}
@@ -284,12 +302,12 @@ function Inspector({ detail, close, props, snapshot }: { detail: Detail; close: 
         )}
         <button className="primary quiet" disabled={busy} onClick={() => void onSwitch(replayKey(selected))}>
           <Icon name="History" />
-          Open 24-hour replay
+          {detail.worker ? "Replay app events only" : "Open 24-hour replay"}
         </button>
         {detail.coverage && <Coverage d={snapshot} />}
         {detail.rows.length ? (
           <>
-            <b>Recent evidence · {number(detail.rows.length)}</b>
+            <b>{detail.worker ? "App events in the same window" : "Recent evidence"} · {number(detail.rows.length)}</b>
             <div className="links">
               {detail.rows
                 .slice(-limit)
@@ -339,6 +357,8 @@ export function SecurityBoard(props: Props) {
   const { data: d, logo, manual, paused, stale, wide, full, onSwitch, onToggle, onExit, onRefresh } = props;
   const rows = events(d);
   const urgent = priority(rows);
+  const sample = development(d);
+  const worker = sample && readWorker(sample, d.end);
   const [detail, inspect] = useState<(Detail & { snapshot: Dataset }) | null>(null);
   const open = (target: Detail) => inspect({ ...target, at: d.end, snapshot: d });
   const coverage = () =>
@@ -362,17 +382,17 @@ export function SecurityBoard(props: Props) {
               (!urgent.account && urgent.source && urgent.source === r.source),
           ),
         })
-      : coverage();
+      : worker?.attention ? open(investigation("Cloudflare", d)) : coverage();
   const panel = { d, rows, open };
   const partial = Object.values(d.sources).some((s) => s !== "available");
-  const colour = paused ? "blue" : stale ? "amber" : urgent ? tone(urgent) : partial ? "amber" : "blue";
+  const colour = paused ? "blue" : stale ? "amber" : urgent ? tone(urgent) : worker?.failed || worker?.errors ? "red" : partial || worker?.attention ? "amber" : "blue";
   const title = paused
     ? "Display paused"
     : stale
       ? "Reading is stale"
       : urgent
         ? text(urgent)
-        : partial
+        : worker?.attention ? worker.headline : partial
           ? "Partial application data"
           : "No new priority signal";
   const tool = (label: string, ic: Glyph, run: () => Promise<void>, disabled = false) => (
@@ -400,7 +420,7 @@ export function SecurityBoard(props: Props) {
           <span>
             <b className={colour}>{title}</b>
             <small>
-              {partial ? "Partial app history" : "Application"} · Edge {edgeNote(d).toLowerCase()}
+              {partial ? "Partial app history" : "Application"} · {worker ? "Dev Worker · " + worker.status : "Edge " + edgeNote(d).toLowerCase()}
             </small>
           </span>
         </button>
@@ -457,19 +477,19 @@ export function SecurityBoard(props: Props) {
                   </span>
                 </button>
               ) : (
-                <button className="clearcase" onClick={coverage}>
+                <button className="clearcase" onClick={investigate}>
                   <Icon name="ShieldCheck" />
-                  <b>{partial ? "Coverage incomplete" : "No new priority signal"}</b>
-                  <p>Check older open findings separately.</p>
+                  <b>{worker?.attention ? worker.headline : partial ? "Coverage incomplete" : "No new priority signal"}</b>
+                  <p>{worker?.attention ? "Compare " + (worker.peak ? "the " + clock(worker.peak[0], false) + " traffic peak" : "the affected period") + " with application activity. Open the minute breakdown to check the timing." : "Check older open findings separately."}</p>
                 </button>
               )}
               <div className="btnrow">
                 <button className="primary" onClick={investigate}>
-                  {urgent ? "Investigate" : "Coverage"}
+                  {urgent || worker?.attention ? "Investigate" : "Coverage"}
                 </button>
                 <button className="primary quiet" onClick={() => void onSwitch(replayKey(urgent))}>
                   <Icon name="History" />
-                  Replay
+                  {worker?.attention && !urgent ? "App replay" : "Replay"}
                 </button>
               </div>
             </div>

@@ -7,7 +7,7 @@ import { measureName } from "./thresholdReadings";
 
 type Levels = { warn: number; crit: number } | null;
 type Change = { at: string; actor?: string; reason: string; revision: number; before: Record<string, Levels>; after: Record<string, Levels> };
-const describe = (v?: Levels) => v ? v.warn + " / " + v.crit : "Default";
+const describe = (key: string, v?: Levels) => v ? v.warn + " / " + v.crit : key.startsWith("workflow_") ? "Follows API" : "Default";
 
 export function ThresholdHistory() {
   const { s, c } = useOpsStyles();
@@ -20,7 +20,7 @@ export function ThresholdHistory() {
         <Text style={s.bodyStrong}>Revision {change.revision} · {change.actor || "Unknown operator"}</Text>
         <Text style={s.meta}>{formatDateTime(parseTime(change.at))} SAST</Text>
         <Text style={s.body}>{change.reason}</Text>
-        {Object.keys(change.after).map(key => <Text key={key} style={s.hint}>{measureName(key)} · {describe(change.before[key])} → {describe(change.after[key])}</Text>)}
+        {Object.keys(change.after).map(key => <Text key={key} style={s.hint}>{measureName(key)} · {describe(key, change.before[key])} → {describe(key, change.after[key])}</Text>)}
       </View>)}
   </Card>;
 }

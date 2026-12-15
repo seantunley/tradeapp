@@ -461,6 +461,7 @@ describe("operations NOC views", () => {
     expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(["/api/operations/thresholds?workflows=true"]);
     await fireEvent.press(screen.getByText("Change history"));
     expect(await screen.findByText("A slower upload")).toBeTruthy();
+    expect(screen.getByText(/Follows API → 900 \/ 1200/)).toBeTruthy();
     await fireEvent.changeText(screen.getByTestId("th-reason"), "Use shared levels");
     await fireEvent.press(screen.getByTestId("th-save"));
     const sent = mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")!;
