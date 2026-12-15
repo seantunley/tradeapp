@@ -616,6 +616,9 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
 
+The direct form also accepts an optional `mm_code`: the car's M&M code, used only when TransUnion finds no car for the VIN
+(#1120, in review). The car form takes the car's own code. The reply's fields are unchanged.
+
 ## Notification cockpit routes (#866, stage 1)
 
 `backend/notifications/admin.py` adds `/api/admin/notifications/*`, mounted on the app beside the staff routes. Every route needs an admin. A route that changes something also needs a passkey or authenticator sign-in within 10 minutes. Without it, the route answers 403 `{"step_up": "mfa"}`.
@@ -780,3 +783,4 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.45 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |

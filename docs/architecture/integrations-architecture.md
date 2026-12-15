@@ -129,6 +129,25 @@ answer without a price. A figure that is not a finite positive number counts as 
 is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
+## TransUnion by M&M code (#1120, in review)
+
+TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
+[lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
+field, alongside the VIN and registration. Paid tests on development (15 December 2026) found:
+
+- `mm_code` is the field name TransUnion reads.
+- TransUnion values the code it is sent, even when the VIN matches another car. The code is therefore sent only after
+  the VIN found no car, never with every lookup. On development, 4 of 20 valued cars had a chosen derivative different
+  from TransUnion's VIN match.
+- TransUnion's codes are 8 digits. The catalogue stores some without their leading zero, which TransUnion doesn't
+  recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)).
+
+Cost: a second paid call only for a car whose VIN finds no car and that has a code. A VIN already answered "no car" for
+the same inputs goes straight to the code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
+is reused only for a car with that code, and a quote by code values only a car with that code. A car's earlier "no
+car" answer, from before it had a code, is asked again once by the code. See
+[the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
+
 ## Dedicated module contracts
 
 [AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
@@ -192,3 +211,4 @@ The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or f
 | 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
+| 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |

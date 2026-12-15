@@ -374,6 +374,12 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
 
+## TransUnion lookups by M&M code (#1120, #1121, in review)
+
+The submit wizard's quote ([useTuQuote.ts](../../mobile/src/features/submit/useTuQuote.ts)) adds the chosen derivative's M&M code to its key and sends it as `mm_code`. Cars typed in by hand send no code. The server uses the code only when TransUnion finds no car for the VIN. A change of derivative therefore makes a new request, but the server reuses its paid answer unless that answer was by code.
+
+The admin car page's TransUnion card ([SubmissionRightRail.tsx](../../mobile/src/features/admin-dashboard/sections/SubmissionRightRail.tsx)) reads the car's TransUnion fields (`tu_values_*` and the latest answer, as the dealer screens do through [tuAnswer.ts](../../mobile/src/features/vehicle/tuAnswer.ts)). Before this change it showed the market guide's figures (`market_values`) under TransUnion's logo.
+
 ## Vehicle step: a car the list can't complete (#1019)
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
@@ -623,3 +629,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.76 | Updated the read-only gallery, dealer contact, introduction playback, cover action and WhatsApp invitation (#1109). Review limited to this flow. |
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
+| 2026-12-15 | 3.79 | Added “TransUnion lookups by M&M code” (#1120, #1121). Only that section was checked. |
