@@ -584,8 +584,10 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
             continue
         if (not start <= local.hour < end and (e.get("details") or {}).get("status", 500) < 400
                 and not str(e.get("path") or "").startswith(NOT_CHANGES)):
-            by_admin.setdefault((e.get("actor_id"), e.get("actor_name"), local.strftime("%Y-%m-%d")), []).append(e)
-    for (actor_id, name, day), es in by_admin.items():
+            # by the account and the day only: a name changed mid-day is the same admin's same finding
+            by_admin.setdefault((e.get("actor_id"), local.strftime("%Y-%m-%d")), []).append(e)
+    for (actor_id, day), es in by_admin.items():
+        es = sorted(es, key=lambda x: x.get("at") or "")
         # One finding per admin per day, seen again on later passes: the day's changes are carried on from the
         # finding already stored (read here, in the scan's own transaction and under its lock), so its title,
         # detail and evidence always describe the whole day, not only the latest pass. Older findings (before
@@ -600,9 +602,14 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
         total += len(fresh)
         actions = sorted(kept + [{"id": x.get("id"), "at": x.get("at"), "method": x.get("method"), "path": x.get("path"),
                                   "summary": x.get("summary")} for x in fresh], key=lambda a: a.get("at") or "")[:ACTIONS_KEPT]
-        title, detail, technical = await describe_outside_hours(p, es[0], actions, total, start, end, zone)
+        # the day's true first and last times, kept apart from the bounded sample of actions
+        times = [t for t in (earlier.get("first_at") if "actions" in earlier else None,
+                             earlier.get("last_at"), *(x.get("at") for x in fresh)) if t]
+        first_at, last_at = min(times), max(times)
+        # named as they were on their latest entry in this pass
+        title, detail, technical = await describe_outside_hours(p, es[-1], actions, total, first_at, last_at, start, end, zone)
         out.append(_finding("admin_outside_hours", "security", "low", key, title, detail, technical=technical,
-                            actor_id=actor_id, changes=total, first_at=actions[0]["at"], actions=actions,
+                            actor_id=actor_id, changes=total, first_at=first_at, last_at=last_at, actions=actions,
                             paths=sorted({a.get("path") for a in actions})[:10]))
     return out
 
@@ -623,18 +630,27 @@ def _request_words(method, path) -> str:
     return f"{' › '.join(words) or str(path)} ({method})"
 
 
-async def describe_outside_hours(p: Pass, entry: dict, actions: list[dict], n: int, start: int, end: int,
-                                 zone: ZoneInfo) -> tuple[str, str, str]:
+def _span(first_at, last_at) -> str:
+    """'between 21:00 and 21:50 SAST on 2 Dec 2026'; both dates when the two fall on different SAST days; 'at ...'
+    when they are the same moment."""
+    a, b = _local(first_at), _local(last_at)
+    if not a or not b or a == b:
+        return f"at {a or b} SAST"
+    if a[:-7] == b[:-7]:
+        return f"between {a[-5:]} and {b[-5:]} SAST on {a[:-7]}"
+    return f"between {a} and {b} SAST"
+
+
+async def describe_outside_hours(p: Pass, entry: dict, actions: list[dict], n: int, first_at: str, last_at: str,
+                                 start: int, end: int, zone: ZoneInfo) -> tuple[str, str, str]:
     """Who, when, and what they did that day, each request named by its path in words. `entry` is one of their
-    audit entries (who they were); `actions` the day's changes in time order; `n` how many there were in all."""
+    audit entries (who they are); `actions` a bounded sample of the day's changes in time order; `n` how many there
+    were in all, from `first_at` to `last_at` (kept apart from the sample, so they stay exact)."""
     actor, actor_full = await _actor_words(p.names, entry)
-    first, last = actions[0], actions[-1]
     shown = 10
     done = [f"{_local(a.get('at'))[-5:]} {_request_words(a.get('method'), a.get('path'))}" for a in actions[:shown]]
-    span = (f"between {_local(first.get('at'))[-5:]} and {_local(last.get('at'))[-5:]}" if len(actions) > 1
-            else f"at {_local(first.get('at'))[-5:]}")
     title = f"{actor} made {n} change{'s' if n != 1 else ''} outside working hours"
-    detail = (f"{actor_full} made {n} change{'s' if n != 1 else ''} on {_local(first.get('at'))[:-7]} {span} SAST, outside "
+    detail = (f"{actor_full} made {n} change{'s' if n != 1 else ''} {_span(first_at, last_at)}, outside "
               f"working hours ({start}:00 to {end}:00 ({zone.key})). What they did: {'; '.join(done)}"
               + (f"; and {n - len(done)} more" if n > len(done) else "") + ".")
     technical = _tech(entry.get("actor_id") and f"user {entry['actor_id']}",
@@ -737,9 +753,7 @@ def describe_repeated(es: list[dict], sig: str) -> tuple[str, str]:
     es = sorted(es, key=lambda e: e.get("at") or "")
     first, last = es[0], es[-1]
     area, n = _area(first.get("scope") or ""), len(es)
-    span = (f"between {_local(first.get('at'))[-5:]} and {_local(last.get('at'))[-5:]} SAST on {_local(first.get('at'))[:-7]}"
-            if first.get("at") != last.get("at") else f"at {_local(first.get('at'))} SAST")
-    detail = f"{area} logged the same error {n} times {span}. It said: \"{_said(last)[:300]}\"."
+    detail = f"{area} logged the same error {n} times {_span(first.get('at'), last.get('at'))}. It said: \"{_said(last)[:300]}\"."
     technical = _tech(first.get("scope") and f"scope {first['scope']}", last.get("where") and f"at {last['where']}",
                       last.get("id") and f"latest log {last['id']}", last.get("request_id") and f"request {last['request_id']}",
                       f"signature \"{sig}\"")

@@ -1141,3 +1141,36 @@ def test_an_admins_out_of_hours_finding_describes_the_whole_day_across_passes(mo
     assert "21:00 admin › dealers › active (POST)" in later["detail"] and "21:30 admin › dealerships (POST)" in later["detail"]
     assert "between 21:00 and 21:30" in later["detail"]
     assert later["status"] == "acknowledged" and later["note"] == "Ann was on call" and later["count"] == 2
+
+
+def test_an_out_of_hours_finding_keeps_a_renamed_admins_actions_and_its_true_last_time(monkeypatch):
+    """Re-review of #1149: one finding per account and day whatever the display name, and the end time is the
+    day's real last change even past the 50 actions kept as a sample."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        monkeypatch.setattr(scans, "RULES", (scans.admin_actions_outside_hours,))
+        night = datetime(2026, 12, 2, 19, 0, tzinfo=timezone.utc)  # 21:00 in Johannesburg
+        await scans.scan(db, night - timedelta(minutes=5))
+        common = dict(event="api.request", actor_role="admin", actor_id="adm", method="POST", details={"status": 200},
+                      path="/api/admin/dealers/6f1c2a9e-0b7d/active", summary="POST")
+        for i in range(51):  # 21:00 to 21:50, one a minute; the name changes part-way
+            await plant(db, actor_name="Ann Admin" if i < 25 else "Ann Admin-Smith", at=(night + timedelta(minutes=i)).isoformat(), **common)
+        await scans.scan(db, night + timedelta(minutes=55))
+        one = await db.audit_findings.find({"rule": "admin_outside_hours"}, {"_id": 0}).to_list(None)
+        await plant(db, actor_name="Ann Admin-Smith", at=(night + timedelta(minutes=70)).isoformat(), **common)  # 22:10
+        await scans.scan(db, night + timedelta(minutes=75))
+        return one, await db.audit_findings.find({"rule": "admin_outside_hours"}, {"_id": 0}).to_list(None)
+
+    one, two = run(monkeypatch, scenario)
+    assert len(one) == 1 and one[0]["evidence"]["changes"] == 51 and len(one[0]["evidence"]["actions"]) == 50
+    assert one[0]["title"] == "Ann Admin-Smith made 51 changes outside working hours"
+    assert "between 21:00 and 21:50 SAST on 2 Dec 2026" in one[0]["detail"]
+    assert len(two) == 1 and two[0]["evidence"]["changes"] == 52 and two[0]["evidence"]["last_at"].startswith("2026-12-02T20:10")
+    assert "between 21:00 and 22:10 SAST on 2 Dec 2026" in two[0]["detail"]
+
+
+def test_a_span_across_midnight_names_both_dates():
+    from core import log_scans
+    assert log_scans._span("2026-12-15T21:50:00+00:00", "2026-12-15T22:09:00+00:00") == \
+        "between 15 Dec 2026, 23:50 and 16 Dec 2026, 00:09 SAST"
+    assert log_scans._span("2026-12-15T19:00:00+00:00", "2026-12-15T19:20:00+00:00") == "between 21:00 and 21:20 SAST on 15 Dec 2026"
