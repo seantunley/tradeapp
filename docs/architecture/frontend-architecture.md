@@ -499,6 +499,10 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 
 [SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
 
+## My Valuations opens on In Progress (#1093)
+
+[My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) starts on the In Progress chip (`DEFAULT_FILTER` in [board.ts](../../mobile/src/redesign/submissions/board.ts)), on desktop and phone. A car with Deal Done or No Deal recorded needs nothing more there. All, Deal Done and No Deal stay one press away. Turning off Check submission returns to In Progress. The first read asks the server for `outcome=progress`, so decided cars are not sent until a dealer picks their chip, and the facet counts still cover every chip. [List tests](../../mobile/__tests__/dealerVehicleLists.test.tsx) check the default and both chips.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -582,3 +586,4 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 | 2026-12-15 | 3.70 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.71 | Shared page fails closed: a failed or slow check hides the car, focus covers it until checked (#1092 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
+| 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
