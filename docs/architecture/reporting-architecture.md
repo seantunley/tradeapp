@@ -194,6 +194,10 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
+## Ownership report without its ownership section (#1114)
+
+A delivered ownership report with no ownership section is held 15 minutes, re-ordered once by the system (free to the dealer), and held 15 more minutes. If the owners are still missing, it opens with what arrived, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The reports' start-up worker (`start_ownership_rederive`) also starts, once per server, the sweep that gives the last hour's deliveries back their 15-minute check after a restart (`routes/cartrust_reorder.start_resume`). While a report is held, its PDFs are refused as before (`history_arriving`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -215,3 +219,4 @@ The Trust Report's ownership table lists owners and title holders, newest first,
 | 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |
 | 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.14 | Ownership report without its ownership section: one automatic re-order, and the start-up sweep (#1114). Only this change was reviewed. |

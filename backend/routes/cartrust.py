@@ -85,10 +85,7 @@ async def kredo_cartrust_order(
         )
     # What the order sends and checks (#555), not the photos or the other reports. The disc photo is read only when the
     # plate must be recovered from it (_disc_photo).
-    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
-        "vin", "reports.kredo_cartrust", "license_number", "license_plate", "licence_no", "plate", "license_disk_data",
-        "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
-        "model_name", "derivative_name", "engine_number", "colour", "year"))
+    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(*ORDER_FIELDS))
     if not sub:
         raise HTTPException(404, "Valuation not found")
     # Access control — dealers only their own dealership.
@@ -156,7 +153,35 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
 
 
 async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
+    raw = await _kredo_order(current, sub, vin)
+    now = now_utc()
+    record = {
+        "status": "pending",
+        "ordered_at": now,
+        "ordered_by_id": current["id"],
+        "ordered_by_role": current.get("role"),
+        "ordered_by_email": current.get("email"),
+        "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
+        "vin": vin,
+        "cost_zar": CARTRUST_COST_ZAR,
+    }
+    await db.submissions.update_one(
+        {"id": payload.submission_id},
+        {"$set": {"reports.kredo_cartrust": record}},
+    )
+    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
 
+
+# The car's fields an order sends and checks (#555), not the photos or the other reports.
+ORDER_FIELDS = ("vin", "reports.kredo_cartrust", "license_number", "license_plate", "licence_no", "plate",
+                "license_disk_data", "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
+                "model_name", "derivative_name", "engine_number", "colour", "year")
+
+
+async def _kredo_order(current: dict, sub: dict, vin: str) -> dict:
+    """The supplier call itself, as `current` (the dealer who orders): the plate, recovered from the disc photo when
+    needed, and the order. Kredo's raw acknowledgement. Reached from the dealer's order route and from the one
+    automatic re-order (routes/cartrust_reorder, #1114), nothing else."""
     dealer_info = current.get("dealer_info") or {}
     licence_no = _extract_plate_from_license_disk(sub)
 
@@ -177,19 +202,19 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
-                payload.submission_id,
+                sub["id"],
             )
             recovered = None
         if recovered:
             licence_no = recovered
             # Backfill so we don't OCR again next time.
             await db.submissions.update_one(
-                {"id": payload.submission_id},
+                {"id": sub["id"]},
                 {"$set": {"license_plate": recovered}},
             )
             logger.info(
                 "cartrust_order: recovered plate %r for %s via photo re-OCR",
-                recovered, payload.submission_id,
+                recovered, sub["id"],
             )
 
     if not licence_no:
@@ -231,24 +256,8 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
             year_of_registration=str(sub.get("year") or ""),
         )
     except KredoAPIError as e:
-        raise _kredo_502(e, "ownership_order", payload.submission_id) from e
-
-    now = now_utc()
-    record = {
-        "status": "pending",
-        "ordered_at": now,
-        "ordered_by_id": current["id"],
-        "ordered_by_role": current.get("role"),
-        "ordered_by_email": current.get("email"),
-        "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
-        "vin": vin,
-        "cost_zar": CARTRUST_COST_ZAR,
-    }
-    await db.submissions.update_one(
-        {"id": payload.submission_id},
-        {"$set": {"reports.kredo_cartrust": record}},
-    )
-    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
+        raise _kredo_502(e, "ownership_order", sub["id"]) from e
+    return raw
 
 
 CARTRUST_MAX_AGE_SECONDS = int(os.environ.get("KREDO_CARTRUST_MAX_AGE_SECONDS", "900"))
@@ -803,18 +812,23 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     sub: Optional[dict] = None
     vin_order: Optional[dict] = None
     client_guid = payload.get("client_guid") or payload.get("clientGuid")
+    guid_field = "reports.kredo_cartrust.ack.client_guid"
+    sub_projection = {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # fences
+                      "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, who ordered
+                      "reports.kredo_cartrust.ordered_by_role": 1,
+                      "reports.kredo_cartrust.ordered_at": 1}  # when its 15-minute check is due (#1114)
     if client_guid:
-        sub = await db.submissions.find_one(
-            {"reports.kredo_cartrust.ack.client_guid": client_guid},
-            {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # vin: fences
-             "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, and who ordered (billing)
-             "reports.kredo_cartrust.ordered_by_role": 1},
-        )
+        sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
         if not sub:
             vin_order = await db.vin_report_orders.find_one(
                 {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid},
                 {"_id": 0, "id": 1, "status": 1, "vin": 1, "dealership_id": 1, "user_id": 1, "user_role": 1}
             )
+        if not sub and not vin_order:
+            # A late part of an order the system re-ordered (#1114): the report now waits on the re-order, but owners
+            # from the first order are still taken. Looked up only for a callback nothing else matched (rare).
+            guid_field = "reports.kredo_cartrust.auto_reorder.first_client_guid"
+            sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
     order_vin = typed_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
                           or (vin_order or {}).get("vin"))
     reason = None
@@ -842,7 +856,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     )
     # Every write re-checks, as it commits, that the order is still the one this callback is for (a re-order gives
     # the submission a new client_guid) and that no callback signed later has been applied to it.
-    sub_match = {"id": sub_id, "reports.kredo_cartrust.ack.client_guid": client_guid,
+    sub_match = {"id": sub_id, guid_field: client_guid,
                  **_newest_so_far("reports.kredo_cartrust.callback_signed_at", signed_at)}
     order_match = {"id": vin_order_id, "kredo_client_guid": client_guid, **_newest_so_far("callback_signed_at", signed_at)}
     sub_open = {**sub_match, "reports.kredo_cartrust.status": {"$ne": "completed"}}
@@ -957,12 +971,14 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
     applied = 0
+    delivered = False  # a car's report delivered for the first time by this callback
     files: dict = {}  # sealed files the records written here name, stored after the row writes (#588)
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
         await _mark_applied(delivery)
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
             applied += first.matched_count
+            delivered = bool(first.matched_count and fetched)
             if first.matched_count and fetched and ownership_status != "no_record":
                 # The report reached the dealer for the first time: charged now, with the completion (billing, #863).
                 ordered = (sub.get("reports") or {}).get("kredo_cartrust") or {}
@@ -1015,6 +1031,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
+    if delivered:  # its 15-minute check: re-ordered once if the ownership section is missing (#1114)
+        from routes import cartrust_reorder
+        cartrust_reorder.schedule(sub_id, ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"))
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:

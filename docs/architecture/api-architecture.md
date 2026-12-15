@@ -726,6 +726,10 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 
 The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
 
+## Automatic ownership re-order (#1114)
+
+`routes/cartrust_reorder.py` adds no endpoint. A delivered ownership report with no ownership section is re-ordered once by the system, from a timer that the CarTrust callback starts. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback that matches no order is looked up once more by the first order's client GUID, before it is quarantined.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -780,3 +784,4 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Automatic ownership re-order: no new endpoint, the shared supplier call (#1114). Only this change was reviewed. |

@@ -210,6 +210,8 @@ def start_ownership_rederive(background: set) -> None:
     global _rederive_task, _rederive_again
     if os.environ.get("APP_ENV") == "test":  # tests run the worker themselves: no task outliving a test's database
         return
+    from routes import cartrust_reorder
+    cartrust_reorder.start_resume(background)  # once per server: the last hour's 15-minute checks (#1114)
     if _rederive_task is not None and not _rederive_task.done():
         _rederive_again = True
         return

@@ -295,7 +295,7 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
 
-No new setting for #1114 either. `NOT_INCLUDED_WAIT` (a code constant beside `HISTORY_WAIT` in `services/cartrust_ownership.py`) is 15 minutes: how long a delivered ownership report whose document has no ownership section is held before it opens. `HISTORY_WAIT` stays 90 minutes for every other case. Both are owner decisions (#838, #1114), so they are constants, not settings.
+#1114 adds one setting, `KREDO_AUTO_REORDER_PER_HOUR` (default 20). It is the most automatic ownership re-orders the platform places in an hour. 0, or a value that isn't a number, switches the re-order off. Changing it in Railway restarts the server but needs no code deploy. When the limit is reached, the rest are released without a re-order and staff get one alert. `NOT_INCLUDED_WAIT` (a code constant beside `HISTORY_WAIT` in `services/cartrust_ownership.py`) is 15 minutes. It is how long a delivered ownership report whose document has no ownership section is held before the re-order, and again after it. `HISTORY_WAIT` stays 90 minutes for every other case. Both waits are owner decisions (#838, #1114), so they are constants, not settings.
 
 ## Revision history
 
@@ -320,4 +320,4 @@ No new setting for #1114 either. `NOT_INCLUDED_WAIT` (a code constant beside `HI
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
-| 2026-12-15 | 2.16 | `NOT_INCLUDED_WAIT`, 15 minutes (#1114). Only this change was reviewed. |
+| 2026-12-15 | 2.16 | `NOT_INCLUDED_WAIT`, 15 minutes, and `KREDO_AUTO_REORDER_PER_HOUR`, default 20 (#1114). Only this change was reviewed. |
