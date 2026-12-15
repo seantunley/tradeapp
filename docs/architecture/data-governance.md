@@ -65,7 +65,7 @@ This comparison supplies no reason to shorten coverage or add a production index
 
 ### Independently retained audit evidence
 
-The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+The [development evidence integration](audit-and-logging.md#daily-fingerprints-in-development-641) exports only seal numbers and chain digests to a dedicated locked EU bucket. Each advance creates a cumulative copy. A 90-day protection period starts on each object and does not automatically erase older copies. Keep access, policy changes and recovery under separate custody. Never include customer details, audit payloads, signing keys or media credentials.
 
 ## 3. Trash — recoverable deletion versus purge
 
@@ -200,3 +200,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.7 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |

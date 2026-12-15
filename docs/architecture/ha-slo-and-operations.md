@@ -86,7 +86,7 @@ monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded wit
 
 ### Restricted database startup and daily evidence
 
-For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. Independent storage remains undecided in #641. No new service runs. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
+For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. The existing daily verifier can [compare locked development evidence](audit-and-logging.md#daily-fingerprints-in-development-641). Check the last confirmed comparison, investigate incomplete reads or writes and escalate any confirmation older than 36 hours. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
 
 This runbook addition was checked against the proposed code on 14 December 2026. Hosting configuration and recovery timing require separate evidence.
 
@@ -151,3 +151,4 @@ An intentionally disabled billing module shows off. The wall distinguishes missi
 | 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
 | 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |
 | 2026-12-14 | Billing reading health (#1066). Review limited to this change. |
+| 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |

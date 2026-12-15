@@ -129,6 +129,11 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `TRASH_RETENTION_DAYS` | Review classification | Private | 0 | See source and feature-specific reference. |
 | `AUDIT_SEAL_KEY` | Yes / protect | Private | Secret / withheld | Generate at least 32 random bytes in the hosting secret store. Encode as hex or base64. Keep the previous key during rotation so the entire trail can be verified. |
 | `AUDIT_SEAL_KEY_PREVIOUS` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
+| `AUDIT_R2_ACCOUNT_ID` | Yes / protect | Private | Blank | Development account for the fixed EU object endpoint. Configure all five audit settings together. |
+| `AUDIT_R2_BUCKET` | Yes / protect | Private | Blank | Dedicated private evidence bucket with full retention coverage. |
+| `AUDIT_R2_ACCESS_KEY_ID` | Yes / protect | Private | Secret / withheld | Dedicated identity scoped to object read/write on that bucket only. |
+| `AUDIT_R2_SECRET_ACCESS_KEY` | Yes / protect | Private | Secret / withheld | Paired object secret held only by the development API. |
+| `AUDIT_R2_SEED_SHA256` | Yes / protect | Private | Blank | Lowercase SHA-256 of the independently approved [seed bytes](audit-and-logging.md#daily-fingerprints-in-development-641). |
 | `AUDIT_GUARD_REQUIRED` | Review classification | Private | false | See source and feature-specific reference. |
 | `DB_SCHEMA_MODE` | No | Private | manage | Set runtime only after the [owner migration and restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access). Unknown modes stop startup. |
 | `AUDIT_APP_ROLE` | No | Private | Blank | Separate direct login for the schema job and restricted service. The owner grants execution of maintenance and checkpoint functions. |
@@ -318,3 +323,4 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
+| 2026-12-15 | 2.16 | Registered development evidence settings (#641). Review limited to this change. |

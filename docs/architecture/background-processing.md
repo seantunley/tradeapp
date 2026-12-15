@@ -107,7 +107,7 @@ expiry even while the database stays awake. Collecting these timings schedules n
 
 ### Daily audit comparison
 
-The daily job continues its local chain check with no new service or network call. The [optional comparison contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no installed provider. A future explicitly supplied adapter would read evidence before the scan, compare it in the same pass and release the database connection before any conditional append and confirmation. #641 remains open.
+The [daily verification job](audit-and-logging.md#daily-fingerprints-in-development-641) selects EU R2 only when audit storage settings are present in development. It reads retained evidence on a worker thread, checks every fingerprint in the existing scan and releases the database connection before publishing a signed advance. The next run recovers from uncertain writes by reading the full history. No separate timer or request-path call is added.
 
 ### Restart and failure validation
 
@@ -159,3 +159,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-14 | 3.4 | Added the notification layer's outbox handler and purge job (#866, stage 1). Only this section was checked. |
 | 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.6 | One attempt count for the outbox and the delivery log, and the `ON_DEAD` hook that closes a delivery when the outbox gives up (#1038). Only this section was checked. |
+| 2026-12-15 | 3.7 | Described scheduled evidence comparison (#641). Review limited to this change. |

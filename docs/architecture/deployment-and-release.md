@@ -226,7 +226,7 @@ bytes. To roll back, redeploy the previous web build.
 
 ## Role and audit rollout
 
-Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). For development only, install the five audit settings together after the [R2 commissioning checks](audit-and-logging.md#daily-fingerprints-in-development-641). Confirm publication and independent read-back before recording success. Remove the entire group to disable automatic transfer. Rolling back the application must preserve the keys required to verify signed history.
 
 ## Notification layer release (#866, stage 1)
 
@@ -310,3 +310,4 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Added development storage rollout (#641). Review limited to this change. |

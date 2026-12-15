@@ -77,7 +77,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import docstore
-from core import ops_telemetry
+from core import audit_r2, ops_telemetry
 
 logger = logging.getLogger("audit.integrity")
 SEALS = "audit_seals"
@@ -188,6 +188,8 @@ def production_gaps() -> list[str]:
     if STATE.get("guard") != "installed":
         gaps.append("the append-only guard has not passed its catalogue check (#642)")
     external = STATE.get("external_anchor", "not configured")
+    if external == "not configured" and audit_r2.configured():
+        external = "waiting for first comparison"
     if external == "confirmed":
         at = STATE.get("external_anchor_at")
         if not at or datetime.now(timezone.utc) - datetime.fromisoformat(at) > timedelta(hours=36):
@@ -914,7 +916,7 @@ async def _contradicts_known(db, conn, head: Optional[dict]) -> Optional[str]:
 
 
 async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = None,
-                 stored_anchors: Optional[dict[int, str]] = None) -> dict:
+                 stored_anchors: Optional[dict[int, str]] = None, _scheduled=False) -> dict:
     """Check the trail against its seals. Reads only.
 
     Every seal (or the newest `limit`, which makes the result "incomplete"): its entry still matches its digest, its
@@ -1093,7 +1095,10 @@ async def verify(db, limit: Optional[int] = None, *, anchor: Optional[str] = Non
               "guard": STATE["guard"], "keyed": bool(kid_now), "production_gaps": gaps, "production_ready": not gaps,
               "head": {"n": head.get("n"), "chain": head["chain"], "entry_seq": head["entry_seq"], "sealed_at": head["sealed_at"],
                        "anchor": anchor_of(head.get("n"), head["chain"])} if head else None}
-    STATE["last_verify"] = result
+    # Only a completed comparison may report success to the wall when R2
+    # is configured. A manual local check still returns its own result.
+    if not _scheduled and (not audit_r2.configured() or status == "failed"):
+        STATE["last_verify"] = result
     return result
 
 
@@ -1111,7 +1116,9 @@ async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
 
 
 async def _scheduled_verify(db, store=None) -> dict:
-    """No storage is selected. Only explicitly supplied, trusted integrations can compare retained heads."""
+    """Use a fresh adapter for each pass. A partial configuration must never silently fall back."""
+    if store is None and audit_r2.configured():
+        store = audit_r2.R2History()
     if store is None:
         return await verify(db)
 
@@ -1122,7 +1129,7 @@ async def _scheduled_verify(db, store=None) -> dict:
     except Exception as exc:
         logger.warning("Independent audit anchor read failed (%s)", type(exc).__name__)
         anchors = None
-    result = await verify(db, stored_anchors=anchors)
+    result = await verify(db, stored_anchors=anchors, _scheduled=True)
     if result["stored_anchor_mismatches"]:
         status = "independent comparison failed"
     elif anchors and result["ok"] and result["signed_head"] and result["keyed"]:
