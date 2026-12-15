@@ -94,8 +94,9 @@ EVENTS.update({
     },
     "cover_cancelled_condition": {
         "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
-        "variables": ("name", "amount", "car"),
-        "email": {"subject": "Vehicle condition changed: {car}", "heading": "The car changed after you covered it",
+        "variables": ("name", "amount", "car", "change"),
+        # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
+        "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",
                   "text": "Hello {name},\n\n{car} changed after you covered it. Your cover of {amount} has been "
                           "cancelled. Check the vehicle again before giving a new cover.",
                   "button": "Review the car", "footer": _AGENT_FOOTER},
@@ -112,6 +113,14 @@ EVENTS.update({
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
 })
+
+# Trading news: the car, the amounts and the other dealer. Every one names the dealership it is about, and its
+# recipient must still reach that dealership when it is queued and when it is sent (recipients.reaches). One
+# without that binding is never queued, and never sent (re-review of PR 1138).
+TRADING = ("cover_offer_received", "cover_changed", "cover_declined", "cover_won", "cover_cancelled_condition",
+           "feed_ending")
+for _event in TRADING:
+    EVENTS[_event]["scoped"] = True
 
 # Template parts that are not wording to fill in.
 _FIXED = ("button", "footer")

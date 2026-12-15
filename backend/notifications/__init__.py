@@ -52,6 +52,8 @@ async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key
     if event != "admin_test" and not enabled():
         return None
     target = {"application": application_id} if application_id else {"user": user_id}
+    if spec.get("scoped") and not dealership_id:
+        raise NotSendable(channel)  # trading news names its dealership, or is not queued (catalogue.TRADING)
     if dealership_id:
         if application_id or not await recipients.reaches(user_id, dealership_id):
             raise NotSendable(channel)

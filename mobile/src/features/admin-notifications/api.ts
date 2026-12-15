@@ -138,6 +138,7 @@ export const REASON: Record<string, string> = {
   setup_not_pending: "Not sent: the account no longer waits for its first password",
   switched_off_by_user: "Not sent: the dealer switched these off",
   recipient_moved: "Not sent: the dealer no longer works for that dealership",
+  no_scope: "Not sent: it named no dealership",
   no_longer_needed: "Not sent: the car was sold, relisted or left the live feed first",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",

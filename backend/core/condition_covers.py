@@ -69,7 +69,7 @@ async def cancel_covers(sub, covers, revision, now, what="condition", link_id=No
         if notifications.enabled():  # the branded email through the notification layer (#1130 part C)
             await notifications.email("cover_cancelled_condition", user_id=user["id"], key=key + ":email.v2",
                                       dealership_id=cover.get("agent_dealership_id"), data={
-                "amount": amount, "car": name or "The vehicle", "path": path})
+                "amount": amount, "car": name or "The vehicle", "change": what, "path": path})
         elif user.get("email"):  # the layer is off: the old email, unchanged
             link = f'<p><a href="{escape(base + path)}">Review vehicle in Give cover</a></p>' if base else ""
             await notify_outbox.enqueue(key + ":email", "email", user["email"], {

@@ -131,20 +131,26 @@ async def handle(to, payload: dict) -> bool:
         if not await wants(row["event"], to["user"]):
             await deliveries.move(row, "skipped", reason="switched_off_by_user")
             raise Failed("skipped: switched_off_by_user")
-    # A dealer email is about one dealership's trading: the recipient must still reach it now (review of PR 1138).
+    # Trading news is about one dealership: the recipient must still reach it now (review of PR 1138). A trading event
+    # queued without that binding (an older row, a bug) is never sent.
+    if spec.get("scoped") and not (to or {}).get("dealership"):
+        await deliveries.move(row, "skipped", reason="no_scope")
+        raise Failed("skipped: no_scope")
     if (to or {}).get("dealership") and not await recipients.reaches(to.get("user"), to["dealership"]):
         await deliveries.move(row, "skipped", reason="recipient_moved")
         raise Failed("skipped: recipient_moved")
+    fresh = {}
     if spec.get("recheck") == "feed_ending":  # still true now? sold, relisted or already out of the feed: not sent
         from notifications import feed_ending
-        if not await feed_ending.still_due(payload.get("data") or {}, to or {}):
+        fresh = await feed_ending.still_due(payload.get("data") or {}, to or {})
+        if fresh is None:
             await deliveries.move(row, "skipped", reason="no_longer_needed")
             raise Failed("skipped: no_longer_needed")
     dest = await _destination(row, to)
     if dest is None:
         await deliveries.move(row, "skipped", reason="destination_changed")
         raise Failed("skipped: destination_changed")
-    data = dict(payload.get("data") or {})
+    data = {**(payload.get("data") or {}), **fresh}  # values read again at send time win over the queued ones
     if spec.get("link"):
         data["link"] = await _link(row, spec["link"], to or {}, dest, data)
     content = catalogue.render(row["event"], row["channel"], data)
