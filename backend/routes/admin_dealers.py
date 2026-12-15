@@ -566,6 +566,42 @@ async def admin_get_dealer(dealer_id: str, current: dict = Depends(require_admin
     return {"dealer": await user_photos.with_originals(user)}  # the photo editor shows them as uploaded (#585)
 
 
+# What the Accounts person page shows of one dealer (#1086). Trimmed inside Postgres: no photos, no ID numbers.
+_SUMMARY_VIEW = {"_id": 0, "id": 1, "role": 1, "email": 1, "active": 1, "created_at": 1, "archived_at": 1,
+                 "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1,
+                 "dealer_info.job_title": 1, "company_info.company_name": 1, "company_info.company_address": 1,
+                 "dealer_group_id": 1, "dealership_id": 1, "is_manager": 1, "is_pricing_agent": 1, "is_cover_agent": 1}
+
+
+@router.get("/admin/dealers/{dealer_id}/summary")
+async def admin_dealer_summary(dealer_id: str, current: dict = Depends(require_admin)):
+    """One dealer for the Accounts person page (#1086): the fields of one row of GET /admin/dealers, read by id.
+
+    Replaces reading the person's whole dealership roster (capped at 2,000, newest first) to show one person, so an
+    older person in a large dealership can still be managed. Cost: one row read with a trimmed projection, one indexed
+    count of their submissions, one dealership row and one photo-manifest row; no photo payload, no referrer lookup
+    and no reward ledger scan."""
+    user = await db.users.find_one({"id": dealer_id}, _SUMMARY_VIEW)
+    if not user or user.pop("role", None) != "dealer":
+        raise HTTPException(404, "Dealer not found")
+    from core import user_photos
+    ds_id = user.get("dealership_id")
+    tallies, ds, manifest = await asyncio.gather(
+        _submission_tallies("dealer_id", [dealer_id]),  # lifetime, every dealership (as the list counts it)
+        db.dealerships.find_one({"id": ds_id}, {"_id": 0, "id": 1, "name": 1, "address": 1, "active": 1})
+        if ds_id else asyncio.sleep(0, None),
+        db[user_photos.COLL].find_one({"id": dealer_id}, {"_id": 0, **{f: 1 for f in user_photos.FIELDS}}),
+    )
+    user["active"] = user.get("active", True)
+    user["archived_at"] = user.get("archived_at")
+    user["submission_count"] = tallies.get(dealer_id, 0)
+    user["dealership"] = ds
+    user["has_photos"] = any((manifest or {}).get(f) for f in user_photos.FIELDS)
+    await business_events.viewed("viewed.user_details", "Opened a dealer's details", "users", dealer_id,
+                                 dealership_id=ds_id)
+    return {"dealer": user}
+
+
 @router.delete("/admin/dealers/{dealer_id}")
 async def admin_delete_dealer(dealer_id: str, current: dict = Depends(require_admin)):
     """Hard-delete a dealer.
