@@ -577,8 +577,9 @@ async def _record_shares(sub: dict) -> list:
 
 async def _record_tu_lookups(sub: dict) -> list:
     """TransUnion lookups for the car: the logged ones for its VIN and the quote it was valued at (`tu_lookup_log`), the
-    car's own last answer (`tu_values_attempt`) and its last failure (`tu_values_failure`). Only the last lookup made
-    from the car itself is kept, so earlier ones are not listed. `mm_used` arrives with #1122: missing means by VIN."""
+    car's own last answer (`tu_values_attempt`, or for a car valued before that was kept, its valuation's lookup time)
+    and its last failure (`tu_values_failure`). Only the last lookup made from the car itself is kept, so earlier ones
+    are not listed. `mm_used` arrives with #1122: missing means by VIN."""
     vin = clean_vin(sub.get("vin"))
     match = [{"vin": vin}] if vin else []
     if sub.get("tu_quote_id"):
@@ -593,6 +594,10 @@ async def _record_tu_lookups(sub: dict) -> list:
     if attempt.get("at") and attempt["at"] not in seen:
         rows.append({"at": attempt["at"], "mm_used": attempt.get("mm_used"), "trade": attempt.get("trade"),
                      "retail": attempt.get("retail"), "who": None})
+    elif not attempt.get("at") and sub.get("tu_values_fetched_at") and _text(sub["tu_values_fetched_at"]) not in seen:
+        # A car valued before answers were kept (`tu_values_attempt`, #553) still has its valuation's lookup on record.
+        rows.append({"at": _text(sub["tu_values_fetched_at"]), "mm_used": None, "trade": sub.get("tu_values_trade"),
+                     "retail": sub.get("tu_values_retail"), "who": None})
     out = [{"at": r["at"], "by": "mm_code" if r["mm_used"] else "vin", "mm_used": r["mm_used"] or None,
             "result": "found" if r["trade"] is not None or r["retail"] is not None else "no_match",
             "trade_zar": r["trade"], "retail_zar": r["retail"], "who": r["who"]} for r in rows]
@@ -611,7 +616,7 @@ async def admin_submission_records(sub_id: str, current: dict = Depends(require_
     and one small read of each source; nothing is fetched from a supplier."""
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
-        "reports.kredo_cartrust.ack.client_guid": 1})
+        "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "reports.kredo_cartrust.ack.client_guid": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
     return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),
