@@ -346,13 +346,15 @@ async def _send_password_reset_email(
 _RESET_MAILS: set = set()  # sends under way: held so the tasks aren't garbage-collected mid-send
 
 
-async def issue_password_link(user: dict, request: Request, *, invitation: bool = False):
-    """Create one expiring, single-use password setup or recovery grant."""
+async def issue_password_link(user: dict, request: Optional[Request], *, invitation: bool = False,
+                              ttl_s: int = PASSWORD_RESET_TTL_SECONDS):
+    """Create one expiring, single-use password setup or recovery grant. `ttl_s` is longer only for a new dealer's
+    welcome email (#1130), whose account has a password nobody knows until this link sets one."""
     import governance
     email = user["email"]
     jti = _pw_secrets.token_urlsafe(24)
     now = datetime.now(timezone.utc)
-    expires_at = now + timedelta(seconds=PASSWORD_RESET_TTL_SECONDS)
+    expires_at = now + timedelta(seconds=ttl_s)
     token_body = {
         "sub": user["id"],
         "email": user["email"],

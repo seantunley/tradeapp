@@ -1,8 +1,10 @@
 /**
  * Cockpit > Accounts > Applications (#724): accept an application, which creates its dealership (or adds the person to
  * an existing one, when the name is taken) and their dealer account in one step, or decline it with a reason.
- * Acceptance returns a generated password once: it is shown here once, with Copy, and never logged or put in a toast.
- * Nothing is emailed to the applicant. A late answer after the admin's session changed is dropped.
+ * When notification email is working, the server emails the applicant a link to choose their own password (#1130)
+ * and returns no password. Otherwise it returns a generated password once: shown here once, with Copy, and never
+ * logged or put in a toast. Declining emails the applicant a short note when email is working; the reason stays
+ * internal. A late answer after the admin's session changed is dropped.
  */
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
@@ -22,7 +24,12 @@ export const managerByRole = (role?: string) => role === "Dealer principal" || r
 
 const fullName = (a: Applicant) => [a.first_name, a.surname].filter(Boolean).join(" ") || a.email;
 
-type Accepted = { dealership: { id: string; name: string }; user: { id: string; email: string; name: string }; password: string };
+type Accepted = {
+  dealership: { id: string; name: string };
+  user: { id: string; email: string; name: string };
+  welcome_email?: boolean;
+  password: string | null; // null when the welcome email lets them choose it
+};
 
 /** Opens the accept form. `onDone` runs once the account exists (even if the form was closed before the answer). */
 export function openAcceptApplication(d: Dialog, applicant: Applicant, onDone: () => void) {
@@ -84,8 +91,10 @@ function AcceptForm({ applicant, close, hold, onDone }:
       if (asked !== authGeneration()) return; // another session by now: nothing of this is shown to it
       onDone();
       if (!shown.current) {
-        toast.success("Application accepted", `${name} was added to ${res.dealership.name}. The password couldn't be shown because ` +
-          "the form was closed: use Reset password on their page to make a new one.");
+        toast.success("Application accepted", res.password
+          ? `${name} was added to ${res.dealership.name}. The password couldn't be shown because ` +
+            "the form was closed: use Reset password on their page to make a new one."
+          : `${name} was added to ${res.dealership.name} and emailed a link to choose their password.`);
         return;
       }
       toast.success("Application accepted", `${name} was added to ${res.dealership.name}.`);
@@ -105,10 +114,20 @@ function AcceptForm({ applicant, close, hold, onDone }:
   };
 
   const copyIt = async () => {
-    if (!done) return;
+    if (!done?.password) return;
     const ok = await Clipboard.setStringAsync(done.password).catch(() => false);
     setCopy(ok ? "copied" : "failed");
   };
+
+  if (done && !done.password) {
+    return (
+      <DialogFrame title="Application accepted"
+        message={`${name} is now a dealer at ${done.dealership.name}. We've emailed ${done.user.email} a welcome with a link ` +
+          "to choose their password. The link works once and lasts 3 days; after that they can use Forgot password. " +
+          "You can follow the email in Notifications, Delivery log."}
+        actions={<DialogButton label="Done" kind="primary" onPress={close} testID="accept-done" />} />
+    );
+  }
 
   if (done) {
     return (
@@ -120,7 +139,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
           <DialogButton label="Done" kind="primary" onPress={close} testID="accept-done" />
         </>}>
         <View style={[s.secret, { backgroundColor: c.inputBg, borderColor: c.border }]}>
-          <Text selectable style={[s.secretText, { color: c.text }]} testID="accept-password">{done.password}</Text>
+          <Text selectable style={[s.secretText, { color: c.text }]} testID="accept-password">{done.password ?? ""}</Text>
         </View>
         {copy === "failed" ? (
           <Text style={[s.note, { color: c.danger }]} role="alert">{"Couldn't copy it. Select the password and copy it yourself."}</Text>
@@ -144,7 +163,8 @@ function AcceptForm({ applicant, close, hold, onDone }:
       <Toggle label="Give Cover" hint="Give cover on other dealerships' cars for this dealership." value={cover}
         set={setCover} disabled={busy} testID="accept-cover" />
       <Text style={[s.note, { color: c.textSecondary }]}>
-        You get a password to give them. Nothing is emailed. Their details and permissions can be changed later on their page.
+        When email is set up, they get a welcome email with a link to choose their password. If it isn't, you get a
+        password to give them. Their details and permissions can be changed later on their page.
       </Text>
       {error ? <Text style={[s.note, { color: c.danger }]} role="alert" testID="accept-error">{error}</Text> : null}
     </DialogFrame>
@@ -168,12 +188,14 @@ function DeclineForm({ applicant, close, hold, onDone }:
     hold(true);
     const asked = authGeneration();
     try {
-      await apiFetch(`/api/admin/onboarding/${encodeURIComponent(applicant.id)}/decline`, {
-        method: "POST", generation: asked, body: JSON.stringify({ reason: reason.trim() }),
-      });
+      const res: { applicant_emailed?: boolean } = await apiFetch(
+        `/api/admin/onboarding/${encodeURIComponent(applicant.id)}/decline`,
+        { method: "POST", generation: asked, body: JSON.stringify({ reason: reason.trim() }) });
       if (asked !== authGeneration()) return;
       onDone();
-      toast.success("Application declined", `${applicant.dealership} was declined.`);
+      toast.success("Application declined", res?.applicant_emailed
+        ? `${applicant.dealership} was declined. ${fullName(applicant)} was emailed a short note, without your reason.`
+        : `${applicant.dealership} was declined. Email isn't set up, so let them know yourself.`);
       close();
     } catch (e: any) {
       if (asked === authGeneration()) setError(e?.message || "Couldn't decline the application. Try again.");
@@ -186,7 +208,8 @@ function DeclineForm({ applicant, close, hold, onDone }:
 
   return (
     <DialogFrame title="Decline application"
-      message={`Declines ${applicant.dealership} (${fullName(applicant)}). Nothing is created, and they are not told automatically: let them know yourself.`}
+      message={`Declines ${applicant.dealership} (${fullName(applicant)}). Nothing is created. When email is set up, they ` +
+        "get a short, polite email saying the application wasn't accepted. Your reason stays internal."}
       actions={<>
         <DialogButton label="Cancel" kind="cancel" onPress={close} disabled={busy} testID="decline-cancel" />
         <DialogButton label={busy ? "Declining…" : "Decline"} kind="destructive" onPress={() => { void send(); }} disabled={busy}

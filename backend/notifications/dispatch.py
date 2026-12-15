@@ -17,11 +17,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 from core import notify_outbox
 from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
-from notifications import catalogue, deliveries, settings
+from notifications import catalogue, deliveries, recipients, settings
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
 from notifications.channels.email import smtp
 from notifications.channels.sms import bulksms
@@ -43,14 +44,26 @@ async def _wait(row: dict, reason: str) -> None:
 
 
 async def _destination(row: dict, to: dict):
-    user = await db.users.find_one({"id": (to or {}).get("user")},
-                                   {"_id": 0, "email": 1, "dealer_info": 1, "active": 1, "deleted_at": 1})
-    if not user or user.get("deleted_at") or user.get("active") is False:
-        return None
-    dest = user.get("email") if row["channel"] == "email" else (user.get("dealer_info") or {}).get("phone")
+    dest = await recipients.address(to, row["channel"])
     if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
         return None  # changed since it was queued: the new address does not inherit the message
     return dest
+
+
+async def _link(kind: str, to: dict, dest: str) -> Optional[str]:
+    """The button's address, made now so the queue never holds a live link. None when it can't be made yet.
+    "password_setup": a single-use set-password link for the recipient's account, valid as long as the welcome
+    email (catalogue.WELCOME_LINK_S). A retry before the provider took the message makes a new link; the unsent one
+    is never delivered and runs out on its own."""
+    if kind != "password_setup" or not to.get("user"):
+        return None
+    from routes import auth
+    base = auth._app_base_url_from_request(None)
+    if not base:
+        return None
+    _, token = await auth.issue_password_link({"id": to["user"], "email": dest}, None,
+                                              ttl_s=catalogue.WELCOME_LINK_S)
+    return f"{base}/reset-password?token={token}"
 
 
 async def alert(provider: str, code: str) -> None:
@@ -102,7 +115,12 @@ async def handle(to, payload: dict) -> bool:
     if dest is None:
         await deliveries.move(row, "skipped", reason="destination_changed")
         raise Failed("skipped: destination_changed")
-    content = catalogue.render(row["event"], row["channel"], payload.get("data") or {})
+    data = dict(payload.get("data") or {})
+    if spec.get("link"):
+        data["link"] = await _link(spec["link"], to or {}, dest)
+        if not data["link"]:
+            await _wait(row, "no_app_url")  # APP_BASE_URL is missing: the message waits until it is set
+    content = catalogue.render(row["event"], row["channel"], data)
     message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
                       html=content.get("html"))
 
