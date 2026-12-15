@@ -78,12 +78,15 @@ class Meter:
         self.client_errors_fail = client_errors_fail
         self.last_success: dict[str, float] = {}
 
-    def add(self, key: str, status: int, ms: float, now: float | None = None, *, unconfirmed: bool = False) -> None:
+    def add(self, key: str, status: int, ms: float, now: float | None = None, *,
+            unconfirmed: bool = False, message_refused: bool = False) -> None:
         now = time.time() if now is None else now
         if self.trends is not None and key in GROUPS:
             self.trends.add(GROUPS[key], status, ms, now)
+        if message_refused:
+            message_refused = key == POSTMARK and status == 422
         if key in (POSTMARK, POSTMARK_CHECK) and status != 200:
-            unconfirmed = True
+            unconfirmed = not message_refused
         if self.client_errors_fail and 200 <= status < 300 and not unconfirmed:
             product = _PRODUCTS.get(key, key)
             if product in _TRACKED_PROVIDERS:
@@ -98,7 +101,7 @@ class Meter:
         if row is None:
             if len(bucket) >= MAX_KEYS:
                 key = "(other)"
-            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0, 0])
+            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0, 0, 0])
         row[0] += 1
         if 400 <= status < 500:
             row[1] += 1
@@ -109,6 +112,8 @@ class Meter:
         # Other refusals and unconfirmed submissions. Keep HTTP counts accurate and count each failure once.
         if status < 500 and status != 429 and (status in (401, 403) or unconfirmed):
             row[6] += 1
+        if message_refused:
+            row[7] += 1  # answered, but never an accepted send
         b = _bucket(ms)
         row[3][b] = row[3].get(b, 0) + 1
 
@@ -119,10 +124,10 @@ class Meter:
         for minute, bucket in self.minutes.items():
             if not end - minutes < minute <= end:
                 continue
-            for key, (n, e4, e5, hist, last, e429, refused) in bucket.items():
+            for key, (n, e4, e5, hist, last, e429, refused, messages) in bucket.items():
                 if aliases:
                     key = aliases.get(key, key)
-                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0])
+                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0, 0])
                 acc[0] += n
                 acc[1] += e4
                 acc[2] += e5
@@ -130,12 +135,14 @@ class Meter:
                 acc[4] = max(filter(None, (acc[4], last)), default=None)
                 acc[5] += e429
                 acc[6] += refused
+                acc[7] += messages
         out = [{"key": k, "requests": n, "per_minute": round(n / minutes, 1), "client_errors": e4, "server_errors": e5,
                 "throttled": e429, "failures": e5 + (e429 + refused if self.client_errors_fail else 0),
+                **({"message_refusals": messages} if k == POSTMARK else {}),
                 "error_rate": round((e5 + (e429 + refused if self.client_errors_fail else 0)) / n, 4) if n else 0,
                 "p50_ms": _pct(h, 50), "p95_ms": _pct(h, 95), "p99_ms": _pct(h, 99),
                 "last_server_error": last and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))}
-               for k, (n, e4, e5, h, last, e429, refused) in rows.items()]
+               for k, (n, e4, e5, h, last, e429, refused, messages) in rows.items()]
         return sorted(out, key=lambda r: -r["requests"])
 
     def totals(self, minute: int) -> dict | None:

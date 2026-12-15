@@ -82,6 +82,35 @@ def test_operations_email_measures_each_submission_once_after_acceptance(monkeyp
     assert node["status"] == "failed" and [r["key"] for r in graph["flows"]] == ["Postmark check"]
 
 
+def test_message_refusals_are_answers_but_never_acceptances(monkeypatch):
+    from core import ops_alerts, ops_telemetry as ops
+    from routes.operations_insights import measured_statuses
+    from routes.operations_thresholds import merged
+
+    meter = ops.Meter(client_errors_fail=True)
+    meter.since -= 5
+    monkeypatch.setattr(ops, "outbound", meter)
+    for code in (406, 300, 402, 403, 406):
+        error, seen = _run(monkeypatch, lambda r: httpx.Response(422, json={"ErrorCode": code}))
+        assert isinstance(error, Refused) and len(seen) == 1
+    flow, = meter.summary()
+    assert (flow["requests"], flow["client_errors"], flow["message_refusals"]) == (5, 5, 5)
+    assert flow["failures"] == flow["error_rate"] == 0
+    assert sum(p["failures"] for p in meter.series(ops.POSTMARK, minutes=5)) == 0
+    assert ops.POSTMARK not in meter.last_success
+    th = merged(None)
+    snap = {"services": [], "api": {"requests": 0}, "database": {"status": "healthy", "latency_ms": 2}}
+    assert measured_statuses(snap, [flow], th)["email"]["status"] == "healthy"
+    incidents, _ = ops_alerts.evaluate(db=snap["database"], api=snap["api"], probes=[], jobs=[], flows=[flow], th=th)
+    assert not any(i["service"] == "provider:Postmark" for i in incidents)
+
+    error, _ = _run(monkeypatch, lambda r: httpx.Response(422, json={"ErrorCode": 412}))
+    assert isinstance(error, ConfigError)
+    flow, = meter.summary()
+    assert (flow["requests"], flow["message_refusals"], flow["failures"]) == (6, 5, 1)
+    assert ops.POSTMARK not in meter.last_success
+
+
 def test_postmark_monitoring_cannot_change_a_send_result(monkeypatch):
     from core import ops_telemetry as ops
     monkeypatch.setattr(ops.outbound, "add", lambda *a, **kw: 1 / 0)

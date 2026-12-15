@@ -292,7 +292,9 @@ async def resubmit_submission(
     from core import condition_covers, notify_outbox
     from core.car_fields import DEAL, TITLE, car_fields
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, "cover_offers", notify_outbox.COLL])
+    import notifications
+    # The covering dealers' emails join this transaction (#1130), so their tables are made before it opens.
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, "cover_offers", notify_outbox.COLL, *notifications.TABLES])
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(original["id"]))
         # Read again under the lock: an outcome or a cover recorded since the first read counts (#1117).

@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-316 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+324 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -145,6 +145,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/notifications/providers/{provider}/test` | admin | One fixed message to the admin's own address or number, through this provider. A repeated request_id is the same message (a double click sends once). |
 | GET | `/api/admin/notifications/settings` | admin |  |
 | PATCH | `/api/admin/notifications/settings` | admin |  |
+| GET | `/api/admin/notifications/templates` | admin | Every template an admin can edit, in the order of the screen's list, with its state. |
+| GET | `/api/admin/notifications/templates/{event}/{channel}` | admin |  |
+| DELETE | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin |  |
+| PUT | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin | Save the wording being worked on. Nothing sent changes until it is published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/preview` | admin | The message as it would be sent, filled with sample values, and what would stop it being published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/publish` | admin | The saved draft becomes the wording every message of this event uses, from the next one sent. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/restore` | admin | Copy an earlier published wording (or, with version 0, the standard wording) into the draft, to publish. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/test` | admin | The wording on screen, filled with sample values, to the admin's own address or number. Counts against the same five tests an hour as the provider test. A repea |
 
 ## admin/onboarding
 
@@ -153,7 +161,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/onboarding` | admin | List submitted dealer applications awaiting review; never expose unfinished drafts. |
 | GET | `/api/admin/onboarding/{application_id}` | admin | Read a submitted dealer application after authorisation and record the access. |
 | POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
-| POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created and the applicant is not told here; the record is kept until its normal 180-day purge. |
+| POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created. When notification email can go out, the applicant gets a short, polite email in the same tra |
 
 ## admin/partner-clients
 
@@ -420,7 +428,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/notifications/preferences` | signed in | Return the caller's per-type push notification preferences. |
+| GET | `/api/notifications/preferences` | signed in | The caller's notification choices. `preferences` has every catalogue key (its main switch: push, or email for an email-only item); `email` has the separate emai |
 | PUT | `/api/notifications/preferences` | signed in | Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so two saves at once can't undo each other and stored ke |
 
 ## operations

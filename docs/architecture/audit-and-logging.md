@@ -104,6 +104,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | rewards.rejected | Rewards | An admin rejected a redemption | Yes |
 | auth.password_reset_requested | Sign-in | A password reset was requested | Not mandated by set |
 | auth.password_reset | Sign-in | A password was reset with an e-mailed link | Yes |
+| auth.password_setup | Sign-in | A new dealer set their first password with the welcome email's link (#1130) | Yes |
 | auth.logout | Sign-in | A user signed out | Not mandated by set |
 | audit.report_run | Audit and logs | An admin ran an audit or log report | Not mandated by set |
 | audit.exported | Audit and logs | An admin exported audit entries or log lines | Not mandated by set |
@@ -124,10 +125,10 @@ flowchart LR
  C --> S[Signed seal incl maintenance flags]
  S --> H[Signed checkpoint]
  H --> V
- X[Optional independent evidence] -.-> V
+ X[Optional locked development history] -.-> V
  S --> V[Repeatable-read verifier]
  A --> V
- V -.-> Y[Future retention adapter after owner decision]
+ V -.->|Verified signed advance| Y[Conditional R2 append and read-back]
 ```
 
 | Seal field | Contract |
@@ -291,9 +292,28 @@ Production warns and does not refuse to start while a gap is open (owner's decis
 
 Before commissioning, pause writes, let existing events age, reconcile the full trail and compare the head against a previously trusted copy. Resolve any missing entries or unsealed maintenance events before continuing. Generate at least 32 random bytes per environment, encode as hex or base64 and set `AUDIT_SEAL_KEY` only in the private API secret store. Replace all signing processes together. The next new seal binds the unsigned prefix through `unkeyed_through`. An unsigned checkpoint with the key configured still reports incomplete in production. Never abandon a required historical key. Only one previous key is supported. Confirm a full signed daily verification before closing #640.
 
-**Storage decision open (#641).** No provider, endpoint, credential or automatic external writer ships here. The scheduled job continues its existing local verification and log output. An external comparison is reported as `not configured`, without a standing alert for an unchosen service. A passing local check cannot demonstrate independent retention. Keep comparing an independently preserved anchor when checking a restore.
+#### Daily fingerprints in development (#641)
 
-The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only an explicitly supplied implementation. Its tests use in-memory doubles. Before commissioning any adapter, separately approve the destination, access policy, operator, location, costs and retention. Require a trusted initial head, complete immutable history, and an identity unable to replace or delete evidence. Reject empty, contradictory, duplicate or oversized histories. Compare every supplied number and digest in the full verification pass. Only a verified signed advance can append the new number and digest. A fresh read must confirm the full previous history and the new head. A contradiction fails verification. Missing proof from an attached implementation is incomplete. A previously confirmed comparison becomes stale after 36 hours. Independent operation and retention still require separate evidence.
+The existing [daily verification job](../../backend/core/audit_integrity.py) runs on process start and every 24 hours, subject to the shared wake-up schedule. It reads the [R2 history](../../backend/core/audit_r2.py) on a worker thread before opening the read-only verification transaction. The same scan checks every retained seal number and digest. The database connection is released before publication. There is no object traffic on sign-in or business writes.
+
+The [comparison contract](../../backend/core/audit_anchor.py) permits one new object only for a fully verified, signed advance. An unchanged head needs no new object. Before the first advance the trusted history consists of the approved seed objects. Every subsequent generation contains all previous fingerprints and one new line. Its name under `development/v1/history/` combines a five-digit generation number and the SHA-256 of its predecessor's complete bytes. Concurrent writers target the same key with `If-None-Match: *`. A conflict or lost response leaves the check incomplete. The next pass reads the winner before attempting another write.
+
+Each read lists all pages, validates the fixed seeds against their independent pin and reads the latest cumulative history. It reconstructs all prior generation names from that history. Earlier generations are retained for recovery without downloading each old body daily. The only ignored key in the prefix is the retention test object. Gaps, forks, duplicate numbers, malformed data and more than 32,000 total records stop publication. After an append a second read must match the old history plus the new head exactly. Reads and transferred bytes grow linearly with the number of advances. Cumulative retained bytes grow quadratically. Monitor usage and plan migration before the record cap.
+
+**Before activation**
+
+1. Approve a separate private EU bucket. Confirm public access is disabled, a 90-day lock covers the entire bucket, and lifecycle rules preserve every generation. Use a separate object read/write identity scoped to that bucket. Keep bucket administration outside the application. An object credential can delete unlocked objects, so the independent retention check matters.
+2. Independently validate one to sixteen trusted checkpoints. Each file `development/v1/<number>.txt` contains the decimal number, a colon, the lowercase 64-character digest and one LF. Pin the SHA-256 of their concatenated bytes in numeric order using the trusted copy. Never derive trust from an empty bucket or the database being checked.
+3. Install all five [private settings](configuration-register.md) together in the development API with `APP_STAGE=development`. The hosted environment name must also be `development`. Leave the signing key, media settings and production untouched. All five blank retains local verification. Any partial configuration reports incomplete.
+4. Check the first comparison, a new signed advance, its independent read-back and a later scheduled comparison before closing #641. Confirm that the application cannot overwrite a retained test object. Test mismatch and missing storage alerts in an isolated fixture only.
+
+**Retention and recovery**
+
+The adapter uses a deliberately mismatched ETag on the unchanged bytes of each seed before the first advance, then on the latest cumulative object. Only the [documented lock response](https://developers.cloudflare.com/r2/buckets/bucket-locks/) (409, `ObjectLockedByBucketPolicy`) proves current protection. This check cannot measure the policy duration. Check the duration and scope independently. If the newest lock expires during inactivity, investigate and re-establish protection under operator control. The application never resets the history.
+
+A contradictory fingerprint is a critical `trail_tampered` finding. Missing evidence or unconfirmed retention raises a high `trail_unverified` finding through the existing scan. A local manual pass cannot clear a failed scheduled comparison. Confirmation becomes stale after 36 hours. Preserve both histories on any mismatch. To stop synchronisation remove the five settings as a group, retain the signing keys, pin and objects, and resume independent manual comparison. Keep automatic publishing disabled on recovery copies.
+
+[Targeted tests](../../backend/tests_docstore/test_audit_r2.py) exercise the registered job, PostgreSQL comparison and findings with simulated object storage. Live credential scope, policy and successful scheduled publication require private deployment evidence.
 
 ## When recording itself fails
 
@@ -343,6 +363,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | `AUDIT_ALERT_EMAILS` | (empty) | Extra addresses for finding e-mails, besides every active admin |
 | `AUDIT_SEAL_KEY` | (empty) | Signing secret generated from at least 32 random bytes and held in the hosting platform's secrets |
 | `AUDIT_SEAL_KEY_PREVIOUS` | (empty) | The old key while changing it, so existing seals still verify |
+| `AUDIT_R2_*` | (empty) | Five development-only settings for [daily fingerprints](#daily-fingerprints-in-development-641) |
 | `AUDIT_GUARD_REQUIRED` | false | `true`: start-up fails if the append-only trigger cannot be installed |
 | `AUDIT_APP_ROLE` | (empty) | The restricted application login with execute rights on retention, redaction and checkpoint advance |
 
@@ -350,7 +371,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
-- No storage integration or independent scheduled monitor has been selected for #641. Separate schema ownership still requires deployment and private verification.
+- Development R2 publication needs private deployment verification (#641). Production storage and independent monitoring remain separate decisions.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 
@@ -372,3 +393,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-12 | 3.1 | Described which findings are raised once only (#934); only that point was re-verified |
 | 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
 | 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |
+| 2026-12-15 | 3.4 | Documented daily R2 comparison, lock checks, recovery and limits (#641). Review limited to this change. |

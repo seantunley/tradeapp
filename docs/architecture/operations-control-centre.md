@@ -371,7 +371,11 @@ Source review on 15 December 2026 against `4490e8f` and this change. The checks 
 ```mermaid
 flowchart LR
   S[Send attempt] --> A[Validate acknowledgement]
-  A --> M[Postmark counters]
+  A -->|Valid acceptance| M[Postmark counters]
+  A -->|Known message refusal| R[Answered call and message refusal]
+  R --> M
+  A -->|Provider failure or uncertain reply| F[Failure]
+  F --> M
   C[Check connection] --> H[Postmark check counters]
   M --> E[Email service]
   H -->|Failed checks| E
@@ -379,7 +383,9 @@ flowchart LR
   E --> N[Operations NOC]
 ```
 
-Open **Email** in the wall footer, then **Postmark sends** for the current server's five-minute history, p95 and last acceptance since startup. Accepted means the API returned a valid acknowledgement. Unconfirmed includes refusals, timeouts and invalid replies, so check the notification log before taking action. An attempt is a single submission, including a test send or retry. A successful **Postmark connection check** measures access only. If there are no sends, a successful check alone leaves Email unmeasured. Failed checks, earlier email providers and configured probe failures still contribute to service health. The wall uses the worst measured status and the existing sample rules for incident escalation.
+Open **Email** in the wall footer, then **Postmark sends** for the current server's five-minute history and p95. When the window is idle, the link shows the last acceptance in SAST or “None since startup”. Each submission counts once, including a test send or retry. Accepted requires a valid acknowledgement. Known recipient or message refusals count separately. Unconfirmed includes configuration errors, throttling, timeouts and invalid replies. Check the notification log before taking action.
+
+A successful **Postmark connection check** measures access only. If there are no sends, a successful check alone leaves Email unmeasured. Failed checks, earlier email providers and configured probe failures still contribute to service health. The wall uses the worst measured status and the existing sample rules for incident escalation.
 
 The [send adapter](../../backend/notifications/channels/email/postmark.py) records the attempt after validation and marks its request to skip duplicate HTTP measurement. The [meter](../../backend/core/ops_telemetry.py) keeps aggregate timings and counts, never addresses, message identifiers, credentials or content. A restart clears local counters. The existing admin snapshot, data flows and collector consume these readings with no extra polling or provider traffic. Reverting both changes restores the previous grouping. Tests cover ambiguous replies, refusals, throttling, transport failures, duplicate counts, inactive periods and server-specific readings in `test_notifications_postmark.py` and `operationsNoc.test.tsx`.
 
@@ -415,3 +421,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
 | 2026-12-15 | 3.14 | Measured Postmark submissions and connection checks separately in Email (#1141). Scoped review. |
 | 2026-12-15 | 3.15 | Added the Operations wall header exit (#1142). Tested in Chromium from 320 to 1440 px against the changes from 4490e8f. |
+| 2026-12-15 | 3.16 | Separated message refusals from service failures and clarified the idle Email display (#1141). |

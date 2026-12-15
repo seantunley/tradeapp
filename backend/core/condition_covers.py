@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
+import notifications
 from core import business_events, notify_outbox
 from core.car_name import car_name
 from core.db import db
@@ -65,7 +66,11 @@ async def cancel_covers(sub, covers, revision, now, what="condition", link_id=No
         await notify_outbox.enqueue(key + ":push", "push", [user["id"]], {
             "title": f"Vehicle {what} changed", "message": message, "action_url": path,
         })
-        if user.get("email"):
+        if notifications.enabled():  # the branded email through the notification layer (#1130 part C)
+            await notifications.email("cover_cancelled_condition", user_id=user["id"], key=key + ":email.v2",
+                                      dealership_id=cover.get("agent_dealership_id"), data={
+                "amount": amount, "car": name or "The vehicle", "change": what, "path": path})
+        elif user.get("email"):  # the layer is off: the old email, unchanged
             link = f'<p><a href="{escape(base + path)}">Review vehicle in Give cover</a></p>' if base else ""
             await notify_outbox.enqueue(key + ":email", "email", user["email"], {
                 "subject": f"TradeAPP vehicle {what} changed", "html": f"<p>{escape(message)}</p>{link}",
