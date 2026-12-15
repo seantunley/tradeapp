@@ -131,6 +131,15 @@ async def handle(to, payload: dict) -> bool:
         if not await wants(row["event"], to["user"]):
             await deliveries.move(row, "skipped", reason="switched_off_by_user")
             raise Failed("skipped: switched_off_by_user")
+    # A dealer email is about one dealership's trading: the recipient must still reach it now (review of PR 1138).
+    if (to or {}).get("dealership") and not await recipients.reaches(to.get("user"), to["dealership"]):
+        await deliveries.move(row, "skipped", reason="recipient_moved")
+        raise Failed("skipped: recipient_moved")
+    if spec.get("recheck") == "feed_ending":  # still true now? sold, relisted or already out of the feed: not sent
+        from notifications import feed_ending
+        if not await feed_ending.still_due(payload.get("data") or {}, to or {}):
+            await deliveries.move(row, "skipped", reason="no_longer_needed")
+            raise Failed("skipped: no_longer_needed")
     dest = await _destination(row, to)
     if dest is None:
         await deliveries.move(row, "skipped", reason="destination_changed")
