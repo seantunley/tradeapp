@@ -107,7 +107,8 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
       const date = typeof e.date_iso === "string" ? dayMonthYear(e.date_iso) : null;
       const value = [plain(e.name) ? e.name : null, date].filter(Boolean).join(" · ");
       if (!value) return [];
-      const label = e.kind === "current" ? "Current owner" : e.kind === "previous" ? "Previous owner" : "Owner";
+      const role = e.role === "title_holder" ? "title holder" : "owner"; // title holders are listed too (#1087)
+      const label = e.kind === "current" ? `Current ${role}` : e.kind === "previous" ? `Previous ${role}` : role === "owner" ? "Owner" : "Title holder";
       return [[label, value]];
     });
     const summary = [...rows, ...owners];

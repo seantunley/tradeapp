@@ -26,7 +26,7 @@ from .context import PdfContext
 _VENDOR = re.compile(r"\s*\((?:Kredo[^)]*|Bimmervin[^)]*|MBTools[^)]*|Outvin[^)]*)\)", flags=re.I)
 _CODE = re.compile(r"\s*\[\d+\]")  # the insurer's internal make/model codes: "Suzuki [50] Jimny 2021 [53]"
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-MAX_OWNERS = 20       # owners printed from the timeline
+MAX_OWNERS = 40       # rows printed from the timeline (owners and title holders)
 MAX_REPORT_ROWS = 60  # rows printed from any one list in a report (services, claims, items, section entries)
 MAX_SECTIONS = 20     # sections printed from a report with no layout of its own
 
@@ -83,12 +83,14 @@ def add_ownership_history(ctx: PdfContext) -> None:
         # A name may show; a number inside it (an ID typed into the name field) may not: person_text.
         name = person_text(entry.get("name")) or "Unknown owner"
         kind = {"current": "Current", "previous": "Previous"}.get(str(entry.get("kind") or "").strip().lower(), "")
+        role = "Title holder" if entry.get("role") == "title_holder" else "Owner"  # #1087
         current = kind == "Current"
         iso = str(entry.get("date_iso") or "")
         rows.append([
             str(idx),
             Paragraph(f"<b>{esc(name)}</b>" if current else esc(name), val_style),
             Paragraph(f"<b>{kind}</b>" if current else kind, val_style),
+            role,
             fmt_date(iso) if _ISO_DATE.match(iso) else "",
         ])
     if not rows:
@@ -103,11 +105,11 @@ def add_ownership_history(ctx: PdfContext) -> None:
     if _ISO_DATE.match(last_change):
         meta_bits.append(f"last change {fmt_date(last_change)}")
     story.append(section("OWNERSHIP HISTORY", note=" · ".join(meta_bits)))
-    story.append(data_table(["#", "Registered owner", "Status", "Date"], rows,
-                            [10, CONTENT_W_MM - 10 - 32 - 30, 32, 30], right=(3,)))
+    story.append(data_table(["#", "Name", "Status", "Type", "Date"], rows,
+                            [10, CONTENT_W_MM - 10 - 26 - 28 - 28, 26, 28, 28], right=(4,)))
     if len(timeline) > MAX_OWNERS:
         story.append(Spacer(1, 3))
-        story.append(Paragraph(f"The {MAX_OWNERS} most recent owners are shown.", small))
+        story.append(Paragraph(f"The {MAX_OWNERS} most recent entries are shown.", small))
 
 
 def add_report_index(ctx: PdfContext) -> None:

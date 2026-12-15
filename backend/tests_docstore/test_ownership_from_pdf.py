@@ -59,8 +59,9 @@ def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     assert headings == {"outcome": "complete", "rows": [], "section": True}  # headings alone are not owners
     rows = read(pdf(ROWS))
     assert rows["outcome"] == "complete"
-    assert rows["rows"] == [{"name": "EXAMPLE HOLDINGS (PTY) LTD", "kind": "current", "date_iso": "2026-04-14"},
-                            {"name": "DOE", "kind": "previous", "date_iso": "2020-11-25"}]  # the ID cell dropped
+    assert rows["rows"] == [{"name": "EXAMPLE HOLDINGS (PTY) LTD", "kind": "current", "role": "owner",
+                             "date_iso": "2026-04-14"},
+                            {"name": "DOE", "kind": "previous", "role": "owner", "date_iso": "2020-11-25"}]  # ID dropped
     assert len(read(pdf(ROWS + ROWS[2:]))["rows"]) == 2  # the same owner twice is one owner
     late = read(pdf(*([["Filler page"]] * 11), ROWS))  # owners on page 12: past the old ten-page limit
     assert late["outcome"] == "complete" and len(late["rows"]) == 2
@@ -86,6 +87,27 @@ def test_ta_000001_empty_json_and_nine_owners_in_the_pdf():
     view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
     assert view["ownership_summary"]["count"] == 9 and view["ownership_summary"]["complete"] is True
     assert "OWNER NINE" in [e.get("name") for e in view["ownership_summary"]["timeline"]]  # names shown (#404)
+
+
+def test_title_holders_are_listed_by_date_newest_first_and_only_owners_are_counted():
+    """#1087: the report's title holders (the bank or finance house) are kept beside the owners, newest first."""
+    from core.cover_view import ownership_report_view
+    from services.cartrust_ownership import derive_ownership
+    lines = ["Ownership History", "Name ID Status Type Date",
+             "DOE [HIDDEN] PREVIOUS OWNER 25/11/2020",
+             "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026",
+             "SMITH [HIDDEN] CURRENT OWNER 14/04/2026",
+             "OTHER FINANCE [HIDDEN] PREVIOUS TITLE HOLDER 01/03/2018"]
+    status, summary = derive_ownership(REAL_SHAPE, pdf(lines))
+    assert status == "populated" and summary["count"] == 2 and summary["last_change"] == "2026-04-14"
+    assert [(r["name"], r["kind"], r["role"]) for r in summary["timeline"]] == [
+        ("EXAMPLE BANK", "current", "title_holder"),  # same date as SMITH: the report's order is kept
+        ("SMITH", "current", "owner"),
+        ("DOE", "previous", "owner"),
+        ("OTHER FINANCE", "previous", "title_holder")]
+    view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
+    assert [e["role"] for e in view["ownership_summary"]["timeline"]] == ["title_holder", "owner", "owner",
+                                                                          "title_holder"]
 
 
 def test_no_record_only_on_explicit_absence_and_owners_only_from_owner_fields():

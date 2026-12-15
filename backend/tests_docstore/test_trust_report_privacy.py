@@ -87,7 +87,9 @@ CARTRUST = {
     "pdf_download_url": LINK,
 }
 TIMELINE = {"count": 3, "last_change": "2024-09-18", "timeline": [
-    {"name": f"TIMELINEOWNER {ID_1}", "kind": "current", "date_iso": "2024-09-18"},
+    {"name": f"TITLEBANK {ID_3}", "kind": "current", "role": f"title_holder {ID_2}", "date_iso": "2024-09-18"},
+    {"name": f"TITLEFINANCE {ID_3}", "kind": "previous", "role": "title_holder", "date_iso": "2024-09-18"},
+    {"name": f"TIMELINEOWNER {ID_1}", "kind": "current", "role": "owner", "date_iso": "2024-09-18"},
     {"name": f"SECONDOWNER (tel {PHONE_SPACED}, {EMAIL})", "kind": "previous", "date_iso": "2023-05-23"},
     {"name": "THIRDOWNER", "kind": f"previous {ID_2}", "date_iso": f"2021-03-05 {PASSPORT}"},
 ]}
@@ -175,7 +177,8 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
     # None of the loose fields is printed, whatever it is called.
     assert "LOOSESURNAME" not in text and "no_data" not in text and "retryable" not in text
     # What a dealer may see is still there: owners' names, initials, dates and status; the vehicle's own details.
-    for visible in ("TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
+    for visible in ("TITLEFINANCE", "Title holder",  # title holders are listed with their type (#1087)
+                    "TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
                     "VISIBLEOWNER", "LISTOWNER", "JQ", "LM", "2024-09-18", "CURRENT", "JSAGJB74V00164500", "MATCH",
                     "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
                     "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]",

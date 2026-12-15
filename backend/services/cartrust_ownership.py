@@ -23,12 +23,19 @@ _OWNERSHIP_EMPTY_MARKERS = {
 }
 
 
-OWNERSHIP_DERIVATION_VERSION = 4  # bump to derive every stored report again (start-up worker, status poll)
-MAX_OWNERS = 50  # owner rows kept from the PDF; more makes the read partial (the count is "at least")
-# One owner row in the vendor PDF's ownership table: anything before the status is the owner (a name, possibly an
-# ID cell or the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS OWNER and a dd/mm/yyyy date.
-_PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
-                            re.I)
+OWNERSHIP_DERIVATION_VERSION = 5  # 5: title holders kept (#1087). Bump to derive every stored report again (start-up worker, status poll)
+MAX_OWNERS = 100  # rows kept from the PDF (owners and title holders); more makes the read partial (the count is "at least")
+# One row in the vendor PDF's ownership table: anything before the status is the name (possibly with an ID cell or
+# the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS, the type (OWNER or TITLE_HOLDER, the bank
+# or finance house holding the title: both are kept, owner 15 Dec 2026, #1087) and a dd/mm/yyyy date.
+_ROLE = r"(?P<role>OWNER|TITLE[_ ]?HOLDER)"
+_PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+" + _ROLE
+                            + r"\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$", re.I)
+
+
+def role_of(m: "re.Match[str]") -> str:
+    """A matched row's type: ``owner`` or ``title_holder``."""
+    return "title_holder" if m.group("role").upper().startswith("TITLE") else "owner"
 # The heading of the vendor PDF's ownership section ("Ownership History", "Ownership History Only"). A report
 # can come without it (TA-000002, 7 Dec: one callback, no ownership section): then its owners weren't included,
 # which is not the same as none on record (#527).
@@ -39,8 +46,8 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
     """The vendor PDF's owner rows, read once and bounded (#473 review): at most MAX_PDF_BYTES, MAX_PAGES pages and
     MAX_PAGE_CHARS per page. ``outcome``: ``absent`` (no PDF), ``complete`` (every page read), ``partial`` (some
     pages held no text, were too dense, or lay past MAX_PAGES) or ``unreadable`` (corrupt, truncated, scanned, too
-    big). ``rows``: confirmed owner rows {name, kind, date_iso}, one per owner (the same name, status and date
-    once), never a heading alone. Never raises."""
+    big). ``rows``: confirmed rows {name, kind, role, date_iso}, owners and title holders, each once (the same name,
+    status, type and date once), never a heading alone. Never raises."""
     if pdf_bytes is None:
         return {"outcome": "absent", "rows": [], "section": False}
     if not pdf_bytes or len(pdf_bytes) > MAX_PDF_BYTES:
@@ -72,9 +79,9 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
                     name = " ".join(t for t in m.group("lead").split()
                                     if t.strip("[]").upper() != "HIDDEN" and not any(c.isdigit() for c in t))
                     iso = _parse_ownership_date(m.group("date"))
-                    row = {"name": name or None, "kind": m.group("kind").lower(),
+                    row = {"name": name or None, "kind": m.group("kind").lower(), "role": role_of(m),
                            "date_iso": iso if iso and iso >= "1980" else None}
-                    key = (name.upper(), row["kind"], row["date_iso"])
+                    key = (name.upper(), row["kind"], row["role"], row["date_iso"])
                     if key not in seen:
                         seen.add(key)
                         rows.append(row)
@@ -89,12 +96,14 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
 
 
 def _summary_from_rows(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
-    """count, last_change and the timeline (newest first) from the same rows, so the count never disagrees with the
-    owners listed. ``complete`` False: the PDF was read in part, so there may be more owners."""
+    """count, last_change and the timeline (newest first; rows of one date keep the report's order) from the same
+    rows, so the count never disagrees with the owners listed. The timeline lists title holders too (#1087); the
+    count and last change are the owners'. ``complete`` False: the PDF was read in part, so there may be more owners."""
     today = datetime.now().date().isoformat()
     timeline = sorted(rows, key=lambda r: r.get("date_iso") or "", reverse=True)
-    past = [r["date_iso"] for r in timeline if r.get("date_iso") and r["date_iso"] <= today]
-    return {"count": len(timeline), "last_change": max(past) if past else None, "timeline": timeline,
+    owners = [r for r in timeline if r.get("role") != "title_holder"]
+    past = [r["date_iso"] for r in owners if r.get("date_iso") and r["date_iso"] <= today]
+    return {"count": len(owners), "last_change": max(past) if past else None, "timeline": timeline,
             "complete": complete}
 
 
@@ -399,7 +408,7 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
 
 
 _OWNER_ROW = re.compile(
-    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
+    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+" + _ROLE + r"\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
     re.I | re.M,
 )
 
