@@ -81,6 +81,12 @@ export const EVENT_NAME: Record<string, string> = {
   admin_test: "Test message",
   dealer_welcome: "Welcome (application accepted)",
   application_declined: "Application declined",
+  cover_offer_received: "New cover on a car",
+  cover_changed: "Cover raised or reduced",
+  cover_declined: "Cover declined",
+  cover_won: "Cover accepted",
+  cover_cancelled_condition: "Cover cancelled (condition change)",
+  feed_ending: "Car leaving the live feed",
 };
 
 export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }> = {
