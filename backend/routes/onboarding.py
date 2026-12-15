@@ -1,6 +1,5 @@
 """Public capability-bound draft commands and admin-only application review, acceptance and decline."""
 import asyncio
-import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -19,6 +18,7 @@ from core.tenancy import live, recheck_admin
 from core.util import now_utc
 from models.onboarding import AcceptApplication, DeclineApplication, DraftCommand, DraftFields
 from models.registration import PROVINCES
+from routes.admin_dealers import claim_dealership_name
 from services.referral import allocate_unique_code
 
 router = APIRouter()
@@ -125,15 +125,31 @@ _DECISION_FIELDS = {"_id": 0, "id": 1, "status": 1, "email": 1, "first_name": 1,
                     "role": 1, "dealership": 1, "province": 1, "referral_code": 1, "onboarding_details_enc": 1}
 
 
+def open_filter(now: str) -> dict:
+    """Undecided and not past its purge date (a row without one, from before retention, counts as open)."""
+    return {"status": {"$in": OPEN_STATUSES}, "$or": [{"purge_at": {"$exists": False}}, {"purge_at": {"$gt": now}}]}
+
+
 async def _open_application(application_id: uuid.UUID) -> dict:
-    """The undecided application, read under its decision lock, so a second Accept or Decline waits and then sees it
-    decided. Two admins (or two tabs) can't both create the dealership, or accept one that was declined."""
+    """The undecided, unexpired application, read locked. The shared access-requests lock (the one submission and the
+    daily purge take) comes first, so the purge can't delete the row mid-decision; then the decision lock, so a second
+    Accept or Decline waits and then sees it decided. Two admins (or two tabs) can't both create the dealership."""
+    await docstore.lock("access-requests:all")
     await docstore.lock("onboarding-decision:" + str(application_id))
-    row = await db.access_requests.find_one({"id": str(application_id), "status": {"$in": OPEN_STATUSES}},
-                                            _DECISION_FIELDS)
-    if not row:
+    rows = await db.access_requests.find_locked(
+        {"id": str(application_id), **open_filter(datetime.now(timezone.utc).isoformat())}, _DECISION_FIELDS)
+    if not rows:
         raise HTTPException(404, "This application was already accepted or declined, or is no longer available.")
-    return row
+    return rows[0]
+
+
+async def _mark_decided(row: dict, changes: dict) -> None:
+    """Record the decision only on the row still open; anything else rolls the whole decision back."""
+    done = await db.access_requests.update_one(
+        {"id": row["id"], **open_filter(datetime.now(timezone.utc).isoformat())},
+        {"$set": {"decided_at": now_utc(), **changes}})
+    if not done.matched_count:
+        raise HTTPException(409, "This application changed while it was being decided. Reload and try again.")
 
 
 @router.post("/admin/onboarding/{application_id}/accept")
@@ -148,6 +164,10 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
     await docstore.prepare(db, ("access_requests", "users", "dealerships"))
     async with business_events.change():  # every record and its named event commit together, or none do (#282)
         row = await _open_application(application_id)
+        if body.dealership_id:
+            # The dealership's write lock, then the admin row: the order admin_update_dealership and write_guard take.
+            # A suspension or archive either committed before (seen below) or waits for this acceptance (#724 review).
+            await docstore.lock("dealership-write:" + body.dealership_id)
         await recheck_admin(current)
         email = (row.get("email") or "").strip().lower()
         if not email:
@@ -157,17 +177,17 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
         details = open_data(row["onboarding_details_enc"], row["id"], "submitted") if row.get("onboarding_details_enc") else {}
         name = " ".join((row.get("dealership") or "").split())
         if body.dealership_id:
-            site = await db.dealerships.find_one({"id": body.dealership_id}, {"_id": 0, "id": 1, "name": 1, "address": 1,
-                                                  "company_reg_no": 1, "vat_no": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
+            found = await db.dealerships.find_locked({"id": body.dealership_id}, {
+                "_id": 0, "id": 1, "name": 1, "address": 1, "company_reg_no": 1, "vat_no": 1, "active": 1,
+                "archived_at": 1, "deleted_at": 1})
+            site = found[0] if found else None
             if not live(site):
                 raise HTTPException(409, "That dealership is switched off, archived or gone. Choose another.")
         else:
             if not name:
                 raise HTTPException(400, "This application has no dealership name.")
-            await docstore.lock("dealership-name:" + name.lower())
-            dup = await db.dealerships.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}},
-                                                {"_id": 0, "id": 1, "name": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
-            if dup:
+            # The same name lock every create and rename takes (admin_dealers.claim_dealership_name).
+            if dup := await claim_dealership_name(name):
                 # Offer the existing dealership only when people can work in it; otherwise the name must change first.
                 offer = {"dealership_id": dup["id"], "dealership_name": dup["name"]} if live(dup) else {}
                 return JSONResponse({"detail": f"A dealership named {dup['name']} already exists.", **offer}, status_code=409,
@@ -220,9 +240,8 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             raise HTTPException(409, "That email already has an account. Decline this application instead.")
         await business_events.emit("user.created", f"User created in dealership {site['id']} as dealer from an application",
                                    "users", user_id, dealership_id=site["id"], role="dealer")
-        await db.access_requests.update_one({"id": row["id"]}, {"$set": {
-            "status": "accepted", "decided_at": now_utc(), "decided_by_admin_id": current["id"],
-            "dealership_id": site["id"], "user_id": user_id}})
+        await _mark_decided(row, {"status": "accepted", "decided_by_admin_id": current["id"],
+                                  "dealership_id": site["id"], "user_id": user_id})
         await business_events.emit("application.accepted", "Dealer application accepted", "access_requests", row["id"],
                                    dealership_id=site["id"], user_id=user_id, new_dealership=not body.dealership_id)
     full_name = " ".join(filter(None, (row.get("first_name"), row.get("surname"))))
@@ -240,8 +259,6 @@ async def onboarding_decline(application_id: uuid.UUID, body: DeclineApplication
     async with business_events.change():
         row = await _open_application(application_id)
         await recheck_admin(current)
-        await db.access_requests.update_one({"id": row["id"]}, {"$set": {
-            "status": "declined", "decided_at": now_utc(), "decided_by_admin_id": current["id"],
-            "decline_reason": body.reason}})
+        await _mark_decided(row, {"status": "declined", "decided_by_admin_id": current["id"], "decline_reason": body.reason})
         await business_events.emit("application.declined", "Dealer application declined", "access_requests", row["id"])
     return {"status": "declined"}

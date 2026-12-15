@@ -127,3 +127,77 @@ def test_decline_records_the_reason_and_creates_nothing(monkeypatch):
         assert ref not in (await api.get("/api/admin/dealer-directory/applications", headers=admin)).text
 
     run(monkeypatch, scenario)
+
+
+def test_expired_applications_are_hidden_and_cannot_be_decided(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        past = "2026-01-01T00:00:00+00:00"
+        full = await _application(db, purge_at=past)
+        short = await _application(db, full=False, email="short@example.com", dealership="Short Motors", purge_at=past)
+        listed = (await api.get("/api/admin/dealer-directory/applications", headers=admin)).text
+        assert full not in listed and short not in listed
+        for ref in (full, short):
+            assert (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={})).status_code == 404
+            assert (await api.post(f"/api/admin/onboarding/{ref}/decline", headers=admin, json={"reason": "x"})).status_code == 404
+        assert await db.users.count_documents({}) == 3 and await db.dealerships.count_documents({}) == 2
+
+    run(monkeypatch, scenario)
+
+
+def test_a_decision_whose_application_changed_rolls_back_everything(monkeypatch):
+    from routes import onboarding
+    real, calls = onboarding.open_filter, []
+
+    def changed_after_read(now):  # the read sees the row open; the decision's update finds it gone
+        calls.append(now)
+        return real(now) if len(calls) == 1 else {"status": "gone"}
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        ref = await _application(db)
+        monkeypatch.setattr(onboarding, "open_filter", changed_after_read)
+        res = await api.post(f"/api/admin/onboarding/{ref}/accept", headers=auth(tokens["admin"]), json={})
+        assert res.status_code == 409, res.text
+        assert await db.users.count_documents({}) == 3 and await db.dealerships.count_documents({}) == 2
+        assert (await db.access_requests.find_one({"id": ref}))["status"] == "new"
+        named = {e["event"] for e in await db.audit_events.find({"op": "event"}, {"_id": 0, "event": 1}).to_list(None)}
+        assert not named & {"dealership.created", "user.created", "application.accepted"}
+
+    run(monkeypatch, scenario)
+
+
+def test_accept_into_a_dealership_racing_its_suspension_leaves_no_active_user_there(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        ref = await _application(db, dealership="A Motors")
+        accepted, switched = await asyncio.gather(
+            api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={"dealership_id": "DA"}),
+            api.patch("/api/admin/dealerships/DA", headers=admin, json={"active": False}))
+        assert switched.status_code == 200, switched.text
+        assert accepted.status_code in (200, 409), accepted.text
+        # Either order: acceptance first, then the switch-off cascade disables the new user; or the switch-off first,
+        # and acceptance refuses the dealership.
+        active = await db.users.count_documents({"dealership_id": "DA", "active": True})
+        assert active == 0, active
+
+    run(monkeypatch, scenario)
+
+
+def test_one_name_across_accept_create_and_rename(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        ref = await _application(db, dealership="Race Motors")
+        accepted, created = await asyncio.gather(
+            api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={}),
+            api.post("/api/admin/dealerships", headers=admin, json={"name": "race motors"}))
+        assert sorted([accepted.status_code, created.status_code]) == [200, 409], (accepted.text, created.text)
+        assert await db.dealerships.count_documents({"name": {"$regex": "^race motors$", "$options": "i"}}) == 1
+        # A rename onto a taken name is refused; renaming to its own name in another case is not.
+        assert (await api.patch("/api/admin/dealerships/DB", headers=admin, json={"name": "A MOTORS"})).status_code == 409
+        assert (await api.patch("/api/admin/dealerships/DA", headers=admin, json={"name": "A MOTORS"})).status_code == 200
+
+    run(monkeypatch, scenario)

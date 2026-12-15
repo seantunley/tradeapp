@@ -98,6 +98,17 @@ async def _submission_tallies(key, ids):
     return await _counts(db.submissions, key, ids)
 
 
+async def claim_dealership_name(name: str, exclude_id: Optional[str] = None) -> Optional[dict]:
+    """Inside a transaction: take the name's lock and return a dealership already using it (any case), or None.
+    Every path that creates or renames a dealership calls this, so two of them can't both take one name: the second
+    waits for the first to commit and then sees it (#724 review)."""
+    await docstore.lock("dealership-name:" + " ".join(name.split()).lower())
+    query = {"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}
+    if exclude_id:
+        query["id"] = {"$ne": exclude_id}
+    return await db.dealerships.find_one(query, {"_id": 0, "id": 1, "name": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
+
+
 @router.post("/admin/dealerships")
 async def admin_create_dealership(
     payload: DealershipCreate,
@@ -109,11 +120,6 @@ async def admin_create_dealership(
     name = (payload.name or "").strip()
     if not name:
         raise HTTPException(400, "Dealership name is required.")
-    # Case-insensitive duplicate check
-    dup = await db.dealerships.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}})
-    if dup:
-        raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
-
     dealership_id = str(uuid.uuid4())
     doc = {
         "id": dealership_id,
@@ -133,6 +139,9 @@ async def admin_create_dealership(
         "created_by_admin_id": current["id"],
     }
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # The name check under its lock, in the insert's transaction: no other create or rename can take it meanwhile.
+        if dup := await claim_dealership_name(name):
+            raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
         await db.dealerships.insert_one(doc)
         await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
                                    dealership_id=doc.get("id"))
@@ -202,6 +211,12 @@ async def admin_update_dealership(
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
+        if "name" in updates:  # a rename takes the new name's lock too, after the dealership's (#724 review)
+            updates["name"] = (updates["name"] or "").strip()
+            if not updates["name"]:
+                raise HTTPException(400, "Dealership name is required.")
+            if dup := await claim_dealership_name(updates["name"], exclude_id=dealership_id):
+                raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
         changed = await db.dealerships.update_one(match, {"$set": updates, **({"$unset": unset} if unset else {})})
         if not changed.matched_count:
             raise HTTPException(409, "The dealership changed. Reload it and try again.")
