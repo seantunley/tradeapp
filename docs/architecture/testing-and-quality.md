@@ -405,6 +405,8 @@ The [workflow](../../.github/workflows/ci.yml) now also exports when the static 
 
 Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs`. The [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise navigation, missing files, API isolation, content headers and single-range MP4 responses. The gateway suite checks that a service binding receives no session headers or query string. An absent binding still exercises the Vercel route. CI uses mocks for these checks. Real browser, device and rollback evidence is required at [activation](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
+The origin test also loads the generated Worker module with a bare asset response to verify the actual CSP on the shell. It exercises the four static file types through direct script invocation, as well as a range across chunks that cancels the upstream video early. These tests do not substitute for a live service binding test or Safari CPU measurement. See [the activation checklist](deployment-and-release.md#binding-and-header-checks-before-switching-testers).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -422,3 +424,4 @@ Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudf
 | 2026-12-16 | 3.8 | Web export check in the mobile job and the Vercel skip script's test (#1171). Only this section was reviewed. |
 | 2026-12-16 | 3.9 | Web export check: folder-scoped diff with its tests; a blank or unreadable build command fails (second review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
+| 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |

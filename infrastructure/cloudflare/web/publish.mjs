@@ -27,6 +27,8 @@ export async function prepare(root) {
         || /\.(?:env|pem|key|map|p12|pfx)$/i.test(key)) throw new Error("Unexpected export path " + key);
     const bytes = await readFile(path);
     if (bytes.length > 25 * 1024 * 1024) throw new Error("Oversized asset " + key);
+    // Deliberately follow Cloudflare's direct-upload SHA-256 example, not Wrangler's BLAKE3.
+    // The manifest uses 32 hex characters and includes the extension for consistent MIME identity.
     const hash = createHash("sha256").update(bytes.toString("base64") + ext.slice(1)).digest("hex").slice(0, 32);
     manifest[key] = { hash, size: bytes.length };
     files.set(hash, { path, type: types[ext] || "application/octet-stream" });
@@ -47,16 +49,26 @@ export function config(vercel, manifest) {
     "connect-src 'self' https://tradeapp-test.infrastructure-040.workers.dev");
   const rule = (path, headers) => path + "\n" + Object.entries(headers).map(([k,v]) => "  " + k + ": " + v).join("\n");
   const immutable = { "Cache-Control": "public, max-age=31536000, immutable" };
-  const rules = [
-    rule("/*", { ...security, "X-Robots-Tag":"noindex, nofollow, noarchive" }),
-    rule("/sw.js", { "Cache-Control":"no-cache, max-age=0, must-revalidate" }),
-    rule("/manifest.webmanifest", { "Cache-Control":"public, max-age=3600" }),
-    rule("/_expo/static/*", immutable),
-    ...Object.keys(manifest).filter(k=>/^\/media\/[a-z0-9-]+\.[0-9a-f]{8}\.(mp4|vtt|jpg)$/.test(k))
-      .sort().map(k=>rule(k, immutable))
-  ];
-  return { html_handling:"none", not_found_handling:"none", _headers: rules.join("\n\n") + "\n",
-    run_worker_first:["/", "/api", "/api/*", "/index.html", "/media/*.mp4"] };
+  const headers = { ...security, "X-Robots-Tag": "noindex, nofollow, noarchive" };
+  const cache = { "/sw.js":"no-cache, max-age=0, must-revalidate", "/manifest.webmanifest":"public, max-age=3600" };
+  const video = {};
+  for (const path of Object.keys(manifest).sort()) {
+    if (!/^\/media\/[a-z0-9-]+\.[0-9a-f]{8}\.(mp4|vtt|jpg)$/.test(path)) continue;
+    cache[path] = immutable["Cache-Control"];
+    if (path.endsWith(".mp4")) video[path] = manifest[path].size;
+  }
+  const rules = [rule("/*",headers),rule("/_expo/static/*",immutable),
+    ...Object.entries(cache).map(([path,value])=>rule(path,{"Cache-Control":value}))];
+  return {
+    policy:{ headers, cache, video, immutable:immutable["Cache-Control"] },
+    assets:{ html_handling:"none", not_found_handling:"none", _headers:rules.join("\n\n") + "\n",
+      run_worker_first:["/", "/api", "/api/*", "/index.html", ...Object.keys(video)] }
+  };
+}
+
+export function workerModule(code, policy) {
+  return new Blob([code, "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
+    {type:"application/javascript+module"});
 }
 
 async function publish() {
@@ -106,13 +118,13 @@ async function publish() {
   if (!jwt) throw new Error("No completed asset upload");
   const meta = {
     tags:[tag], main_module:"origin.mjs", compatibility_date:"2026-12-03",
-    bindings:[{ type:"assets", name:"ASSETS" }], assets:{ jwt, config:settings },
+    bindings:[{ type:"assets", name:"ASSETS" }], assets:{ jwt, config:settings.assets },
     annotations:{ "workers/message":"TradeApp web dev " + sha }
   };
   const code = await readFile(new URL("./origin.mjs", import.meta.url));
   const form = new FormData();
   form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
-  form.set("origin.mjs", new Blob([code], { type:"application/javascript+module" }), "origin.mjs");
+  form.set("origin.mjs", workerModule(code, settings.policy), "origin.mjs");
   const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);

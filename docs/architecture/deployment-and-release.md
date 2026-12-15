@@ -403,6 +403,23 @@ The dependent job uses the same run's artifact and the [direct upload client](..
 3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
 4. Keep the existing Vercel deployment and its access settings usable for seven days after a successful switch. Verify its build contains the expected release before relying on it. Retirement requires a separate decision.
 
+### Binding and header checks before switching testers
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) emits the asset rules and embeds the same policy in the uploaded [Worker module](../../infrastructure/cloudflare/web/origin.mjs). A script response sets CSP, frame, MIME sniffing, referrer, permissions and index controls independently of Cloudflare's static header processing. The existing public-page indexing exceptions apply only to successful responses. Verify both paths, including an installed phone's deep link.
+
+```sh
+base=https://tradeapp-test.infrastructure-040.workers.dev
+curl -fsSI "$base/"
+curl -fsSI "$base/cars/17"
+curl -fsSI "$base/sw.js"
+curl -fsSI "$base/manifest.webmanifest"
+curl -fsSI "$base/zxing_reader.wasm"
+```
+
+Check that both HTML responses include all six controls and revalidate. Fetch the exact hashed entry JS referenced by that release's HTML through WEB_DEV. Verify a 200 and JavaScript MIME with immutable caching, service worker revalidation, manifest MIME and application/wasm for the scanner. Compare body hashes with the exported files. A 200 HTML fallback is a failure. Confirm a missing JS path returns 404. The script can serve files from ASSETS directly when the service binding invokes it first.
+
+The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and late seeks, 206 and 416 responses, and Workers CPU and memory for concurrent seeks before activation. Range delivery streams chunks and cancels the source at the requested end. Late seeks can still read and discard a prefix. For unchanged inputs confirm the deployed tag in the scripts list and the skip message after a backend-only merge. The account's list response included a tags array on 16 December. The new origin's tag round-trip still needs live verification.
+
 ### Rollback and cost
 
 Disable further releases with the repository switch. Roll back the static Worker to its previous **Cloudflare version** in deployment history. Do not rely on the expired Actions artifact. For a gateway or binding failure restore the recorded previous gateway version with its original bindings, or remove WEB_DEV to return web traffic to Vercel. Confirm login, SW refresh and API health again. The gateway returns 502 on a broken binding instead of silently mixing two releases.
@@ -459,3 +476,4 @@ The export runs once in the GitHub mobile job. Uploading the result uses no Work
 | 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |
 | 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
+| 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |
