@@ -240,7 +240,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         if (!sub) throw new Error("not found");
         // Guard (#1117): only a car with no outcome recorded can be edited. The server checks this too, with the
         // archive date; this saves filling in the form for nothing.
-        if (sub.retracted || sub.deal?.done != null) {
+        if ((sub.retracted && !sub.resubmit_in_progress) || sub.deal?.done != null) { // a stuck edit is released by the server
           toast.warning("Can't edit this vehicle", "It has an outcome recorded or was already edited.");
           setResubmitLoading(false);
           return;
