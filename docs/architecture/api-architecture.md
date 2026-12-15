@@ -697,6 +697,10 @@ The [topology builder](../../backend/routes/operations_insights.py) can mark an 
 
 The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Title holders in ownership callbacks (#1087)
+
+The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -746,3 +750,4 @@ The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to
 | 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
 | 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
 | 2026-12-15 | 3.38 | Admin permission changes for one person merge under a row lock (#1085). Only this sentence was checked. |
+| 2026-12-15 | 3.39 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
