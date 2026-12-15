@@ -276,6 +276,14 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+## Shared links release (#1092)
+
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). The `share_links` table is created with the other collections at start-up, and its TTL index is registered on first use.
+
+Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
+
+Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -310,4 +318,5 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
-| 2026-12-15 | 3.26 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Added development storage rollout (#641). Review limited to this change. |
