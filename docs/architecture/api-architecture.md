@@ -258,6 +258,10 @@ without refusing it. `GET /api/operations/security` adds `request_budgets` to
 its admin response with aggregate peaks and limits in account, dealership order.
 The existing `summary` and event pagination contracts stay unchanged.
 
+### Deal log reads (#829, #1101)
+
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block, and on a phone the button in the header ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)). The client hides the row and the button from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -701,6 +705,23 @@ The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to
 
 The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py](../../backend/routes/admin_dealers.py) returns one dealer in the shape of a `GET /api/admin/dealers` row: name, email, phone, job title, company details, dealership, created, active, archived, Manager and Give Cover flags, `has_photos` and the lifetime submission count across every dealership. It reads one user row with a projection trimmed in Postgres, one submission count, one dealership row and one photo-manifest row. It carries no photo payload, ID numbers, referrer or reward balance. A missing account or a non-dealer returns 404. Opening it records a `viewed.user_details` entry, at most one per admin and person per repeat window. The [person page](../../mobile/src/features/admin-users/PersonPage.tsx) uses it instead of reading the person's whole dealership roster, which was capped at 2,000 newest accounts. The page offers its actions only while a current read shows the person at the dealership the admin opened; a moved or removed person, or a failed read, disables them. Rollout: only the route's own 404 (`"Dealer not found"`) is shown as a removed person. A server without the route answers the framework's `"Not Found"`, which the page shows as a failed read, so a web build that reaches an older API never claims the person left. Deploy the API first; rolling back, roll back the web build first.
 
+## Title holders in ownership callbacks (#1087)
+
+The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
+
+## Shared valuation links (#1092)
+
+[routes/share_links.py](../../backend/routes/share_links.py) adds four endpoints. Only the first needs a session.
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /api/submissions/{id}/share` | The dealer whose dealership loaded the car | Makes a link while the car is in the live feed. Returns `{url, expires_at}`; the URL is `/share#<token>`. 403 for other roles, 404 for another dealership's car, 409 off the feed, 429 past about 200 live links per dealer (a soft cap). |
+| `GET /api/share?token=` | Anyone holding the link | The car's rendered fields only (`core/cover_view.for_share`), the sharer's name, dealership and phone, and when the link ends. |
+| `GET /api/share/status?token=` | Anyone holding the link | `{expires_at}` only: the small read the open page repeats every minute and when it comes back into view. |
+| `GET /api/share/photos/{digest}?token=` | Anyone holding the link | One of the car's own photo display copies, never the licence disc or another car's photo (404). |
+
+Every read answers 410 for no token, an unknown or expired one, or a link whose car has ended: sold, withdrawn, out of the feed, moved to another dealership, or relisted since (a new stay in the feed). The page tells 410 (ended) apart from any other failure (try again). The access log prints the token redacted, and answers are no-store.
+
 ## Dealer onboarding commands (#968, in review)
 
 The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
@@ -755,3 +776,6 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
 | 2026-12-15 | 3.38 | Admin permission changes for one person merge under a row lock (#1085). Only this sentence was checked. |
 | 2026-12-15 | 3.39 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |
+| 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |

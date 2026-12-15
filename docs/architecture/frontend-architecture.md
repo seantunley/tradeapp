@@ -121,18 +121,22 @@ The vehicle summary in `useMarket.ts` keys figures by submission, make, model, d
 
 [VehicleDesktop.tsx](../../mobile/src/redesign/vehicle/VehicleDesktop.tsx) lays out the page. [DesktopGallery.tsx](../../mobile/src/redesign/vehicle/DesktopGallery.tsx) draws the photo block: one photo that fills the block, with round arrows on it and no thumbnails (owner, 11 and 12 December 2026, #874). The photo's name shows in the corner, with its place in the set when there is more than one. Pressing the photo opens it uncropped in a larger window, with Previous and Next. Opening the page downloads only the photo on show. [PhotoStage.tsx](../../mobile/src/redesign/PhotoStage.tsx) keeps that photo in place until the next one has loaded, and fetches one photo ahead once an arrow is pointed at or pressed (#943). Until then the photo keeps its own name and the caption says "Loading" and the name of the chosen one. A photo that fails says so and offers Try again; choosing it again asks once more, and nothing retries by itself. Give cover's large photos use it too. A body panel's photo shows a loading mark instead, so one panel's photo never stands under another's name. A car with no photos shows "No vehicle photos yet". Photo order and names come from `PHOTO_ORDER`. The phone layout is separate. Test: redesignCarDialogs.
 
-Beside the photo, [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) shows the covers received (#884). Under 1180 px wide, the covers move above the photo.
+The page has three columns (owner, 15 December 2026, #1101): the photo with the quick facts (gearbox, fuel, colour), My offer and the reference values; a details block; and [DesktopCovers.tsx](../../mobile/src/redesign/vehicle/DesktopCovers.tsx) with the covers received (#884), the widest of the three. Below 1400 px the covers take more of the width from the photo. Under 1180 px wide, the covers move above the photo and the details block follows it.
+
+The details block folds nothing away. Service history comes first, as a tile that is green for a full history, amber for partial and red for none. Then come the identifiers (year, province, VIN, M&M code), the valuation timeline and, for managers, the Deal log row. Its Open button shows the same log as before. The log is written by the server as things happen, so moving the button changes nothing that is recorded.
 
 | Part | Behaviour |
 | --- | --- |
-| Dial | The needle shows the highest open cover against trade, or estimated trade when that is all there is. The green band is 5% either side, both edges inside it and not rounded; the percentage beside the dial takes the colour of the zone the needle is in (red below, green inside, amber above). Give cover's dial and hint use the same band. Without a trade figure the dial is grey and has no needle. It is hidden once the outcome is recorded |
+| Mileage for its age | [MileageForAge.tsx](../../mobile/src/redesign/vehicle/MileageForAge.tsx) replaced the trade dial (#1101). It shows the mileage, the km a year and five bands (Very low to Very high, green through yellow to red) with a marker for this car and the typical range for its age. It uses the same bands as Give cover (`mileageScale` in `give/filters.ts`) and stays after an outcome is recorded |
+| Highest cover and vs trade | The highest open cover and its percentage against trade, or estimated trade when that is all there is. The percentage is red more than 5% below, green within 5% either way, and amber above. Without a trade figure it shows a dash. Both are hidden once the outcome is recorded |
 | List | Dealership and agent name, cover, change, updated. It scrolls inside its panel. Any column except the buttons can be sorted |
 | Change | What the latest update did to the price. A cover given today and not changed says "New"; an older one, or one renewed at the same price, even after an earlier change, says "Unchanged"; the earlier change stays in its history. A dash means the price history is incomplete |
 | Updated | The time alone for today, with the day for anything older. SAST |
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
 | My offer to customer (**Place offer** without a saved offer, **Change offer** with one) | Changes `dealer_offer_zar` only |
-| View identifiers | Opens the remaining vehicle details and the valuation timeline |
+| Trade and retail values | TransUnion's one-colour logo ([TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx)) sits at the right of the two figures (#1101). An estimate is not TransUnion's, so it shows no logo, and the slot keeps its width so the figures stay put |
+| Share and Trust Report PDF | Top right of the header: Share while the car is live (#1096), then the Trust Report, which took the Deal log button's place (#1101) |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).
 
@@ -474,13 +478,34 @@ Overview selects a workflow. Its investigation links carry the original measurem
 The choice appears only when the server reports `features.feed_days` ([features.ts](../../mobile/src/utils/features.ts)). Without it, the text says 14 days and no number is sent, whatever a draft holds. A failed check keeps the last answer. Before a number other than 14 is sent, Submit asks the server once more. If the server can't confirm it, nothing is sent and the dealer is asked to check the days. The usual 14 adds no request.
 ## Security monitoring surface (#1053, in review)
 
-The Operations Security view launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
+The Operations header groups the Operations, Security and Billing NOC buttons. They move to a separate row on narrower screens. The selected wall is separate from the current tab, so closing it restores that tab and its polling scope. The Security NOC shortcut follows the same availability flag as the Security tab and launches its own local DOM surface. The authenticated React Native host owns polling and the guarded finding handover. React renders escaped, masked evidence on the same screen for mobile and web. The live wall and historical snapshot use separate readers. Switching back fetches fresh data. A time range control, keyboard navigation and account or case filters operate on the frozen dataset without further requests. Narrow layouts put the selected event before the scrollable activity log.
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 ## Billing monitoring surface (#1066)
 
 Operations loads BillingHost on demand and suspends its parent poll. The authenticated host delivers a user-scoped aggregate or a deliberately requested register to BillingSurface. On phones the six panels stack. Web users can make the wall full screen and export a filtered register. The disabled view has no automatic refresh or sample records. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Title holders beside owners (#1087)
+
+The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note, and only title holders: never an owner row, count or date. The admin reports card opens them from "View title holders".
+
+## Sharing a car (#1092)
+
+The vehicle page has a Share button while the car is open for covers: in the desktop header beside the Trust Report button, and in the phone header beside the deal log. It opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
+
+The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
+
+While open, the page asks `GET /api/share/status` every minute when visible, and ends by itself at the link's end. When the page comes back into view it takes the details out of the page (not an overlay, so nothing hidden can be reached by keyboard or screen reader) and shows "Checking the link is still live…" until a check passes, including a check that was already on its way. The page fails closed: an ended link (410) clears the car and shows "This link has expired" for good; a check that can't be answered (offline, a server error, or no answer within 10 seconds) also clears the car and offers Try again, which shows it again only after a full read succeeds. Only one check runs at a time, and the link's end wins over a pending retry.
+
+Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
+## Deleting a saved draft (#1098)
+
+[SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
+
+## My Valuations opens on In Progress (#1093)
+
+[My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) starts on the In Progress chip (`DEFAULT_FILTER` in [board.ts](../../mobile/src/redesign/submissions/board.ts)), on desktop and phone. A car with Deal Done or No Deal recorded needs nothing more there. All, Deal Done and No Deal stay one press away. Turning off Check submission returns to In Progress. The first read asks the server for `outcome=progress`, so decided cars are not sent until a dealer picks their chip, and the facet counts still cover every chip. [List tests](../../mobile/__tests__/dealerVehicleLists.test.tsx) check the default and both chips.
 
 ## Dealer application (#968, in review)
 
@@ -563,3 +588,11 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.64 | Recon part photos offer Take photo and Choose photo tiles on touch screens (#1076). Review limited to this change. |
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
+| 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
+| 2026-12-15 | 3.68 | Dealers can delete a saved draft after confirming (#1098). Review limited to this change. |
+| 2026-12-15 | 3.69 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.70 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.71 | Shared page fails closed: a failed or slow check hides the car, focus covers it until checked (#1092 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
+| 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
+| 2026-12-15 | 3.74 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |

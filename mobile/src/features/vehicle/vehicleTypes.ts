@@ -100,7 +100,7 @@ export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the r
       count?: number;
       last_change?: string;
       complete?: boolean;
-      timeline?: { name?: string; kind?: "current" | "previous"; date_iso?: string }[];
+      timeline?: { name?: string; kind?: "current" | "previous"; role?: "owner" | "title_holder"; date_iso?: string }[];
     } | null;
     last_callback_at?: string | null;
   };

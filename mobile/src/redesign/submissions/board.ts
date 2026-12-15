@@ -9,6 +9,9 @@ export type Row = Record<string, any>;
 type StatusFilter = "all" | SubmissionStatus;
 export type Filter = StatusFilter | "check";
 
+/** My Valuations opens on In Progress: a car with Deal Done or No Deal recorded needs nothing more here (#1093). */
+export const DEFAULT_FILTER: Filter = "progress";
+
 export const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "all", label: "All" },
   ...(["progress", "done", "nodeal"] as const).map(key => ({ key, label: SUBMISSION_STATUS[key].label })),

@@ -513,6 +513,12 @@ No table or index changes. Each car row gains one small value, `feed_days`. The 
 
 The billing wall reads fixed business collections in one read-only repeatable-read transaction. It selects invoice and payment fields, group membership, plan, hold and service counts. Summary queries omit names and individual invoice numbers. Limits reject incomplete snapshots. There is no secondary ledger, Operations-store copy, DDL or migration. The optional delivery table is checked before reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Shared links (#1092)
+
+A shared link is one row in `share_links`. The row's id is the SHA-256 of the link's secret, so the database never holds a working link. Each row carries the car, the dealership, the dealer who shared it, the car's feed end at sharing (`feed_end`, which ties the link to that stay in the feed), the sharer's name, dealership and phone as shown on the page, and when it ends. Every read finds the row by its hashed id and checks `expires_at`, then reads the car to check it is still in the live feed, on the same stay and with the same dealership.
+
+The docstore TTL deletes a row at `purge_at`, the moment it ends. Rows last at most 24 hours, so the table stays small. Sharing writes one row. Opening the page reads the row, the car and its report types and statuses once; the open page then repeats only the small status read (the row and the car's access fields) every minute while visible.
+
 ## Application promotion (#968, in review)
 
 The [dealer application](../modules/dealer-onboarding.md) uses the existing access request collection. Start, draft commands, promotion and retention serialize on `access-requests:all`. Browser verification finishes before this lock is acquired. Promotion reuses the ID, replaces the sealed draft with the submitted record, and enqueues the support notification in one transaction. The separate encryption contexts bind each payload to its record and stage. A retry can recover the reference without creating another notification.
@@ -546,3 +552,5 @@ The [dealer application](../modules/dealer-onboarding.md) uses the existing acce
 | 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
 | 2026-12-14 | 2.22 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |
 | 2026-12-14 | 2.23 | Billing read boundaries (#1066). Review limited to this change. |
+| 2026-12-15 | 2.24 | Shared links table and its reads (#1092). Only this change was reviewed. |
+| 2026-12-15 | 2.25 | Shared link feed_end and the status read (#1092 review). Only this change was reviewed. |

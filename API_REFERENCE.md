@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-309 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+313 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -538,6 +538,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/scan-links/{link_id}/disc` | signed in |  |
 | POST | `/api/scan-links/{link_id}/take` | signed in | The disc, to exactly one request: scanned -> consumed in one atomic update that clears it in the row. Also names the dealership the link is for, so the Submit i |
 
+## share
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/share` | no session | The shared car's valuation details: public, read only, checked against the link and the live feed each time. |
+| GET | `/api/share/photos/{digest}` | no session | One of the shared car's photos (the six a covering dealer sees, never the disc), while the link is live. |
+| GET | `/api/share/status` | no session | Whether a link still works, and until when: the small read the open page repeats, never the whole car. |
+
 ## stats
 
 | Method | Path | Access | Summary |
@@ -588,6 +596,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/submissions/{sub_id}/reports` | signed in | Dealer orders a chargeable VIN report against a priced submission. |
 | GET | `/api/submissions/{sub_id}/reports/{report_type}.pdf` | signed in, or a download grant for this path | Render a single VIN report as its own PDF (Lightstone / CarVertical styled). Useful when the dealer wants to keep a copy of the individual report — especially t |
 | POST | `/api/submissions/{sub_id}/resubmit` | signed in |  |
+| POST | `/api/submissions/{sub_id}/share` | signed in | A link to this car's valuation details, for the dealership that loaded it, while it is in the live feed. |
 | POST | `/api/submissions/{sub_id}/tyre-estimate` | signed in | GPT-5.2 estimates the cost of replacing all four tyres in South Africa for this specific vehicle + rim size combo. Admin-triggered from the detail view; result  |
 | GET | `/api/submissions/{sub_id}/valuation-dealer-file.pdf` | signed in, or a download grant for this path | The owning dealership's internal copy with all covers. Use include_offer=false to omit the purchase offer. |
 | GET | `/api/submissions/{sub_id}/valuation-with-offer.pdf` | signed in, or a download grant for this path | The owning dealership's customer copy with its saved purchase offer. |

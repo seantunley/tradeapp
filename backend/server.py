@@ -267,6 +267,8 @@ from routes.saved_cars import router as saved_cars_router  # noqa: E402  (#687)
 api_router.include_router(saved_cars_router)
 from routes.scan_links import router as scan_links_router  # noqa: E402  (#211 step 7)
 api_router.include_router(scan_links_router)
+from routes.share_links import router as share_links_router  # noqa: E402  (#1092)
+api_router.include_router(share_links_router)
 from routes.access_requests import router as access_requests_router  # noqa: E402  (#211 step 8)
 api_router.include_router(access_requests_router)
 from routes.onboarding import router as onboarding_router  # noqa: E402
