@@ -211,10 +211,12 @@ export function Services({ d, open }: { d: Reading | null; open: Select }) {
   const items: [string, Tone][] = d ? [
     d.jobs.circuit_open ? ["Circuit open", "rose"] : jobState(d.jobs.sync.health),
     !d.jobs.webhook_ready ? ["Setup needed", "gold"] : d.hooks.available ? [count(d.hooks.received) + " received", "sky"] : ["Unavailable", "dim"],
-    d.backlog.late_failed ? ["Carry failed", "rose"] : d.backlog.late ? [d.backlog.late + " pending", "gold"] :
+    d.backlog.late_failed ? [count(d.backlog.late_failed) + " refused", "rose"] : d.backlog.late ? [d.backlog.late + " pending", "gold"] :
+      d.checks.incomplete ? [count(d.checks.incomplete) + " incomplete", "gold"] : d.checks.pending ? [count(d.checks.pending) + " waiting", "gold"] :
       [(d.checks.done || 0) + " checked", "sky"],
-    [count(d.pdf.sealed) + " sealed", d.pdf.blocked ? "rose" : d.pdf.waiting ? "gold" : "mint"],
-    d.marks.refused ? ["Refused", "rose"] : pendingMarks(d) ? [pendingMarks(d) + " waiting", "gold"] :
+    d.pdf.blocked ? [count(d.pdf.blocked) + " blocked", "rose"] : !d.jobs.seller_ready ? ["Setup needed", "gold"] :
+      d.pdf.waiting ? [count(d.pdf.waiting) + " waiting", "gold"] : [count(d.pdf.sealed) + " sealed", "mint"],
+    d.marks.refused ? [count(d.marks.refused) + " refused", "rose"] : pendingMarks(d) ? [pendingMarks(d) + " waiting", "gold"] :
       [count(d.invoices.paid) + " settled", "mint"],
     d.mail.failed ? [count(d.mail.failed) + " failed", "rose"] : d.mail.pending ? [count(d.mail.pending) + " queued", "gold"] : ["Queue clear", "mint"],
     jobState(d.jobs.checks.health),

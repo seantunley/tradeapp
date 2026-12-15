@@ -45,6 +45,13 @@ export const Note = ({ tone = "grey", children }: { tone?: Tone; children: React
     <p>{children}</p>
   </div>
 );
+export function Steps({ plan }: { plan: import("./diagnosis").Guidance }) {
+  return <section className="ops-steps" aria-label="How to investigate">
+    <p><b>What the reading shows</b>{plan.evidence}</p>
+    <p><b>Next step</b>{plan.next}</p>
+    <p><b>Confirm recovery</b>{plan.verify}</p>
+  </section>;
+}
 export function Readouts({ rows }: { rows: [string, string, Tone?][] }) {
   return (
     <div className="readouts">
