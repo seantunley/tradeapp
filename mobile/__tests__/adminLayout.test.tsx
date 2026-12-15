@@ -80,7 +80,7 @@ describe("wide web admin layout", () => {
     for (const label of [
       "Overview",
       "Submissions",
-      "Dealers",
+      "Accounts",
       "Rewards",
       "Advertising",
       "Make catalogue",
