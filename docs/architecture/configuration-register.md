@@ -342,7 +342,7 @@ or an outside account registers it in the same pull request.
 | Every setting in `.env.example` is in exactly one entry or in `NOT_SECRET`. | A new outside account that has no setting in the code (a registrar, a store account, a supplier portal) has an entry. Nothing in the source can reveal it. |
 | A setting named like a secret is registered as one, or has its reason in `LOOKS_SECRET_BUT_IS_NOT`. | The entry's purpose, where the value lives and the rotation notes are true for the change. |
 | Every notification provider's sealed key has an entry. | A credential kept somewhere the checks do not read (a new host, a build machine) is registered. |
-| Every sealed credential field (`..._enc` named like a key, token, password or secret) is registered by its full path, such as `anthropic.api_key_enc`. A field written bare inside its provider's object is mapped to one credential and to the files that handle it (`SEALED_BARE_FIELDS`), so the same field name under a new provider fails. | |
+| Every sealed credential field (`..._enc` named like a key, token, password or secret) is registered by its full path, such as `anthropic.api_key_enc`. A literal nested write, such as `{"anthropic": {"api_key_enc": ...}}`, is read from the Python syntax tree and checked as provider and field together, in whichever file it is, so a new provider saved through a route that already saves another one fails. A bare reference whose provider can't be read from the source is mapped to one credential and to the files that handle it (`SEALED_BARE_FIELDS`). | |
 | Every workflow secret and Worker binding is registered. | |
 
 **Speed and cost.** The catalogue costs no database read. Opening the screen reads three small settings rows once
@@ -381,3 +381,4 @@ document; whether each hosted variable is set shows on the screen of that enviro
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
 | 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |
 | 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
+| 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |

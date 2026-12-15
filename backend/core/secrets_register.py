@@ -17,6 +17,7 @@ secret goes in NOT_SECRET; one whose name merely looks like a secret also needs 
 """
 from __future__ import annotations
 
+import ast
 import re
 from typing import Optional
 
@@ -406,10 +407,33 @@ SEALED_BARE_FIELDS = {
 _SEALED_FIELD = re.compile(r"""["']((?:[a-z0-9_]+\.)*[a-z0-9_]*(?:key|token|password|secret)[a-z0-9_]*_enc)["']""")
 
 
+def _nested_sealed(text: str) -> set:
+    """Sealed fields written in a literal `{"provider": {"field_enc": ...}}`, as "provider.field_enc". There the
+    provider is known, so the pair is checked, not the file it is written in."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    found = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        for key, value in zip(node.keys, node.values):
+            if not (isinstance(key, ast.Constant) and isinstance(key.value, str) and isinstance(value, ast.Dict)):
+                continue
+            for inner in value.keys:
+                if isinstance(inner, ast.Constant) and isinstance(inner.value, str) \
+                        and _SEALED_FIELD.fullmatch(repr(inner.value)) and "." not in inner.value:
+                    found.add(f"{key.value}.{inner.value}")
+    return found
+
+
 def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
     """The sealed credential fields named in `sources` (path -> text) that no entry registers. A dotted path
-    ("provider.api_key_enc") must be registered in full, so two providers sharing a field name are two entries; a
-    bare field must be mapped in SEALED_BARE_FIELDS and named only in that credential's files."""
+    ("provider.api_key_enc") must be registered in full, so two providers sharing a field name are two entries. So
+    must a literal nested write (`{"provider": {"api_key_enc": ...}}`), in whichever file it is. A bare field whose
+    provider can't be read from the source must be mapped in SEALED_BARE_FIELDS and named only in that
+    credential's files."""
     sealed = {s for e in (entries or ENTRIES) for s in e["sealed"]}
     paths = {s.split(":", 1)[1] for s in sealed}
     missing = set()
@@ -422,6 +446,8 @@ def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
                 owner, files = SEALED_BARE_FIELDS.get(field, (None, ()))
                 if owner not in sealed or path.replace("\\", "/") not in files:
                     missing.add(f"{path}: {field}")
+        if path.endswith(".py"):
+            missing |= {f"{path}: {field}" for field in _nested_sealed(text) if field not in paths}
     return sorted(missing)
 
 

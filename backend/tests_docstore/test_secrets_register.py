@@ -94,8 +94,17 @@ def test_a_new_provider_with_a_shared_field_name_is_caught():
     assert register.unregistered_sealed({**known, "core/key_rotation.py": '("anthropic.api_key_enc", "example_provider.api_key_enc")'}) \
         == ["core/key_rotation.py: example_provider.api_key_enc"]
     assert register.unregistered_sealed({**known, "services/example_provider.py": 'save({"example_provider": {"api_key_enc": enc}})'}) \
-        == ["services/example_provider.py: api_key_enc"]
+        == ["services/example_provider.py: api_key_enc", "services/example_provider.py: example_provider.api_key_enc"]
     assert register.unregistered_sealed({"routes/admin_ai.py": '{"webhook_secret_enc": enc}'}) == ["routes/admin_ai.py: webhook_secret_enc"]
+    # A new provider saved through the route that already saves another one: the field name and the file are both
+    # known, so only the provider and the field together tell them apart (second review of PR 1165).
+    save = 'await ai_settings.save({"%s": {"api_key_enc": enc, "last4": key[-4:]}})'
+    assert register.unregistered_sealed({"routes/admin_ai.py": save % "anthropic"}) == []
+    assert register.unregistered_sealed({"routes/admin_ai.py": save % "example_provider"}) \
+        == ["routes/admin_ai.py: example_provider.api_key_enc"]
+    spread = 'save({"example_provider": {**kept, "token_enc": seal(pair)}})'
+    assert register.unregistered_sealed({"services/chatgpt_tokens.py": spread}) \
+        == ["services/chatgpt_tokens.py: example_provider.token_enc"]
 
 
 def test_every_workflow_secret_and_worker_binding_is_registered():
