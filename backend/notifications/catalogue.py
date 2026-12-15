@@ -64,7 +64,7 @@ EVENTS = {
 # existing on/off switch (Profile, Notifications): an explicit off stops the email too. The button opens the car in
 # the app ("app" link: the configured https app address plus `path`, which is never a secret).
 _COVER_FOOTER = "You can switch these emails off in TradeAPP under Profile, Notifications."
-_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP."
+_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP. You can switch these emails off under Profile, Notifications."
 EVENTS.update({
     "cover_offer_received": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
@@ -81,21 +81,21 @@ EVENTS.update({
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
     "cover_won": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car"),
         "email": {"subject": "Your cover was accepted: {car}", "heading": "Your cover was accepted",
                   "text": "Hello {name},\n\n{car} is yours at {amount}. Call the dealer to arrange it.",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_declined": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car", "next"),
         "email": {"subject": "Your cover was declined: {car}", "heading": "Your cover was declined",
                   "text": "Hello {name},\n\nYour cover of {amount} on {car} was declined. {next}",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_cancelled_condition": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car"),
         "email": {"subject": "Vehicle condition changed: {car}", "heading": "The car changed after you covered it",
                   "text": "Hello {name},\n\n{car} changed after you covered it. Your cover of {amount} has been "
