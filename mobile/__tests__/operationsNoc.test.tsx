@@ -4,11 +4,25 @@
  * need a reason and are sent to the server.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+
+// Expo hosts "use dom" in a native WebView. Exercise the real host's readings and
+// actions at that boundary. The rendered wall has separate browser evidence.
+type Surface = React.ComponentProps<typeof import("@/src/features/operations/wall/WallSurface").default>;
+let mockWall: Surface;
+jest.mock("@/src/features/operations/wall/WallSurface", () => ({
+  __esModule: true,
+  default: (props: Surface) => {
+    mockWall = props;
+    const { Pressable } = require("react-native");
+    return <Pressable testID="wall-exit-action" onPress={() => props.onExit()} />;
+  },
+}));
+const { buildWall, nodeLabel, providerLabel, snapshotView } = require("@/src/features/operations/wall/readings");
 
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
@@ -74,9 +88,89 @@ describe("operations NOC views", () => {
   test("topology: HA is shown as planned with what it needs; the failing provider flow is listed", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    await fireEvent.press(await screen.findByText("Services (4)"));
     await waitFor(() => expect(screen.getByTestId("topology-replication")).toBeTruthy());
     expect(screen.getByText("Needs: A streaming replica and failover")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("API → Kredo")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Traffic"));
+    expect(await screen.findByTestId("flow-Kredo")).toBeTruthy();
+  });
+
+  test("inbound requests and quiet callbacks share the attached snapshot with no extra polls", async () => {
+    const o:any = ops();
+    o.data.instance = {id:"local"};
+    o.data.controls = {can_acknowledge:false};
+    const base = RESPONSES["/api/operations/topology"];
+    const web = {...row("web"), complete:true, status:"healthy", last_at:o.data.observed_at, history:[30]};
+    const webhooks = {...web, requests:0, per_minute:0, last_at:null, p95_ms:null, history:[0], status:"unknown"};
+    o.data.topology = {...base, minutes:5, instance:"local", observed_at:o.data.observed_at,
+      nodes:[...base.nodes, {id:"web", name:"Web app", status:"healthy", source:"30 API requests in 5 min"},
+        {id:"webhooks", name:"Inbound webhooks", status:"unknown", source:"No traffic in 5 min"}],
+      edges:[...base.edges, {from:"web",to:"api"}, {from:"webhooks",to:"api"}],
+      traffic:{...RESPONSES["/api/operations/flows"], sources:{web,webhooks}}};
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    expect(screen.getByText("30 requests")).toBeTruthy();
+    expect(screen.getByText("No traffic")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("map-web"));
+    expect(screen.getByText("30 API requests in 5 min")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  test("one attached graph, optional Worker data and no extra topology or traffic probes", async () => {
+    const o:any = ops();
+    o.data.controls = {can_acknowledge:false};
+    o.data.topology = {...RESPONSES["/api/operations/topology"], minutes:5, instance:"sample", observed_at:o.data.observed_at,
+      flows:RESPONSES["/api/operations/flows"].outbound,traffic:RESPONSES["/api/operations/flows"]};
+    mockApiFetch.mockImplementation(async (path:string)=> path.endsWith("/edge") ?
+      {status:"available", requests:68, errors:0, subrequests:68, cpu_p99_ms:2.915} : respond(path));
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("ops-nav-topology"));
+    expect(screen.getByTestId("map-api")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("View"));
+    expect(await screen.findByText("Worker requests")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.map(([p])=>p)).toEqual(["/api/operations/edge"]);
+    await fireEvent.press(screen.getByText("Traffic"));
+    await fireEvent.press(screen.getByTestId("flow-Kredo"));
+    await fireEvent.press(screen.getByRole("tab", {name:"Failures"}));
+    expect(screen.getByTestId("flows-chart")).toBeTruthy();
+  });
+
+  test("workflow to route and back keeps the original interval and selected workflow", async () => {
+    const o:any = ops();
+    o.data.instance={id:"server-A"};
+    o.data.workflows={minutes:15,end:1796100000,rows:[{key:"get_cover",route:"POST /api/submissions",
+      requests:50,server_errors:1,client_errors:0,complete:true,p95_ms:421,previous_ms:320,status:"degraded",series:[]}]};
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    await fireEvent.press(screen.getByTestId("workflow-get_cover"));
+    await fireEvent.press(screen.getByText("View endpoint"));
+    expect(screen.getByText("Get Cover · Investigation")).toBeTruthy();
+    await waitFor(()=>expect(mockApiFetch.mock.calls.some(([p])=>p.includes("minutes=15&key=POST%20%2Fapi%2Fsubmissions&series_only=true"))).toBe(true));
+    await fireEvent.press(screen.getByText("Back to dealer workflows"));
+    expect(screen.getByTestId("workflow-get_cover").props.accessibilityState.selected).toBe(true);
+  });
+
+  test("105 open incidents stay counted and resolved history remains reachable", async () => {
+    const o:any = ops();
+    o.data.shared_status = "available";
+    const incident = {id:"i1",service:"database",message:"Database probe failed",severity:"P1",acknowledged_at:null,resolved_at:null};
+    o.data.shared={instances:[],incidents:[incident],open_total:105};
+    o.data.controls={can_acknowledge:false};
+    mockApiFetch.mockImplementation(async (path:string)=> path.includes("state=resolved") ?
+      {incidents:[{...incident,id:"resolved",resolved_at:"2026-12-01T10:00:00Z"}],next:null}
+      : path.includes("before_id=") ? {incidents:[{...incident,id:"i105"}],next:null}
+      : {incidents:[incident], next:{last_seen:"2026-11-30T12:00:00Z",id:"i/100"}});
+    await render(<OperationsScreen ops={o} onBack={jest.fn()}/>);
+    expect(screen.getByText("105 problems need attention")).toBeTruthy();
+    expect(screen.queryByTestId("ops-ack-i1")).toBeNull();
+    await fireEvent.press(screen.getByTestId("ops-nav-incidents"));
+    await screen.findByTestId("ops-issue-i1");
+    await fireEvent.press(screen.getByText("Next"));
+    expect(await screen.findByTestId("ops-issue-i105")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.some(([p])=>p.endsWith("before_id=i%2F100"))).toBe(true);
+    await fireEvent.press(screen.getByText("Resolved"));
+    expect(await screen.findByText("Resolved incidents")).toBeTruthy();
+    expect(mockApiFetch.mock.calls.some(([p])=>p.endsWith("state=resolved"))).toBe(true);
   });
 
   test("database, encryption and backups show what was measured, and backups say planned, not healthy", async () => {
@@ -99,13 +193,98 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
   });
 
+  test("latency has its own label and successful calls stay local to their API instance", async () => {
+    const state:any = ops();
+    state.data.instance = {id:"one"};
+    const web = {id:"web",name:"Web app",status:"failed",source:"API p95 1190 ms",latency_only:true};
+    const peak = {route:"GET /api/live-listings",peak_ms:2150,status:200,at:state.data.observed_at};
+    const traffic = {...RESPONSES["/api/operations/flows"],provider_last_success:{TransUnion:"2026-12-01T09:30:00Z"},
+      sources:{web:{...row("web"),latency_only:true,slowest_routes:[peak]}}};
+    state.data.topology = {minutes:5, instance:"one", nodes:[web,{id:"vehicle_reports", providers:["TransUnion","Kredo"]}],
+      flows:[row("Kredo")], traffic, edges:[]};
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(nodeLabel(wall.node("web"))).toBe("Slow");
+    expect(nodeLabel({...web,latency_only:false})).toBe("failed");
+    expect(providerLabel(row("Kredo",{status:"failed",failures:0}))).toBe("Slow");
+    expect(providerLabel(row("Kredo",{status:"failed",failures:1}))).toBe("Critical");
+    expect(wall.traffic.sources.web.slowest_routes).toEqual([peak]);
+    expect(wall.quiet).toEqual(["TransUnion"]);
+    expect(wall.lastSuccess.TransUnion).toBe("2026-12-01T09:30:00Z");
+    expect(wall.providers).toHaveLength(1);
+    const frame = snapshotView({...state.data,instance:{id:"two"}}, "live");
+    const switched = buildWall({...mockWall.input,frame}, Date.now());
+    expect(switched.lastSuccess).toEqual({});
+    expect(switched.traffic).toBeUndefined();
+  });
+
+  test("the wall reuses unchanged readings and updates the display for fresh data", async () => {
+    const state = ops();
+    const { rerender } = await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    await waitFor(() => expect(mockWall.input.db.data).toBeTruthy());
+    const previous = mockWall.input;
+    await rerender(<OperationsScreen ops={{...state}} onBack={jest.fn()} />);
+    expect(mockWall.input).toBe(previous);
+    await rerender(<OperationsScreen ops={{...state, receivedAt:state.receivedAt + 10000}} onBack={jest.fn()} />);
+    expect(mockWall.input.at).toBe(state.receivedAt + 10000);
+  });
+
   test("the wall display opens full screen and closes again", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-wall"));
     expect(screen.getByTestId("noc-wall")).toBeTruthy();
-    expect(screen.getByText("TRADEAPP · NETWORK OPERATIONS")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("noc-exit"));
+    expect(mockWall.input.frame.phase).toBe("live");
+    await fireEvent.press(screen.getByTestId("wall-exit-action"));
     expect(screen.queryByTestId("noc-wall")).toBeNull();
+  });
+
+  test("the wall only acknowledges a fresh open record with an explicit grant and a valid note", async () => {
+    const state = ops();
+    state.act.mockImplementation(async () => true);
+    Object.assign(state.data, {
+      shared_status: "available", controls: { can_acknowledge: true },
+      shared: { open_total: 102, instances: [], incidents: [
+        {id: "rec", service:"api", message:"Slow requests", severity:"P2"},
+        {id: "old", service:"api", message:"Old", severity:"P2", resolved_at: "2026-12-13T09:00:00Z"},
+      ] },
+    });
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    expect(mockWall.input.frame.open).toBe(102);
+    const send=mockWall.onAcknowledge;
+    for(const [key,text] of [["missing","Checking"],["old","Closed"],["rec","  a "],["rec","x".repeat(501)]]){
+      expect(await send(key,text)).toBe(false);
+    }
+    expect(state.act).not.toHaveBeenCalled();
+    await act(async()=>{expect(await send("rec","  Investigating  ")).toBe(true)});
+    expect(state.act).toHaveBeenCalledWith("acknowledge","rec","Investigating");
+    expect(await mockWall.onAcknowledge("rec","Duplicate")).toBe(false);
+  });
+
+  test("on-demand wall does not wake database diagnostics until Inspect and shows missing readings neutrally",async()=>{
+    const mode=process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+    process.env.EXPO_PUBLIC_APP_ECONOMY_MODE="true";
+    try{
+      const state=ops();
+      Object.assign(state.data.database,{status:"unknown",latency_ms:null,measurement:"on_demand_only"});
+      await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+      mockApiFetch.mockClear();
+      await fireEvent.press(screen.getByTestId("ops-wall"));
+      const wall=buildWall(mockWall.input,Date.now());
+      expect(wall.dbTone).toBe("grey");
+      expect(wall.requestDB).toBe(true);
+      expect(wall.live).toBe(true);
+      expect(buildWall(mockWall.input,Date.now()+301000).live).toBe(false);
+      expect(await mockWall.onAcknowledge("missing","Test")).toBe(false);
+      expect(mockApiFetch.mock.calls.some(([url])=>/database|endpoints|flows|topology/.test(url))).toBe(false);
+      await act(async()=>{await mockWall.onInspectDB()});
+      expect(mockApiFetch.mock.calls.filter(([url])=>url==="/api/operations/database?summary=true")).toHaveLength(1);
+    }finally{
+      if(mode===undefined)delete process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+      else process.env.EXPO_PUBLIC_APP_ECONOMY_MODE=mode;
+    }
   });
 
   test("client TLS is visible on overview and wall and overdue jobs are visible", async () => {
@@ -118,8 +297,9 @@ describe("operations NOC views", () => {
     expect(screen.getByText("RunOverdue")).toBeTruthy();
     expect(screen.getByText("Needs attention")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ops-wall"));
-    expect(screen.getByText("Database TLS")).toBeTruthy();
-    expect(screen.getByText("Verified")).toBeTruthy();
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.status).toContainEqual(expect.objectContaining({name:"Database TLS",value:"Verified"}));
+    expect(wall.status).toContainEqual(expect.objectContaining({id:"jobs",tone:"red"}));
   });
 
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {

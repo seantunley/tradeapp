@@ -4,7 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Wrench from "lucide-react-native/icons/wrench";
 import { MeasuredImage } from "@/src/components/MeasuredImage";
 import type { Target } from "@/src/utils/clientPerformance";
-import { carNameParts, modelLabel } from "@/src/utils/carName";
+import { carNameParts, modelName } from "@/src/utils/carName";
 import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { body, tabular } from "./fonts";
 import { dayMonthTime, dayMonthYear, km } from "./format";
@@ -22,7 +22,7 @@ type VehicleProps = {
 export function CoverVehicle({ car, photo, plate, target, compact, children }: VehicleProps & { compact: boolean }) {
   const year = car.year_registered ?? car.year ?? car.year_of_production;
   const { yearAndMake, modelAndDerivative } = carNameParts(year, car.make_name, car.model_name, car.derivative_name);
-  const model = modelLabel(car.model_name, car.derivative_name, car.make_name);
+  const model = modelName(car.model_name, car.derivative_name, car.make_name);
   const split = model && (modelAndDerivative.toUpperCase() + " ").startsWith(model.toUpperCase() + " ");
   const title = [yearAndMake, split ? model : ""].filter(Boolean).join(" ");
   const detail = split ? modelAndDerivative.slice(model.length).trim() : modelAndDerivative;

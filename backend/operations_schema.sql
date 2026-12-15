@@ -22,6 +22,8 @@ CREATE INDEX IF NOT EXISTS ops_incident_last_seen ON ops.incidents(last_seen);
 CREATE UNIQUE INDEX IF NOT EXISTS ops_active_incident ON ops.incidents(instance,service) WHERE resolved_at IS NULL;
 ALTER TABLE ops.actions ADD COLUMN IF NOT EXISTS reason text;
 ALTER TABLE ops.actions ADD COLUMN IF NOT EXISTS actor_email text;  -- schema 4: who acknowledged, shown in the console
+-- Latest acknowledgement on an incident page and in the shared snapshot. No actor details in the index.
+CREATE INDEX IF NOT EXISTS ops_actions_ack ON ops.actions(incident_id, id DESC) WHERE action='acknowledge';
 CREATE TABLE IF NOT EXISTS ops.history (
  instance text NOT NULL, observed_at timestamptz NOT NULL, payload jsonb NOT NULL,
  PRIMARY KEY(instance,observed_at)

@@ -55,6 +55,10 @@ Give cover also versions `/api/cover/declined-submissions`. A matching poll afte
 
 To verify, time focus to first usable rows separately from completion of the optional activity pages. Count requests through the first poll, then repeat with a price change, a lost signal and an interrupted dealership switch. Compare transferred bytes for identical activity pages with and without the flag.
 
+### Overlapping Home work (#990)
+
+Once the dealer's submission list arrives, the app can determine the first twelve vehicles that need cover amounts. The batch runs alongside unfinished giving requests. Home retains its existing partial display, cancellation and common-version requirement. A synthetic comparison should hold payloads and request counts constant and vary the time of each independent response.
+
 ## 3. Measurement plan and capacity model
 ```mermaid
 flowchart LR
@@ -70,6 +74,10 @@ Measure first dashboard auth/checking state separately from first dashboard data
 Capacity formula: replicas × worker processes × DB_POOL_SIZE plus scripts and other connections; provider pooled endpoint may multiplex. No current measured resource headroom. Doubling replicas also doubles in-process cache, locks and concurrency; live changes and threat counters require a shared architecture before scaling. For observed lag distinguish cold Neon compute, auth validation, sequential API waterfall, payload size, supplier IO and rendering. Never disable auth or expose private data through a cache to improve speed. Targets should be owner-approved after measured baseline. Tests: test_database_sleeps, test_db_limits, test_open_car_fast, test_car_reads, test_projection_pushdown, test_query_indexes, test_live_changes, client useScopedLoad/reloadGate coverage. No timings collected by this docs commit.
 
 
+### Initial and deferred web assets (#989)
+
+The web export report distinguishes local scripts linked by index.html from other scripts, with raw bytes and separate gzip and Brotli estimates. Fonts are listed at raw size. Compare the same entry measurement across builds and check actual browser transfers separately. Administration screens shift their code cost to their first visit on web, while cached code can serve subsequent visits.
+
 ## Edge performance verification
 
 Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligibility, versioned cache keys, nonfatal cache read/write errors, HTML/service-worker revalidation and API no-store. Actual cache hit ratios and timing not measured. Use X-Edge-Cache with anonymous synthetic asset requests; distinguish upstream latency from PWA and database latency. See detailed Cloudflare reference.
@@ -77,6 +85,26 @@ Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligi
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Console overhead (#1043)
+
+The snapshot and incident pages look up the latest acknowledgement by incident. The partial `ops_actions_ack` index keeps each lookup ordered and excludes unrelated actions. It adds one index entry per acknowledgement and stores no notes or email addresses. See the [rollout procedure](deployment-and-release.md#operations-console-rollout-1043) for existing stores.
+
+On disposable PostgreSQL 18.7, the first resolved page with 40,000 incidents and 20,000 acknowledgements used 101 sequential scans of `ops.actions` before the index. After applying the schema it used 101 index scans, including the lookahead row. Median execution time over five local runs fell from 133.757 ms to 0.395 ms (`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`). These synthetic figures exclude network time. Hosted performance depends on the data and query plan.
+
+Regular route and provider histories remain 15 one-minute buckets. In addition, only six fixed workflow families can contribute to 31 buckets of merged counts and latency histograms. The current partial minute is excluded from the comparison. Unknown or low-volume minutes leave chart gaps. No raw URL, session, user or payload is copied into these aggregates. API request recording incurs one key lookup and, for matched traffic, an additional histogram update.
+
+Normal overview reads reuse completed workflow charts within a server minute when the responding process and sampling permission match. The detail chart asks for `series_only` to avoid a second route table. Opening Topology asks the snapshot for the selected window, without an additional database probe. The optional Worker query is single-flight and cached for a minute per process. It is excluded from the measured provider stream to avoid measuring itself.
+
+For a reproducible comparison, enable Console traffic in Infrastructure, refresh each view, then return to Infrastructure. Compare like windows and view durations. These are local read counts, mean elapsed times including failures, and estimated JSON sizes before compression. They cannot establish provider egress or billing. Measurement is off by default.
+
+## Days in the live feed (#1063)
+
+Give cover still filters in SQL, so a closed car uses no row of the list's limit. The query tests each car against its own number of days. Cars over 30 days old and cars on 14 days are settled first, so few cars reach the other numbers. A list reads one more small number per row.
+
+Measured on a local Postgres with 8,000 cars of about 7 KB each, 30% of them on another number: the Give cover query took 0.62 to 0.68 s, against 0.55 to 0.61 s with the fixed 14 days, and returned exactly the cars that can take a cover. The one-time `list_until` update took 65 s, in batches of 200, and wrote up to 370 MB to the database log. That is about 46 KB for each car, once.
+
+Home looks back 30 days instead of 14 for today's cover changes. That reads more cars only on the first days of a month or when an earlier month is picked, because the page already reads the whole previous month.
 
 ## Revision history
 
@@ -89,3 +117,7 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.0 | Added source-grounded implementation, operational verification and recovery contracts |
 | 2026-12-12 | 3.1 | Described how a change is read again after a failed read (#914); only that paragraph was re-verified |
 | 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |
+| 2026-12-14 | 3.3 | Overlapping Home work (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Initial and deferred web assets (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |

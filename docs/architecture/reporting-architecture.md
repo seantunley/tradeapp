@@ -69,9 +69,19 @@ Admission wait 30 s, caller build timeout 120 s; build keeps slot until actually
 Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_trust_report_seal, test_trust_report_privacy, test_valuation_pdf_golden, test_report_transunion_values, mobile authedPdf/vinReportPdfGuard. Verify deployed cert validity/trust, R2 coverage, audience isolation and version invalidation after brand change. No real customer PDF downloaded.
 
 
+### Checking recovered documents (#277, 14 December 2026)
+
+`core/recovery_check.py` verifies stored PDF length, header and full SHA-256 against the recovered row. An object pointer must match that digest and the bytes must authenticate under the complete object name. It reads non-empty `pdf_key` and `certificate_key` fields in `result_data` on every VIN order, including those in trash, regardless of the report type. For external report attachments it checks the hash of the sealed file and opens the inner envelope under the report or certificate kind. No download, rebuild or new report purchase runs. Signature trust and the actual readability of a rendered report remain separate drill steps.
+
 ## 4. Stored document version and build pipeline
 
-[core/stored_documents.py](../../backend/core/stored_documents.py) stores versioned generated PDFs only when STORED_DOCUMENTS_ENABLED (off default, deployed variable present but value withheld). Not every vendor file is a generated PDF. kind valuation/report:<type>/reconditioning/profit; audience owner or agent:<id> determined by allowed view. Never reuse owner copy for agent, or one agent's for another. Fingerprint hash inputs and builder code; BUILDER_CODE SHA256 first16 of selected builder files/assets. Latest matching version only; verify stored SHA256 when reading. Report source changes require fingerprint input review, including branding/seal identity. When off, build admitted but no stored-path recheck from stored_pdf itself; route-specific auth remains required.
+[core/stored_documents.py](../../backend/core/stored_documents.py) keeps generated versions when STORED_DOCUMENTS_ENABLED is on. Its default is off. The submission, kind and audience identify a series. Owners and individual covering dealers have separate series. Only the latest matching copy qualifies for reuse after a SHA-256 check. The stored fingerprint includes BUILDER_CODE, the first 16 hexadecimal characters of a SHA-256 over renderer code and artwork.
+
+### Owner report originals (#925 and #439, in review)
+
+[Submission PDFs](../../backend/routes/submission_pdfs.py) use [pdf_inputs](../../backend/core/photo_store.py) after the ownership check. The media-v1 fingerprint identifies each main photo, licence disc, recon photo and applicable submitter picture by its original content key, exact prefix and position. It includes the other report inputs, including the certificate identity, covers, selected offer, expiry and edition. Mixed and older records use the full rebuild with inline values taking priority. Normalising those values preserves the fingerprint across a lossless move or restore. Older versions rebuild on first use.
+
+Owner valuation, profit and reconditioning downloads recheck the current user and fingerprint even when storage is off. The bounded build queue applies in either mode. An unchanged stored owner report needs no original reads on the manifest path. A miss loads the captured originals once and checks their hashes before rendering. Missing or mismatched content stops the build. A covering dealer continues to receive the separate allowlisted view with display copies. The once-per-car capture point stays after successful owner report preparation.
 
 ```mermaid
 sequenceDiagram
@@ -79,11 +89,13 @@ sequenceDiagram
  participant P as Document store
  participant B as Bounded builder
  participant D as Docstore
+ R->>D: Authorize and read owner inputs and manifests
  R->>P: sub_id, kind, audience, fingerprint, build, recheck
  P->>P: Acquire per-key lock
  P->>D: Find latest matching verified copy
  alt No matching copy
-   P->>B: Admit build and render
+   P->>B: Admit build and verify captured originals
+   B-->>P: Rendered document
    P->>D: Transaction: lock parent and recheck scope/data
    P->>D: Recheck matching copy then total lock
    P->>D: Insert version and prune
@@ -130,21 +142,71 @@ Each Generate PDF action selects one existing route under `/api/submissions/{id}
 | Off | On | `valuation-dealer-file.pdf?include_offer=false` | Internal |
 | On | On | `valuation-dealer-file.pdf` | Internal |
 
+In the [Trust Report builder](../../mobile/src/redesign/vehicle/OwnerTrustReport.tsx) a saved
+Purchase Offer is read-only. The switch controls inclusion in the PDF. When no positive offer
+is recorded, the switch explains why it is disabled. An authorised manager can choose **Add offer**.
+Saving records My Offer on the vehicle and switches it on for the report. Any further price changes
+belong on the vehicle page. A recorded buy-in remains separate from the offer.
+
 The server reads saved values and authorises the request. Dealer Files carry the confidentiality mark in the reserved space below the header on every page before sealing. The renderer is part of the stored document code hash. Existing cached PDFs rebuild once on next use after that hash changes. The edition and offer inputs remain in the fingerprint. Billing capture remains once per vehicle. The displayed preview time records when the browser received the file, which can differ from the time of sealing.
 
-## Vehicle condition in the Trust Report (#965)
+## Vehicle condition in the Trust Report (#965, #1012, #1033)
+
+The [Trust Report](../../backend/pdf_valuation/panels.py) groups recorded services in DETAILING after the mechanical findings. It shows the service, any price and the redacted Other description. Service instructions and photo links stay off this section. Older manual Valet lines remain in ordinary recon.
+
+After the three illustrated views, numbered text rows list Tyres & Rims and Mechanical in editor order. Tread appears in millimetres. The renderer applies the cover view’s contact filter to Other descriptions before wrapping. Email addresses and long digit runs become `[hidden]` in the PDF. The original description stays on the inspection. Descriptions wrap as plain text within the measured width, including unbroken words. Groups containing descriptions use at most six rows per block. Inspection photos and the eight mobile selector images are excluded.
 
 `backend/pdf_valuation/panels.py` groups the numbered map and ordered conditions with their recon costs after vehicle details. Where a historical measurement exists, the conditions line includes it in µm even when the panel has a rand cost. Unseen vehicles and empty inspections skip this section. Invalid legacy panel data omits the map with a log warning so report generation can continue. The reconditioning total sums the ordinary and linked rows once. The renderer caches only static artwork and layout, and the fingerprint includes these assets. Private panel photos stay out of the report.
 
-The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
+The renderer groups marks by exterior, cabin and dashboard. It renders only views with findings and splits long groups into blocks of up to twelve items with continuous numbering. Each illustrated block uses the same coordinates as the app. The report fingerprint includes both new WebP assets so artwork changes invalidate cached renders.
+
+### The condition block (#1037)
+
+[The vehicle section](../../backend/pdf_valuation/vehicle.py) prints the condition as the dealer recorded it, never as a score. The weighted score out of 10 is gone: the form's ratings capped it at 9.0, and damage never changed it.
+
+- **Overall condition** is `overall_condition`, the dealer's own word, marked "As rated by the dealer". A car without a stored word gets no headline, and none is derived.
+- **Mechanical, Cosmetic, Interior and General** print the stored 1 to 10 ratings as Poor (up to 3), Fair (up to 6) or Good, the same cut-offs as the app's `pillOf`.
+- **Faults marked** counts the parts that the sections below list with a fault. All-clears, measurements on their own and detailing services are not counted. Invalid stored marks leave the row out, as they leave out the panel sections.
+- **Reconditioning** is the total that the Reconditioning section prints, from the same function.
+- A car that nobody rated, such as a public lead, gets neither "None marked" nor "None listed". An unseen car has no condition block.
+
+The stored ratings and their other readers, such as the market estimate, are unchanged. The dealer edits the overall word and the four ratings together on the vehicle page, so the headline and the areas stay in step.
+
+## Recon images in exports (#609, in review)
+
+Only an opted-in vehicle detail read supplies display links. [The photo store](../../backend/core/photo_store.py) reconstructs original values for owner reports and for edit and re-submit. Temporary grants stay out of the stored document inputs. Cover reports continue to filter display values through the existing image allowlist. Check both the original and display paths when changing recon line binding.
+
+## The car's model in reports (#1020)
+
+The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
+
+## Recon photos sent by upload (#1029)
+
+Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
+
+## Diagnosing a slow Trust Report (#1043)
+
+Operations counts requests for `GET /api/cover/submissions/{sub_id}/trust-report.pdf` using the route template. Compare completed 15-minute windows, request volume, 4xx responses, server errors and p95. For a delay, open the live route series and inspect the file storage SDK time over the same period. Storage also serves other workflows, so simultaneous changes cannot identify a specific report or missing image.
+
+No PDF, image, report identifier, ownership field or dealer information is sent to the Worker analytics query. This diagnostic path neither generates another report nor relaxes the normal report permissions, original-photo checks or delivery rules.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-12 | 3.1 | Mapped the four builder choices and dealer marking in review (#940). Only this section was checked. |
 | 2026-12-12 | 3.2 | Added “Body panels in the Trust Report” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition in the trust report for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Updated the owner report pipeline and disabled-storage checks in review for #925 and #439. |
+| 2026-12-14 | 3.5 | Covered stored PDF and report attachment verification for isolated copies (#277). Only this section was checked. |
+| 2026-12-14 | 3.6 | Updated vehicle condition in the trust report for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.7 | Added “The car's model in reports” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.8 | Added “Recon photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Checked the add-only purchase offer flow in the report builder (#1024). |
+| 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |

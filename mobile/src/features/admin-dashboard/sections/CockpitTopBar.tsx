@@ -55,7 +55,7 @@ export function CockpitTopBar({ screen, onLogout }: { screen: WebAdminDashboardV
             >
               <Ionicons name="people" size={14} color={view === "dealers" ? "#111111" : colors.text} />
               <Text style={[styles.viewBtnText, view === "dealers" && styles.viewBtnTextActive]}>
-                Dealers
+                Accounts
               </Text>
             </TouchableOpacity>
             <TouchableOpacity

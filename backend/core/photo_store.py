@@ -13,8 +13,8 @@ A car's record used to hold its photos as base64 (about 4 MB), so every read of 
   {"original": {"key", "prefix"}, "display": {"key", "type", "w", "h"}}, or {"url": link} for an older https link,
   or {"text": value} for anything else (an empty slot, text that isn't plain base64): kept exactly as it was.
 
-The app is shown display copies (`display`); PDFs and the disc reader the originals (`originals`,
-`with_originals`), rebuilt exactly as they were stored, so a PDF's fingerprint doesn't change.
+The app is shown display copies. Owner PDFs fingerprint the originals by key and prefix (`pdf_inputs`)
+and rebuild the exact values for rendering. Cover reports use only their allowlisted display copies.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import time
 from collections import OrderedDict
 from typing import Optional
 
@@ -34,18 +35,12 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
+from core.media_refs import MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, keys as _keys
 from core.storage import BLOBS, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
 
-MEDIA = "submission_media"
-# Named here so the one sweep knows every holder of photo bytes, whichever PR writes them (#587 review):
-USER_MEDIA = "user_media"     # a person's profile picture and cover photo (core/user_photos, #585)
-UPLOADS = "photo_uploads"     # photos uploaded while the dealer works, not used yet (#565)
-# Records that name photo bytes in a field of their own row, not in a manifest: a draft's photos (#590) and an
-# advertising slot's image (#592). Named here, in every build, so no build's sweep knows fewer holders than another's.
-ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 FIELDS = ("photos", "license_disk_photo")  # the record's photo fields; both live here now
 PANEL_PHOTOS = "panel_photos"  # private inspection photos, keyed by panel ID in the submission manifest only
 DISPLAY_EDGE = int(os.environ.get("PHOTO_DISPLAY_EDGE", "1000"))     # px, long edge: sharp on the widest car page
@@ -157,10 +152,6 @@ async def withdraw_cutover() -> None:
     _CONFIRMED[0] = 0
 
 
-def _key(kind: str, data: bytes) -> str:
-    return f"{kind}/{hashlib.sha256(data).hexdigest()[:40]}"
-
-
 # ----------------------------------------------------------------------------- display copies (pure, run in a thread)
 
 def display_copy(raw: bytes, declared: str = "image/jpeg",
@@ -260,7 +251,7 @@ async def tables() -> None:
         _TTL_SET[0] = True
 
 
-async def put(sub_id: str, prepared: dict) -> None:
+async def put(sub_id: str, prepared: dict, *, timings: Optional[dict] = None) -> None:
     """Store prepared media for a submission, inside the caller's transaction if there is one. Only the fields given
     change. Blobs no manifest names any more are left for `sweep` (another car may share them, or a trashed one)."""
     if not prepared["set"]:
@@ -268,10 +259,14 @@ async def put(sub_id: str, prepared: dict) -> None:
     import docstore
     from core.util import now_utc
     async with docstore.transaction(db):  # the caller's, as a savepoint, when it has one
+        waiting = time.monotonic()
         await docstore.lock(SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
+        locked = time.monotonic()
         await _claim_uploads(prepared.get("uploads") or [])
-        for key, (data, typ) in prepared["blobs"].items():
-            await BLOBS.put(key, data, typ)
+        storing = time.monotonic()
+        await BLOBS.put_many(prepared["blobs"])
+        if timings is not None:  # the outer transaction ends the lock, so the caller measures its full hold
+            timings.update(wait=locked - waiting, locked=locked, storage=time.monotonic() - storing)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
 
 
@@ -338,13 +333,14 @@ async def save(sub_id: str, **media) -> None:
 # The same entries and blobs for photos that aren't a car's two photo fields (#590, #591, #592). The record naming
 # them keeps the entries itself (ROW_REFS) or in the car's manifest (recon lines); the bytes go through store_blobs.
 
-async def prepare_values(values: dict, display: bool = True, edge: Optional[int] = None) -> dict:
-    """{"set": {name: entry}, "blobs": {...}} for `values` ({name: stored value}), made off the event loop."""
+async def prepare_values(values: dict, display: bool = True, edge: Optional[int] = None, uploads=None) -> dict:
+    """{"set": {name: entry}, "blobs": {...}} for `values` ({name: stored value}), made off the event loop. A photo
+    named by its upload (`uploads`) was processed when it arrived: its entry is used as it is."""
     await tables()
 
     def run():
         blobs: dict = {}
-        return {"set": {k: _entry(v, blobs, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
+        return {"set": {k: _entry(v, blobs, uploads, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
     return await asyncio.to_thread(run)
 
 
@@ -354,8 +350,7 @@ async def store_blobs(blobs: dict) -> None:
     import docstore
     async with docstore.transaction(db):
         await docstore.lock(SWEEP_LOCK)
-        for key, (data, typ) in blobs.items():
-            await BLOBS.put(key, data, typ)
+        await BLOBS.put_many(blobs)
 
 
 async def rebuild_values(entries: dict, strict: bool = False) -> dict:
@@ -464,12 +459,14 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
         raise HTTPException(503, "Photos are busy uploading. Trying again shortly.") from None
     finally:
         _upload_waiting[0] -= 1
+    processing = time.monotonic()
     work = asyncio.ensure_future(asyncio.to_thread(process_upload, raw))
     work.add_done_callback(lambda _: _upload_slots.release())  # freed when the thread ends, even if the caller left
     try:
         p = await asyncio.shield(work)
     except UploadRefused as e:
         raise HTTPException(422, str(e)) from None
+    processed = time.monotonic()
     keys = {kind: _key(kind, p[kind][0]) for kind in ("original", "display", "thumb")}
     shown = p["display_size"]
     upload = {"id": uuid.uuid4().hex, "user_id": user_id, "dealership_id": dealership_id,
@@ -478,18 +475,25 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
                         "display": {"key": keys["display"], "type": "image/webp", "w": shown[0], "h": shown[1]}}}
     await tables()
     async with docstore.transaction(db):
+        waiting = time.monotonic()
         await docstore.lock(SWEEP_LOCK)  # the sweep sees these blobs only with the upload naming them
-        for kind, key in keys.items():
-            await BLOBS.put(key, *p[kind])
+        locked = time.monotonic()
+        await BLOBS.put_many({key: p[kind] for kind, key in keys.items()})
+        stored = time.monotonic()
         await db[UPLOADS].insert_one(upload)
+    logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f wait_ms=%.1f store_ms=%.1f hold_ms=%.1f",
+                 len(raw), sum(len(p[k][0]) for k in keys), (processed - processing) * 1000,
+                 (locked - waiting) * 1000, (stored - locked) * 1000, (time.monotonic() - locked) * 1000)
     return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
 
 
 async def uploaded(media: dict, user_id: str, dealership_id: Optional[str]) -> dict:
-    """{"upload:<id>": upload} for every photo `media` names by reference, each uploaded by this user for this
-    dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used, someone else's)."""
-    refs = {v for field in ("photos", PANEL_PHOTOS) for v in (media.get(field) or {}).values()
-            if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
+    """{"upload:<id>": upload} for every photo `media` names by reference (recon lines' too, #1029), each uploaded by
+    this user for this dealership and not used yet. Raises UploadRefused for any other (unknown, expired, used,
+    someone else's)."""
+    named = [v for field in ("photos", PANEL_PHOTOS) for v in (media.get(field) or {}).values()]
+    named += _flat(recon_photos(media.get(RECON))).values()
+    refs = {v for v in named if isinstance(v, str) and v.startswith(UPLOAD_PREFIX)}
     if not refs:
         return {}
     await tables()
@@ -704,11 +708,23 @@ def _unflat(line: dict, i: int, values: dict, drop_empty: bool = False) -> dict:
     return out
 
 
-async def prepare_recon(items) -> dict:
-    """The manifest field for a record's recon lines ({"set": {RECON: ...}, "blobs"}), display copies made off the
-    event loop, before the write's transaction; `put` stores it."""
+async def recon_originals(items, uploads: dict):
+    """The lines with each upload reference replaced by the uploaded photo itself, for a record whose lines keep their
+    photos (upload_originals, #1029): a reference is never stored on a record."""
     lines = recon_photos(items)
-    prepared = await prepare_values(_flat(lines))
+    flat = _flat(lines)
+    named = {v: uploads[v] for v in flat.values() if v in uploads}
+    if not named:
+        return items
+    values = await upload_originals(flat, named)
+    return [{**it, **_unflat(lines[i], i, values)} if lines[i] else it for i, it in enumerate(items)]
+
+
+async def prepare_recon(items, uploads=None) -> dict:
+    """The manifest field for a record's recon lines ({"set": {RECON: ...}, "blobs"}), display copies made off the
+    event loop, before the write's transaction; `put` stores it. Photos named by `uploads` need no work here."""
+    lines = recon_photos(items)
+    prepared = await prepare_values(_flat(lines), uploads=uploads)
     return {"set": {RECON: {"lines": [{**_unflat(line, i, prepared["set"]), "line": _line_id(items[i])}
                                       for i, line in enumerate(lines)]}},
             "blobs": prepared["blobs"]}
@@ -731,18 +747,49 @@ def _unbound_lines(items, lines: list) -> bool:
                for i, line in enumerate(lines))
 
 
-async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False) -> list:
+def _recon_digest(entry) -> Optional[str]:
+    """Only a decoded, re-encoded WebP can have a recon link. Legacy entries use the old inline display path."""
+    display = entry.get("display") if isinstance(entry, dict) else None
+    if not isinstance(display, dict) or display.get("type") != "image/webp" or not display.get("w") or not display.get("h"):
+        return None
+    key = display.get("key")
+    if isinstance(key, str) and re.fullmatch(r"display/[0-9a-f]{40}", key):
+        return key.split("/", 1)[1]
+    return None
+
+
+async def recon_display_key(sub: dict, digest: str) -> Optional[str]:
+    """The owner may still see this display copy only while a current line names it at the same position."""
+    items = sub.get(RECON)
+    if not isinstance(items, list) or not items:
+        return None
+    doc = await _manifest(sub["id"], (RECON,))
+    lines = ((doc or {}).get(RECON) or {}).get("lines") or []
+    flat = _flat(lines, _bare_lines(items, lines))
+    if any(_recon_digest(entry) == digest for entry in flat.values()):
+        return f"display/{digest}"
+    return None
+
+
+async def _fold_recon(items: list, field: dict, original: bool, strict: bool = False, *, link=None) -> list:
     lines = (field or {}).get("lines") or []
     todo = _bare_lines(items, lines)
     if not todo:
         return items
     flat = _flat(lines, todo)
-    got = await (rebuild_values(flat, strict=strict) if original else display_values(flat))
+    if original:
+        got = await rebuild_values(flat, strict=strict)
+    elif link:
+        got = {k: link(digest) for k, entry in flat.items() if (digest := _recon_digest(entry))}
+        if len(got) != len(flat):
+            got.update(await display_values({k: entry for k, entry in flat.items() if k not in got}))
+    else:
+        got = await display_values(flat)
     return [{**it, **_unflat(lines[i], i, got, drop_empty=not original)} if i in todo else it
             for i, it in enumerate(items)]
 
 
-async def with_recon(sub: dict, original: bool = False, strict: bool = False) -> dict:
+async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None) -> dict:
     """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
     Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
     items = sub.get(RECON)
@@ -752,7 +799,125 @@ async def with_recon(sub: dict, original: bool = False, strict: bool = False) ->
     doc = await _manifest(sub["id"], (RECON,))
     if not doc or not isinstance(doc.get(RECON), dict):
         return sub
+    if sign and not original and refs_on() and off_record():
+        urls = {}
+
+        def link(digest):
+            if digest not in urls:  # the legacy photo and the first list item often share bytes
+                path = photo_path(sub["id"], digest)
+                urls[digest] = f"{path}?access_token={sign(path)}"
+            return urls[digest]
+
+        return {**sub, RECON: await _fold_recon(items, doc[RECON], False, link=link)}
     return {**sub, RECON: await _fold_recon(items, doc[RECON], original, strict)}
+
+
+def _map_pdf_photos(sub: dict, submitter: dict, convert) -> tuple[dict, dict]:
+    """Map each original at its position in the PDF's input shape. Never touch private panels."""
+    sub, submitter = dict(sub), dict(submitter)
+    if isinstance(sub.get("photos"), dict):
+        sub["photos"] = {slot: convert(value) for slot, value in sub["photos"].items()}
+    if "license_disk_photo" in sub:
+        sub["license_disk_photo"] = convert(sub["license_disk_photo"])
+    if "profile_pic" in submitter:
+        submitter["profile_pic"] = convert(submitter["profile_pic"])
+    lines = recon_photos(sub.get(RECON))
+    if any(lines):
+        values = {k: convert(v) for k, v in _flat(lines).items()}
+        sub[RECON] = [{**it, **_unflat(lines[i], i, values)} if lines[i] else it
+                      for i, it in enumerate(sub[RECON])]
+    return sub, submitter
+
+
+class _LegacyPhoto(Exception):
+    """Use the full record-first rebuild for mixed, ambiguous or old media."""
+
+
+async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
+    """Owner PDFs only. Return the two fingerprint inputs and an async loader for those exact originals.
+
+    A moved photo is fully specified by its content key and its original data URL prefix. Bind each occurrence
+    to its field, slot or recon line, including list order. A hit and a recheck need only the small manifests.
+    A build reads the captured keys once, inside the build limit, and verifies them before rendering (#925).
+    """
+    submitter = submitter or {}
+    keys = set()
+
+    def reference(entry):
+        if entry is None:
+            return {"text": None}
+        if entry in ({"text": None}, {"text": ""}):
+            return entry
+        if not isinstance(entry, dict) or "text" in entry or "url" in entry:
+            raise _LegacyPhoto
+        original = entry.get("original")
+        if not isinstance(original, dict):
+            raise _LegacyPhoto
+        key, prefix = original.get("key"), original.get("prefix")
+        if not isinstance(key, str) or not re.fullmatch(r"original/[0-9a-f]{40}", key) \
+                or not isinstance(prefix, str) or (prefix and not _PREFIX.fullmatch(prefix)):
+            raise _LegacyPhoto
+        keys.add(key)
+        return {"original": {"key": key, "prefix": prefix}}
+
+    try:
+        items = sub.get(RECON)
+        if any(sub.get(f) is not None for f in FIELDS) or submitter.get("profile_pic") is not None \
+                or any(recon_photos(items)):
+            raise _LegacyPhoto
+        doc = await _manifest(sub["id"], (*FIELDS, RECON)) or {}
+        car, person = dict(sub), dict(submitter)
+        if "photos" in doc and "photos" not in car:
+            if _photos_field(doc["photos"]):
+                car["photos"] = doc["photos"]["slots"]
+            elif doc["photos"] == {"text": None}:
+                car["photos"] = None
+            else:
+                raise _LegacyPhoto
+        if "license_disk_photo" in doc and "license_disk_photo" not in car:
+            car["license_disk_photo"] = doc["license_disk_photo"]
+        if isinstance(items, list) and doc.get(RECON):
+            if not isinstance(doc[RECON], dict):
+                raise _LegacyPhoto
+            lines = doc[RECON].get("lines") or []
+            if not isinstance(lines, list) or not all(isinstance(line, dict) for line in lines) \
+                    or _unbound_lines(items, lines):
+                raise _LegacyPhoto
+            bound = _bare_lines(items, lines)
+            photos = recon_photos(lines)
+            car[RECON] = [{**it, **photos[i]} if i in bound else it for i, it in enumerate(items)]
+        if submitter and "profile_pic" not in submitter:
+            pic = await db[USER_MEDIA].find_one({"id": submitter_id}, {"_id": 0, "profile_pic": 1})
+            if pic and pic.get("profile_pic"):
+                if not isinstance(pic["profile_pic"], dict) or "original" not in pic["profile_pic"]:
+                    raise _LegacyPhoto
+                person["profile_pic"] = pic["profile_pic"]
+        car, person = _map_pdf_photos(car, person, reference)
+    except _LegacyPhoto:
+        from core import user_photos
+        car = await with_originals(sub)
+        person = {**await user_photos.originals(submitter_id, ("profile_pic",)), **submitter} if submitter else {}
+
+        async def loaded():
+            return car, person
+
+        # Hash the actual legacy values the same way a move will, including record-over-manifest precedence.
+        canonical = await asyncio.to_thread(_map_pdf_photos, car, person, lambda v: _entry(v, {}, display=False))
+        return *canonical, loaded
+
+    async def load():
+        if not keys:
+            return _map_pdf_photos(car, person, lambda e: _rebuilt(e, {}))
+        blobs = await BLOBS.get_many(keys)
+
+        def rebuild():
+            if any(k not in blobs or _key("original", blobs[k][0]) != k for k in keys):
+                raise Incomplete("A PDF original is missing or has changed")
+            return _map_pdf_photos(car, person, lambda e: _rebuilt(e, blobs))
+
+        return await asyncio.to_thread(rebuild)
+
+    return car, person, load
 
 
 async def rebind_recon(sub_id: str, before: list, after: list, sources: list[int | None]) -> None:
@@ -1007,22 +1172,6 @@ def _bundle_keys(entry: dict) -> set:
     from services import cartrust_files
     wanted |= cartrust_files.bundle_keys(entry)  # a trashed car's supplier PDFs (#588)
     return wanted
-
-
-def _keys(doc) -> set:
-    """Every blob key a manifest or upload names, at any depth, in lists too (a recon line's photos, #591): its
-    entries' `original`/`display` keys and an upload's `thumb_key`."""
-    out = set()
-    if isinstance(doc, list):
-        for v in doc:
-            out |= _keys(v)
-    elif isinstance(doc, dict):
-        out |= {doc[k]["key"] for k in ("original", "display") if isinstance(doc.get(k), dict) and doc[k].get("key")}
-        if isinstance(doc.get("thumb_key"), str):
-            out.add(doc["thumb_key"])
-        for v in doc.values():
-            out |= _keys(v)
-    return out
 
 
 async def move_existing(batch: int = MOVE_BATCH) -> int:

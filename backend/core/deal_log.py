@@ -17,22 +17,23 @@ import re
 from typing import Any, Optional
 
 from core.db import db
+from models.submission import area_word
 
 MAX_ENTRIES = 1000
 TRADEAPP = "TradeAPP"
 
 # Plain submission fields: label and how to show a value. Anything not named here is never shown by name.
-_KM, _ZAR, _TEXT, _DATE, _BOOL, _NONE = "km", "zar", "text", "date", "bool", "none"
+_KM, _ZAR, _TEXT, _DATE, _BOOL, _AREA, _NONE = "km", "zar", "text", "date", "bool", "area", "none"
 VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "mileage": ("Mileage", _KM),
     "colour": ("Colour", _TEXT),
     "body_type": ("Body type", _TEXT),
     "overall_condition": ("Overall condition", _TEXT),
-    "condition": ("Condition", _TEXT),
     "exterior_condition": ("Exterior condition", _TEXT),
-    "interior_condition": ("Interior condition", _TEXT),
-    "mechanical_condition": ("Mechanical condition", _TEXT),
-    "cosmetic_condition": ("Cosmetic condition", _TEXT),
+    "interior_condition": ("Interior condition", _AREA),
+    "mechanical_condition": ("Mechanical condition", _AREA),
+    "cosmetic_condition": ("Cosmetic condition", _AREA),
+    "history_condition": ("General condition", _AREA),
     "tyre_condition": ("Tyre condition", _TEXT),
     "windscreen_condition": ("Windscreen condition", _TEXT),
     "accident_damage": ("Accident damage", _TEXT),
@@ -87,7 +88,8 @@ _QUIET = {
     "license_disk_info", "deal", "status", "submitted_at", "priced_at", "priced_by", "price", "price_source",
     "price_notes", "market_analysis", "vehicle_insights", "ad_blurb", "dealer_offer", "variant_manufacture_range",
     "registered_after_discontinued", "transferred_to_stock_at", "transferred_to_stock_by", "stock_item_id",
-    "condition_revision", "condition_edited_at", "body_panels_edited_at",
+    "condition",  # worked out from the four areas, which have their own lines
+    "condition_revision", "condition_edited_at", "body_panels_edited_at", "cover_revision", "cover_relisted_at",
 }
 DEAL_FIELDS: dict[str, tuple[str, str]] = {
     "dealer_offer_zar": ("My Offer", _ZAR),
@@ -118,7 +120,7 @@ DOWNLOADS = {
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"
 
 _PROJECTION = {
-    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1,
+    "_id": 0, "at": 1, "event": 1, "collection": 1, "entity_id": 1, "op": 1, "path": 1, "details.status": 1, "details.kind": 1, "details.price_zar": 1,
     "actor_type": 1, "actor_id": 1, "actor_name": 1, "actor_role": 1, "actor_dealership_id": 1, "user_agent": 1,
     "changed_fields": 1, "document.price_zar": 1, "document.status": 1, "document.type": 1,
     "document.report_type": 1, "document.agent_user_id": 1, "document.agent_dealership_id": 1,
@@ -154,6 +156,8 @@ def _value(kind: str, value: Any) -> Optional[str]:
         return f"{round(value):,}".replace(",", " ") + " km"
     if kind == _BOOL:
         return "yes" if value else "no"
+    if kind == _AREA:  # Good, Fair or Poor, as the dealer picked it (#1037)
+        return area_word(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     if kind == _DATE and isinstance(value, str):
         return value[:10]
     if kind in (_TEXT, _KM, _ZAR) and isinstance(value, (str, int, float)) and not isinstance(value, bool):
@@ -185,7 +189,7 @@ def _ordered(label: str) -> str:
 
 def _field_line(label: str, kind: str, old: Any, new: Any) -> tuple[str, Optional[str]]:
     a, b = (_value(kind, old), _value(kind, new)) if kind != _NONE else (None, None)
-    if a is None or b is None:
+    if a is None or b is None or (kind == _AREA and a == b):
         return f"Updated {_lc(label)}", None
     if a == "none":
         return f"Set {_lc(label)}", b
@@ -269,6 +273,10 @@ def _translate(entry: dict, names: _Names) -> list[tuple[str, Optional[str], str
     """(what, detail, kind) lines for one trail entry; empty when it has nothing a dealer needs."""
     collection, op = entry.get("collection"), entry.get("op") or (entry.get("event") or "").rsplit(".", 1)[-1]
     changes = entry.get("changes") or {}
+    if entry.get("event") == "cover.cancelled":
+        who = names.cover(entry.get("entity_id"))
+        price = _value(_ZAR, (entry.get("details") or {}).get("price_zar"))
+        return [(f"Cover from {who} cancelled because the vehicle condition changed", price, "covers")]
     if entry.get("event") == "api.request":
         status = (entry.get("details") or {}).get("status")
         if status and int(status) >= 400:

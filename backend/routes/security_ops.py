@@ -15,12 +15,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 import governance
-from core import threat
+from core import read_budget, threat
 from core.auth import end_sessions, require_admin
 from core.db import db
 from routes.security_operators import Reason, UserAction, operator_transaction, step_up, use_approval
@@ -49,6 +49,14 @@ async def robots():
 def _cursor(e: dict) -> str:
     at = e["at"].isoformat() if isinstance(e["at"], datetime) else e["at"]
     return f"{at}|{e['id']}"
+
+
+@router.get("/api/operations/security/wall")
+async def security_wall(response: Response, replay: bool = False, current: dict = Depends(require_admin)):
+    """A masked 15-minute wall or one frozen 24-hour replay. No live user directory or request bodies."""
+    from core import security_wall as wall
+    response.headers["Cache-Control"] = "private, no-store"
+    return await wall.snapshot(db, replay, bool(current.get("security_operator")))
 
 
 @router.get("/api/operations/security")
@@ -88,6 +96,7 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
                     "locked_users": locked, "held_users": restricted_total - locked,
                     "blocked_addresses": len(addresses)},
         "mode": threat.MODE,
+        "request_budgets": read_budget.work_budgets.summary(),
         "events": events,
         "next_cursor": _cursor(events[-1]) if len(events) == limit else None,
         "restricted_users": restricted,

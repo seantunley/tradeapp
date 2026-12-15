@@ -121,3 +121,19 @@ All in the host's variables (`backend/.env.example` lists them):
 - **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
 - **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
 - **Lago itself** runs in its own Railway project (API, worker, clock, web screen, Postgres, Redis), about USD 14 a month idle. Development only: production needs Lago's database backups to R2, a restore drill and health alerts before real billing starts.
+
+## 10. Lago webhook monitoring (#1050)
+
+While billing is enabled, the [receiver](../../backend/billing/webhooks.py) marks acknowledged repeats on request state after the transaction finishes. The [NOC meter](../../backend/core/ops_inbound.py) counts each registered POST attempt once, including HTTP refusals and server errors. An acknowledged duplicate contributes one request and one repeat. The existing signature check, unique delivery record and invoice transaction determine whether an event applies. The NOC cannot enable the route, replay an event or change an invoice. Lago marks a verified signature before parsing JSON. Malformed signed content affects delivery health. Requests rejected before signature verification stay visible in the 4xx total only for diagnostics.
+
+## Operations view of billing (#1066)
+
+The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent, read-only Operations status route while billing is off. When an active group and an older standalone record overlap, the group takes precedence for the recurring fee. Missing groups and overlapping payers are flagged for inspection. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Revision history
+
+| Date | Change | Scope |
+| --- | --- | --- |
+| 2026-12-14 | #1050 | Receipt and repeat counters only. |
+| 2026-12-14 | #1050 | Lago rejection classification. |
+| 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |

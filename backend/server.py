@@ -236,6 +236,8 @@ api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
+from routes.regional_managers import router as regional_managers_router  # noqa: E402
+api_router.include_router(regional_managers_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
@@ -292,6 +294,7 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
 api_router.include_router(operations_insights_router)
@@ -309,6 +312,8 @@ from routes.security_operators import router as security_operators_router  # noq
 app.include_router(security_operators_router)
 from routes.admin_staff import router as admin_staff_router  # noqa: E402
 app.include_router(admin_staff_router)
+from notifications.admin import router as notifications_admin_router  # noqa: E402  (#866; importing it registers the "notify.v1" sender)
+app.include_router(notifications_admin_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
@@ -333,7 +338,7 @@ app.add_middleware(
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Turnstile-Token"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -443,15 +448,19 @@ async def _admission(request, call_next):
 
 @app.middleware("http")
 async def _operations_metrics(request, call_next):
-    from time import monotonic
+    from time import monotonic, time
     start = monotonic()
     status = 500
+    path = request.url.path
+    workload = "readiness" if path == "/api/operations/ready" else "operations" if path.startswith("/api/operations/") else "api"
+    token = ops_telemetry.db_workload.set(workload)
     try:
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
-        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
+        ops_telemetry.db_workload.reset(token)
+        if path.startswith("/api/") and not path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
             if template and not template.startswith("/api/"):
@@ -459,8 +468,10 @@ async def _operations_metrics(request, call_next):
             # Only registered route templates, never user-supplied URLs or identifiers.
             module = template.split("/")[2] if template.startswith("/api/") else "other"
             elapsed = (monotonic() - start) * 1000
-            ops_telemetry.modules.add(module, status, elapsed)
-            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
+            now = time()
+            ops_telemetry.modules.add(module, status, elapsed, now)
+            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed, now)
+            inbound.record(request, template, CORS_ORIGINS, status, elapsed, now)
 
 
 # ============ Startup seed ============
@@ -478,6 +489,8 @@ app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env(
 
 @app.on_event("startup")
 async def seed_data():
+    from core.keyrings import validate_keys
+    validate_keys()  # fail before any background work, database access or traffic
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))

@@ -21,6 +21,7 @@ budgets are a guess until a week of findings from real use shows no dealer near 
 READ_BUDGET_LISTS, _DETAILS, _PHOTOS, _REPORTS: reads an hour for each kind."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -119,3 +120,90 @@ def message(wait: int) -> str:
     """What the dealer reads: plain, and honest about how long when it is long."""
     return ("Too many requests. Try again in a few minutes." if wait <= 600
             else f"Too many requests. Try again in about {math.ceil(wait / 60)} minutes.")
+
+
+# #361 complements the hourly read budgets above. Count admitted work before the
+# handler starts, after account, session family and acting dealership verification.
+WORK = ("all", "pdf", "export", "ocr", "lookup")
+_LOOKUPS = re.compile(r"/api/(kredo/(cartrust/order|tu-values|value|vin-history)|vin-reports/order"
+                      r"|submissions/[^/]+/(market-values/refresh|market-analysis|reports|ad-blurb)"
+                      r"|admin/public-submissions/[^/]+/market-values)")
+
+
+def work_kind(method: str, path: str) -> str | None:
+    if method == "GET":
+        if path.endswith("/export.csv"):
+            return "export"
+        if path.endswith(".pdf") or path.startswith("/api/kredo/cartrust/pdf/") or re.fullmatch(r"/api/vin-reports/[^/]+/pdf", path):
+            return "pdf"
+    if method == "POST":
+        if path == "/api/vehicles/license-disk/decode":
+            return "ocr"
+        if _LOOKUPS.fullmatch(path):
+            return "lookup"
+    return None
+
+
+class RequestBudgets:
+    """One server, fixed minutes. Charging a request has no await and succeeds for all keys or none.
+
+    Observe peak requests per minute before selecting limits. The operator must supply
+    explicit per-account and per-dealership limits for every category to enforce.
+    """
+    def __init__(self, mode: str, raw: str):
+        self.mode = mode.strip().lower()
+        if self.mode not in ("observe", "enforce", "off"):
+            raise RuntimeError("REQUEST_BUDGETS_MODE must be observe, enforce or off")
+        try:
+            limits = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            raise RuntimeError("REQUEST_BUDGETS_PER_MINUTE requires valid JSON") from None
+        if raw.strip() or self.mode == "enforce":
+            if (not isinstance(limits, dict) or set(limits) != set(WORK)
+                    or any(not isinstance(pair, list) or len(pair) != 2
+                           or not all(type(n) is int and n > 0 for n in pair)
+                           or pair[0] > pair[1] for pair in limits.values())):
+                raise RuntimeError("REQUEST_BUDGETS_PER_MINUTE requires [account, dealership] positive integer limits "
+                                   "for all, pdf, export, ocr and lookup, with dealership at least account")
+        self.limits = limits
+        self.minute = None
+        self.counts = {}
+        self.peaks = {k: [0, 0] for k in WORK}
+        self.over = self.full = 0
+
+    def charge(self, user: dict, method: str, path: str, now: float) -> int:
+        """Seconds to wait, or zero. Only authenticated identities can reach this code."""
+        if (self.mode == "off" or user.get("role") != "dealer"
+                or path.startswith(("/api/auth/", "/api/operations/", "/api/billing/"))):
+            return 0
+        minute = int(now // 60)
+        if self.minute != minute:
+            self.counts.clear()
+            self.minute = minute
+        kind = work_kind(method, path)
+        account = user["id"]
+        dealership = user.get("dealership_id")
+        keys = [(category, slot, value) for category in (("all", kind) if kind else ("all",))
+                for slot, value in enumerate((account, dealership)) if value]
+        wait = max(1, math.ceil((minute + 1) * 60 - now))
+        remaining = MAX_KEYS - len(self.counts)
+        if remaining < len(keys) and sum(k not in self.counts for k in keys) > remaining:
+            self.full += 1  # never evict active windows to make room for new identities
+            return wait if self.mode == "enforce" else 0
+        if self.limits and any(self.counts.get(k, 0) >= self.limits[k[0]][k[1]] for k in keys):
+            self.over += 1
+            if self.mode == "enforce":
+                return wait
+        for key in keys:
+            category, slot, _ = key
+            self.counts[key] = n = self.counts.get(key, 0) + 1
+            self.peaks[category][slot] = max(self.peaks[category][slot], n)
+        return 0
+
+    def summary(self):
+        return {"scope": "local instance since start, fixed minute windows", "mode": self.mode,
+                "order": ["account", "dealership"], "limits": self.limits, "peaks": self.peaks,
+                "over_limit": self.over, "capacity_exceeded": self.full}
+
+
+work_budgets = RequestBudgets(os.getenv("REQUEST_BUDGETS_MODE", "observe"), os.getenv("REQUEST_BUDGETS_PER_MINUTE", ""))

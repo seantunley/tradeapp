@@ -32,17 +32,19 @@ import hashlib
 import logging
 import os
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from urllib.parse import urlsplit
 
-from core import field_crypto
+from core import field_crypto, ops_telemetry
 
 logger = logging.getLogger(__name__)
 logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prints signed requests: never shown
 
 VARS = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT", "R2_BUCKET")
 CONCURRENCY = 8
+WRITE_BATCH = 3  # one upload's original, display and thumbnail, leaving threads available for readers
 # R2's S3 address: https://<account id>.r2.cloudflarestorage.com, or in a jurisdiction (.eu., .fedramp.).
 R2_HOST = re.compile(r"[0-9a-f]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com")
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
@@ -128,6 +130,25 @@ class R2Blobs:
         return f"{self.namespace}/{key}"
 
     async def _run(self, fn, *args):
+        # Botocore does not go through the HTTP client meter. Count each logical
+        # operation once on the event loop, including queue time, retries and reads.
+        start = time.monotonic()
+        status = 599
+        try:
+            result = await self._dispatch(fn, *args)
+            status = 200
+            return result
+        except asyncio.CancelledError:
+            status = None  # A cancelled wait gives no reliable provider outcome.
+            raise
+        finally:
+            if status is not None:
+                try:
+                    ops_telemetry.storage.add(ops_telemetry.STORAGE_KEY, status, (time.monotonic() - start) * 1000)
+                except Exception:  # silent-ok: telemetry must never affect a read, write or original exception
+                    pass
+
+    async def _dispatch(self, fn, *args):
         """`fn` on one of this store's threads (botocore is synchronous; its client is thread-safe). A caller cancelled
         while its call runs waits for the call to end (botocore's timeouts bound that) before the cancellation goes
         on, so nothing it holds (a lock, a transaction) is let go while the call can still change the bucket. A call
@@ -194,6 +215,17 @@ class R2Blobs:
         """Store `data` under `key`, sealed. Always uploaded (an upload of the same name replaces it), never skipped
         on a guess that it is there: a put that returns has stored these bytes. Returns the object's ETag."""
         return await self._run(self._put, key, data, content_type)
+
+    async def put_many(self, blobs: dict) -> None:
+        """Overlap independent writes while holding the sweep lock. At most WRITE_BATCH objects are being
+        sealed or sent, even for a large manifest. all_of drains every started call before unwinding the lock."""
+        pending = iter(blobs.items())
+
+        async def write():
+            for key, (data, typ) in pending:  # shared iterator advanced on the event loop before each await
+                await self.put(key, data, typ)
+
+        await all_of(write() for _ in range(min(len(blobs), WRITE_BATCH)))
 
     async def read(self, key: str):
         """(bytes, content type, ETag), or None when there is no such file. A file that won't open raises."""

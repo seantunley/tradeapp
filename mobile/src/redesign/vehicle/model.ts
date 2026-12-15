@@ -138,7 +138,7 @@ export const bestCoverId = (covers: Cover[], deal?: any) =>
 /** Covers still open: highest first. These can be accepted. */
 export const openCovers = (covers: Cover[]) => liveCovers(covers).filter(isOpen);
 
-/** Covers received banner (#454): the car is in the live feed for 14 days from loading; covers given stay open after
+/** Covers received banner (#454): the car is in the live feed for its own days from loading; covers given stay open after
  *  that, until the outcome is recorded. `feedUntil`: the submission's feed_until. */
 export function feedBanner(feedUntil: string | null | undefined, now = Date.now()) {
   const t = feedUntil ? Date.parse(feedUntil) : NaN;
@@ -205,6 +205,7 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
  *  - Otherwise by outcome: another cover bought it, sold outside TradeAPP, kept for stock, or no deal.
  *  A legacy cover with no status reads as an open one. */
 export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (c.status === "cancelled") return { bought: false, text: "Cancelled · vehicle condition changed" };
   if (deal?.done == null || c.status === "declined") return null;
   const buyer = deal.done === true ? deal.buyer ?? null : null;
   if (buyer?.kind === "cover" && buyer.cover_id === c.id) {

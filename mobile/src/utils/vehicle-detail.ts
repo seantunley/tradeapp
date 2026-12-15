@@ -31,6 +31,22 @@ export function photoUri(v: string | null | undefined): string {
   return v.startsWith("/api/") ? `${(process.env.EXPO_PUBLIC_BACKEND_URL || "").replace(/\/$/, "")}${v}` : v;
 }
 
+/** Resolve only this vehicle's signed recon links. Older servers still send inline photos. */
+export function resolveReconPhotos<T extends { id?: string; reconditioning_items?: { photo?: string | null; photos?: string[] }[] }>(record: T): T {
+  if (!record.id || !Array.isArray(record.reconditioning_items)) return record;
+  const prefix = `/api/submissions/${record.id}/photos/`;
+  const uri = (v: string) => typeof v === "string" && v.startsWith(prefix)
+    && /^[a-f0-9]{40}\?access_token=[A-Za-z0-9_.-]+$/.test(v.slice(prefix.length)) ? photoUri(v) : v;
+  return {
+    ...record,
+    reconditioning_items: record.reconditioning_items.map(line => !line ? line : ({
+      ...line,
+      ...(line.photo ? { photo: uri(line.photo) } : {}),
+      ...(Array.isArray(line.photos) ? { photos: line.photos.map(uri) } : {}),
+    })),
+  };
+}
+
 /** Format a Kredo market-value amount in R with no decimals. */
 export function formatMV(v: number | null | undefined): string {
   if (v == null || Number.isNaN(v) || v === 0) return "—";

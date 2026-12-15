@@ -9,6 +9,7 @@ import { apiFetch } from "@/src/api";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
 import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
 
 /** Saving, opening and applying drafts, and resetting the form. */
@@ -47,6 +48,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setFeedDays,
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
@@ -131,6 +133,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             if (photos.length === 0 && typeof r?.photo === "string" && r.photo) {
               photos.push(r.photo);
             }
+            photos.forEach(uploadInBackground); // as the car's own photos above (#1029)
             return {
               category,
               amount: r?.amount != null ? formatMoneyInput(String(r.amount)) : "",
@@ -142,6 +145,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     );
     setBodyType(d.body_type ?? null);
     setOverallCondition(d.overall_condition ?? null);
+    setFeedDays(String(d.feed_days ?? FEED_DAYS));
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars
     setExtrasOther(typeof d.extras_other === "string" ? d.extras_other : "");
     setMarkedPanels(Array.isArray(d.marked_panels) ? d.marked_panels : []);

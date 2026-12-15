@@ -1,5 +1,11 @@
 /** Shapes returned by /api/operations/* (backend/routes/operations.py). */
-import type { MeterRow } from "./noc/types";
+import type { MeterRow, Topology } from "./noc/types";
+
+export type Workflow = {
+  key: string; requests: number; server_errors: number; client_errors: number; complete: boolean;
+  p95_ms: number | null; previous_ms: number | null; status: string; route: string | null;
+  series: { at: number; requests: number | null; p95_ms: number | null }[];
+};
 
 /** `note`: something seen that doesn't change the status, e.g. the API's one slow minute, not repeated. */
 export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number; note?: string };
@@ -79,7 +85,12 @@ export type Snapshot = {
   alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
   features?: { security: boolean };
-  shared: { instances: Instance[]; incidents: StoredIncident[];
+  readiness_checks?: { stage: string; mfa_exception: boolean; billing: "configured" | "incomplete" | "disabled";
+    backup_reporting: boolean; external_monitor: boolean };
+  controls?: { can_acknowledge?: boolean };
+  topology?: Topology;
+  workflows?: { end: number; minutes: number; rows: Workflow[] };
+  shared: { instances: Instance[]; incidents: StoredIncident[]; open_total?: number;
     /** Alert delivery: events waiting, the oldest one's wait, and how many were given up on in 7 days. */
     outbox?: { pending: number; oldest_seconds: number | null; dead: number; oldest_dead_seconds?: number | null } } | null;
 };

@@ -5,7 +5,7 @@
  * a narrow screen keeps the classic layout: no skip link, no main area of its own, the classic toasts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 
 let mockRole = "dealer";
 let mockLoading = false;
@@ -13,10 +13,14 @@ let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
 let mockView: string | undefined;
+const mockSetParams = jest.fn();
+const mockChoose = jest.fn();
+const mockLogout = jest.fn(async () => {});
+const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { Text } = require("react-native");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+    useRouter: () => ({ push: jest.fn(), replace: mockReplace, back: jest.fn(), setParams: mockSetParams }),
     usePathname: () => mockPath,
     useGlobalSearchParams: () => ({ view: mockView }),
     useLocalSearchParams: () => ({}),
@@ -29,11 +33,11 @@ jest.mock("@/src/context/AuthContext", () => ({
   useAuth: () => ({
     user: mockLoading ? null : { id: "u1", role: mockRole, name: "Test User", is_cover_agent: mockCanGive },
     loading: mockLoading,
-    logout: jest.fn(),
+    logout: mockLogout,
   }),
 }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
-  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {},
+  DealershipSwitcher: () => null, useActingDealership: () => null, useRestoreActing: () => {}, chooseDealership: (id: string) => mockChoose(id),
 }));
 jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false, loaded: true }) }));
 // The flag off, as in every hosted build: it no longer decides anything for these screens.
@@ -70,16 +74,27 @@ afterEach(async () => {
 });
 
 describe("app layout", () => {
-  test("Home groups the agent shortcut with My Valuations and keeps direct links on other pages", async () => {
+  test("the sidebar lists the same links on Home as on every other page", async () => {
     const { DealerSidebar } = require("@/src/redesign/DealerSidebar");
+    const links = () => screen.getAllByTestId(/^web-nav-/).map((link) => link.props.testID);
     const page = await render(<DealerSidebar />);
     expect(screen.queryByText("My Covers")).toBeNull();
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
+    expect(screen.getByText("Signed in as")).toBeTruthy();
+    expect(screen.getByText("Valuation History")).toBeTruthy();
+    expect(screen.queryByText("VIN reports")).toBeNull(); // in Settings
     expect(screen.getByText("Test User")).toBeTruthy();
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);
     expect(screen.getByText("My Covers")).toBeTruthy();
-    expect(screen.queryByText("Give cover")).toBeNull();
+    const onHome = links();
+    expect(onHome).toEqual(expect.arrayContaining(["web-nav-getCover", "web-nav-giveCover", "web-nav-my-covers"]));
+    for (const path of ["/submissions", "/get-cover", "/cover", "/history", "/vehicle/v1"]) {
+      mockPath = path;
+      await page.rerender(<DealerSidebar />);
+      expect(links()).toEqual(onHome);
+    }
+    mockPath = "/";
     mockView = "covers";
     await page.rerender(<DealerSidebar />);
     expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBe("page");
@@ -88,11 +103,35 @@ describe("app layout", () => {
     await page.rerender(<DealerSidebar />);
     expect(screen.getByTestId("web-nav-my-covers").props["aria-current"]).toBeUndefined();
     expect(screen.getByTestId("web-nav-my-covers").props.href).toEqual({ pathname: "/", params: { view: "covers" } });
-    expect(screen.getByText("Give cover")).toBeTruthy();
-    expect(screen.getByText("Get cover")).toBeTruthy();
     mockCanGive = false;
     await page.rerender(<DealerSidebar />);
     expect(screen.queryByTestId("web-nav-my-covers")).toBeNull();
+  });
+
+  test("choosing another dealership drops My Covers from the address first, and keeps the Worklist (#978)", async () => {
+    const { useChooseDealership } = require("@/src/features/groups/useChooseDealership");
+    mockView = "covers";
+    const order: string[] = [];
+    mockSetParams.mockImplementation(() => { order.push("address"); });
+    mockChoose.mockImplementation(() => { order.push("dealership"); });
+    const page = await renderHook(() => useChooseDealership() as (id: string) => void);
+    page.result.current("DB");
+    expect(mockSetParams).toHaveBeenCalledWith({ view: undefined });
+    expect(mockChoose).toHaveBeenCalledWith("DB");
+    expect(order).toEqual(["address", "dealership"]);
+    mockView = "worklist";
+    await page.rerender({});
+    page.result.current("DB");
+    expect(order).toEqual(["address", "dealership", "dealership"]);
+  });
+
+  test("the red icon beside Settings signs the dealer out (#974)", async () => {
+    const Layout = require("@/app/(app)/_layout").default;
+    await render(<Layout />);
+    expect(screen.getByTestId("web-nav-settings")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Sign out"));
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/(auth)/login");
   });
 
   test("mounts the tab navigator only after the signed-in shell is known", async () => {

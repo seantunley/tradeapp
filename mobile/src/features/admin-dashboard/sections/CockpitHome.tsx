@@ -87,7 +87,7 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
           <View style={styles.homeTilesGrid}>
             {([
               { key: "submissions", label: "Submissions", sub: "Review & price", icon: "document-text-outline" as const },
-              { key: "dealers", label: "Dealers", sub: "Manage accounts", icon: "people-outline" as const },
+              { key: "dealers", label: "Accounts", sub: "Dealerships, people, admins", icon: "people-outline" as const },
               { key: "rewards", label: "Rewards", sub: "Points & vouchers", icon: "gift-outline" as const },
               { key: "ads", label: "Advertising", sub: "Home-page adverts", icon: "megaphone-outline" as const },
               { key: "catalogue", label: "Make catalogue", sub: "Makes & models", icon: "car-sport-outline" as const },
@@ -137,6 +137,10 @@ export function CockpitHome({ screen }: { screen: WebAdminDashboardVM }) {
                     </View>
                   </View>
                 ))
+              ) : screen.listError ? (
+                <TouchableOpacity onPress={screen.loadList} style={styles.homeEmptyBox}>
+                  <Text style={styles.homeEmptyText}>Couldn’t load submissions. Retry</Text>
+                </TouchableOpacity>
               ) : homeIncomingRows.length === 0 ? (
                 <View style={styles.homeEmptyBox}>
                   <Ionicons name="checkmark-done-outline" size={28} color={colors.textSecondary} />

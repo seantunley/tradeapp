@@ -9,7 +9,7 @@ without hitting Kredo again.
 
 Rules:
 - Include ALL makes / models / derivatives Kredo publishes. Older data
-  (RegYear more than 9 years before today) is skipped so the picker
+  (RegYear more than 20 years before today) is skipped so the picker
   isn't flooded with obsolete vintage entries — the exact cut-off is
   set by ``MIN_YEAR`` below.
 - Only KEEP passenger-car body types (VehicleType ``A``) and light
@@ -46,9 +46,9 @@ OUTPUT = Path(__file__).resolve().parents[1] / "vehicle_specs_kredo.json.gz"
 
 # Skip anything older than this many years — keeps the picker useful
 # and drops obsolete entries dealers rarely appraise.
-# Aug 2026: bumped from 9 → 10 per product request so the app accepts
-# vehicles from 2016 onwards (previously 2017+).
-MAX_AGE_YEARS = 10
+# 14 Dec 2026 (owner, #1019): 10 → 20, so the dropdowns go back to 2006
+# (previously 2016) and an older car no longer has to be typed in.
+MAX_AGE_YEARS = 20
 MIN_YEAR = date.today().year - MAX_AGE_YEARS
 
 # Kredo VehicleType codes we accept:
@@ -272,6 +272,8 @@ def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:
         "skipped_vehicle_type": skipped_vehicle_type,
         "skipped_older_than_min_year": skipped_old,
         "skipped_duplicate_variants": skipped_dupes,
+        # kept as the file has them, never guessed: the picker can't finish with one (#1021 review)
+        "incomplete_variants": sum(not (r["fuel_type"] and r["transmission"]) for r in out),
         "min_year": MIN_YEAR,
     }
     return out, stats

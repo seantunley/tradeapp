@@ -45,6 +45,11 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
+- **Bank small changes into one PR** (owner, 14 Dec 2026). Don't open a PR for each tiny change. Before opening one, look for an open PR that is banking small changes and add to it; if there is none, start one.
+  - Small means low risk and quick to review: wording, spacing and styling, a small bug fix, a test, documentation or a rule in this file.
+  - Give each change its own commit, and list each one in the PR description with its issue ("Closes #N").
+  - Stop adding once the external review has started, because the reviewed commit must not move; only review fixes go in after that. Later small changes start the next banked PR.
+  - A change keeps its own PR when it is large, or touches sign-in, dealership access, billing, the database, dependencies or performance.
 - Nothing merges without an external review (owner, 29 Nov 2026). `main` is protected by the "Protect main" ruleset (owner, 12 Dec 2026, #793): PR required, required checks (backend, mobile, secrets, documentation-governance), not strict, no force-push, no deletion, no bypass actors, merge commits and squash allowed. It has no GitHub approval rule: there is one GitHub account, which can't approve its own PRs. Approval is the external reviewer's written pass plus the owner's "clear". A required approval is added only if the reviewer gets their own account.
 - Never add bypass rules, and never bypass the protection.
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
@@ -113,6 +118,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - The repo is public on purpose, so GitHub Actions stays free. Don't suggest making it private. Everything committed is world-readable.
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
+  - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
 - Vendor documentation (the local `api docs/` folder) stays out of the repo. Committed Postman collections or examples use placeholders, such as `{{api_key}}`.
 - No PDF ever goes to GitHub (4 Dec 2026): `*.pdf` is in `.gitignore`, `.githooks/pre-commit` refuses staged PDFs (enable it with `git config core.hooksPath .githooks`), and CI fails on any tracked PDF.
@@ -145,15 +151,17 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - **Covers are not blind to the car's owner** (5 Dec 2026). The dealer who loaded the car sees each cover's agent name, phone and dealership, with Call and WhatsApp. Only other covering agents can't see each other's covers. Copy that calls covers blind must match this.
 - **Any cover can be accepted** (6 Dec 2026). Every open cover gets its own "Sell to" action. "Highest" may be marked or sorted first but is never the only choice. The outcome lets the dealer pick any covering dealer, "sold elsewhere", or stock.
 - **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills. Let the dealer choose the buyer. The desktop covers panel may show the highest cover with a needle comparing it with trade (owner, 12 Dec 2026, #884; this replaces the earlier ban on that needle).
-- On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses: active, accepted, closed.
+- On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses include active, declined, accepted, closed and cancelled.
 
-### Cover window (7 Dec 2026, #454)
-- Days 1 to 14, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts a fresh 14 days.
-- After day 14: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
-- Covers have no timer. Covers given during the 14 days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
-- Covers end only when the outcome is recorded: the chosen cover is accepted and the others close.
-- No "cover expires" countdowns or sweeps. The 14 days belong to the car's place in the feed: "In the live feed until...".
-- The 30-day archive (`ARCHIVE_AFTER_DAYS`) is unchanged. Covers expired by the old sweep before #455 stay expired.
+### Cover window (7 Dec 2026, #454; days chosen by the dealer 14 Dec 2026, #1063)
+- The dealer chooses how many days the car stays in the live feed when loading it: buttons for 7, 14 and 21 days, or Other, 1 to 30. 14 is already picked. It is set only on Submit, or when the car is edited and sent again (`feed_days` on the car). Cars without a choice have 14.
+- During those days, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts its days again.
+- After its last day: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
+- Covers have no timer. Covers given during those days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
+- Recording an outcome accepts the chosen cover and closes the others.
+- **Condition changes (#873, 14 Dec 2026).** Confirm a material change to condition, inspection findings or recon before cancelling all active covers. Cancel leaves the record untouched. On confirmation, log each cancellation with its reason, notify the covering dealers and restart the live feed for the car's own number of days from `cover_relisted_at`. Keep the original submission date. Changes limited to mileage, photo evidence or private detailer instructions leave covers alone.
+- No "cover expires" countdowns or sweeps. The days belong to the car's place in the feed: "In the live feed until...".
+- Archive after 30 days (`ARCHIVE_AFTER_DAYS`) or at the end of the fresh feed window, whichever is later. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 
 ### Dealer buy-in (11 Dec 2026, PR #819)

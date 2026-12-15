@@ -19,6 +19,10 @@ No figure is promised to anyone until it has been measured in drills under agree
 The authenticated probe can't keep one long-lived token. Since #714 a token lasts one idle window (an hour for a dealer),
 and the hosted server refuses a token with no session family. The probe must renew its session or sign in again.
 
+### Interpreting Market timings (#982)
+
+Compare catalogue read counts against wait counts to see how many concurrent requests shared a read. Source reads count actual fetches. A search can also hit a cache or return a link. These durations overlap, so use the endpoint duration for the overall service objective. Missing per-instance observations after restart indicate unknown history.
+
 ## 2. Thresholds and alerts
 
 | Signal | Warn | Page | Owner |
@@ -35,6 +39,20 @@ and the hosted server refuses a token with no session family. The probe must ren
 
 **Escalation:** warn notifies the team channel. A page goes to on-call, then to the engineering lead after 15
 minutes without acknowledgement, then to the Client contact after 60 minutes **[CLIENT: names and channels]**.
+
+### Investigating a slow minute (14 December 2026, #112 and #129)
+
+In the [operator diagnostics](operations-control-centre.md), compare acquisition
+timeouts with overlapping physical connection attempts and query p95 on the same
+instance. A spike confined to `readiness` or a scheduled scanner warrants a separate
+check of the `api` workload before attributing an outage to user requests. A cancelled
+connection under a checkout timeout is one incident with two observations. Stale
+events and an empty window provide no availability evidence. Keep these counters out
+of the external availability calculation.
+
+### Sign-in latency (#962)
+
+Separate admission and account reads from password processing, session creation, audit writes and the public profile. Phase timings use the current instance's bounded histograms and exclude time a person spends entering a second factor. Use the endpoint total for overall latency. A slow phase is a diagnostic signal and has no effect on authentication policy.
 
 ## 3. Recovery objectives and how they are measured
 
@@ -57,10 +75,20 @@ All four are **provisional** until two consecutive drills meet them.
 | `incident-response.md` | Severity levels, roles, communication, immediate revocation of a compromised key (ADR-HA-7), POPIA breach notification steps and deadlines, and the post-incident review. |
 | `object-storage-recovery.md` | Storage versioning and replication status, restore of deleted objects, and **reconciliation between database references and stored objects**: every referenced photo or PDF exists, and orphans are listed. A database backup alone does not restore files. |
 
+### Regional invitation readiness
+
+[Startup](../../backend/core/startup.py) prepares password_resets alongside the other tables used by transactions. This keeps an invitation request from borrowing another database connection for table creation while it already holds a transaction connection. Check startup logs and pool wait metrics if invitation traffic stalls.
+
 ## 5. Cost and budget
 
 Each infrastructure phase states its monthly cost before approval: replicas, the standby provider, backups,
 monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded with its results.
+
+### Restricted database startup and daily evidence
+
+For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. Independent storage remains undecided in #641. No new service runs. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
+
+This runbook addition was checked against the proposed code on 14 December 2026. Hosting configuration and recovery timing require separate evidence.
 
 ## 6. Decision register
 
@@ -75,3 +103,51 @@ monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded wit
 | D-HA-7 | Readiness policy: "degraded, not unready" for the catalogue and paused invoicing | Reviewer | Proposed (ADR-HA-6) |
 | D-HA-8 | Interim availability target after a month of measurement | Client | Open |
 | D-HA-9 | New collections for jobs, outbox and tokens | Client | Open |
+
+## Notification provider suspension (#866, stage 1)
+
+A configuration failure on the mail server or SMS account logs one ERROR (`notifications: <provider> suspended`) and records the audit event `notifications.provider_suspended`. Messages then wait, and are not lost. To recover, correct the settings in the cockpit and run "Check connection". Uncertain deliveries are not an availability signal: an admin settles each one from the provider's own log. A message the outbox gives up on logs `notifications: <id> closed after the outbox gave up`, shows `dead` (`outbox_gave_up`) in the delivery log, and emails support once, like any dead notice (#1038).
+
+## How to interpret Operations alarms (#1043)
+
+The map uses a single process's API minute, latest database probe and measured outbound destinations. Five- and fifteen-minute traffic windows include the running minute. Dealer workflow comparisons end at the last minute boundary. Compare clocks and server identities before attributing a delay to a dependency. A missing or partial interval is insufficient evidence of recovery.
+
+The Worker panel reads a separate account-scoped dataset. Successful script execution does not establish origin success. A storage SDK failure can explain a slow report without changing the existing outbound alert inputs. Neither these new counters nor a slow dashboard query change readiness, uptime targets or paging thresholds. The independent collector continues while an administrator's screen is hidden.
+
+## Reading the NOC wall (#1050)
+
+Use the [wall](operations-control-centre.md#noc-wall-1050) to locate a problem, then verify its scope. The API plot covers this server and includes the current partial minute. Read the headline p95 from the last completed minute. Treat rates for incomplete windows as unavailable. Workflow latency needs at least 20 samples. Review the other instances and shared history before declaring a fleet-wide incident.
+
+The Worker panel uses its own 15 completed minutes. A missing or delayed provider reading does not change readiness. The database trend collects successive round trips on the current instance and starts again when that instance changes. The dashboard alone cannot certify an availability objective. See the [recovery checks](disaster-recovery.md#interpreting-the-wall-during-recovery-1050).
+
+## Interpreting security readings (#1053, in review)
+
+The security wall reports application evidence separately from sampled zone analytics. A late or denied feed cannot establish normal operation. Look at application availability, dealer workflows and origin errors separately when an HTTP DDoS signal appears. Compare identical UTC intervals, host filters and caps before drawing traffic conclusions. If a source repeatedly times out, measure the existing query plan and resource pressure before tuning. The four-second provider deadline and 4.5-second local deadline run concurrently.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Interpreting slow traffic (#1060)
+
+Use the [collector](../../backend/routes/operations.py) for incident counts. The NOC separates products for diagnostics, while the alert evaluator counts all HTTP attempts to Kredo together, including token rejections and retries. Distinct complete five-minute blocks still govern opening and clearing a gateway incident. Successful traffic to a separate supplier host cannot clear it.
+
+The [source grade](../../backend/core/ops_workflows.py) still uses the configured API thresholds. The map displays **Slow** when p95 crosses a warning or critical threshold while the error rate stays below its warning level. The indicator keeps the original severity. A failing configured probe or an error-driven grade on a contributing platform or webhook prevents a latency-only label. Paging thresholds and confirmation rules are unchanged.
+
+For a small window, inspect the request count first. With 38 observations, the 37th ordered duration determines the nearest-rank p95 before histogram approximation. Compare the five route maxima with their HTTP status and SAST times. A maximum by itself cannot identify the request at p95 or distinguish time in a database from time waiting on an external service. Correlate the times with API logs and traces for that instance.
+
+## Billing reading health (#1066)
+
+An intentionally disabled billing module shows off. The wall distinguishes missing worker evidence from a reported failure, flags stale readings and stops automatic retry after an unavailable response. The enabled summary normally refreshes 60 seconds after a successful read. Manual economy mode and fixed registers make no repeated reads. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Revision history
+
+| Date | Change |
+| --- | --- |
+| 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
+| 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
+| 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |
+| 2026-12-14 | Added the signal for a message the outbox gives up on (#1038). Only this guidance was checked. |
+| 2026-12-14 | Service health and analytics window boundaries (#1043). Only this change was reviewed. |
+| 2026-12-14 | Reading scope, sample sufficiency and freshness on the NOC wall (#1050). Only this change was reviewed. |
+| 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
+| 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |
+| 2026-12-14 | Billing reading health (#1066). Review limited to this change. |

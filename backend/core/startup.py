@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import docstore
+from docstore.runtime import TX_COLLECTIONS
 
 import asyncio
 import os
@@ -257,19 +258,6 @@ def _start_r2_sweep() -> None:
     task.add_done_callback(_BACKGROUND.discard)
 
 
-# Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
-# this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
-TX_COLLECTIONS = [
-    "access_requests", "ai_result_claims", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
-    "catalogue_previews", "catalogue_versions", "cover_offers", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
-    "market_estimate_history", "market_listings",
-    "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "photo_blobs", "photo_uploads", "r2_copies", "report_ai_jobs", "report_orders", "reward_ledger", "reward_redemptions", "saved_cars", "saved_searches", "scan_event_quota",
-    "scan_events", "scan_links", "security_approvals", "security_events", "session_families", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
-    "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
-    "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
-]
-
-
 async def _seed_and_migrate():
     await docstore.prepare(db, TX_COLLECTIONS)
     # Once per database: billing was removed (owner, 3 Dec 2026; it returns on a third-party platform), so its
@@ -313,6 +301,8 @@ async def _seed_and_migrate():
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
     from routes import scan_events
     scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
+    from notifications import deliveries as notification_deliveries
+    notification_deliveries.start(_BACKGROUND)  # #866: the delivery log past its 180 days, daily
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups

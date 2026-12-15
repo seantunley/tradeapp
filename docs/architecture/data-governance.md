@@ -44,6 +44,29 @@ This is classification by purpose, not a claim every field encrypted. Use [secur
 
 Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
 
+### Governance screen loading (#989)
+
+On web the governance route requests its screen module when opened. Route parameters are still read by the screen, so a link to the audit trail retains its destination. The loader keeps component code only. A failed import offers retry without displaying previous records. Admin checks and the server's access rules continue to protect each read and export.
+
+### Audit scan evidence (14 December 2026, #926)
+
+`audit_integrity.seal` times the candidate fetch after the transaction lock and head
+checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
+`reconcile` starts at sequence zero. Both use the same ordered anti-join and batch
+limit. The meter counts returned candidates before digesting and committing. Only the
+chain, signed checkpoint and verification establish what was sealed. The meter retains
+no row contents, IDs, digests, signatures or query text.
+
+[The disposable replay](../../backend/tests_docstore/test_audit_scan_cost.py) keeps two
+inserts uncommitted through a busy pass. A 256-sequence shortcut misses one entry that
+the normal window subsequently seals. The older entry still requires reconciliation.
+The test collects warm plan type, duration and shared block counts in the test schema.
+This comparison supplies no reason to shorten coverage or add a production index.
+
+### Independently retained audit evidence
+
+The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+
 ## 3. Trash — recoverable deletion versus purge
 
 [backend/trash.py](../../backend/trash.py) is the current recoverable deletion mechanism. Default TRASH_RETENTION_DAYS=0 (indefinite until explicit purge); Railway name present, actual value withheld. Not a backup or general DSAR implementation. Related docs explicitly supplied by caller, not relational cascades; submissions/users automatically include submission_media/user_media. Housekeeping push tokens/rate windows/counters, reversible toggles and catalogue replacement not trash path by design.
@@ -92,6 +115,12 @@ stateDiagram-v2
  Purged --> Residual: Backup or unreferenced object
  Residual --> Expired: Separate retention and sweep
 ```
+
+### Validation before restore (14 December 2026, #358 and #364)
+
+`trash.restore` locks the entry and prepares its records before inserting anything. Identity numbers and financial account numbers are sealed under their original record and dealership. Report callbacks are reduced to the accepted metadata and protected content. An unreadable value cancels the transaction and keeps the entire original bundle for investigation. An authorised restore preserves identifiers, relationships, contact details, vehicle data and file references. The protected bytes can change.
+
+Audit copies redact sealed envelopes and encrypted fields, including queued credential revocations. Existing audit history is left intact. A successful database verification gives no evidence about historical exports, logs or retained backups. These copies need a separate inventory, recovery test and owner-approved retention decision. This change does not schedule deletion or alter retention periods.
 
 ## 4. Retention and deletion register
 
@@ -146,6 +175,19 @@ For each new field or integration record purpose, ownership, permitted readers/w
 
 [Public seller consent and deletion](public-valuation-architecture.md); [Voucher and referral privacy](rewards-architecture.md); [Scan data and telemetry](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Condition change records and recipients (#873)
+
+Each cancelled cover has a separate required event with the cover and vehicle IDs, original
+price, inspection revision and editor. Managers can read the vehicle log under its existing
+dealership scope. The confirmation discloses only the number of active covers and a fingerprint
+of their versions. Notices use the individual covering account's email and device routing.
+The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
+accounts that have moved from the recorded dealership.
+
+## Days in the live feed (#1063)
+
+`feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -154,3 +196,7 @@ For each new field or integration record purpose, ownership, permitted readers/w
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Described when audit entries are marked as redacted (#934); only that paragraph was re-verified |
+| 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
+| 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
+| 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |

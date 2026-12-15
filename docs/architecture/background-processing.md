@@ -96,6 +96,19 @@ Enqueue inserts within a nested docstore transaction/savepoint. Duplicate event 
 
 job_loop.run_tracked records start/finish via ops_jobs, attributes writes to named system actor, catches normal exceptions and logs, then continues; cancellation terminates via finally. Each job declares shared/activity/always scheduling, optional next_wait and wake event. In economy mode shared wake boundaries 00:00, 06:00, 12:00, 18:00 UTC with early window 60s; routine daily jobs still daily (interval rounds to shared boundary), activity jobs wake following writes with settle min(60s, ordinary interval), always jobs retain own schedule. A custom deadline wins; its failure is recorded as job failure rather than healthy. Outbox next_wait looks at earliest pending row, max(EVERY_S=15s,due), capped by shared wake. Idle economy mode reduces unnecessary DB wake; actual APP_ECONOMY_MODE withheld. Economy pool min0, idle 60s, connection budget 10s, diagnostic budget default cold 15s; does not change APP_ENV/security.
 
+### Measuring work between scheduled passes (14 December 2026, #112)
+
+`job_loop.run_tracked` sets the task's database workload across both the pass and its
+next-deadline calculation and restores it on exit. The meter recognises `log_scan`,
+`audit_seal`, `audit_seal_reconcile` and `audit_verify`. Other scheduled jobs share the
+`background` group. Compare recent connection attempts with the recorded next run
+and last attempt before changing a schedule. A new connection can follow idle socket
+expiry even while the database stays awake. Collecting these timings schedules no job.
+
+### Daily audit comparison
+
+The daily job continues its local chain check with no new service or network call. The [optional comparison contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no installed provider. A future explicitly supplied adapter would read evidence before the scan, compare it in the same pass and release the database connection before any conditional append and confirmation. #641 remains open.
+
 ### Restart and failure validation
 
 | Failure injection (isolated DB/mock provider) | Required result |
@@ -118,6 +131,21 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [AI job and claim lifecycle](ai-processing-architecture.md); [Rewards outbox and ledger](rewards-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
 
+## Notification layer on the outbox (#866, stage 1)
+
+`backend/notifications/dispatch.py` registers the `notify.v1` outbox channel when the package is imported (server.py imports it with the admin routes, so every worker has it). Each queued row has a matching `notification_deliveries` row, written in the same transaction by `notifications.notify()`.
+
+- **Waiting, not failing.** A message waits on `Defer` (15 minutes, no attempt counted) in four cases: dispatch is paused, an optional event's channel is off, the provider is suspended, or the provider is not configured. Saving settings or a passing check sets those rows' `next_at` to now and kicks the outbox.
+- **Configuration errors suspend.** A wrong password, a TLS failure or a refused sender sets the provider's health to `needs_attention`. It logs one ERROR and one audit event, and makes everything else wait. Nothing is retried against the server until a check passes.
+- **Held, not retried.** The handler commits `sending` before the adapter runs. Some outcomes may mean the provider has the message: an `uncertain` result, the outbox's 30 s deadline cancelling the send, an unexpected error, or a row found still `sending` by the next claim. Each is recorded `uncertain`, and the outbox row ends `failed` with `held: ...`. Only a failure proved to come before the point of no return goes back to `queued` with backoff.
+- **One attempt count (#1038).** The outbox keeps the only count. While a sender runs, `notify_outbox.attempt()` gives the claimed attempt number (a context variable set in `_deliver`), and the delivery records that number when it moves to `sending`. A try that stops before `sending` still counts once, in both. When the outbox marks a row `dead`, it first calls the channel's `ON_DEAD` hook. For `notify.v1` that closes the delivery: a waiting one becomes `dead` (`outbox_gave_up`), and one caught mid-send is held `uncertain`. A failing hook is logged, and support is still emailed.
+- **Retention.** `notification_delivery_purge` runs daily (job loop, shared schedule) and deletes delivery rows past `purge_at` (180 days) with one indexed range delete.
+- **Due work.** `notify_outbox.next_at` now has a `QUERY_INDEXES` B-tree, so the sweep's sorted due read no longer depends on the GIN index.
+
+## Regional invitation storage at startup
+
+[Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -127,3 +155,7 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-13 | 3.2 | Added how old session rows are removed without a job (#714). Only that row was checked. |
+| 2026-12-14 | 3.3 | Added the scheduled comparison contract for #641. Only this job was checked. |
+| 2026-12-14 | 3.4 | Added the notification layer's outbox handler and purge job (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.6 | One attempt count for the outbox and the delivery log, and the `ON_DEAD` hook that closes a delivery when the outbox gives up (#1038). Only this section was checked. |

@@ -6,7 +6,6 @@ import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
-import DealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
 import AdminAdvertisingScreen from "@/src/components/AdminAdvertisingScreen";
 import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";
@@ -15,6 +14,7 @@ import AdminAiScreen from "@/src/features/admin-ai/AdminAiScreen";
 import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
 import AdminRatingScreen from "@/src/features/admin-rating/AdminRatingScreen";
 import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen";
+import AdminNotificationsScreen from "@/src/features/admin-notifications/AdminNotificationsScreen";
 import VinHistoryCompareModal from "@/src/components/VinHistoryCompareModal";
 import PhotoCarousel from "@/src/components/PhotoCarousel";
 import ConditionRatingInfoModal from "@/src/components/ConditionRatingInfoModal";
@@ -76,7 +76,7 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
 
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
-          <DealersScreen />
+          <AdminUsersScreen />
         </View>
       ) : view === "rating" ? (
         <View style={{ flex: 1 }}>
@@ -102,13 +102,13 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
         <View style={{ flex: 1 }}>
           <AdminAiScreen />
         </View>
-      ) : view === "users" ? (
-        <View style={{ flex: 1 }}>
-          <AdminUsersScreen />
-        </View>
       ) : view === "billing" ? (
         <View style={{ flex: 1 }}>
           <AdminBillingScreen />
+        </View>
+      ) : view === "notifications" ? (
+        <View style={{ flex: 1 }}>
+          <AdminNotificationsScreen />
         </View>
       ) : (
       <View style={styles.body}>

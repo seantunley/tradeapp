@@ -55,6 +55,14 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
             {**base, "id": "other-branch", "dealership_id": "DB", "dealer_id": "ub", "make_name": "BMW", "deal": done},
             {**base, "id": "draft", "status": "draft", "deal": done},
         ])
+        archived = {**base, "created_at": "2025-09-01T15:00:00Z", "seeking_cover": False}
+        await db.submissions.insert_many([
+            {**archived, "id": "first", "deal": {**done, "sold_at": "2026-11-12T22:00:00Z"}},
+            {**archived, "id": "expired", "deal": {**done, "sold_at": "2026-11-12T21:59:59Z"}},
+            {**archived, "id": "january", "deal": {**done, "sold_at": "2026-01-30T22:00:00Z"}},
+            {**archived, "id": "foreign", "dealership_id": "DB", "dealer_id": "ub",
+             "deal": {**done, "sold_at": "2026-11-29T15:00:00Z"}},
+        ])
         await db.cover_offers.insert_many([
             {"id": "one", "submission_id": "open", "created_at": at(90), "updated_at": at(30),
              "price_zar": 120, "history": [{"at": at(90), "price_zar": 100}, {"at": at(60), "price_zar": 120}]},
@@ -77,6 +85,13 @@ def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):
         current = result["current"]
         assert current["daily"] == [1] + [0] * 11 and current["outcomes"] == 2
         assert [r["id"] for r in current["deals"]] == ["sold"]
+        assert [r["id"] for r in current["earlier_deals"]] == ["first"]
+        november = (await api.get(path + "?months_back=1", headers=a)).json()["current"]
+        assert "earlier_deals" not in november
+        assert [r["id"] for r in november["deals"]] == ["first", "expired"]
+        march = await home.dashboard_summary(db, {"dealership_id": "DA"}, datetime(2026, 3, 1, tzinfo=SAST), 0)
+        assert [r["id"] for r in march["current"]["earlier_deals"]] == ["january"]
+        assert march["current"]["deals"] == [] and march["previous"]["daily"] == [0]
         assert current["first_minutes"] == 30 and current["average"] == 0.5
         assert [(r["id"], r["before"], r["after"]) for r in result["revisions"]] == [("open", 100, 120)]
         assert result["previous"]["average"] is None

@@ -1,4 +1,5 @@
 import { apiFetch } from "@/src/api";
+import { resolveReconPhotos } from "@/src/utils/vehicle-detail";
 import type { SubmissionFull } from "@/src/features/admin-dashboard/types";
 
 /** Independent, side-effect-free reads: rendering the core record never waits for media or VIN history. */
@@ -6,8 +7,8 @@ export function adminVehicleRequests(id: string | null) {
   return {
     record: async (): Promise<SubmissionFull | null> => {
       if (!id) return null;
-      const r = await apiFetch(`/api/submissions/${id}?light=1`);
-      return r?.submission ?? null;
+      const r = await apiFetch(`/api/submissions/${id}?light=1&recon_links=1`);
+      return r?.submission ? resolveReconPhotos(r.submission) : null;
     },
     media: async () => {
       if (!id) return null;

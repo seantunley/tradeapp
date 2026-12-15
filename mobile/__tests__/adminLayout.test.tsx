@@ -15,6 +15,7 @@ jest.mock("expo-router", () => {
     useRouter: () => mockRouter,
     usePathname: () => mockPath,
     useLocalSearchParams: () => mockParams,
+    useGlobalSearchParams: () => mockParams,
     Slot: () => <Text>governance screen</Text>,
     Tabs: Object.assign(() => null, { Screen: () => null }),
   };
@@ -79,7 +80,7 @@ describe("wide web admin layout", () => {
     for (const label of [
       "Overview",
       "Submissions",
-      "Dealers",
+      "Accounts",
       "Rewards",
       "Advertising",
       "Make catalogue",

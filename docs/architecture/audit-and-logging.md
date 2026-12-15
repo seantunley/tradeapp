@@ -121,10 +121,11 @@ flowchart LR
  P[Previous seal] --> C
  C --> S[Signed seal incl maintenance flags]
  S --> H[Signed checkpoint]
- H --> X[External anchor n:chain]
+ H --> V
+ X[Optional independent evidence] -.-> V
  S --> V[Repeatable-read verifier]
  A --> V
- X --> V
+ V -.-> Y[Future retention adapter after owner decision]
 ```
 
 | Seal field | Contract |
@@ -278,11 +279,19 @@ Each layer, and what it does not stop:
 **Before production.** These are gates, not optional hardening. Trail health lists whichever are still open, and in production they are one standing finding:
 
 1. `AUDIT_SEAL_KEY` set. Without it, verification in production is `incomplete`, never `ok`.
-2. A separate owner role for the audit tables (#325).
+2. A separate owner role, verified grants and the expected guards (#325, #642).
 
 Production warns and does not refuse to start while a gap is open (owner's decision on #325, 5 December 2026). `AUDIT_GUARD_REQUIRED=true` remains for a deployment that wants start-up to fail if the trigger cannot be installed; it is off by default and not a gap.
 
-**What only the deployment can close.** The application's database role owns the audit tables, so it could drop the trigger. Giving the tables a separate owner role closes that: the owner role installs the triggers and the two maintenance functions (start the server once as the owner, with `AUDIT_APP_ROLE` set to the app's role so it is granted EXECUTE on the functions), and the app's role is granted only INSERT and SELECT on the audit tables. Trail health shows whether it is open.
+**Deployment procedure in review.** The [owner preparation and runtime checks](database-architecture.md#separating-schema-ownership-from-runtime-access) install and inspect the two maintenance functions and a third, `tradeapp_audit_advance(text)`. This last function can advance only the single head to the newest seal, within the seal transaction. It rejects a repeated or lower number and a return to an unsigned head. The application verifies the signature separately. With `DB_SCHEMA_MODE=runtime`, failed checks prevent startup and the serving process cannot install or repair guards. The default compatibility mode retains the startup warning policy.
+
+### Signing an existing trail and retaining evidence
+
+Before commissioning, pause writes, let existing events age, reconcile the full trail and compare the head against a previously trusted copy. Resolve any missing entries or unsealed maintenance events before continuing. Generate at least 32 random bytes per environment, encode as hex or base64 and set `AUDIT_SEAL_KEY` only in the private API secret store. Replace all signing processes together. The next new seal binds the unsigned prefix through `unkeyed_through`. An unsigned checkpoint with the key configured still reports incomplete in production. Never abandon a required historical key. Only one previous key is supported. Confirm a full signed daily verification before closing #640.
+
+**Storage decision open (#641).** No provider, endpoint, credential or automatic external writer ships here. The scheduled job continues its existing local verification and log output. An external comparison is reported as `not configured`, without a standing alert for an unchosen service. A passing local check cannot demonstrate independent retention. Keep comparing an independently preserved anchor when checking a restore.
+
+The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only an explicitly supplied implementation. Its tests use in-memory doubles. Before commissioning any adapter, separately approve the destination, access policy, operator, location, costs and retention. Require a trusted initial head, complete immutable history, and an identity unable to replace or delete evidence. Reject empty, contradictory, duplicate or oversized histories. Compare every supplied number and digest in the full verification pass. Only a verified signed advance can append the new number and digest. A fresh read must confirm the full previous history and the new head. A contradiction fails verification. Missing proof from an attached implementation is incomplete. A previously confirmed comparison becomes stale after 36 hours. Independent operation and retention still require separate evidence.
 
 ## When recording itself fails
 
@@ -330,19 +339,28 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | `AUDIT_WORK_HOURS` | 6-20 | Local hours admins normally work |
 | `AUDIT_TIMEZONE` | Africa/Johannesburg | The time zone for those hours and the weekly summary |
 | `AUDIT_ALERT_EMAILS` | (empty) | Extra addresses for finding e-mails, besides every active admin |
-| `AUDIT_SEAL_KEY` | (empty) | The secret that signs the trail's seals: 32+ random characters, kept only in the hosting platform's secrets |
+| `AUDIT_SEAL_KEY` | (empty) | Signing secret generated from at least 32 random bytes and held in the hosting platform's secrets |
 | `AUDIT_SEAL_KEY_PREVIOUS` | (empty) | The old key while changing it, so existing seals still verify |
 | `AUDIT_GUARD_REQUIRED` | false | `true`: start-up fails if the append-only trigger cannot be installed |
-| `AUDIT_APP_ROLE` | (empty) | Under the separate owner role (#325): the app's database role, granted EXECUTE on the retention and redaction functions when the owner installs them |
+| `AUDIT_APP_ROLE` | (empty) | The restricted application login with execute rights on retention, redaction and checkpoint advance |
 
 ## Not built
 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
-- A separate database owner role for the audit tables (a deployment change; see "What only the deployment can close").
-- A copy of the anchor sent to a store outside TradeAPP automatically. Today it is in the hosting log and the weekly e-mail.
+- No storage integration or independent scheduled monitor has been selected for #641. Separate schema ownership still requires deployment and private verification.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
+
+## Deal log entries for condition changes (#873)
+
+The [condition route](../../backend/routes/submission_condition.py) records one required
+`cover.cancelled` event per active cover, with its original amount, submission ID, reason,
+editor and inspection revision. The [deal log](../../backend/core/deal_log.py) uses this event for
+one closure line per cover. The named event keeps the price even if the same agent later quotes
+again. Managers see the covering dealer, amount, reason, actor and local time under the existing
+log permissions. Failure to write any required event rolls back the edit, all closures and queued
+notifications. A cancelled confirmation writes no closure event.
 
 ## Revision history
 
@@ -350,3 +368,5 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | --- | --- | --- |
 | 2026-12-09 | 3.0 | Added source-level event schema, registry, coverage exceptions, seal/scan contracts, failure/verification diagrams and observed gaps |
 | 2026-12-12 | 3.1 | Described which findings are raised once only (#934); only that point was re-verified |
+| 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
+| 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |

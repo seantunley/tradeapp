@@ -9,7 +9,8 @@
 
 ```mermaid
 flowchart TD
-  U[Unit and compatibility tests] --> I[DB and API integration]
+  P[Check mobile test paths] --> U[Unit and compatibility tests]
+  U --> I[DB and API integration]
   I --> S[Security and tenant negative cases]
   S --> W[Web and native regression]
   W --> E[End-to-end synthetic flow]
@@ -33,7 +34,21 @@ Required review matrix: database transactions and uniqueness; cross-tenant reads
 | Release | release-please.yml maintains versioning; separate deploy validation |
 Backend tests use throwaway PostgreSQL schema and in-process app, not live customers or paid vendors. test_env_example verifies exact backend env names used versus example; tx_inventory plus test_db_limits protects table preparation. Read CI commands as source of truth; use isolated test settings and never run tests against hosted writer.
 
+## Mobile test discovery and dependency controls
+
+[The Jest configuration](../../mobile/jest.config.cjs) preserves the project preset, module mappings, timeout, setup
+file and test match. It checks the project and current working directories and their canonical paths before test
+discovery. A path containing braces stops the run with a specific error while the test-only 7.x glob dependency
+remains. Use an ordinary checkout path. This applies to the standard local command and the CI command below.
+
+[Dependency regression checks](../../mobile/__tests__/dependencyBoundary.test.ts) exercise that rejection, review the
+lockfile parents of the older glob and selector packages, and cover valid and rejected QR geometry. The
+[server test](../../backend/tests_docstore/test_mfa.py) checks the actual generated SVG against the geometry consumed
+by both setup screens. The lint configuration also restricts dynamic SVG and selector imports. Recheck the held
+parents by 11 January 2027. Passing the tests does not establish that upstream advisory versions have changed.
+
 ## 3. Regression evidence by domain
+
 | Area | Backend test files (under tests_docstore) | Mobile test files (under __tests__) |
 | --- | --- | --- |
 | Auth/MFA | test_mfa_races, test_passkeys_mfa, test_sec05_sessions, test_session_binding | secondStep, sessionCookie, sessionDispatch, securitySettings |
@@ -325,6 +340,7 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 - [signInClearer.test.tsx](../../mobile/__tests__/signInClearer.test.tsx)
 - [sinceRoute.test.tsx](../../mobile/__tests__/sinceRoute.test.tsx)
 - [submitPhotoPreviews.test.tsx](../../mobile/__tests__/submitPhotoPreviews.test.tsx)
+- [submitReconPhotos.test.tsx](../../mobile/__tests__/submitReconPhotos.test.tsx)
 - [tuLatestAnswer.test.tsx](../../mobile/__tests__/tuLatestAnswer.test.tsx)
 - [tuQuote.test.ts](../../mobile/__tests__/tuQuote.test.ts)
 - [valueEstimate.test.ts](../../mobile/__tests__/valueEstimate.test.ts)
@@ -353,11 +369,21 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
-## Vehicle condition checks (#965)
+## Vehicle condition checks (#965, #1012, #1033)
+
+Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
+
+The wheel tests check independent tyre and rim photos, zero and fractional tread, incompatible states, a blank Other description, and repricing after submission. Check a description-only edit and switch between all four tabs before saving. The full inspection report fixture covers 52 items with long descriptions.
 
 `extrasPanels.test.tsx` checks that toggling conditions back preserves their order, costs and photo. `submitPhotoPreviews.test.tsx` verifies that the next step does not request another price. Check old clients, resubmission, supplier retention, audit and malformed reports in `test_extras_panels.py`, `test_panel_photos.py`, `test_submission_condition.py` and `test_trust_report_seal.py`. Exercise price edits and removal alongside unrelated repairs. Check a legacy request changing both a manual and a generated row, and a PDF with both a panel cost and a historical reading.
 
 `extrasPanels.test.tsx` checks each map for overlapping targets and exercises the lamp, seat, steering wheel, three-photo limit and photo-only edit. `test_panel_photos.py` checks ownership, occupied slots, stale revisions, audit rollback and a changed price. `test_trust_report_seal.py` builds a report with every part and verifies that private evidence stays out of the text. For visual checks use an empty inspection and a second edit with existing photos.
+
+## Dealer sign-in regression checks (#398)
+
+In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, validation alert, navigation links, autofill hints, request locking and code step. `redesignSignInSecurityCheck.test.tsx` uses a simulated widget to check delayed feedback, challenge visibility, expiry, failure and token reset. `redesignSignInResize.test.tsx` changes the layout during password entry, sign-in and authenticator setup. It checks that the password visibility choice survives and recovery codes stay visible.
+
+For visual checks, compare a phone and a desktop with passkeys available. Check the waiting state and then the ready state. With reduced motion enabled, the delayed status text should remain readable without the spinner. These checks do not exercise a real authenticator or a hosted challenge.
 
 ## Dealer onboarding verification (#968, in review)
 
@@ -372,3 +398,8 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
 | 2026-12-12 | 3.1 | Added “Body panel verification” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Updated vehicle condition checks for #965. Review limited to this section. |
+| 2026-12-13 | 3.3 | Added dealer sign-in regression checks (#398). Only this section was checked. |
+| 2026-12-14 | 3.4 | Added QR producer, consumer and test discovery checks (#911, #578). Review limited to mobile dependency controls. |
+| 2026-12-14 | 3.5 | Updated vehicle condition checks for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.6 | Listed the recon photo submit test (#1029). Only that entry was checked. |
+| 2026-12-14 | 3.7 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |

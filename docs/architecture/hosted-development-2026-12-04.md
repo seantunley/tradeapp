@@ -164,6 +164,9 @@ Measure time to the first usable worklist separately from the arrival of offer d
 
 The performance programme tracks implementation and measurements in [the integration repair](https://github.com/seantunley/tradeapp/pull/855) and [its tracking issue](https://github.com/seantunley/tradeapp/issues/854). Earlier experiments were integrated into the #753 candidate branch. Production behaviour is determined by the deployed revision and its enabled features.
 
+## Proposed regional permission layer
+See [Regional permission architecture](regional-permissions.md). Additive role and scoped reads in the existing FastAPI/PostgreSQL topology; no deployment or infrastructure change.
+
 ## Proposed dealer onboarding extension (draft PR #701)
 
 See [Dealer onboarding architecture](../modules/dealer-onboarding.md) for the proposed public route, encrypted short-lived drafts in the existing access-request collection, manual approval, website integration and remaining launch gates. This is a branch implementation, not a change to the deployed environment.

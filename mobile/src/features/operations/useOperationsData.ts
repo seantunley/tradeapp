@@ -1,9 +1,11 @@
 import { manualMonitoring, monitoringTimeout } from "./economy";
-import { useCallback, useEffect, useState } from "react";
+import { ReadMeter } from "./readMeter";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/src/api";
-import { hidden } from "./noc/useInsight";
+import { hidden, useInsight } from "./noc/useInsight";
+import type { Phase } from "./model";
+import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
 
-/** The server's reason for refusing (operator rights, a passkey sign-in needed, the server came back), in words. */
 /** An id for one operator action (#111): a retry sends the same one, and after a timeout it is looked up. */
 function newActionId(): string {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
@@ -25,26 +27,31 @@ function problem(e: any): string {
   if (typeof d === "string") return d;
   return "Try again.";
 }
-import type { Phase } from "./model";
-import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
-
 const POLL_MS = 5000;
 const SLOW_POLL_MS = 60000;
 const REQUEST_TIMEOUT_MS = 8000;
 
 export type Notice = { tone: "ok" | "error"; text: string };
 
+export type ReadingScope = { view: string; minutes: number; paused?: boolean };
 export type OperationsData = {
+  meter?: ReadMeter;
+  setScope?: (scope: ReadingScope) => void;
+  historyFailed?: boolean;
+  historyAt?: number | null;
+  deploymentsFailed?: boolean;
+  deploymentsAt?: number | null;
   phase: Phase;
   data: Snapshot | null;
   /** When the reading on screen arrived (device clock). */
   receivedAt: number | null;
+  wallDatabaseTrend?: (number | null)[];
   history: HistoryPoint[];
   deployments: Deployments | null;
   busy: boolean;
   notice: Notice | null;
   refresh: () => void;
-  act: (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => Promise<void>;
+  act: (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => Promise<void | boolean>;
   /** Retire every server that has stopped reporting at once, with a reason for the audit record. */
   retireStopped: (instances: string[], reason: string) => Promise<void>;
 };
@@ -56,16 +63,30 @@ export type OperationsData = {
 export function useOperationsData(enabled: boolean): OperationsData {
   const [data, setData] = useState<Snapshot | null>(null);
   const [receivedAt, setReceivedAt] = useState<number | null>(null);
+  const [trend, setTrend] = useState<{ id: string; points: (number | null)[] } | null>(null);
   const [failing, setFailing] = useState(false);
-  const [history, setHistory] = useState<HistoryPoint[]>([]);
-  const [deployments, setDeployments] = useState<Deployments | null>(null);
+  const [scope, setScope] = useState<ReadingScope>({ view: "overview", minutes: 5 });
+  const [meter] = useState(() => new ReadMeter());
+  const measurement = useMemo(() => ({meter, view: scope.view}), [meter, scope.view]);
+  const [expired, setExpired] = useState(false);
+  const snapshotPath = "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true&workflows=true"
+    : scope.view === "overview" ? "?workflows=true"
+    : scope.view === "topology" ? "?topology_minutes=" + scope.minutes : "");
+  const log = useInsight<{points: HistoryPoint[]}>(enabled && ["overview", "performance"].includes(scope.view)
+    ? "/api/operations/history" : null, SLOW_POLL_MS, measurement);
+  const releases = useInsight<Deployments>(enabled && scope.view === "infrastructure"
+    ? "/api/operations/deployments" : null, SLOW_POLL_MS, measurement);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || scope.paused) return;
     let stopped = false;
+    // Workflow windows close on server minute boundaries. Reuse them only on
+    // this view, in this polling run, and for the same server and sampling grant.
+    let cached: Pick<Snapshot, "workflows" | "instance"> & { sampling?: boolean } | null = null;
+    let updateAt = 0;
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | undefined;
     async function poll() {
@@ -76,17 +97,43 @@ export function useOperationsData(enabled: boolean): OperationsData {
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
-        const next = await apiFetch("/api/operations/snapshot", { signal: controller.signal });
+        const signal = controller.signal;
+        const reuse = (scope.view === "overview" || scope.view === "wall") && cached && Date.now() < updateAt;
+        const path = reuse ? "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true" : "") : snapshotPath;
+        const next: Snapshot = await meter.track(scope.view, () => apiFetch(path, { signal }));
         if (!stopped) {
+          const sampling = next.client_performance?.enabled;
+          const observed = Date.parse(next.observed_at);
+          const same = cached?.instance?.id === next.instance?.id && cached?.sampling === sampling;
+          if (next.workflows && next.instance?.id && Number.isFinite(observed)) {
+            cached = {workflows:next.workflows, instance:next.instance, sampling};
+            updateAt = Date.now() + Math.max(0, Math.min(60000, (next.workflows.end+60)*1000 - observed));
+          } else if (reuse && same && cached?.workflows && observed < (cached.workflows.end+60)*1000) {
+            next.workflows = cached.workflows;
+          } else {
+            cached = null;
+          }
+          // Append once per accepted wall reading, even when two round trips have the same latency.
+          const id = next.instance?.id;
+          if (scope.view === "wall" && id) {
+            const sample = next.database?.latency_ms ?? null;
+            setTrend((previous) => ({
+              id, points: [...(previous?.id === id ? previous.points.slice(-14) : []), sample],
+            }));
+          } else {
+            setTrend(null);
+          }
           setData(next);
           setReceivedAt(Date.now());
+          setExpired(false);
           setFailing(false);
         }
       } catch {
         if (!stopped) setFailing(true);
       } finally {
         clearTimeout(timeout);
-        if (!stopped && !manualMonitoring()) timer = setTimeout(poll, POLL_MS);
+        if (!stopped && !manualMonitoring()) timer = setTimeout(poll,
+          scope.view === "wall" || scope.view === "topology" ? 10000 : POLL_MS);
       }
     }
     poll();
@@ -95,36 +142,19 @@ export function useOperationsData(enabled: boolean): OperationsData {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [enabled, refreshKey]);
+  }, [enabled, refreshKey, snapshotPath, scope.view, scope.paused, meter]);
 
   useEffect(() => {
-    if (!enabled) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    let controller: AbortController | undefined;
-    async function poll() {
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
-      const [h, d] = await Promise.allSettled([
-        apiFetch("/api/operations/history", { signal: controller.signal }),
-        apiFetch("/api/operations/deployments", { signal: controller.signal }),
-      ]);
-      clearTimeout(timeout);
-      if (stopped) return;
-      // Keep what is already on screen when a refresh fails.
-      if (h.status === "fulfilled" && Array.isArray(h.value?.points)) setHistory(h.value.points);
-      if (d.status === "fulfilled" && d.value) setDeployments(d.value);
-      if (!manualMonitoring()) timer = setTimeout(poll, SLOW_POLL_MS);
-    }
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      controller?.abort();
-    };
-  }, [enabled, refreshKey]);
+    if (receivedAt == null) return;
+    const timer = setTimeout(() => setExpired(true), manualMonitoring() ? 5 * 60000 : 30000);
+    return () => clearTimeout(timer);
+  }, [receivedAt]);
 
-  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+  const refresh = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    log.reload();
+    releases.reload();
+  }, [log.reload, releases.reload]);
 
   const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => {
     setBusy(true);
@@ -133,7 +163,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
     try {
       await apiFetch("/api/operations/incidents/" + kind, {
         method: "POST",
-        body: JSON.stringify({ incident_id: incidentId, ...(reason ? { reason } : {}), ...(instance ? { instance } : {}),
+        body: JSON.stringify({ incident_id: incidentId, ...(kind === "acknowledge" ? { note: reason?.trim() } : { reason }), ...(instance ? { instance } : {}),
           ...(actionId ? { action_id: actionId } : {}) }),
       });
       setNotice({
@@ -141,13 +171,15 @@ export function useOperationsData(enabled: boolean): OperationsData {
         text: kind === "acknowledge" ? "Incident acknowledged." : "Server retired; everything it raised is closed.",
       });
       setRefreshKey((k) => k + 1);
+      return true;
     } catch (e: any) {
       const done = actionId && e?.status === 504 ? await settled(actionId) : null;
       setNotice(done ? { tone: "ok", text: "Server retired; everything it raised is closed." } : {
         tone: "error",
         text: (kind === "acknowledge" ? "Could not acknowledge. " : "Could not retire it. ") + problem(e),
       });
-      setRefreshKey((k) => k + 1); // the outcome may be unknown: show what is stored now, never assume
+      setRefreshKey((k) => k + 1); // Re-read the outcome before claiming recovery.
+      return Boolean(done);
     } finally {
       setBusy(false);
     }
@@ -173,6 +205,8 @@ export function useOperationsData(enabled: boolean): OperationsData {
     }
   }, []);
 
-  const phase: Phase = data ? (failing ? "stale" : "live") : failing ? "unreachable" : "loading";
-  return { phase, data, receivedAt, history, deployments, busy, notice, refresh, act, retireStopped };
+  const phase: Phase = data ? (failing || expired ? "stale" : "live") : failing ? "unreachable" : "loading";
+  return { phase, data, receivedAt, setScope, meter, history: log.data?.points ?? [], historyAt: log.receivedAt, historyFailed: log.failing,
+    deployments: releases.data, deploymentsAt: releases.receivedAt, deploymentsFailed: releases.failing,
+    wallDatabaseTrend: trend?.points, busy, notice, refresh, act, retireStopped };
 }

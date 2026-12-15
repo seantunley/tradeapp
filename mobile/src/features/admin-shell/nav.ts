@@ -1,4 +1,5 @@
 import Activity from "lucide-react-native/icons/activity";
+import BellRing from "lucide-react-native/icons/bell-ring";
 import Bot from "lucide-react-native/icons/bot";
 import Building2 from "lucide-react-native/icons/building-2";
 import Car from "lucide-react-native/icons/car";
@@ -10,7 +11,6 @@ import Megaphone from "lucide-react-native/icons/megaphone";
 import PlugZap from "lucide-react-native/icons/plug-zap";
 import Receipt from "lucide-react-native/icons/receipt";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
-import UserCog from "lucide-react-native/icons/user-cog";
 import type { LucideIcon } from "lucide-react-native";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 
@@ -38,7 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "home", label: "Overview", icon: LayoutDashboard, testID: "cockpit-view-home" },
       { key: "submissions", label: "Submissions", icon: Inbox, testID: "cockpit-view-submissions" },
-      { key: "dealers", label: "Dealers", icon: Building2, testID: "cockpit-view-dealers" },
+      { key: "dealers", label: "Accounts", icon: Building2, testID: "cockpit-view-dealers" },
       { key: "rating", label: "Dealer rating (trial)", icon: Gauge, testID: "cockpit-view-rating" },
     ],
   },
@@ -59,7 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "catalogue", label: "Make catalogue", icon: Car, testID: "cockpit-view-catalogue" },
       { key: "partner-api", label: "Partner API", icon: PlugZap, testID: "cockpit-view-partner-api" },
       { key: "ai", label: "AI", icon: Bot, testID: "cockpit-view-ai" },
-      { key: "users", label: "Users & permissions", icon: UserCog, testID: "cockpit-view-users" },
+      { key: "notifications", label: "Notifications", icon: BellRing, testID: "cockpit-view-notifications" },
       { key: "governance", label: "Audit and logs", icon: ShieldCheck, testID: "web-admin-governance-link" },
       { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
     ],

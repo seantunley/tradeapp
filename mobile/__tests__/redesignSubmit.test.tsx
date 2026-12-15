@@ -171,6 +171,22 @@ describe("check before submit", () => {
   });
 });
 
+describe("a car the list can't complete (#1021 review)", () => {
+  const car = { ...empty, year_of_production: 2023, make: "BMW", model: "I4", derivative: "i4 eDRIVE40", fuel_type: "Electric" };
+  const shown = async (start: Record<string, any>, transmissions: string[], count = 1, manual = false) => {
+    mockFetch.mockImplementation(() => Promise.resolve({ derivatives: [start.derivative], fuel_types: ["Electric"], transmissions, count }));
+    const hook = await renderHook(() => useCatalogue(useVm(start, manual)));
+    await act(async () => {});
+    return hook.result.current.missing;
+  };
+  it("names the field the list has no value for, and only then", async () => {
+    expect(await shown(car, [])).toBe("Transmission");
+    expect(await shown({ ...car, derivative: "i4 M50" }, ["Automatic"])).toBeNull();
+    expect(await shown({ ...car, derivative: "not in the list" }, [], 0)).toBeNull();
+    expect(await shown(car, [], 1, true)).toBeNull(); // already typing it in
+  });
+});
+
 describe("scan link dealership (#239 re-review)", () => {
   /** The parts of the Submit view model useScanLink reads; `sent` stands for the success screen. */
   function useLinkVm() {

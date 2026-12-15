@@ -40,11 +40,17 @@ sequenceDiagram
   A->>D: Check idempotency
   A->>V: Resolve valuation
   A->>M: Prepare media
-  A->>D: Persist submission and related changes
+  A->>D: Guard dealership and insert submission
+  A->>M: Claim uploads and store new media under the sweep lock
+  A->>D: Commit manifest, submission and related events
   A-->>U: Authoritative submission result
 ```
 
-POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+POST /submissions requires dealer role; an idempotency key protects repeated submit attempts. Inspected vehicles require valid condition ratings and service history; unseen/manual-entry cases have separate rules. Catalogue selection requires verified reference data and offers the last 20 model years (#1019); an older car is typed in. Source code describes immediate TransUnion trade value or none, rather than deliberately leaving submissions pending. The frontend must not treat a network timeout as definite failure or success.
+
+### Submission timings (#923, in review)
+
+For a successful new save, [create_submission](../../backend/routes/submissions.py) records elapsed time for valuation, media preparation and the guarded write. The write includes sweep wait, sweep hold through commit and the time spent storing blobs. These intervals overlap. Separate catalogue and manual cases using the manual flag, upload count, panel and recon flags, and count and size of prepared blobs. These sizes exclude encryption overhead and previously uploaded media. [Photo uploads](../../backend/core/photo_store.py) record processing, lock and storage intervals separately at debug level. Neither record includes identifiers, media contents, valuation figures or supplier responses.
 
 ## 3. States, time and exceptions
 
@@ -58,11 +64,17 @@ flowchart LR
   D --> O[Deal outcome recorded]
 ```
 
-The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission; archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
+The diagram is conceptual: bucket and outcome are distinct fields, not one state machine. core.deals computes incoming, priced, archived and retracted buckets. Code defaults: cover-feed eligibility 14 days from submission, or the 1 to 30 the dealer chose (#1063); archive window 30 days from creation for priced/declined records. Closed, retracted or resubmitting cars cannot take new covers. Invalid dates fail closed for new covers. Lock and re-read eligibility before committing offers; preserve prior version history on resubmit.
 
 An idle sign-out during a valuation sends nothing to the server and creates no record (#714). The form returns when the same
 person signs in again in that tab. The quick "has anything changed" answer (core/live_changes.py) is given only to a
 sign-in the server has seen live, so an ended one gets no updates.
+
+The web [session keeper](../../mobile/src/features/session/SessionKeeper.tsx) now applies the same idle warning and active
+renewal to cookie sessions. An in-flight valuation save still defers the local idle cutoff. Signing out removes the
+selected reference immediately, so a late renewal cannot restart the workflow. Reads returning 401 after sign-out stay
+quiet. Expiry of a current session still explains the return to sign-in. Verify this with two tabs, including a sign-in
+to another account before the old request completes.
 
 | Action | Source | Integrity concern |
 | --- | --- | --- |
@@ -87,6 +99,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Admin creates dealer | POST /admin/dealerships | dealerships |
 | Admin invites user | POST /admin/dealerships/{id}/users | users, role and home |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
+| Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
 | Draft save | POST /drafts | submission_drafts, scoped media |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
@@ -101,14 +114,18 @@ Paths relative to /api; each route must apply its own authorization.
 | Mark sold | POST /stock/{id}/mark-sold | sale fields |
 | Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
 
+### Dealer worklist and access decisions (#990)
+
+Opening the worklist still requires the owner's vehicles and, for an eligible agent, the giving queue and active covers. The amount batch depends only on the first list. A failed amount read keeps the existing incomplete state. Access denials continue to clear the affected scope. Trading Desk operations independently enforce the current permissions on the server.
+
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
 
-TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
+TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
 
 Resubmit allowed only priced owned record within 14 days of price date, not already retracted, no sold stock. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds next -vN reference; error path releases claim. Don't describe entire external workflow as one transaction. Review crash/recovery for intermediate claim state.
 
-Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry 14 days from submission, archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
+Cover amount bounds R1,000–R100,000,000; note max 1000, history cap 50; same agent updates existing offer. Feed expiry after the car's own days from submission (`feed_days`, 14 unless chosen), archived priced/declined after 30 days from creation; list window and outcome not one status. Cover state lock serializes offer, outcome and resubmit claim. No-deal reason vocabulary: Kept it for stock; Sold to a dealer elsewhere; Covers too low; Trade-in fell through; Other. Buyer kinds cover/outside/stock. Stock unique submission_id; stock number application check is distinct from database uniqueness. Inspect failure between multi-step stock updates; don't assert atomicity if not demonstrated.
 
 ```mermaid
 sequenceDiagram
@@ -127,6 +144,23 @@ sequenceDiagram
  end
 ```
 
+### Browsing covers given
+
+Updated on 14 December 2026 for #856. This review covers the paged read and its fallback.
+
+The [agent history route](../../backend/routes/cover.py) pages the signed-in agent's offers before loading cars. Home uses compact activity cards and History uses the full card projection. Missing cars leave gaps in their original pages. Both views preserve the next-page indicator from offers. A matching array of identifiers cannot stand in for a specific car. When this agent has unusual sort values or NULs, the route rechecks lossless records before slicing. That fallback can read a longer history for the affected agent. The ordinary page transfers at most one extra offer and one car per displayed offer.
+
+```mermaid
+flowchart TD
+  A["Signed-in pricing agent"] --> B{"Legacy values in this agent's history?"}
+  B -->|Yes| C["Recheck exact ownership and sort lossless values"]
+  B -->|No| D["Read the requested page in index order"]
+  C --> E["Select offers and determine whether more follow"]
+  D --> E
+  E --> F["Load unique matching cars for this page"]
+  F --> G["Return allowlisted cards in offer order"]
+```
+
 ## 7. Operational configuration and tests
 | Variable | Function |
 | --- | --- |
@@ -140,6 +174,19 @@ sequenceDiagram
 | STORED_DOCUMENTS_ENABLED | Versioned reports switch |
 Source tests: test_deal_expiry, test_cover_decline, test_give_cover_lists, test_buy_in_lock, test_car_reads, test_tu_catalogue_year, test_paid_lookups, test_rewards_races, test_draft_photos, test_submission-related checks in test_api_core. Test names are evidence of coverage areas, not proof of success. For new state transition document actor, previous state, condition, persistent fields, lock, replay key, event, compensation, and UI retry. Preserve historical state during data migrations.
 
+
+### Following a write into background work (14 December 2026, #112 and #926)
+
+The API work that persists an action and its audit event is timed under `api`.
+Later `job_loop.run_tracked` passes use their own task context, so a seal scan or
+log scan can be compared with request traffic over the same interval. These aggregate
+readings contain no submission ID and cannot establish which write caused a pass.
+Completion of a database call leaves the transaction, after-commit actions, job
+deadline and business state transitions under their existing owners.
+
+### Startup before a trading workflow
+
+With `DB_SCHEMA_MODE=runtime`, the application checks its login, the prepared collection list and required unique rules before serving requests. A trading workflow cannot create missing tables on demand. A submitted change and its audit entry still commit together. The later checkpoint update uses a restricted function. The optional comparison contract has no installed storage adapter and adds no remote calls.
 
 ## 4. Source-defined submission and valuation state
 
@@ -155,7 +202,7 @@ stateDiagram-v2
  QuoteShown --> QuoteLookup: Invalid quote 409
  NoValue --> Submitted: No quote named
  Submitted --> OpenCover: Priced status immediately
- OpenCover --> OutsideFeed: 14 days since submission
+ OpenCover --> OutsideFeed: the car's days in the feed are over
  OutsideFeed --> Archived: 30 days since submission
  OpenCover --> Outcome: Dealer records outcome
  OutsideFeed --> Outcome: Existing active cover accepted
@@ -174,10 +221,10 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 | priced or declined, before archive | priced bucket; declined remains decisioned |
 | priced or declined beyond archive | archived |
 | Invalid date | treated as not archived, warning once/hour per record |
-| open_for_cover | deal_open plus inside COVER_FEED_DAYS window |
+| open_for_cover | deal_open plus inside the car's `feed_days` window (COVER_FEED_DAYS when none) |
 | deal_open | pending/priced, not archived/retracted, no resubmit_in_progress, deal.done unset/null |
 
-ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses submission creation anchor. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with r1.<days> rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
+ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible priced owner within14 days of priced_at, reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
 ### Last cover activity on the owner's list
 
@@ -198,7 +245,39 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 ### Opening dealer lists (#914)
 
+[Worklist selection](../../backend/core/dealer_worklist.py) counts the newest eligible window by outcome. A true deal status means Deal Done and false means No Deal Done. All other values mean In Progress. A declined valuation still in progress also appears under Check valuation. This extra count overlaps In Progress. The count of all vehicles excludes retracted cars. Only the selected page goes through image projection and cover enrichment.
+
+My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
+
+The [admin cockpit](../../backend/routes/admin_submissions.py) requests its four latest incoming cars on Home and the selected queue bucket on the submissions screen. Its CSV export rechecks access for the matching bucket. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+
+```mermaid
+flowchart TD
+  A["Select scoped dates and outcomes"] --> B["Count chips across the capped window"]
+  B --> C["Choose a status and up to 40 IDs"]
+  C --> D["Reapply scope and load display fields"]
+  D --> E{"More matches?"}
+  E -->|Yes| F["Continue on scroll or request"]
+  F --> A
+  E -->|No| G["Show the complete filtered window"]
+```
+
 Home makes the dashboard and worklist available while the bounded received-cover batch and monthly activity finish. A partial view never qualifies for reuse. The monthly count and Recent activity use compact offer pages with the same ordering and continuation rules as full History. The client deduplicates by cover ID and reads at most five pages. My Valuations and Current covers can join Home's in-flight vehicle read, including the optional activity request for #902.
+
+My Valuations and [Trading desk Receiving](../../backend/routes/trading_desk.py) select the current dealer's vehicles on every request. Receiving passes those rows through [the existing bounded worker pool](../../backend/core/cover_view.py) for image checks and metadata removal. Both routes then [compare the final image](../../backend/core/list_thumbnails.py) with keys offered by the client. Search, counts, filters, cursor progression and cover facts use the fresh rows. Image reuse reduces repeat transfer while the database still reads the list projection. [Route checks](../../backend/tests_docstore/test_trading_desk.py) include permission boundaries, edited mileage and photo removal.
+
+```mermaid
+flowchart TD
+  A["Read scoped rows and current facts"] --> B{"Receiving page?"}
+  B -->|Yes| C["Clean images in bounded workers"]
+  B -->|No| D["Compare eligible image keys"]
+  C --> D
+  D -->|Match| E["Return the key with a null image"]
+  D -->|Other| F["Keep the current image or its absence"]
+  E --> G["Restore confirmed images in the current session"]
+  F --> H["Display current rows"]
+  G --> H
+```
 
 Give cover still records a visit on focus and foreground. The first watch notification skips a repeated download only if Waiting, Given and Declined started at the same matching version. A poll during the load waits for its result. A changed version, incomplete baseline or explicit Retry reads again without recording a second visit. Cards for hidden and already-covered vehicles are filtered before image processing. See `mobile/__tests__/redesignGiveRefresh.test.tsx` and `backend/tests_docstore/test_live_changes.py`.
 
@@ -224,6 +303,10 @@ sequenceDiagram
 ```
 
 PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. P&L cost_basis=purchase+recon(default0), profit=sale-cost_basis, margin%=profit/sale×100 rounded1 decimal when sale>0; insufficient data null. No financial ledger equivalence.
+
+### Recovering a deleted record (14 December 2026, #364)
+
+The administrator restore operation validates every protected record in a bundle before the first insert. A legacy identity or bank value is sealed on the way back. A verified report retains its relationship to the vehicle. If validation fails the operator sees a conflict, the original entry stays recoverable and no partial vehicle or related record appears in the live workflow. Resolve the reader configuration or conflicting data before retrying. See [data governance](data-governance.md) for the recovery boundary.
 
 ## 6. Stock silo and recovery boundaries
 
@@ -303,16 +386,17 @@ flowchart TD
 ```
 
 Use sold date, then purchase date, then update date as in Home's existing monthly summary.
-The current month and five preceding months are selectable. An unknown buyer on a
+Deals done defaults to **Last 30 days**, covering today and the previous 29 calendar days
+in South Africa. The picker lists **This month** next, followed by five earlier months. An unknown buyer on a
 dated, completed deal is shown separately. No-deal reasons never determine these categories.
 The queue and covered lists link to cover detail. Neither list changes a price or records
 an outcome. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for SAST boundaries,
 count reconciliation, role checks, navigation and ticker controls.
 
-Collapsing Analytics changes only panel visibility. Deals done still loads the chosen month's summary.
-The [Home analytics read](../../backend/services/home_analytics.py) includes archived deals so the
-ring, buyer groups and cumulative chart share a single total. Conversion divides completed deals
-by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
+Collapsing Analytics changes only panel visibility. The [Home analytics read](../../backend/services/home_analytics.py)
+includes archived deals for the ring, buyer groups and detail lists. The cumulative chart and
+conversion stay on the current calendar month for the rolling view. Selecting a calendar month
+aligns those metrics with the ring. Conversion divides completed deals by recorded outcomes in the period. Manual no-deals use the update time. Automatic expiry is excluded.
 For non-draft, unretracted valuations created in the period, the average includes zero-cover vehicles.
 Each cover counts once when first placed in the period, regardless of later edits or closure.
 The median uses only vehicles with a valid first placement. Month to date compares equal elapsed
@@ -324,16 +408,87 @@ without any cover, including closed ones. Exclude vehicles at or beyond their fe
 changes at the successor version and ignore same-price renewals. A retained latest change is counted
 once even if also present in history. Open a row to inspect its vehicle without changing its outcome.
 
-## Inspecting a vehicle (#965)
+## Inspecting a vehicle (#965, #1012, #1033)
 
-After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
+In Detailing select one or more services. Other requires a description. Each service may have a price, instructions and evidence. Selecting Valet is disabled when the vehicle already has a manual Valet line. Its price is included once. Adding, changing or clearing private detailer instructions is audited and leaves covers intact. Changing the service selection, price or Other description with active covers requires the same confirmation as a changed panel, even when the instructions change too. Cancel keeps the draft. Confirm records the condition update and a cancellation event for each affected cover in the same transaction.
+
+In Tyres & Rims choose either part at a wheel position. Tread depth is optional and independent of the tyre price. In Mechanical choose a system and record symptoms, Requires diagnosis or an explicit all-clear. An untouched system has no finding. In any section Other can accompany a preset and requires a description before completing the inspection. The recon total includes individual parts and manual repairs.
+
+After Photos select the panel, conditions and an optional cost in whole rand. The editor retains existing paint readings until removed and accepts no new paint measurements. A price alone can mark a panel. The next step lists panel costs read-only and takes any other repairs. On submission each priced panel generates one linked repair line. Edits match that line by panel ID to retain its assigned supplier. Removing the cost removes the linked line. Edit & Re-submit restores the panel cost and excludes generated lines from manual inputs. The backend rebuilds the linked lines once.
 
 Start on Exterior, then switch to Interior for seats, door trims, carpets and boot lining. Open Dashboard for cabin controls and the roof lining. Choose damage or set a whole-rand amount before adding evidence. Saved pictures remain available when a finding is cleared. Additional evidence uses an empty slot and is recorded when the changes are saved. Each interior price generates an Interior / Trim line. A second view of the same part uses the original finding.
+
+### Changing the overall condition (#1037)
+
+In **Edit condition & recon** the dealer picks the overall word, and the four areas fill in to match. The dealer can change any area before saving. Saving a changed word or area cancels active covers after confirmation, as other condition changes do, and the market estimate is out of date until it is run again. The next Trust Report prints the new word and areas.
+
+## Regional invitation storage at startup
+
+The [regional invitation](../../backend/routes/regional_managers.py) writes a dedicated account and password setup token together. [Startup](../../backend/core/startup.py) prepares the token table in advance. The recipient chooses a password using the emailed link and completes MFA during sign-in.
+
+## Car names in messages (#1020)
+
+Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
+
+## Condition changes with active covers (#873)
+
+When the dealer saves a changed inspection, service history, extras, panel or recon line, the
+[condition editor](../../mobile/src/redesign/vehicle/ConditionEditor.tsx) asks for confirmation only
+if active covers exist. Cancel keeps the draft. Confirmation cancels each active cover, restarts
+the live feed for the car's own number of days and queues dealer notices. The dealer must check the updated vehicle
+before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
+A completed deal and its accepted cover keep their outcome. The original submission date and the
+dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
+
+## Opening photos on repair lines (#609, in review)
+
+For an owning dealership or admin, [the light detail read](../../backend/routes/submissions.py) can return links inside the existing repair lines. Each image loads on demand. The assignment and amount stay on the same line. An edit that changes a line’s binding displaces the old image. Original media still comes from the separate authenticated read during edit and re-submit. Existing apps and covering dealers retain the inline flow.
+
+```mermaid
+flowchart TD
+  A[Read authorized repair lines] --> B{Eligible client, viewer and storage phase}
+  B -->|No| C[Keep existing display values]
+  B -->|Yes| D{Matching stored display copy}
+  D -->|No| C
+  D -->|Yes| E[Return a signed photo link]
+  E --> F[Verify access and line binding on image request]
+```
+
+## Notification layer (#866, stage 1)
+
+No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
+
+A message has one attempt count, the outbox's, which its delivery copies (#1038). When the outbox gives up on a message, the delivery closes with it, so no workflow ever waits on a message that will not be sent.
+
+## Submitting with recon photos (#1029)
+
+Each photo on the reconditioning step uploads straight away. On Submit for cover, the app sends references for the uploads that finished. The [submission route](../../backend/routes/submissions.py) claims them together with the car photos inside the write, so one car uses each upload once. A draft still stores its own photos, and opening it uploads them again. The submission timing record counts recon uploads in its upload count.
+
+## Days in the live feed (#1063)
+
+The dealer chooses how long a car stays in the live feed on the last step of [Submit](../../mobile/src/redesign/submit/Frame.tsx): 7, 14 or 21 days, or another whole number from 1 to 30. 14 is already picked. The server checks the range, because a car archives after 30 days.
+
+```mermaid
+flowchart TD
+  L[Load a car] --> D{Days chosen}
+  D -->|None sent| F[14 days]
+  D -->|1 to 30| C[The chosen days]
+  F --> S[Stored on the car as feed_days]
+  C --> S
+  S --> G[In Give cover until the last day]
+  G -->|Condition change with covers| G
+  G --> O[Off the feed, covers stay open until the outcome]
+```
+
+[core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days. Home lists today's price changes on a car for as long as it is in the feed, including one put back in it.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
+| 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
+| 2026-12-14 | 3.12 | Opening photos on repair lines in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
@@ -344,3 +499,23 @@ Start on Exterior, then switch to Interior for seats, door trims, carpets and bo
 | 2026-12-12 | 3.5 | Added Inspecting body panels and the panel pricing rules (#948). Only this section was checked. |
 | 2026-12-13 | 3.6 | Added what an idle sign-out does to an unfinished valuation (#714). Only that paragraph was checked. |
 | 2026-12-13 | 3.7 | Updated inspecting a vehicle for #965. Review limited to this section. |
+| 2026-12-14 | 3.8 | Added the startup and checkpoint implications of #365 and #325. Only that path was reviewed. |
+| 2026-12-14 | 3.9 | Documented save timing boundaries and media ordering in review for #923. |
+| 2026-12-14 | 3.10 | An accepted quote can carry TransUnion's estimated figures (#1013). Only that sentence was checked. |
+| 2026-12-14 | 3.7.1 | Documented browser expiry while a valuation is open (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.11 | Dealer worklist and access decisions (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.13 | Updated inspecting a vehicle for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.14 | The years a car can be picked from (#1019). Only that sentence was checked. |
+| 2026-12-14 | 3.15 | Added “Car names in messages” (#1020). Only this section was checked. |
+| 2026-12-14 | 3.16 | Added “Submitting with recon photos” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.17 | Updated the Deals done period and monthly comparison rules (#1017). Reviewed this section only. |
+| 2026-12-14 | 3.18 | Condition changes with active covers (#873). Checked this change only. |
+| 2026-12-14 | 3.19 | Updated relisting and the list deadline rule (#873). Checked these paths only. |
+| 2026-12-14 | 3.20 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.21 | Clarified private note edits with active covers (#1033). Reviewed the inspection workflow only. |
+| 2026-12-14 | 3.22 | Added the notification layer's stage 1 boundary (#866). Only this section was checked. |
+| 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
+| 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
+| 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Dealer permission changes merge under a row lock (#1085). Only this row was checked. |

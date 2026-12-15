@@ -22,6 +22,9 @@ flowchart TD
  Y[On-call status token] --> Q[Limited status route]
  Q --> S
  A --> G[Business DB admin and operator recheck]
+ A -->|Operator opt in| B[Local database timings]
+ J -->|Tracked workload| B
+ D -->|Existing probe waits| B
 ```
 
 Operations is not separate deployed monitoring service by default. Local snapshot always available when authenticated app and collector work; optional shared store provides durable history/incidents/actions/alerts, independent status route. Normal admin authentication depends on business DB; outage can make cockpit unreachable. /status uses dedicated token and ops store, but still shares API host/network/origin gate. External watcher remains needed. Do not enable HA based solely on dashboard. Shared-store deployment is not independently verified. No separate ops DB or receiver claimed.
@@ -95,6 +98,29 @@ Collector normal ~5s plus work, 20s stale heartbeat when another collector activ
 
 Not every warning/critical threshold pages; ALERTING set and evaluate function decide. Store business collection operations_settings id=thresholds, values map, revision, updated_at/by. Read cache 30s, query timeout1s, fallback last_known/defaults with age/revision. Economy allow_db=false does not refresh cache. PATCH requires operator with recent strong auth, finite levels, known names, ranges and correct warning/critical direction; reason >=5 max300, revision>=0; null resets one metric. Advisory operations.thresholds + locked operator confirm, compare revision 409 stale, update and governance event transaction. Return new revision and effective thresholds; other process cache refresh within30s. Do not assert live configured values.
 
+### Database timings (14 December 2026, #112, #129 and #926)
+
+For an authenticated security operator, request
+`GET /api/operations/snapshot?database_timings=true`. The route reads local memory
+after collection. The optional object stays out of ordinary polling and the shared
+store. The request itself still uses the existing admin and database checks.
+
+| Output | Meaning |
+| --- | --- |
+| `started_at`, `observed_at`, `last_at`, event `at` | Epoch seconds. A restart resets the meter. |
+| `rows` | One row per fixed workload and call over the current partial minute and previous 14 minutes. No row means no observed completion in that window. |
+| `attempts`, `timeouts`, `errors`, `cancelled` | All completions, client deadlines, other failures and task cancellations. Separate `query_cancelled` and `lock_unavailable` counters identify PostgreSQL states 57014 and 55P03. |
+| `p50_ms`, `p95_ms`, `p99_ms`, `total_ms`, `max_ms` | Log-bucket percentiles and elapsed client time across successful and unsuccessful calls. Sub-millisecond percentiles round to one decimal place. |
+| `returned_rows` | Audit candidates returned by the lookback or reconciliation query. The count excludes rows that PostgreSQL examined and discarded. |
+| `recent_connections`, `recent_acquire_failures` | Last 16 physical connection attempts and 16 unsuccessful pool or table checkouts since process start, potentially older than the histogram window. |
+| `dropped_since_start` | Observations lost to meter errors or invalid labels. An error in measurement leaves driver results and cleanup intact. |
+
+`connect` can overlap `acquire` or `table_acquire`. The `lookback` and `reconcile`
+fetches are also counted as `query`. Compare these with the [pool contract](database-architecture.md)
+and the [job schedule](background-processing.md). A connection attempt alone does
+not prove a provider cold start. No query logs, request identifiers or new database
+polls are needed.
+
 ## 4. Incident evidence and lifecycle
 
 MIN_CALLS=20 or MIN_FAILURES=5 for rate, MIN_FOR_LATENCY=5, MIN_TO_CLEAR=5 successful observations context; CONFIRM=2 distinct failing/good observations; freshness900s, cert7200s. Same observation never counts twice; stale resets confirmation. DB failure P1, DB latency P2, TLS policy fail P1, API/provider/job/probe failures evaluated by scope; unknown cannot resolve incident. Evidence state process-local. Collector produces candidate and clear maps, shared store persists confirmed transitions. Shared services can be adopted/closed by eligible successor; local services disk, database_pool, api, background_jobs restricted to same instance or successor on same host. Do not treat lack of traffic as recovery.
@@ -153,9 +179,21 @@ All below under /api/operations. Admin reads require current app session, except
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
+### Dealer timing dimensions (#990)
+
+The sampled client performance report now accepts desk_access, desk_receiving, desk_giving and market_search. The API timer includes response consumption. Search terms, submission IDs and pagination cursors never become dimensions. The existing server and client switches are still required, and samples remain local to the instance for the existing fifteen-minute window.
+
+### Market timing access (#982)
+
+A security operator can add `?market_timings=1` to GET /api/operations/endpoints. The additional rows cover authorization, search bookkeeping, catalogue reads and waits, the overall search and actual source reads. Each key is fixed. Rows contain counts, status groups and latency percentiles for the selected one to fifteen minutes on this instance. Ordinary polling and other roles receive no additional payload.
+
 ## 6. UI and operational workflow
 
 OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
+
+### Operations module delivery (#989)
+
+On web the operations route can load the view separately from the initial dealer application. It continues to check the role and runs the existing operator data hook only with admin access enabled. The first view renders with current props. A failed code load offers a retry. The module cache contains no polling result or access decision.
 
 ## 7. Configuration and provisioning
 
@@ -193,9 +231,146 @@ Use [configuration register](configuration-register.md) for complete names and d
 
 Tests: schema version/grants, same DB alias and economy independence refusal, stale heartbeat/handover local vs shared, distinct confirmation and unknown, lifecycle transaction alert enqueue, receiver replay/idempotency, duplicate and expired operator actions, revoked operator in flight, threshold revision/validation, dedicated status without primary, readiness during draining/read-only/schema failure, UI stale preservation, safe diagnostics, external recovery. [Test inventory](testing-and-quality.md). No new CI, restore or live alert test performed. Do not certify production/HA until measured external monitor, separate store and receiver, failure/recovery drill and deployed values verified.
 
+### Sign-in timing evidence (#962)
+
+A security operator can request GET /api/operations/flows?sign_in_timings=1 with a window of one to fifteen minutes. Fixed stage names distinguish admission, reading the account, checking the password, account status, issuing the credential, clearing limits and auditing, and assembling the profile. These stage counts describe work attempted. A completed password comparison alone says nothing about authentication success. No input or account identifier is included.
+
 ## Dedicated module contracts
 
 [Scan telemetry](licence-disc-scanning-architecture.md); [AI report jobs](ai-processing-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
+
+## Dealer impact and topology (#1043)
+
+Source review on 14 December 2026 against base `0f57c88` and the changes in #1043. The following replaces earlier descriptions of dashboard polling, data flows and acknowledgement. It describes code. It does not certify the deployment, provider settings, recovery readiness or notification delivery.
+
+```mermaid
+flowchart TD
+  A["Admin console"] --> B["Snapshot"]
+  A --> C["Worker panel"]
+  A --> D["Incident pages"]
+  B --> E["Existing health checks"]
+  B --> F["Local counters"]
+  B --> G["Incident store"]
+  D --> G
+  C --> H["Server cache"]
+  H --> I["Cloudflare analytics"]
+  F --> J["Workflow windows"]
+  F --> K["Topology and traffic"]
+  L["Storage SDK"] --> F
+  M["API and HTTP clients"] --> F
+```
+
+### What the operator can conclude
+
+| Signal | Source and window | Interpretation |
+|---|---|---|
+| Sign-in | Login, passkey options and verification, MFA verification and enrolment POSTs | One attempt can make several calls. The route shortcut opens login only. Authentication refusals appear under 4xx. |
+| Home | First screen commits on web, iOS and Android with a successful or failed outcome | Optional sampling, visible only to a security operator. Excludes warm visits and cancelled loads. No server latency threshold applies to a device. |
+| Get Cover and Give Cover | Submission creation and cover placement POSTs | A request count cannot establish how many vehicles or dealers were affected. Confirm whether the write completed before any retry. |
+| Photos and Trust Report | Photo upload POSTs and PDF requests | Compare with file storage. Shared storage traffic has no per-report attribution. |
+| Service map | Declared `depends_on` edges and measured provider families in `core/operations_catalogue.py` | Dashed links are relationships. Solid links have observed calls in this process. The probe measures database connectivity. Client channels remain unattributed. Services lists the whole catalogue including planned components. |
+| Traffic | One clock for the process, 5 or 15 minutes including the current minute | Provider failures include no response, 5xx and HTTP 401, 403 and 429. Other HTTP 4xx responses are answers. File storage measures a complete SDK call. The API health label uses its last completed minute. |
+| Worker | One configured script over the last 15 completed minutes in its own provider clock | Requests, Worker errors, subrequests and p99 CPU in milliseconds. Provider analytics can lag. Worker errors exclude application failures returned as normal HTTP responses. No assertion of global origin coverage, cache hit rate or end-to-end latency. |
+
+`core/ops_workflows.py` selects six fixed groups. The API meter and opt-in client meter keep per-minute group counts and merged logarithmic histograms for two 15-minute periods plus the running minute. Route-level retention stays at 15 minutes. p95 needs 20 observations at the displayed granularity, so a window can have a value while individual points show gaps. A restart makes the first partial minute unknown. The previous value requires both windows to be complete. API thresholds apply to server failures and p95. These colours are diagnostic. They never open incidents or change the two-reading confirmation policy.
+
+The Authentication node and Sign-in row both use `ops_workflows.assess`. Below 20 requests, suppress p95. A slow success alone leaves health unknown, one to four server failures prompt a check and five failures allow a rate assessment. The worse result wins when an independent HTTPS probe is configured. The map includes the running minute, while Overview uses completed minutes. Compare the same traffic before interpreting a difference.
+
+Home counts failed client samples even at low volume. It prompts a check only with at least five failures and a failure rate at or above the configured API warning rate. It never grades device latency against backend targets. Provider cards use inclusive warning and critical thresholds for both failure rate and p95. For example, at the default 5,000 ms critical limit the card reads Critical even with zero failures. The provider paging rule still depends on failures and confirmation.
+
+### Investigation and incident lifecycle
+
+Start with the named workflow and open its endpoint, topology, releases or the relevant runbook. The investigation banner retains sample count, failures, p95, server and SAST interval. Subsequent panels are live and may come from a different process. Use the server labels to check comparability. A nearby release is evidence to investigate, not proof of cause.
+
+The highest severity wins across workflow warnings. During investigation, a service-only snapshot leaves workflow health unassessed. Return to Overview for a fresh workflow reading. An omitted measurement cannot confirm recovery.
+
+Open counts use `shared.open_total` even when the snapshot contains only the newest 100 records. The list requests keyset pages when open rows exceed that cap, and always for resolved history. `core/ops_reads.py` limits the page first, then reads each row's latest delivery and acknowledgement using `ops_alert_events_incident` and `ops_actions_ack`. [Install the second index on existing stores](deployment-and-release.md#operations-console-rollout-1043) to avoid repeated scans. New activity can move a row during paging. Return to page one and refresh to reconcile. Live observations outside the snapshot are labelled separately. A webhook acceptance, a human acknowledgement and a resolution are distinct.
+
+The acknowledgement form posts `note` (3–500 trimmed characters), retains the draft on refusal and displays the outcome on both entry screens. Include the owner, action and next update in the note. This is a human handover, with no scheduled reminder. Only a security operator with the operations store available sees the active control on the new server. The server still checks the session and role transactionally. Retirement continues to require a reason, recent strong authentication and a valid target.
+
+### Traffic, failure and recovery
+
+The overview keeps a five-second snapshot cadence in automatic mode. Reuse the completed workflow window until the minute changes, and discard it on a server or sampling-grant change. The topology view asks for a single enriched snapshot every ten seconds. A legacy server uses separate five-minute topology and flow reads. History runs only for Overview and Performance. Web releases run only for Infrastructure. The wall reads a five-minute map and a 15-minute API series in one ten-second snapshot cycle. It reuses completed workflows like Overview. Hidden views suspend recurring reads. Manual mode reads on opening a view or on request. A failed poll preserves the last observation with an unknown-current-health warning. A reading also expires after 30 seconds in automatic mode or five minutes in manual mode.
+
+In Topology, open the Worker panel explicitly. The wall includes Worker analytics on entry. `core/ops_edge.py` uses a fixed HTTPS endpoint, a four-second deadline and a process-local, single-flight 60-second cache keyed by a digest of the configuration. An empty integration, invalid settings, a rejected response and an empty result have separate states. The console receives no raw provider error, account identifier, token or event log. Worker analytics never participate in readiness, paging or the collector. See the [configuration register](configuration-register.md) for setup and the [release procedure](deployment-and-release.md) for removal.
+
+Infrastructure shows configuration checks for operators. Verify actual alert receipt, backup restoration and external reachability independently. Optional Console traffic measures completed dashboard reads locally by view. It records counts, failures, elapsed time and an estimate of decoded JSON bytes where supported. It never retains response bodies or sends measurements elsewhere. Leave Operations to discard them.
+
+## NOC wall (#1050)
+
+The [Operations screen](../../mobile/src/features/operations/OperationsScreen.tsx) opens a single board with persistent panels. [NocWall](../../mobile/src/features/operations/NocWall.tsx) owns authenticated calls. It passes selected readings and bounded actions to the [display](../../mobile/src/features/operations/wall/WallSurface.tsx). The display runs as part of the web app or as a bundled local view on native platforms. It holds no session credentials.
+
+```mermaid
+flowchart TD
+  A["Operations admin"] --> B["Wall host"]
+  B --> C["Admin snapshot"]
+  C --> D["Topology and API traffic"]
+  D --> N["Process-local source counters"]
+  N --> O["Web and native API calls"]
+  O --> Q["Five peak web routes"]
+  D --> R["Product calls and last success"]
+  S["HTTP attempts"] --> R
+  S --> T["Host totals per complete block"]
+  T --> U["Provider incident evaluation"]
+  N --> P["Registered callback attempts"]
+  C --> E["Completed workflows"]
+  C --> F["Shared incidents if available"]
+  B --> G["Database summary"]
+  G --> H["Cached diagnostics"]
+  B --> I["Worker analytics"]
+  I --> J["Optional provider cache"]
+  B --> K["Explicit acknowledgement"]
+  K --> L["Check freshness and permissions"]
+  L --> M["Server checks and audit write"]
+```
+
+### Investigate and hand over
+
+Open a panel to inspect evidence without losing the rest of the board. Use Monitoring to review all services, inspect sources, refresh or exit. On a keyboard, F requests full screen where supported, P pauses or resumes automatic reads and refreshes in manual mode, and Esc closes the current overlay or leaves the wall. Acknowledgement requires an eligible, open, unacknowledged shared incident, a fresh reading, an available store and permission. Enter a trimmed note of 3–500 characters. The host rejects overlapping submissions and waits for a fresh reading after success. The API remains responsible for authorisation. An acknowledgement records a handover and leaves the incident open.
+
+### Scope and polling
+
+[Snapshot polling](../../mobile/src/features/operations/useOperationsData.ts) requests the [compact wall shape](api-architecture.md#operations-wall-read-contracts-1050) every ten seconds in automatic mode. Workflow comparisons are requested on entry and at the change of completed minute. Reuse is scoped to the server and sampling permission. A missing interval stays a gap. Distinguish local observations from the shared open count. An absent store, disabled measurement or stale feed must remain visible. [Reading rules](../../mobile/src/features/operations/wall/readings.ts) apply the 30-second automatic or five-minute manual freshness limit.
+
+Worker analytics, thresholds and eligible database summaries have separate one-minute refreshes. The Worker read uses the existing optional integration. Database summaries share the full diagnostic cache. Manual mode and server economy mode defer detailed database reads until explicitly requested. The ordinary database round trip remains part of the snapshot. Hiding or pausing stops recurring reads. Manual monitoring only reads on entry or explicit request.
+
+### Evidence and cost
+
+The same display rendered with synthetic readings at [1440 × 900](../design/operations-1050/wall-1440.jpg), [1280 × 720](../design/operations-1050/wall-1280.jpg) and [390 × 844](../design/operations-1050/wall-390.jpg). See also the [open inspector](../design/operations-1050/detail-1440.jpg), [wall tests](../../mobile/__tests__/operationsNoc.test.tsx) and [manual monitoring tests](../../mobile/__tests__/economyMonitoring.test.tsx).
+
+Before adding the source breakdown, a three-minute local comparison used 106 populated API route groups and two outbound providers at ideal cadence. The previous schedule used 36 basic snapshots, 18 endpoint reads, four maps and four flow reads. The wall used 18 snapshots, three including workflows. Serialised traffic for those calls fell from 693,292 to 142,500 bytes, or 45,670 to 31,917 bytes with independent gzip compression. This excludes database summaries, Worker analytics, thresholds, collector work, network latency and authentication. It measures a synthetic workload. Verify hosted cost and timing independently.
+
+### Incoming requests on the wall (#1050)
+
+[Request middleware](../../backend/server.py) records the same completion time and duration in the endpoint and [source meters](../../backend/core/ops_inbound.py). Each API process keeps 15 one-minute buckets in memory. The three inputs share the existing snapshot cadence. No extra query, vendor request or telemetry switch is needed. The last activity time survives quiet windows and resets at process restart.
+
+Web app includes PWAs. Mobile separates iOS and Android using the updated native client label, with a limited fallback for bearer requests using known native HTTP stacks. Webhooks covers registered CarTrust and Lago POST attempts. Lago requires billing. The API inspector accounts for all remaining traffic separately. See the [response contract](api-architecture.md#inbound-traffic-contract-1050).
+
+A solid path indicates requests in the last five minute buckets, including the current minute. Dashed paths have no measured traffic in that window. After a restart, counts appear immediately and rates wait for a full window. Blue indicates observed traffic with insufficient evidence for a health grade. The workflow sample rules suppress p95 below 20 requests. Callback health includes 5xx failures and 4xx responses after signature verification. The inspector retains unverified 4xx responses in request counts and history. It excludes them from the failure rate, latency and sample size. If all attempts are unverified refusals the health grade stays unknown. Check those counts when investigating a possible signing-key mismatch. The worst failing platform or provider remains visible even when a busy peer succeeds. These visual grades do not create pages.
+
+Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
+
+## Web and supplier diagnostics (#1060)
+
+Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
+
+The [HTTP meter](../../backend/core/ops_telemetry.py) records each attempt once. On the wall, Kredo's `/public/tu_values` appears under TransUnion and `/public/cartrust_pdf` under CarTrust. Kredo keeps the manual `/public/vehicle_value/valuation/*` cascade, authentication and any HTTP 401 from its gateway. If the client refreshes a token and retries successfully, the failed attempt stays with Kredo and the successful retry appears under the product. Incoming CarTrust reports remain in Webhooks.
+
+The [collector](../../backend/routes/operations.py) groups the same counters by host provider before calculating rates and percentiles. Both the one-minute collector rows and complete five-minute alert blocks retain all Kredo attempts under Kredo. For example, two value failures, two report failures and one authentication failure in the same block reach the five-failure gate together. Direct TransUnion and CarTrust hosts stay independent for alerts and recovery. The [collector regression test](../../backend/tests_docstore/test_ops_flow_readings.py) exercises two failed blocks and two healthy blocks.
+
+**Last OK** tracks the latest HTTP 2xx or successful storage SDK operation for a recognised provider since this process started. It does not guarantee a usable valuation or completed report. An inactive provider remains grey and contributes no new calls.
+
+With ten synthetic web templates per minute added to the earlier eight-key workload, the source object occupied 1,931 JSON bytes (386 bytes compressed separately). Local recording averaged 3.6 microseconds over 100,000 calls and reading the sources took about 0.2 ms over 1,000 snapshots. These figures cover in-memory work only. Existing refreshes carry the extra fields without new polling, database writes or supplier requests.
+
+## Security wall workflow (#1053, in review)
+
+Open Security → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Returning to Security restores the existing response tools. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Billing NOC investigation (#1066)
+
+From Operate, open Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
 ## Revision history
 
@@ -205,3 +380,14 @@ Tests: schema version/grants, same DB alias and economy independence refusal, st
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added which menu presses are timed (#952); only that row was re-verified |
+| 2026-12-14 | #982 | Market timing access. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | Sign-in timing evidence (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Dealer timing dimensions (#990). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Operations module delivery (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.6 | Workflow comparisons, sample rules, topology, Worker analytics, indexed incident pages and console costs (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.7 | Persistent NOC wall, read paths, acknowledgement guards and measured transfer (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.9 | Separated public rejections from delivery health and refreshed the local source benchmark (#1050). |
+| 2026-12-14 | 3.8 | Incoming requests on the wall (#1050). Review limited to this change. |
+| 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
+| 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
+| 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |

@@ -1,26 +1,31 @@
 """Edits to captured inspection details and reconditioning estimates."""
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 import docstore
-from core import business_events, photo_store
+from core import business_events, condition_covers, notify_outbox, photo_store
 from core.auth import get_current_user
-from core.car_fields import car_fields
+from core.car_fields import TITLE, car_fields
+from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, panel_recon_lines
+from models.submission import (AREA_WEIGHTS, OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos,
+                               clean_panels, condition_score, duplicate_valet, panel_recon_lines)
 
 router = APIRouter()
 RECON = photo_store.RECON
-FIELDS = ("overall_condition", "service_history", "extras_fitted", "extras_other", "marked_panels")
+AREAS = tuple(AREA_WEIGHTS)  # the four ratings behind the overall word (#1037)
+FIELDS = ("overall_condition", *AREAS, "service_history", "extras_fitted", "extras_other", "marked_panels")
+Rating = Annotated[int, Field(strict=True, ge=1, le=10)]
 RECON_FIELDS = ("body_panel", "category", "label", "area", "description", "amount_zar")
 RECON_EDIT_FIELDS = ("category", "area", "amount_zar")
 PROJECTION = car_fields(*FIELDS, RECON, "reconditioning_total_zar", "reference", "condition_revision",
-                        "condition_edited_at", "body_panels_edited_at", "panel_photo_ids", "retracted", "deleted_at")
+                        "condition_edited_at", "body_panels_edited_at", "panel_photo_ids", "retracted", "deleted_at", "unseen")
 
 
 class ReconLine(BaseModel):
@@ -54,7 +59,12 @@ class ReconLine(BaseModel):
 class ConditionEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0)
+    confirm_covers: str | None = Field(default=None, min_length=64, max_length=64)
     overall_condition: OverallCondition | None = None
+    mechanical_condition: Rating | None = None
+    cosmetic_condition: Rating | None = None
+    interior_condition: Rating | None = None
+    history_condition: Rating | None = None
     service_history: ServiceHistory | None = None
     extras_fitted: list[str] = Field(default_factory=list)
     extras_other: str | None = None
@@ -66,6 +76,8 @@ class ConditionEdit(BaseModel):
     def validate_attachments(self):
         # Adding evidence uses the complete current selection, even on a photo-only save.
         clean_panel_photos(self.panel_photos, self.marked_panels, allow_upload=True)
+        if any(getattr(self, key) is None for key in self.model_fields_set.intersection(AREAS)):
+            raise ValueError("Rate each area Poor, Fair or Good")
         return self
 
     _extras = field_validator("extras_fitted", mode="before")(clean_extras)
@@ -91,6 +103,7 @@ def snapshot(sub):
         "panel_photo_ids": sub.get("panel_photo_ids") or [],
         "revision": sub.get("condition_revision") or 0,
         **{key: sub.get(key) for key in FIELDS},
+        "unseen": bool(sub.get("unseen")),
         RECON: [line_details(row) for row in sub.get(RECON) or []],
         "condition_edited_at": sub.get("condition_edited_at"),
         "body_panels_edited_at": sub.get("body_panels_edited_at"),
@@ -135,12 +148,19 @@ def sync_panel_costs(before, lines, marks, *, editing_panels=False):
         if not row.get("body_panel"):
             result.append(row)
             indices.append(index)
+    if duplicate_valet(result, marks):
+        raise HTTPException(422, "Valet is already included in recon.")
     linked = {r["body_panel"]: i for i, r in enumerate(before) if r.get("body_panel")}
     for line in panel_recon_lines(marks):
         source = linked.get(line["body_panel"])
         result.append({**before[source], **line} if source is not None else line)
         indices.append(source)
     return result, indices
+
+
+def _priced_panels(marks):
+    """Keep all the inspection fields except private instructions for the detailer."""
+    return [{k: v for k, v in mark.items() if k != "note"} for mark in marks or []]
 
 
 def audit_recon(items):
@@ -173,9 +193,12 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             await photo_store.stamp_panel_photos(prepared, current["id"], take_on=False)
         except photo_store.UploadRefused as exc:
             raise HTTPException(400, str(exc)) from None
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA])
+    from routes.submission_edits import cover_state_lock
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
-        sub = next(iter(await db.submissions.find_locked({"id": sub_id}, PROJECTION)), None)
+        await docstore.lock(cover_state_lock(sub_id))
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}
+        sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
         if payload.revision != old["revision"]:
@@ -183,9 +206,18 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         update = {key: value for key, value in payload.model_dump(include=set(FIELDS), exclude_unset=True).items()
                   if value != sub.get(key)}
         before, after = {key: sub.get(key) for key in update}, dict(update)
+        if update.keys() & AREA_WEIGHTS.keys():
+            if sub.get("unseen"):
+                raise HTTPException(422, "This vehicle was submitted unseen, so its condition areas can't be rated.")
+            ratings = {key: update.get(key, sub.get(key)) for key in AREAS}
+            if None not in ratings.values():
+                update["condition"] = condition_score(ratings)
         sources = list(range(len(old[RECON])))
         moved_lines = {}
-        if RECON in payload.model_fields_set or "marked_panels" in update:
+        # Notes are audited, but do not rebuild recon or invalidate a dealer's price.
+        panels_changed = ("marked_panels" in update
+                          and _priced_panels(update["marked_panels"]) != _priced_panels(old["marked_panels"]))
+        if RECON in payload.model_fields_set or panels_changed:
             old_lines = sub.get(RECON) or []
             manual = payload.reconditioning_items if RECON in payload.model_fields_set else None
             new_lines, sources = sync_panel_costs(
@@ -193,15 +225,19 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                 editing_panels="marked_panels" in payload.model_fields_set,
             )
             if new_lines != old_lines or sources != list(range(len(old_lines))):
-                try:
-                    await photo_store.rebind_recon(sub_id, old_lines, new_lines, sources)
-                except ValueError as exc:
-                    raise HTTPException(409, str(exc)) from exc
                 total = sum((Decimal(str(line.get("amount_zar") or 0)) for line in new_lines), Decimal(0))
                 update.update({RECON: new_lines, "reconditioning_total_zar": float(total)})
                 before.update({RECON: audit_recon(old_lines), "reconditioning_total_zar": sub.get("reconditioning_total_zar")})
                 after.update({RECON: audit_recon(new_lines), "reconditioning_total_zar": float(total)})
                 moved_lines = {str(index): source for index, source in enumerate(sources) if index != source}
+        # Evidence alone does not change the vehicle description or price. No media writes before consent.
+        affects_covers = panels_changed or bool(update.keys() - {"marked_panels"})
+        covers = await condition_covers.check_covers(sub, payload.confirm_covers) if affects_covers else []
+        if RECON in update:
+            try:
+                await photo_store.rebind_recon(sub_id, sub.get(RECON) or [], update[RECON], sources)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
         if prepared:
             try:
                 ids = await photo_store.append_panel_photos(sub_id, old["panel_photo_ids"], prepared)
@@ -212,14 +248,29 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
             after["panel_photo_ids"] = ids
         if update:
             now = datetime.now(timezone.utc).isoformat()
+            if affects_covers:
+                update["cover_revision"] = old["revision"] + 1
             update.update(condition_revision=old["revision"] + 1, condition_edited_at=now)
             if "marked_panels" in update or prepared:
                 update["body_panels_edited_at"] = now
             async with business_events.change():
+                if covers:
+                    await condition_covers.cancel_covers(sub, covers, update["condition_revision"], now)
+                    for cover in covers:
+                        await business_events.emit(
+                            "cover.cancelled", "Cover cancelled because the vehicle condition changed",
+                            "cover_offers", cover["id"], dealership_id=cover.get("agent_dealership_id"),
+                            submission_id=sub_id, price_zar=cover.get("price_zar"), reason="vehicle changed",
+                            condition_revision=update["condition_revision"], changed_by=current["id"],
+                        )
+                    update["cover_relisted_at"] = now
                 await db.submissions.update_one({"id": sub_id}, {"$set": update})
                 await business_events.emit(
                     "submission.condition_updated", f"Condition or recon edited for {sub.get('reference') or sub_id}",
                     "submissions", sub_id, dealership_id=sub.get("dealership_id"), revision=update["condition_revision"],
                     before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
                 )
-        return {**snapshot({**sub, **update}), "recon_sources": sources}
+        return {**snapshot({**sub, **update}), "recon_sources": sources,
+                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until({**sub, **update}),
+                    "valuation_valid_until": open_until({**sub, **update}), "open_cover_count": 0,
+                    "highest_cover_zar": None, "top_cover_zar": None, "top_cover_id": None} if covers else {})}

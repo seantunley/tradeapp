@@ -10,8 +10,9 @@
  * screen. A check that takes longer than SLOW_MS says so, so a button that is off is never unexplained.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 
+import { usePrefersReducedMotion } from "@/src/hooks/usePrefersReducedMotion";
 import TurnstileWidget from "@/src/components/TurnstileWidget";
 import { TYPE } from "../fonts";
 import { C } from "../tokens";
@@ -20,6 +21,18 @@ export type SecurityCheckAction = "login" | "access_request" | "forgot_password"
 export const TURNSTILE_HEADER = "X-Turnstile-Token";
 const LOAD_FAILED = "The security check didn't load. Check your connection and refresh the page.";
 export const SLOW_MS = 1500;
+
+function SlowCheck({ login }: { login: boolean }) {
+  const reduced = usePrefersReducedMotion();
+  return (
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+      {login && !reduced && <ActivityIndicator size="small" color="#7bf1c6" testID="login-security-spinner" />}
+      <Text role="status" style={[TYPE.textSm, { color: login ? "#c5cccf" : C.sand, flexShrink: 1 }]} testID="security-check-slow">
+        Running a quick security check…
+      </Text>
+    </View>
+  );
+}
 
 export function useSecurityCheck(action: SecurityCheckAction) {
   const siteKey = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY || "";
@@ -53,10 +66,10 @@ export function useSecurityCheck(action: SecurityCheckAction) {
     headers: required && token ? { [TURNSTILE_HEADER]: token } : undefined,
     reset: required ? reset : () => undefined,
     widget: required ? (
-      <View style={asked || slow || problem ? s.box : s.unseen} testID="security-check">
+      <View style={[asked || slow || problem ? s.box : s.unseen, action === "login" && s.loginWidget]} testID="security-check">
         <TurnstileWidget key={round} siteKey={siteKey} action={action} theme="dark" onVerify={onVerify} onInteractive={onInteractive}
           onExpire={onExpire} onError={onError} />
-        {slow ? <Text role="status" style={[TYPE.textSm, { color: C.sand }]} testID="security-check-slow">Running a quick security check…</Text> : null}
+        {slow ? <SlowCheck login={action === "login"} /> : null}
         {problem ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="security-check-error">{problem}</Text> : null}
       </View>
     ) : null,
@@ -64,6 +77,8 @@ export function useSecurityCheck(action: SecurityCheckAction) {
 }
 
 const s = StyleSheet.create({
+  // The flexible web challenge needs 300 px. Let it use the panel padding on very narrow phones.
+  loginWidget: { minWidth: 300, alignSelf: "center" },
   box: { width: "100%", gap: 8 },
   // Out of the layout, so the form's gap isn't doubled around nothing, and clipped, so a box that has just been clicked
   // never lies over the form.

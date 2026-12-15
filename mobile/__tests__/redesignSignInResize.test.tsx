@@ -48,6 +48,17 @@ describe("sign-in across a resize", () => {
     expect(screen.getByRole("header", { name: /Get cover\.\s+Give cover\./ })).toBeTruthy();
   });
 
+  test("the password toggle and credentials survive a layout change", async () => {
+    const view = await signIn();
+    await fireEvent.press(screen.getByTestId("login-password-input-toggle"));
+    await resize(false, view);
+    expect(screen.getByTestId("login-password-input").props.secureTextEntry).toBe(false);
+    expect(screen.getByTestId("login-email-input").props.value).toBe("dealer@example.com");
+    await fireEvent.press(screen.getByTestId("login-password-input-toggle"));
+    await resize(true, view);
+    expect(screen.getByTestId("login-password-input").props.secureTextEntry).toBe(true);
+  });
+
   test("during the password request: one sign-in, the credentials kept, the code step shown after", async () => {
     const login = deferred<unknown>();
     mockAuth.login.mockReturnValue(login.promise);

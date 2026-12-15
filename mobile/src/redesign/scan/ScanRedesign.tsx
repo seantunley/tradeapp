@@ -53,7 +53,9 @@ import { recordScan, type ScanResult } from "@/src/features/scan/scanEvents";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
-import { C, useTokens } from "../tokens";
+import { takeDiscPhotoRequest, wantsDiscPhoto } from "./galleryRequest";
+import { C, nativeApp, useTokens } from "../tokens";
+import { advanceCapture } from "../nav";
 import { Btn, Tag } from "../ui";
 import { hapticSuccess } from "@/src/utils/haptics";
 import { discCrop } from "./discCrop";
@@ -186,7 +188,7 @@ function CameraArea({ onBarcode, onReady, onFail, cameraRef, live, torch, onTorc
 export function ScanRedesign() {
   const t = useTokens();
   const router = useRouter();
-  const params = useLocalSearchParams<{ link?: string; returnPath?: string; submissionId?: string }>();
+  const params = useLocalSearchParams<{ gallery?: string; link?: string; returnPath?: string; submissionId?: string }>();
   const owner = useAuth().user?.id;
   const session_ = useSyncExternalStore(subscribeAuthGeneration, authGeneration); // the session now (#261)
   const [permission, requestPermission] = useCameraPermissions();
@@ -205,12 +207,15 @@ export function ScanRedesign() {
   const focused = useIsFocused();
   const web = Platform.OS === "web";
   const [reader, setReader] = useState<"loading" | "ok" | "failed">(web ? "loading" : "ok"); // the web barcode reader
-  const possible = cameraPossible();
+  const [galleryVisit, setGalleryVisit] = useState<string | null>(null);
+  const request = !params.link && !params.returnPath && !params.submissionId ? params.gallery : undefined;
+  const gallery = !!request && (request === galleryVisit || wantsDiscPhoto(request));
+  const possible = !gallery && cameraPossible();
   const [picking, setPicking] = useState(false); // the web's photo picker is open: the live camera is let go meanwhile
   const live = possible && !!permission?.granted && focused && cam !== "failed" && reader === "ok" && !picking;
   const ready = live && (!web || cam === "ready");
   const cameraReleased = useCameraRelease(live);
-  const note = !web || live ? null
+  const note = !web || live || gallery ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
     : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
@@ -237,7 +242,7 @@ export function ScanRedesign() {
     setTorch(false);
     toast.warning("The light didn't come on", "This phone's browser won't switch it on. Try more light, or tap Capture.");
   };
-  const hint = !ready ? "Fit the disc inside the circle"
+  const hint = gallery ? (busy ? "Reading the disc…" : "Upload a photo or switch to the camera") : !ready ? "Fit the disc inside the circle"
     : busy ? "Reading the disc…"
     : slow === 0 ? "Fit the disc inside the circle and hold steady"
     : slow === 1 ? "Move closer: the disc should fill the circle"
@@ -269,6 +274,7 @@ export function ScanRedesign() {
     sending.current = false;
     setBusy(false);
     setDisc(null);
+    setGalleryVisit(null);
     setSent(false);
   }, [session_, owner]);
   // The camera mounts only once the reader is ready, so it never scans with a half-set-up decoder; until then (and if
@@ -286,6 +292,7 @@ export function ScanRedesign() {
   if (wasFocused !== focused) { // hidden: start afresh on return (state adjusted while rendering, not in an effect)
     setWasFocused(focused);
     if (!focused) {
+      setGalleryVisit(null);
       setBusy(false);
       setDisc(null);
       setCam((c) => (c === "failed" ? c : "starting"));
@@ -306,13 +313,13 @@ export function ScanRedesign() {
     sending.current = false;
   }, [focused]);
   useEffect(() => {
-    if (!possible || !permission || permission.granted || !permission.canAskAgain) return;
+    if (!focused || !possible || !permission || permission.granted || !permission.canAskAgain) return;
     if (web) { // a browser always says it can ask again: ask once per visit, never in a loop after a refusal
       if (asked.current) return;
       asked.current = true;
     }
     requestPermission();
-  }, [possible, web, permission, requestPermission]);
+  }, [possible, web, permission, requestPermission, focused]);
 
   /** Now, for a read or send that awaits: `auth` is the session it began in (its requests go out only under it), and
    * `current()` stays true only while neither this scan (Re-scan, leaving) nor the session (account, sign-in, acting
@@ -356,6 +363,7 @@ export function ScanRedesign() {
   };
   const rescan = () => {
     generation.current += 1;
+    setGalleryVisit(null);
     clearScan(); // after any hand-over already queued: nothing from the old scan is left behind
     reading.current = false;
     sending.current = false;
@@ -400,8 +408,8 @@ export function ScanRedesign() {
   });
   /** A photo of the disc already on the phone (or computer). The system photo picker (iOS PHPicker, Android's photo
    * picker) and the browser's file picker show only what the dealer chooses, so no photos permission is asked for. */
-  const upload = () => read("upload", async (current, auth) => {
-    const res = await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
+  const upload = (selected?: ImagePicker.ImagePickerResult) => read("upload", async (current, auth) => {
+    const res = selected ?? await pickPhoto(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.9 }));
     return decodeIfCurrent(await photoFrom(res), current, auth);
   });
   /** The app (#334): a photo taken there and then with the phone's own camera, sent like an upload. The live camera
@@ -437,6 +445,19 @@ export function ScanRedesign() {
     }
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
+  const enterWizard = () => nativeApp() ? advanceCapture(router, "/submit") : router.replace("/submit");
+  // Defer until focus settles, including StrictMode's setup/cleanup rehearsal. Use the
+  // normal scan pipeline so printed VIN review, photo resizing and session checks still apply.
+  useEffect(() => {
+    if (!focused || !request || !wantsDiscPhoto(request)) return;
+    const timer = setTimeout(() => {
+      const visit = takeDiscPhotoRequest(request);
+      if (!visit || (web && !visit.photo)) return;
+      setGalleryVisit(request);
+      void upload(visit.photo);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [focused, request, web]);
   const checkVin = !!disc?.vinCheck && !vinOk;
   const carryOn = async () => {
     if (!usableDisc(disc) || sending.current || checkVin) return;
@@ -465,7 +486,11 @@ export function ScanRedesign() {
     // Written only if this scan is still current when its turn in the storage queue comes (#240).
     try {
       const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
-      if (kept && current()) router.replace((scanReturnTarget(params) ?? "/submit") as never);
+      if (kept && current()) {
+        const target = scanReturnTarget(params);
+        if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
+        else enterWizard();
+      }
     } catch (e: any) {
       if (current()) toast.error("Couldn't hand the disc over", e, "Try Continue again, or enter the details yourself.");
     } finally {
@@ -510,18 +535,18 @@ export function ScanRedesign() {
           <View style={s.ctl}>
             <Side icon="upload" label="Upload photo" onPress={() => { void upload(); }} disabled={busy}
               a11y="Upload a photo of the licence disc from your gallery" testID="scan-upload" />
-            <Pressable onPress={capture} disabled={busy} accessibilityRole="button" accessibilityLabel={busy ? "Reading…" : "Capture"}
+            <Pressable onPress={gallery ? rescan : capture} disabled={busy} accessibilityRole="button" accessibilityLabel={busy ? "Reading…" : gallery ? "Use camera" : "Capture"}
               accessibilityState={{ disabled: busy }} testID="scan-capture" style={[s.side, { opacity: busy ? 0.6 : 1 }]}>
               {({ pressed }: any) => (
                 <>
                   <View style={s.shutter}><View style={[s.shutterIn, pressed && { transform: [{ scale: 0.9 }] }]} /></View>
-                  <Text style={[TYPE.textXs, { color: C.sand }]}>{busy ? "Reading…" : "Capture"}</Text>
+                  <Text style={[TYPE.textXs, { color: C.sand }]}>{busy ? "Reading…" : gallery ? "Use camera" : "Capture"}</Text>
                 </>
               )}
             </Pressable>
             <Side icon="type" label="Type it" a11y="Enter details manually" testID="scan-manual" onPress={() => {
               endScan(session.current, Date.now() - openedAt.current, "manual");
-              router.replace("/submit" as never);
+              enterWizard();
             }} />
           </View>
           {web ? null : (

@@ -27,6 +27,7 @@
       "doc": "docs/architecture/api-architecture.md",
       "globs": [
         "backend/core/auth.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -75,6 +76,15 @@
       ]
     },
     {
+      "id": "billing-noc",
+      "doc": "docs/modules/billing-noc.md",
+      "globs": [
+        "backend/core/billing_wall.py",
+        "backend/core/billing_wall_store.py",
+        "mobile/src/features/operations/billingWall/**"
+      ]
+    },
+    {
       "id": "bot-protection",
       "doc": "docs/architecture/bot-protection.md",
       "globs": [
@@ -105,9 +115,11 @@
         ".github/scripts/pip-audit-gate.test.mjs",
         ".github/scripts/yarn-audit-gate.mjs",
         ".github/scripts/yarn-audit-gate.test.mjs",
+        "backend/core/audit_anchor.py",
         "backend/core/audit_integrity.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
+        "backend/core/condition_covers.py",
         "backend/core/log_scans.py",
         "backend/governance.py",
         "backend/routes/governance.py",
@@ -133,6 +145,7 @@
         "backend/models/submission.py",
         "backend/operations_schema.sql",
         "backend/query_indexes.py",
+        "backend/scripts/database_roles.py",
         "backend/unique_indexes.py"
       ]
     },
@@ -218,6 +231,7 @@
         "mobile/app.json",
         "mobile/eas.json",
         "mobile/eslint.config.js",
+        "mobile/jest.config.cjs",
         "mobile/jest.setup.js",
         "mobile/metro.config.js",
         "mobile/package.json",
@@ -245,6 +259,8 @@
       "id": "disaster-recovery",
       "doc": "docs/architecture/disaster-recovery.md",
       "globs": [
+        "backend/core/media_refs.py",
+        "backend/core/recovery_check.py",
         "backend/core/*outbox.py",
         "backend/core/job_loop.py",
         "backend/core/ops_*.py",
@@ -261,6 +277,7 @@
       "id": "frontend-architecture",
       "doc": "docs/architecture/frontend-architecture.md",
       "globs": [
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -302,6 +319,14 @@
         "mobile/assets/images/body-panels.webp",
         "mobile/assets/images/condition-dashboard.webp",
         "mobile/assets/images/condition-interior.webp",
+        "mobile/assets/images/inspection-brakes.webp",
+        "mobile/assets/images/inspection-drivetrain.webp",
+        "mobile/assets/images/inspection-electrical.webp",
+        "mobile/assets/images/inspection-engine.webp",
+        "mobile/assets/images/inspection-gearbox.webp",
+        "mobile/assets/images/inspection-rim.webp",
+        "mobile/assets/images/inspection-suspension.webp",
+        "mobile/assets/images/inspection-tyre.webp",
         "mobile/constants/testIds/index.js",
         "mobile/public/sw.js",
         "mobile/src/api.ts",
@@ -403,8 +428,10 @@
         "mobile/src/redesign/Layer.tsx",
         "mobile/src/redesign/Layer.web.tsx",
         "mobile/src/redesign/ListToolbar.tsx",
+        "mobile/src/redesign/MoreApp.tsx",
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
+        "mobile/src/redesign/Phone.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",
@@ -581,6 +608,14 @@
       ]
     },
     {
+      "id": "notifications-architecture",
+      "doc": "docs/architecture/notifications-architecture.md",
+      "globs": [
+        "backend/notifications/**",
+        "mobile/src/features/admin-notifications/**"
+      ]
+    },
+    {
       "id": "operations-control-centre",
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [
@@ -590,11 +625,14 @@
         "backend/core/operations_registry.py",
         "backend/core/operations_store.py",
         "backend/core/ops_alerts.py",
+        "backend/core/ops_inbound.py",
         "backend/core/ops_lifecycle.py",
         "backend/core/ops_operator.py",
         "backend/core/ops_readiness.py",
         "backend/core/ops_reads.py",
         "backend/core/ops_telemetry.py",
+        "backend/core/ops_workflows.py",
+        "backend/core/ops_edge.py",
         "backend/core/ops_tls.py",
         "backend/routes/client_errors.py",
         "backend/routes/operations.py",
@@ -602,6 +640,8 @@
         "backend/routes/operations_status.py",
         "backend/routes/operations_thresholds.py",
         "backend/scripts/operations_watchdog.py",
+        "mobile/assets/fonts/OFL-SchibstedGrotesk.txt",
+        "mobile/assets/fonts/schibsted-grotesk-latin.woff2",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/src/components/MeasuredImage.tsx",
         "mobile/src/features/operations/**",
@@ -704,6 +744,8 @@
         "backend/core/auth.py",
         "backend/core/field_crypto.py",
         "backend/core/jwt_keys.py",
+        "backend/core/key_rotation.py",
+        "backend/core/keyrings.py",
         "backend/core/login_guard.py",
         "backend/core/mfa.py",
         "backend/core/origin_guard.py",
@@ -744,6 +786,16 @@
       ]
     },
     {
+      "id": "security-noc",
+      "doc": "docs/modules/security-noc.md",
+      "globs": [
+        "backend/core/security_edge.py",
+        "backend/core/security_wall.py",
+        "backend/routes/security_ops.py",
+        "mobile/src/features/operations/securityWall/**"
+      ]
+    },
+    {
       "id": "tenancy-architecture",
       "doc": "docs/architecture/tenancy-architecture.md",
       "globs": [
@@ -758,6 +810,8 @@
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
         "backend/routes/dealer_groups.py",
+        "backend/routes/regional_managers.py",
+        "backend/core/regional.py",
         "backend/routes/mfa.py",
         "backend/routes/passkeys.py",
         "mobile/src/context/**",
@@ -776,6 +830,7 @@
         ".github/workflows/release-please.yml",
         "backend/Dockerfile",
         "backend/requirements*.txt",
+        "mobile/jest.config.cjs",
         "mobile/package.json",
         "mobile/yarn.lock",
         "package-lock.json",
@@ -792,11 +847,13 @@
         "backend/core/car_fields.py",
         "backend/core/car_name.py",
         "backend/core/config.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/cover_view.py",
         "backend/core/db.py",
         "backend/core/deal_log.py",
+        "backend/core/dealer_worklist.py",
         "backend/core/dealerships.py",
         "backend/core/deals.py",
         "backend/core/desk_cover_activity.py",
@@ -804,6 +861,7 @@
         "backend/core/edge_refusals.py",
         "backend/core/job_loop.py",
         "backend/core/licence_disc_parser.py",
+        "backend/core/list_thumbnails.py",
         "backend/core/live_changes.py",
         "backend/core/ops_jobs.py",
         "backend/core/report_catalog.py",

@@ -60,6 +60,10 @@ sequenceDiagram
 Code constants: default callback age 900 s; retention 2 × age + 300 s; lease 120 s; body max 1 MiB; JSON depth 32; PDF whole download timeout 30 s; certificate retry max 8; lease margin 20 s. Missing callback secret refuses 503; legacy signatures ignored in production. Header names configurable; no HMAC skip in commercial environment. Apply newer data only with current fence; do not blindly retry a paid order whose status is unknown. Review signed timestamps, provider reference mapping, duplicate callbacks, unmatched deliveries, download host allowlist, invalid content and retry/dead status. Test sources test_cartrust_callback, test_cartrust_callback_hardening, test_cartrust_at_rest, test_paid_lookups, test_outvin_not_set_up, test_market_listings, test_live_listings_limits.
 
 
+### Report content during recovery (14 December 2026, #358 and #364)
+
+The recovery path reuses the report storage validator for inline callback payloads, ownership summaries and files. It covers submission reports, standalone orders and unmatched callbacks both live and inside a trash bundle. Legacy clear content passes through the existing minimisation rules before sealing. Verification failures keep the source unchanged. The process performs no report orders, downloads or new billable checks. Object references remain intact and need separate storage verification before retiring any key.
+
 ## 4. Supplier identity, concurrency and accounting
 
 [services/kredo_client.py](../../backend/services/kredo_client.py) lazy singleton; KREDO_BASE_URL default https://api.kredo.co.za, API_KEY/USERNAME/PASSWORD required (actual secrets withheld). Auth POST private/client/user/auth needs x-api-key and credentials; subsequent calls both key and authorizationToken. Assumes 2h token TTL, refresh buffer300s, HTTP timeout60s. Single-active-token semantics: local asyncio lock double-check; on401 force refresh only if rejected token still current, retry once. Other upstream errors mapped through KredoAPIError; do not retry arbitrary billable requests indiscriminately. Multiple processes can invalidate one another's token: distributed coordination required before HA. No token/headers in logs. Upstream bodies still need sanitized mapping; vendor contract and actual account limits not verified.
@@ -85,6 +89,10 @@ flowchart LR
 ```
 
 [market_listings.py](../../backend/services/market_listings.py) keyed (source,listing_id) unique, one transaction/advisory lock per advert; merge newer observation only, failure/cancel rollback advert, background store max2, deadline60s. Price/mileage history only changes, cap50; submission_ids last20; probable cross-site vehicle fingerprint (mileage band20,000km) not authoritative identity. Vehicle facts, area and link only, no seller/photo/notes. gone only complete successful own-search absence and unseen>=14d; unobserved not gone. Retain unseen730d (owner confirm policy); deletion batch500, regardless store switch. Daily recheck while deal_open, max18 searches/pass, examine100, page25, job budget20/10min; economy daily shared wake. No exact whole-site coverage or sale inference. Persisted listings/searches excluded ordinary audit hook intentionally; separate metadata and job evidence. Verify stale observations, duplicate advert, partial read, rate refusal, disabled store, retention and background cancellation.
+
+### Model identity and simultaneous catalogue reads (#982)
+
+Advert matching checks the entire model segment and allows a numeric generation suffix (#876). Corolla and Corolla Cross remain distinct. Drive selection uses the submission's stored code or complete make, model and derivative. All matching specifications must agree. Overlapping readers for the same account and car share one lookup, capped at 64 tracked identities. Additional distinct searches use the normal lookup. Cancellation removes only the departing caller until none remain.
 
 ## 6. Adapter inventory and maintenance boundary
 
@@ -112,6 +120,13 @@ VIN, registration, mileage, manufacture year, condition and guide period before 
 The [quote service](../../backend/services/tu_valuation.py) reuses fresh paid answers including
 a definite no-match (MSG039) and a recognised vehicle awaiting prices. An upstream failure
 is retryable. A reused answer without a valid trade value still cannot be accepted as a price.
+
+TransUnion sometimes returns `TradePrice` and `RetailPrice` as 0 and puts the figures in `EstimatedTradePrice` and
+`EstimatedRetailPrice` of the same reply (#1013). The lookup then uses that pair, unadjusted, as the trade and retail,
+before and after submission. The lookup log and the car's latest answer record it as `estimated: true`, and the car keeps
+`tu_values_estimated` beside the figures: set when a quote is accepted and on each priced lookup, and left as it is by an
+answer without a price. A figure that is not a finite positive number counts as no price. A normal price
+is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
 ## Dedicated module contracts
@@ -125,6 +140,35 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+## Notification providers (#866, stage 1)
+
+The notification layer (`backend/notifications/`) sends email through the owner's outgoing mail server over SMTP, and SMS through BulkSMS. Each channel has one account, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
+
+The Home deal picker reuses the dealer's current summary when switching between the
+last 30 days and this month. The server selects earlier completions from the same scoped
+submission rows, including archived valuations. The extra rows carry vehicle identifiers,
+display fields, completion time and buyer category. They stay outside the shared make cache.
+
+## Covering dealer notices (#873)
+
+The [condition change handler](../../backend/core/condition_covers.py) enqueues push and email
+for active recipients at the covering dealership. Keys include submission, revision, cover and
+channel. The existing outbox handles delivery after commit and retries without blocking the edit.
+The Give cover path uses the submission ID. Email uses the configured public address and omits
+the link when that address is unavailable. A fresh inspection never orders a paid report.
+
+## Recon photos and the photo store (#1029)
+
+Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
+
+## Inbound delivery counting (#1050)
+
+The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only when the existing claim and certificate retry path returns a duplicate acknowledgement. The [Lago handler](../../backend/billing/webhooks.py) signals the equivalent result after its transaction. The [source meter](../../backend/core/ops_inbound.py) counts requests to the two registered POST templates once each. The NOC separates rejections, server errors and acknowledged repeats from outbound supplier calls. A 2xx response alone cannot establish that a report matched an order or an invoice changed. Both receivers flag signature verification on request state before validating the payload. A signed malformed delivery affects health. Missing and invalid signatures appear among the unverified rejections. [Integration tests](../../backend/tests_docstore/test_ops_inbound.py) replay both signed payloads through the metrics middleware and read the admin snapshot.
+
+## Days in the live feed (#1063)
+
+No supplier call is added or changed. The days are chosen beside the TransUnion reference on the last step of Submit, and changing them does not ask for a new lookup.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -134,3 +178,12 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
+| 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
+| 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
+| 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Inbound delivery counting (#1050). Review limited to this change. |
+| 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
+| 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |

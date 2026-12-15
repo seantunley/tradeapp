@@ -108,7 +108,7 @@ function RequestAccess() {
         <Btn label="Complete full dealer application" onPress={() => router.push({ pathname: "/onboarding", params: { ref: f.referral_code } } as never)} />
         <Text style={[TYPE.textSm, { color: C.sand }]}>
           {"By requesting access you agree to the "}
-          <TextLink label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
+          <TextLink inline label="privacy policy" size={14} onPress={() => router.push("/privacy" as never)} />.
         </Text>
       </Panel>
     </View>

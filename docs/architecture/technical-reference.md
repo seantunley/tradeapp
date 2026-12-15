@@ -34,6 +34,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Application workflows and business lifecycle](workflow-architecture.md)
 - [Progressive web app architecture](pwa-architecture.md)
 - [Permissions and tenancy](tenancy-architecture.md)
+- [Regional permissions and dealer directory](regional-permissions.md)
 - [API architecture and contracts](api-architecture.md)
 - [Disaster recovery and restoration runbook](disaster-recovery.md)
 - [Deployment, CI/CD and release management](deployment-and-release.md)
@@ -52,11 +53,14 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 
 ## Dedicated module references
 
+- [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
+- [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)
 - [Advertising placements and images](advertising-architecture.md)
 - [Public valuation portal and delivery](public-valuation-architecture.md)
 - [Licence-disc scanning and telemetry](licence-disc-scanning-architecture.md)
 - [AI provider controls and durable processing](ai-processing-architecture.md)
+- [Notifications: the communication layer](notifications-architecture.md): design for email and SMS first, then push, WhatsApp and the inbox (#866). Stage 1 (adapters, settings, delivery log, switched off) is in review; the rest is proposed.
 
 These supplement cross-cutting architecture rather than duplicate it. Additional dedicated coverage still needs a source-to-document gap review, especially catalogue administration, dealer onboarding, supplier management, saved searches, individual report-order workflows and statistics. Feature availability depends on deployed flags and revision.
 
@@ -136,3 +140,5 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.2 | Expanded workflow, media, reporting, integrations, PWA and frontend with source evidence |
 | 2026-12-09 | 3.3 | Expanded remaining security, capacity, recovery, onboarding and roadmap references; reconciled all 77 observed tables |
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
+| 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
+| 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
