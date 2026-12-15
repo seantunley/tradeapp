@@ -26,7 +26,8 @@ from notifications.channels.base import ConfigError, NotSubmitted, SendFailure
 
 router = APIRouter(prefix="/api/admin/notifications")
 TESTS_PER_HOUR = 5
-IDENTITY = {"smtp": ("host", "port", "security", "username"), "bulksms": ("token_id",)}  # where a stored secret may go
+IDENTITY = {"smtp": ("host", "port", "security", "username"), "bulksms": ("token_id",),  # where a stored secret may go
+            "postmark": ()}  # the host is fixed: a Postmark token can only ever go to Postmark
 MESSAGES = {  # admin-only wording for the fixed failure codes
     "server_unreachable": "The server could not be reached. On Railway, outbound mail needs the Pro plan or above.",
     "host_not_found": "That server name could not be found.",
@@ -47,8 +48,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _fail(e: SendFailure) -> HTTPException:
-    return HTTPException(422, {"code": e.code, "detail": MESSAGES.get(e.code, "The check failed.")})
+PROVIDER_MESSAGES = {"postmark": {  # the same codes mean something different for an HTTPS API
+    "server_unreachable": "Postmark could not be reached. Try again in a few minutes.",
+    "auth_failed": "Postmark refused the server token. Copy it again from the server's API Tokens tab.",
+    "account_refused": "Postmark refused the request. Check the account in Postmark.",
+    "account_pending": "The Postmark account is still pending approval.",
+    "sender_refused": "Postmark refused the from address. Verify its domain or sender signature in Postmark.",
+    "message_stream_invalid": "That message stream does not exist on this Postmark server, or is not transactional.",
+}}
+
+
+def _fail(e: SendFailure, provider: Optional[str] = None) -> HTTPException:
+    text = PROVIDER_MESSAGES.get(provider or "", {}).get(e.code) or MESSAGES.get(e.code, "The check failed.")
+    return HTTPException(422, {"code": e.code, "detail": text})
 
 
 async def _prepared() -> None:
@@ -65,7 +77,8 @@ class SettingsPatch(BaseModel):
     revision: int
     dispatch_paused: Optional[bool] = None
     channels: Optional[dict[Literal["email", "sms"], bool]] = None
-    sources: Optional[dict[Literal["smtp", "bulksms"], Literal["cockpit", "environment"]]] = None
+    sources: Optional[dict[Literal["postmark", "smtp", "bulksms"], Literal["cockpit", "environment"]]] = None
+    email_provider: Optional[Literal["postmark", "smtp"]] = None  # which one sends email; never switched on its own
 
 
 @router.patch("/settings")
@@ -88,11 +101,20 @@ async def patch_settings(body: SettingsPatch, request: Request, current: dict = 
     trial = {**doc, "providers": {**(doc.get("providers") or {})}}
     for provider, source in (body.sources or {}).items():
         trial["providers"][provider] = {**(trial["providers"].get(provider) or {}), "source": source}
+    if body.email_provider is not None and body.email_provider != settings.provider_for("email", doc):
+        changes["channels.email.provider"] = body.email_provider
+        trial["channels"] = {**(doc.get("channels") or {})}
+        trial["channels"]["email"] = {**(trial["channels"].get("email") or {}), "provider": body.email_provider}
     for channel, on in (body.channels or {}).items():
-        provider = settings.CHANNEL_PROVIDER[channel]
-        if on and (settings.active(provider, trial)[0] is None or settings.suspended(provider, trial)):
-            raise HTTPException(422, f"Install and check the {channel} settings before switching {channel} on.")
         changes[f"channels.{channel}.enabled"] = on
+    for channel in settings.CHANNEL_PROVIDERS:  # a channel that is (or is being switched) on needs a usable provider
+        on = (body.channels or {}).get(channel, ((doc.get("channels") or {}).get(channel) or {}).get("enabled"))
+        moved = channel in (body.channels or {}) or (channel == "email" and "channels.email.provider" in changes)
+        provider = settings.provider_for(channel, trial)
+        if on and moved and (settings.active(provider, trial)[0] is None or settings.suspended(provider, trial)):
+            raise HTTPException(422, f"Install and check the {channel} settings before switching {channel} on."
+                                if channel in (body.channels or {}) else
+                                "Install and check that email provider before sending email through it.")
     if body.dispatch_paused is not None:
         changes["dispatch_paused"] = body.dispatch_paused
     if not changes:
@@ -122,6 +144,16 @@ class SmtpBody(BaseModel):
     bounce_address: Optional[str] = Field(default=None, max_length=320)
 
 
+class PostmarkBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    server_token: Optional[str] = Field(default=None, max_length=100)
+    from_address: str = Field(max_length=320)
+    from_name: str = Field(default="TradeAPP", max_length=80)
+    reply_to: Optional[str] = Field(default=None, max_length=320)
+    message_stream: str = Field(default="outbound", max_length=100)
+
+
 class BulkSmsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int
@@ -144,7 +176,7 @@ async def _install(provider: str, values: dict, secret: Optional[str], revision:
             str(getattr(installed, k)) == str(values.get(k)) for k in IDENTITY[provider])
         secret = getattr(installed, settings.SECRET[provider], None) if same else None
         if not secret:
-            raise HTTPException(422, {"code": "secret_required", "detail": "Enter the password or token secret."})
+            raise HTTPException(422, {"code": "secret_required", "detail": "Enter the password, token or token secret."})
     cfg = settings._build(provider, values, secret)
     adapter = dispatch.ADAPTERS[provider]
     bad = adapter.problems(cfg)
@@ -153,7 +185,7 @@ async def _install(provider: str, values: dict, secret: Optional[str], revision:
     try:
         await adapter.check(cfg)  # sign-in without sending: a failure leaves the working settings untouched
     except SendFailure as e:
-        raise _fail(e) from None
+        raise _fail(e, provider) from None
     old = (doc.get("providers") or {}).get(provider) or {}
     generation = int(old.get("generation") or 0) + 1
     stored = {**{k: values.get(k) for k in settings.PUBLIC[provider]}, "source": "cockpit", "generation": generation,
@@ -180,6 +212,15 @@ async def install_smtp(body: SmtpBody, request: Request, current: dict = Depends
     return await _install("smtp", values, body.password, body.revision, request, current)
 
 
+@router.put("/providers/postmark/credentials")
+async def install_postmark(body: PostmarkBody, request: Request, current: dict = Depends(require_admin)):
+    values = body.model_dump(exclude={"revision", "server_token"})
+    values["from_address"] = values["from_address"].strip()
+    values["message_stream"] = (values.get("message_stream") or "outbound").strip()
+    token = body.server_token.strip() if body.server_token else None
+    return await _install("postmark", values, token, body.revision, request, current)
+
+
 @router.put("/providers/bulksms/credentials")
 async def install_bulksms(body: BulkSmsBody, request: Request, current: dict = Depends(require_admin)):
     return await _install("bulksms", {"token_id": body.token_id.strip()}, body.token_secret, body.revision, request,
@@ -187,18 +228,20 @@ async def install_bulksms(body: BulkSmsBody, request: Request, current: dict = D
 
 
 @router.delete("/providers/{provider}/credentials")
-async def remove_credentials(provider: Literal["smtp", "bulksms"], revision: int, request: Request,
+async def remove_credentials(provider: Literal["postmark", "smtp", "bulksms"], revision: int, request: Request,
                              current: dict = Depends(require_admin)):
     if (ask := step_up(request)) is not None:
         return ask
     await _prepared()
     doc = await settings.load()
     generation = int(((doc.get("providers") or {}).get(provider) or {}).get("generation") or 0)
+    channel = settings.PROVIDERS[provider]
+    changes = {f"providers.{provider}": {"source": "removed", "generation": generation},
+               f"health.{provider}": {"state": "unknown", "code": None, "at": _now()}}
+    if settings.provider_for(channel, doc) == provider:  # removing the provider in use pauses its channel
+        changes[f"channels.{channel}.enabled"] = False
     async with operator_transaction(request, current, operator=False):
-        if not await settings.write(revision, {f"providers.{provider}": {"source": "removed", "generation": generation},
-                                               f"channels.{settings.PROVIDERS[provider]}.enabled": False,
-                                               f"health.{provider}": {"state": "unknown", "code": None, "at": _now()}},
-                                    current["id"]):
+        if not await settings.write(revision, changes, current["id"]):
             raise HTTPException(409, "Someone else changed these settings. Reload and try again.")
         await governance.record("notifications.credentials_removed", f"{provider} settings removed",
                                 entity_type="notification_settings", entity_id=settings.ID,
@@ -207,7 +250,7 @@ async def remove_credentials(provider: Literal["smtp", "bulksms"], revision: int
 
 
 @router.post("/providers/{provider}/check")
-async def check_provider(provider: Literal["smtp", "bulksms"], request: Request, current: dict = Depends(require_admin)):
+async def check_provider(provider: Literal["postmark", "smtp", "bulksms"], request: Request, current: dict = Depends(require_admin)):
     if (ask := step_up(request)) is not None:
         return ask
     await _prepared()
@@ -221,11 +264,11 @@ async def check_provider(provider: Literal["smtp", "bulksms"], request: Request,
     except ConfigError as e:
         if await settings.record_health(provider, "needs_attention", e.code):
             await dispatch.alert(provider, e.code)
-        raise _fail(e) from None
+        raise _fail(e, provider) from None
     except NotSubmitted as e:
         if not was_suspended:  # unreachable is not a settings fault; a suspension stays until a check passes
             await settings.record_health(provider, "unreachable", e.code)
-        raise _fail(e) from None
+        raise _fail(e, provider) from None
     await settings.record_health(provider, "ok")
     await governance.record("notifications.provider_checked", f"{provider} connection checked",
                             entity_type="notification_settings", entity_id=settings.ID, details={"provider": provider})
@@ -240,7 +283,7 @@ class TestBody(BaseModel):
 
 
 @router.post("/providers/{provider}/test")
-async def send_test(provider: Literal["smtp", "bulksms"], body: TestBody, request: Request,
+async def send_test(provider: Literal["postmark", "smtp", "bulksms"], body: TestBody, request: Request,
                     current: dict = Depends(require_admin)):
     """One fixed message to the admin's own address or number, through this provider. A repeated request_id is the
     same message (a double click sends once)."""
@@ -265,6 +308,7 @@ async def send_test(provider: Literal["smtp", "bulksms"], body: TestBody, reques
                 raise HTTPException(429, "Five test messages an hour. Try again later.")
             delivery_id = await notifications.notify(
                 "admin_test", user_id=current["id"], channel=channel, key=key, actor_id=current["id"], pinned=pinned,
+                provider=provider,
                 data={"name": ((me or {}).get("dealer_info") or {}).get("first_name") or "there"})
     except notifications.NotSendable:
         raise HTTPException(422, "Your account has no email address." if channel == "email"
