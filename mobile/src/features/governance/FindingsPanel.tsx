@@ -153,6 +153,13 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
                 <View style={{ flex: 1, minWidth: 240 }}>
                   <Text style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>{f.title}</Text>
                   <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19 }}>{f.detail}</Text>
+                  {f.technical ? (
+                    // the ids, event names and code location, kept for whoever follows it up (#1149)
+                    <Text testID={`finding-technical-${f.id}`} selectable
+                      style={{ color: c.textSecondary, fontSize: 11, marginTop: 6, lineHeight: 16, fontFamily: "monospace", opacity: 0.85 }}>
+                      {f.technical}
+                    </Text>
+                  ) : null}
                   <Text style={{ color: c.textSecondary, fontSize: 12, marginTop: 6 }}>
                     First seen {when(f.first_seen)}{f.count > 1 ? ` · seen ${f.count} times, last ${when(f.last_seen)}` : ""}
                     {noticeText(f)}
