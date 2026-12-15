@@ -337,6 +337,10 @@ Every button in a notification email is built by the sender at send time from a 
 
 An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
 
+## Dealer notification choices (#1130)
+
+A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -377,3 +381,4 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 | 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.28 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.29 | Dealer notification choices (#1130). Only this section was reviewed. |

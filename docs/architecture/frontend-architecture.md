@@ -209,7 +209,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | [(app)/index.tsx](../../mobile/app/(app)/index.tsx) | (app)/index |
 | [(app)/more.tsx](../../mobile/app/(app)/more.tsx) | (app)/more |
 | [(app)/partner-api.tsx](../../mobile/app/(app)/partner-api.tsx) | (app)/partner-api |
-| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile |
+| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile: Preferences holds the notification choices, a Push and an Email column per item from the server's catalogue (#1130), side by side from 620 px of card width and stacked under each item below it |
 | [(app)/rewards.tsx](../../mobile/app/(app)/rewards.tsx) | (app)/rewards |
 | [(app)/scan.tsx](../../mobile/app/(app)/scan.tsx) | (app)/scan |
 | [(app)/since.tsx](../../mobile/app/(app)/since.tsx) | (app)/since |
@@ -625,3 +625,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
 | 2026-12-15 | 3.78 | Delivery log names the cover and feed emails and the dealer-switched-off reason; Profile lists the new feed switch from the server (#1130). Only these rows were reviewed. |
 | 2026-12-15 | 3.79 | Notifications Templates tab (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.80 | Profile notification choices per channel (#1130). Only this row was reviewed. |
