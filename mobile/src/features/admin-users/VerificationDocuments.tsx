@@ -2,7 +2,7 @@
  * on the dealership's file until an admin removes one (owner, 15 Dec 2026). Each file is fetched with the admin's
  * sign-in and opened from memory; the server records every read. */
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { apiFetch, openAuthedPdf } from "@/src/api";
 import type { Dialog } from "@/src/components/feedback/dialog";
@@ -10,15 +10,19 @@ import { DialogButton, DialogFrame } from "@/src/components/feedback/DialogHost"
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { sastLocaleString } from "@/src/utils/sast";
+import { downloadAuthedWeb } from "@/src/utils/authedDownload";
 import { Button, useAdminUi } from "../admin-shell/ui";
 
 export type FiledDocument = { id: string; kind: string; label: string; type: string; size: number; uploaded_at: string };
 
 const size = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
+/** Saved as a download on the web (never shown in a tab), handed to the share sheet on a phone. */
 async function open(path: string, doc: FiledDocument) {
+  const name = `${doc.kind}-${doc.id.slice(0, 8)}.${doc.type === "application/pdf" ? "pdf" : "jpg"}`;
   try {
-    await openAuthedPdf(path, `${doc.kind}-${doc.id.slice(0, 8)}.${doc.type === "application/pdf" ? "pdf" : "jpg"}`, doc.type);
+    if (Platform.OS === "web") await downloadAuthedWeb(path, name);
+    else await openAuthedPdf(path, name, doc.type);
   } catch (e: any) {
     toast.error("Couldn't open the document", e?.message || "Please try again.");
   }
@@ -40,7 +44,7 @@ export function DocumentList({ title, documents, path, empty, remove, busy }: {
         <Text style={muted}>{[doc.type === "application/pdf" ? "PDF" : "Image", size(doc.size),
           "Uploaded " + sastLocaleString(doc.uploaded_at, "en-ZA")].join(" · ")}</Text>
       </View>
-      <Button size="small" label="Open" testID={"document-open-" + doc.id} disabled={busy} onPress={() => { void open(path(doc.id), doc); }} />
+      <Button size="small" label="Download" testID={"document-open-" + doc.id} disabled={busy} onPress={() => { void open(path(doc.id), doc); }} />
       {remove && <Button size="small" label="Remove" variant="danger" testID={"document-remove-" + doc.id} disabled={busy}
         onPress={() => remove(doc)} />}
     </View>)}

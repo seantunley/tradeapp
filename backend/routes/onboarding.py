@@ -159,13 +159,14 @@ async def onboarding_document_upload(request: Request, response: Response, kind:
             row = await _open_draft_locked(token)
             if problem := documents.limit_problem(row.get("documents"), item["size"], row.get("documents_uploaded", 0)):
                 raise HTTPException(409, problem)
+            kept = [*(row.get("documents") or []), item]
             await db.access_requests.update_one({"id": row["id"]}, {
-                "$set": {"documents": [*(row.get("documents") or []), item],
-                         "documents_uploaded": row.get("documents_uploaded", 0) + 1}})
+                "$set": {"documents": kept, "documents_uploaded": row.get("documents_uploaded", 0) + 1}})
     except BaseException:
         await documents.delete_objects(row["id"], [document_id])  # not recorded: never left behind
         raise
-    return {"document": documents.public([item])[0]}
+    # The whole list as it is now, so a window shows what another one added meanwhile (#728 review).
+    return {"document": documents.public([item])[0], "documents": documents.public(kept)}
 
 
 @router.post("/access-requests/draft/documents/delete")
@@ -231,14 +232,17 @@ async def onboarding_document(application_id: uuid.UUID, document_id: str, curre
 
 
 async def _send_document(application_id: str, item: dict, entity_type: str, entity_id: str) -> Response:
-    """The file, unsealed, as an attachment the browser stores rather than runs; the read is audited."""
+    """The file, unsealed, as an attachment the browser stores rather than runs. The read is recorded in its own short
+    transaction after the file is fetched and before any byte is sent: if the record can't be written, nothing is
+    sent (#728 review), rather than the in-memory retry a plain record falls back to."""
     s = documents.store()
     got = s and await s.get(documents.object_key(application_id, item["id"]))
     if not got:
         raise HTTPException(404, "This document is no longer available.")
-    await governance.record("onboarding.document_viewed", "Opened a dealer verification document",
-                            entity_type=entity_type, entity_id=entity_id,
-                            details={"document_id": item["id"], "kind": item["kind"]})
+    async with business_events.change():
+        await governance.record("onboarding.document_viewed", "Opened a dealer verification document",
+                                entity_type=entity_type, entity_id=entity_id, db=db, must_commit_with_change=True,
+                                details={"document_id": item["id"], "kind": item["kind"]})
     name = f"{item['kind']}-{item['id'][:8]}.{documents.EXTENSIONS.get(item['type'], 'bin')}"
     return Response(got[0], media_type=item["type"], headers={
         "Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"',
@@ -431,6 +435,8 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             raise HTTPException(409, "That email already has an account. Decline this application instead.")
         await business_events.emit("user.created", f"User created in dealership {site['id']} as dealer from an application",
                                    "users", user_id, dealership_id=site["id"], role="dealer")
+        if filed:  # the dealership is now the only owner of these files: removing one there is final (#728 review)
+            await db.access_requests.update_one({"id": row["id"]}, {"$unset": {"documents": ""}})
         await _mark_decided(row, {"status": "accepted", "decided_by_admin_id": current["id"],
                                   "dealership_id": site["id"], "user_id": user_id})
         await business_events.emit("application.accepted", "Dealer application accepted", "access_requests", row["id"],

@@ -79,12 +79,14 @@ export function firstInvalidStep(p: Problems) {
   return STEP_KEYS.findIndex((keys) => keys.some((k) => p[k]));
 }
 
-export function submission(f: Form, token: string, revision: number) {
+/** `documentIds`: the supporting documents the applicant reviewed; the server refuses the submission if they changed (#728). */
+export function submission(f: Form, token: string, revision: number, documentIds?: string[]) {
   const { first_name, surname, dealership, email, mobile, province, role, referral_code, ...onboarding } = f;
   return { first_name: first_name.trim(), surname: surname.trim(), dealership: dealership.trim(), email: email.trim(),
     mobile: mobile.trim(), province, role, referral_code: referral_code.trim() || null, draft_token: token,
     draft_revision: revision, onboarding: { ...onboarding, vat_no: f.vat_registered === "yes" ? f.vat_no.trim() : "",
-      registered_address: f.same_registered_address ? f.address.trim() : f.registered_address.trim() } };
+      registered_address: f.same_registered_address ? f.address.trim() : f.registered_address.trim() },
+    ...(documentIds ? { document_ids: documentIds } : {}) };
 }
 
 export const ENTITY_LABELS: Record<string, string> = { company: "Registered company", sole_proprietor: "Sole proprietor", other: "Other registered entity" };

@@ -18,7 +18,7 @@ import html
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -52,6 +52,9 @@ class AccessRequestIn(BaseModel):
     onboarding: Optional[OnboardingDetails] = None
     draft_token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     draft_revision: Optional[int] = Field(default=None, ge=0, le=10000)
+    # The supporting documents the applicant reviewed (#728): a file added or removed in another window since then means
+    # they would send something they did not see, so it is refused (409) and they reload. Older clients leave it out.
+    document_ids: Optional[list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]]] = Field(default=None, max_length=8)
 
     @field_validator("first_name", "surname", "dealership")
     @classmethod
@@ -77,7 +80,7 @@ async def request_access(body: AccessRequestIn, request: Request):
             raise HTTPException(422, problem)
         if len([c for c in body.mobile if c.isdigit()]) < 9:
             raise HTTPException(422, "Enter a valid mobile number.")
-    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
+    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision", "document_ids"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
            "id": str(uuid.uuid4()), "ip": ip, "created_at": now.isoformat(), "status": "new",
            "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat()}
     doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
@@ -95,6 +98,9 @@ async def request_access(body: AccessRequestIn, request: Request):
             return {"ok": True, "reference": draft["id"]}
         if draft and body.draft_revision != draft["draft_revision"]:
             raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
+        if draft and body.document_ids is not None and \
+                sorted(body.document_ids) != sorted(d["id"] for d in draft.get("documents") or []):
+            raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
         submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
         if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \
                 or await db.access_requests.count_documents({**submitted, "email": email}) >= PER_EMAIL_PER_DAY:

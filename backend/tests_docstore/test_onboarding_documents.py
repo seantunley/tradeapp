@@ -263,6 +263,98 @@ def test_accepted_dealers_keep_their_documents_and_the_rest_go_with_the_applicat
     run(monkeypatch, scenario)
 
 
+async def _sent_with(api, token, ids, revision=0):
+    return await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token, "draft_revision": revision,
+                                                         "document_ids": ids})
+
+
+@needs_db
+def test_a_removal_whose_delete_failed_is_swept_before_the_purge_and_a_sibling_survives(monkeypatch, fake):  # noqa: F811
+    """#728 review: once accepted, the dealership alone names the files, so a file an admin removed is not kept alive
+    by the accepted application while it waits for its 180-day purge."""
+    from core import onboarding_documents as documents
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        start = await _draft(api)
+        ids = [(await _upload(api, start["token"], _pdf(), kind=k)).json()["document"]["id"] for k in ("registration", "address")]
+        ref = await _submit(api, start["token"])
+        site = (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={})).json()["dealership"]["id"]
+        assert "documents" not in await db.access_requests.find_one({"id": ref})  # the dealership owns them now
+        listing = f"/api/admin/dealerships/{site}/verification-documents"
+        fake.fail = {ids[0]: 3}  # every attempt at deleting the removed file fails (botocore retries 3 times)
+        assert (await api.post(f"{listing}/{ids[0]}/delete", headers=admin)).status_code == 200
+        assert f"applications/{ref}/{ids[0]}" in fake.objects  # the record went; the file is left for the sweep
+        fake.fail = {}
+        assert await documents.sweep(db) == 1  # the next healthy sweep, with the application still there
+        assert list(fake.objects) == [f"applications/{ref}/{ids[1]}"]
+        assert await db.access_requests.count_documents({"id": ref}) == 1
+        assert (await api.get(f"{listing}/{ids[1]}", headers=admin)).status_code == 200
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_a_document_is_never_sent_without_its_view_record(monkeypatch, fake):  # noqa: F811
+    from routes import onboarding as routes
+
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        starts = [await _draft(api) for _ in range(2)]
+        doc_ids = [(await _upload(api, s["token"], _pdf())).json()["document"]["id"] for s in starts]
+        refs = []
+        for i, s in enumerate(starts):
+            sent = await api.post("/api/access-requests", json={**APPLICATION, "email": f"d{i}@example.com",
+                                                                "dealership": f"Dealer {i} Motors", "draft_token": s["token"],
+                                                                "draft_revision": 0})
+            refs.append(sent.json()["reference"])
+        site = (await api.post(f"/api/admin/onboarding/{refs[1]}/accept", headers=admin, json={})).json()["dealership"]["id"]
+        paths = [f"/api/admin/onboarding/{refs[0]}/documents/{doc_ids[0]}",
+                 f"/api/admin/dealerships/{site}/verification-documents/{doc_ids[1]}"]
+        real = routes.governance.record
+
+        async def failing(event, *a, **kw):
+            if event == "onboarding.document_viewed":
+                raise RuntimeError("audit store unavailable")
+            return await real(event, *a, **kw)
+        monkeypatch.setattr(routes.governance, "record", failing)
+        for path in paths:
+            got = await api.get(path, headers=admin)
+            assert got.status_code == 500 and b"%PDF" not in got.content
+        monkeypatch.setattr(routes.governance, "record", real)
+        for path in paths:
+            got = await api.get(path, headers=admin)
+            assert got.status_code == 200 and got.content.startswith(b"%PDF")
+        assert await db.audit_events.count_documents({"event": "onboarding.document_viewed"}) == 2
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_a_review_made_before_another_window_changed_the_documents_is_refused(monkeypatch, fake):  # noqa: F811
+    """#728 review: two windows share a draft revision; one adds or removes a file; the other's submission, naming the
+    files it showed, gets 409 and must reload. Naming the current files sends."""
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        start = await _draft(api)
+        token = start["token"]
+        first = (await _upload(api, token, _pdf())).json()
+        assert [d["id"] for d in first["documents"]] == [first["document"]["id"]]
+        shown = [first["document"]["id"]]  # what window A reviewed
+        added = (await _upload(api, token, _pdf(), kind="other")).json()  # window B adds one
+        assert len(added["documents"]) == 2
+        refused = await _sent_with(api, token, shown)
+        assert refused.status_code == 409 and "Reload" in refused.text
+        removed = await api.post(DOCS + "/delete", json={"token": token, "id": shown[0]})  # window B removes A's file
+        assert refused.status_code == 409 and removed.status_code == 200
+        assert (await _sent_with(api, token, shown)).status_code == 409
+        now = [d["id"] for d in removed.json()["documents"]]
+        assert now == [added["document"]["id"]]
+        sent = await _sent_with(api, token, now)
+        assert sent.status_code == 201, sent.text
+    run(monkeypatch, scenario)
+
+
 @needs_db
 def test_sweep_leaves_an_open_draft_alone(monkeypatch, fake):  # noqa: F811
     from core import onboarding_documents as documents

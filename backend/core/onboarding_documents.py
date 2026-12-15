@@ -235,16 +235,17 @@ async def sweep(db) -> int:
     rows = await db.access_requests.find({"id": {"$in": sorted(by_app)}},
                                          {"_id": 0, "id": 1, "status": 1, "documents": 1}).to_list(None)
     rows = {r["id"]: r for r in rows}
-    filed = set()  # (application id, document id) on a dealership's file: kept until an admin removes it
+    filed: dict = {}  # application id -> its document ids on a dealership's file: kept until an admin removes one
     for site in await db.dealerships.find({"verification_documents": {"$exists": True}},
                                           {"_id": 0, "verification_documents": 1}).to_list(None):
-        filed |= {(d.get("application_id"), d.get("id")) for d in site.get("verification_documents") or []}
+        for d in site.get("verification_documents") or []:
+            filed.setdefault(d.get("application_id"), set()).add(d.get("id"))
     gone = []
     for app_id, doc_ids in by_app.items():
         row = rows.get(app_id)
         if row and row.get("status") == "draft":
             continue
-        named = {d.get("id") for d in (row or {}).get("documents") or []} | {d for a, d in filed if a == app_id}
+        named = {d.get("id") for d in (row or {}).get("documents") or []} | filed.get(app_id, set())
         gone += [object_key(app_id, d) for d in doc_ids - named]
     if gone:
         await s.delete(gone)

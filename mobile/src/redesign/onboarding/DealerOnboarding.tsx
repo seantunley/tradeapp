@@ -50,7 +50,7 @@ function Wizard() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [documentsAvailable, setDocumentsAvailable] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setWorking] = useState(false);
   const inFlight = useRef(false);
   const initialised = useRef(false);
   const scroll = useRef<ScrollView>(null);
@@ -170,7 +170,7 @@ function Wizard() {
     if (first >= 0) { setEditing(true); go(first); setReveal(true); setError("Complete the highlighted fields before submitting."); return; }
     inFlight.current = true; setBusy(true); setError("");
     try {
-      const result = await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify(submission(form, token, revision)) });
+      const result = await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify(submission(form, token, revision, documents.map((d) => d.id))) });
       if (!result?.reference) throw new Error("The application reference is missing. Please retry.");
       await finish(result.reference);
     } catch (e) { actionError(e); }
@@ -251,7 +251,7 @@ function Wizard() {
               <OnboardingStep key={step} form={form} set={set} step={step} problems={problems} touched={touched} mark={mark} reveal={reveal}
                 disabled={busy || transitioning || conflict} wide={wide} edit={(n) => { void navigate(n, true); }} openPrivacy={() => router.push("/privacy" as never)}
                 documentsStep={<DocumentsStep token={token} documents={documents} setDocuments={setDocuments} available={documentsAvailable}
-                  disabled={busy || transitioning || conflict} setUploading={setUploading} />}
+                  disabled={busy || transitioning || conflict} setWorking={setWorking} />}
                 documentSummary={documentsAvailable ? (documents.length ? `${documents.length} ${documents.length === 1 ? "file" : "files"} uploaded` : "None uploaded (optional)") : null} />
             </Animated.View>
             {last && check.widget}

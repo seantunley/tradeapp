@@ -16,7 +16,9 @@ const IMAGE_EDGE = 2400; // px, long edge: an A4 page stays readable
 const TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 
 type Props = { token: string; documents: UploadedDocument[]; setDocuments: (update: (d: UploadedDocument[]) => UploadedDocument[]) => void;
-  available: boolean; disabled: boolean; setUploading: (on: boolean) => void };
+  available: boolean; disabled: boolean;
+  /** On while an upload or a removal is on its way: the wizard holds navigation and Submit until it ends (#728 review). */
+  setWorking: (on: boolean) => void };
 
 /** A picked or photographed image as a JPEG no larger than IMAGE_EDGE on its long edge. */
 async function smallerImage(uri: string): Promise<Blob> {
@@ -27,7 +29,7 @@ async function smallerImage(uri: string): Promise<Blob> {
   return (await fetch(out.uri)).blob();
 }
 
-export function DocumentsStep({ token, documents, setDocuments, available, disabled, setUploading }: Props) {
+export function DocumentsStep({ token, documents, setDocuments, available, disabled, setWorking }: Props) {
   const [busy, setBusy] = useState<DocumentKind | "remove" | null>(null);
   const [message, setMessage] = useState<{ kind?: DocumentKind; text: string } | null>(null);
   const note = (label: string) => <Text style={[TYPE.textSm, { color: C.sand }]}>{label}</Text>;
@@ -44,16 +46,16 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
 
   async function send(kind: DocumentKind, file: () => Promise<Blob | null>) {
     if (busy || disabled) return;
-    setBusy(kind); setUploading(true); setMessage(null);
+    setBusy(kind); setWorking(true); setMessage(null);
     try {
       const blob = await file();
       if (!blob) return;
       if (blob.size > MAX_DOCUMENT_MB * 1024 * 1024) { setMessage({ kind, text: `That file is larger than ${MAX_DOCUMENT_MB} MB. Upload a smaller copy.` }); return; }
-      const added = await uploadDocument(token, kind, blob);
-      setDocuments((d) => [...d, added]);
+      const now = await uploadDocument(token, kind, blob);
+      setDocuments(() => now);
       setMessage({ kind, text: "Uploaded." });
     } catch (e) { setMessage({ kind, text: errorMessage(e) }); }
-    finally { setBusy(null); setUploading(false); }
+    finally { setBusy(null); setWorking(false); }
   }
   const choose = (kind: DocumentKind) => send(kind, async () => {
     const res = await DocumentPicker.getDocumentAsync({ type: TYPES, copyToCacheDirectory: true, multiple: false });
@@ -73,10 +75,10 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
   });
   async function remove(doc: UploadedDocument) {
     if (busy || disabled) return;
-    setBusy("remove"); setMessage(null);
+    setBusy("remove"); setWorking(true); setMessage(null);
     try { const left = await removeDocument(token, doc.id); setDocuments(() => left); }
     catch (e) { setMessage({ kind: doc.kind, text: errorMessage(e) }); }
-    finally { setBusy(null); }
+    finally { setBusy(null); setWorking(false); }
   }
 
   return <>

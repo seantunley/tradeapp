@@ -34,12 +34,12 @@ export const DOCUMENT_KINDS: { kind: DocumentKind; title: string; note: string }
 export const MAX_DOCUMENTS = 8;
 export const MAX_DOCUMENT_MB = 10;
 
-export async function uploadDocument(token: string, kind: DocumentKind, body: Blob): Promise<UploadedDocument> {
+export async function uploadDocument(token: string, kind: DocumentKind, body: Blob): Promise<UploadedDocument[]> {
   const r = await apiFetch(`/api/access-requests/draft/documents?kind=${kind}`, {
     method: "POST", body, headers: { "Content-Type": body.type || "application/octet-stream", "X-Draft-Token": token },
   });
-  if (!r?.document?.id) throw new Error("The upload finished without a reference. Please try again.");
-  return r.document;
+  if (!r?.document?.id || !Array.isArray(r.documents)) throw new Error("The upload finished without a reference. Please try again.");
+  return r.documents;  // the whole list as the server has it now, other windows' changes included
 }
 export async function removeDocument(token: string, id: string): Promise<UploadedDocument[]> {
   const r = await apiFetch("/api/access-requests/draft/documents/delete", { method: "POST", body: JSON.stringify({ token, id }) });

@@ -616,6 +616,7 @@ export const listImageUri = (x: { image_url?: string | null; image_base64?: stri
 /**
  * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
  * share sheet on iOS and Android. Handles the Bearer-token auth that `window.open()` can't attach.
+ * `mimeType`: on a phone, the type handed to the share sheet (a verification image, #728); the web never uses it.
  */
 export async function openAuthedPdf(path: string, filename?: string, mimeType = "application/pdf"): Promise<void> {
   const session = await withSession();
