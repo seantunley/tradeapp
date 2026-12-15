@@ -99,6 +99,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Admin creates dealer | POST /admin/dealerships | dealerships |
 | Admin invites user | POST /admin/dealerships/{id}/users | users, role and home |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
+| Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
 | Draft save | POST /drafts | submission_drafts, scoped media |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
@@ -517,3 +518,4 @@ flowchart TD
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
 | 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Dealer permission changes merge under a row lock (#1085). Only this row was checked. |
