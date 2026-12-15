@@ -1,5 +1,7 @@
 # API architecture and contracts
 
+The [Give cover preferences module](../modules/cover-picks.md) adds a cover-agent-only PUT to replace the caller’s picks and learning flag. Only submissions requests with both worklist and personal enabled receive those fields. An older client continues to see the ordinary queue.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

@@ -1,5 +1,7 @@
 # Application workflows and business lifecycle
 
+The [Give cover preferences module](../modules/cover-picks.md) orders Waiting before the discovery cap. A scoped, optional history query breaks ties between equal explicit preferences. A passed attribute never drops a favourite below liked cars. Giving, declining and re-pricing are unchanged.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

@@ -47,7 +47,7 @@ from core.config import logger
 from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
-from core import business_events, cover_activity, cover_view, live_changes
+from core import business_events, cover_activity, cover_picks, cover_view, live_changes
 import docstore
 import notifications
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
@@ -322,19 +322,40 @@ async def _viewed(user_id: str, dealership_ids: list[str], sub_ids: list[str]) -
     return {r["car"] for r in rows}
 
 
+@router.put("/cover/preferences")
+async def save_cover_preferences(body: cover_picks.CoverPicks, current: dict = Depends(require_pricing_agent)):
+    """Replace my picks. Empty means skipped or reset. Never accept a target user or dealership."""
+    result = await db.users.update_one({"id": current["id"]}, {"$set": {
+        "cover_picks": body.picks, "cover_learning": body.learning}})
+    if not result.matched_count:
+        raise HTTPException(403, "Please sign in again.")
+    return body.model_dump()
+
+
 @router.get("/cover/submissions")
-async def list_cover_submissions(visit: bool = False, worklist: bool = False,
+async def list_cover_submissions(visit: bool = False, worklist: bool = False, personal: bool = False,
                                  current: dict = Depends(require_pricing_agent)):
-    """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
+    """List cars taking cover. With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
     """
     version = live_changes.list_version(current)
-    result = await _available_cover_submissions(visit, current)
+    reach = None
+    learned = {}
+    if personal and worklist and current.get("cover_learning") is True:
+        reach = await visible_dealerships(current)
+        learned = await cover_picks.learn(db, current["id"], reach["$in"] if isinstance(reach, dict) else [reach])
+    if personal and worklist and (current.get("cover_picks") or learned):
+        result = await cover_queue(current, visit=visit, picks=current.get("cover_picks") or {}, learned=learned)
+    else:
+        result = await _available_cover_submissions(visit, current)
+    if personal and worklist:
+        result["picks"] = current.get("cover_picks")
+        result["learning"] = current.get("cover_learning") is True
     result["change_version"] = version
     work = result["submissions"]
     if worklist and work:
-        reach = await visible_dealerships(current)  # one dealership, or {"$in": [...]} for a group viewed together
+        reach = reach or await visible_dealerships(current)
         viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:
             card["viewed_before"] = card["id"] in viewed
@@ -351,14 +372,16 @@ async def _available_cover_submissions(visit: bool, current: dict):
     return await cover_queue(current, visit=visit)
 
 
-async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False):
+async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
+                      picks: Optional[dict] = None, learned: Optional[dict] = None):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
-    cursor = db.submissions.find(
-        _open_for_cover_query(my_dealerships),
-        _LIST_FIELDS,
-    ).sort(order)
-    subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
+    query = _open_for_cover_query(my_dealerships)
+    if picks is not None:
+        subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"])
+    else:
+        cursor = db.submissions.find(query, _LIST_FIELDS).sort(order)
+        subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
@@ -426,8 +449,14 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False)
         filtered.append(s)
     # Only enrich and sanitize visible cars. Already covered and hidden cars need no thumbnail or report lookup.
     visible = redo + filtered
+    if picks is not None:
+        visible.sort(key=lambda car: (cover_picks.rank(car, picks), cover_picks.affinity(car, learned)), reverse=True)
     cards = await _list_cards(visible)
     rows = [{**cards[s["id"]], "my_cover": covers_by_sub.get(s["id"])} for s in visible]
+    if learned:
+        for row, car in zip(rows, visible):
+            if bonus := cover_picks.affinity(car, learned):
+                row["preference_bonus"] = bonus
     if desk:  # feed preview never updates visits or decline records
         return {"submissions": rows, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.

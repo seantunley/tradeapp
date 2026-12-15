@@ -1,5 +1,7 @@
 # Frontend structure and design system
 
+The [Give cover preferences module](../modules/cover-picks.md) uses a shared web and native setup on the first Give cover visit. Animated badges allow likes, favourites and passes. My picks reopens the draft. Search, filters and desktop sort remain independent.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

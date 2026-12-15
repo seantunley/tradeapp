@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-330 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+331 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -363,6 +363,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
 | GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
+| PUT | `/api/cover/preferences` | cover agent | Replace my picks. Empty means skipped or reset. Never accept a target user or dealership. |
 | GET | `/api/cover/received-batch` | signed in | Compact received offers for up to twelve cars on the dealer's Home worklist. |
 | DELETE | `/api/cover/saved-cars/{sub_id}` | cover agent |  |
 | PUT | `/api/cover/saved-cars/{sub_id}` | cover agent |  |
@@ -370,7 +371,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/cover/saved-searches` | cover agent |  |
 | DELETE | `/api/cover/saved-searches/{sid}` | cover agent |  |
 | PATCH | `/api/cover/saved-searches/{sid}` | cover agent |  |
-| GET | `/api/cover/submissions` | cover agent | List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership. `visit=1` records a Give cover visit and returns the pr |
+| GET | `/api/cover/submissions` | cover agent | List cars taking cover. With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap. `visit=1` records a Give cover visit and returns the  |
 | GET | `/api/cover/submissions/{sub_id}` | cover agent |  |
 | DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
 | POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |

@@ -24,6 +24,7 @@ import { SaveSearch } from "./SavedSearches";
 import { TABS, type GiveScreenProps } from "./shared";
 import type { Give } from "./useGiveCover";
 import { rowTag, takesCovers } from "./view";
+import { Recommendation } from "./Recommendation";
 
 type Target = "details" | "price" | "reports";
 type OpenCar = (c: GiveCar, target: Target) => void;
@@ -106,6 +107,7 @@ function Waiting({
             </Pressable>
           ) : null}
         </View>
+        <Recommendation car={car} g={g} />
         <IdentityHeading
           car={car}
           actions={
@@ -227,6 +229,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
         <Text accessibilityRole="header" style={[p.title, p.grow]}>
           Give cover
         </Text>
+        {waiting && g.picks !== undefined ? <Btn kind="graphite" small label="My picks" onPress={() => g.edit(true)} style={{ minHeight: 44 }} /> : null}
         <Btn
           kind="graphite"
           small
@@ -344,7 +347,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
 
 export function GiveMobile({ g }: GiveScreenProps) {
   const scope = useScopeKey();
-  return <Browse key={scope} g={g} scope={scope} />;
+  return <Browse key={scope + g.preferenceKey} g={g} scope={scope} />;
 }
 
 const s = StyleSheet.create({
