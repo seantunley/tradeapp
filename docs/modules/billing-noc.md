@@ -4,7 +4,7 @@
 
 TradeAPP Engineering owns `billing-noc`. This reference covers #1066 against main `1e012a43b394f35965484a59c12a85c3350c83a6`. Status is in review. It documents the code and synthetic checks only. No hosted settings or balances were inspected.
 
-Administrators open **Operations → Operate → Billing NOC**. The first question is whether billing is running. If it is, the wall separates invoices for one issue month, cash receipts recorded during that month and balances still open today. Choose a cycle, inspect an exception and follow a payer to the affected invoices. Payment entry, changes to fees and decisions to hold or reinstate a payer stay in Billing.
+Administrators select **Billing NOC** in the Operations header. Closing the wall returns to the previous Operations tab. The first question is whether billing is running. If it is, the wall separates invoices for one issue month, cash receipts recorded during that month and balances still open today. Choose a cycle, inspect an exception and follow a payer to the affected invoices. Payment entry, changes to fees and decisions to hold or reinstate a payer stay in Billing.
 
 ## Architecture
 
@@ -108,3 +108,4 @@ Only the latest client start and stop dates are retained. Historical churn, hist
 | --- | --- | --- |
 | 2026-12-14 | 1.0 | Billing wall, calculations, monitoring and recovery for #1066. In review. |
 | 2026-12-14 | 1.1 | Flag stale billing records, preserve known balances and record the 503 exception class (#1068). |
+| 2026-12-15 | 1.2 | Updated the Billing NOC shortcut and return path (#1082). |

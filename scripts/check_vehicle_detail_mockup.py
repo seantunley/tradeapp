@@ -114,7 +114,7 @@ def main():
         pdf = header.get_by_role("button", name="Open Trust Report PDF")
         expect(pdf).to_be_visible()
         assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
-        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Live in feed", exact=True).bounding_box()["y"]
+        assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Open for covers", exact=True).bounding_box()["y"]
         expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
         facts = page.get_by_test_id("vehicle-facts")
         facts.get_by_test_id("show-identifiers").click()
