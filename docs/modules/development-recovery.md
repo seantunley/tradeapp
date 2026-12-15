@@ -76,3 +76,9 @@ The [database exercise](../../infrastructure/recovery/test_recovery.py) starts s
 | --- | --- | --- |
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
+
+## Review checks for #1158
+
+A transient R2 error gets one retry before a paid mirror read. S3 clients share the botocore model loader. An unreadable verified pointer is cached as unavailable for one minute independently of status counters. A successful Worker challenge may be reused for 30 seconds only on the same isolate with unchanged host, revision and credentials. Disable routing before moving a hostname. Negative challenges never authorise a read.
+
+If the 23:00 UTC copy starts late, the 23:30 verifier can still see yesterday's point. Compare the run times. Once the copy finishes, rerun the verifier on the new point. Until it succeeds the previous proof remains in place and the 90-minute alert still applies. Keep schedules disabled pending approval of the retention period, privacy review, an isolated restore, operator sign-off and private evidence. CI coverage for the rehearsal and template is tracked in #1179.

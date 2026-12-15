@@ -54,13 +54,13 @@ def fallback_enabled():
 
 @functools.lru_cache(maxsize=1)
 def client():
-    import botocore.session
+    from core.r2 import storage_client
     from botocore.config import Config
     access, secret = os.environ["RECOVERY_ACCESS_KEY_ID"], os.environ["RECOVERY_SECRET_ACCESS_KEY"]
     if not access or not secret or os.getenv("APP_STAGE") != "development":
         raise ValueError("Invalid development recovery reader")
-    return botocore.session.get_session().create_client(
-        "s3", region_name=REGION, aws_access_key_id=access, aws_secret_access_key=secret,
+    return storage_client(
+        region_name=REGION, aws_access_key_id=access, aws_secret_access_key=secret,
         config=Config(ignore_configured_endpoint_urls=True, signature_version="s3v4",
                       connect_timeout=1, read_timeout=3, retries={"total_max_attempts": 1}))
 
@@ -104,6 +104,8 @@ def current(now):
     # Only a successful restore can be used. Never block healthy R2 reads on S3.
     with _pointer_lock:
         if not _pointer or _pointer[0] <= time.monotonic():
+            # Single flight, including failures. No network call holds the reporting lock.
+            _pointer = time.monotonic() + 60, None, None
             doc = record("verified", now)
             if not doc["ok"]:
                 raise ValueError()
@@ -119,7 +121,7 @@ def current(now):
                     raise ValueError("Invalid mirror membership")
             _pointer = time.monotonic() + 60, doc["run"], members
         _, run, members = _pointer
-    if now - int(run[:10]) > FRESH:
+    if not run or now - int(run[:10]) > FRESH:
         raise ValueError("Expired mirror")
     return run, members
 

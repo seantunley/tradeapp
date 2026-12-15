@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-330 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+336 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -238,6 +238,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/rewards/leaderboard` | admin (Rewards switched on) | Rewards leaderboard. |
 | GET | `/api/admin/rewards/users` | admin (Rewards switched on) | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
 
+## admin/secrets-register
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/secrets-register` | admin |  |
+| POST | `/api/admin/secrets-register/custom` | admin |  |
+| DELETE | `/api/admin/secrets-register/custom/{entry_id}` | admin |  |
+| PUT | `/api/admin/secrets-register/custom/{entry_id}` | admin |  |
+| PUT | `/api/admin/secrets-register/entries/{entry_id}` | admin |  |
+
 ## admin/staff
 
 | Method | Path | Access | Summary |
@@ -256,12 +266,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket counts cover the newest 4,000 submissions. |
+| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters by the car's real state (queue_state) beside ` |
 | GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
+| GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
 
 ## admin/system-logs

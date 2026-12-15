@@ -31,6 +31,7 @@ import functools
 import hashlib
 import logging
 import os
+import threading
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -78,16 +79,30 @@ def destination() -> str:
     return f"{os.environ['R2_ENDPOINT'].strip().rstrip('/')}/{os.environ['R2_BUCKET'].strip()}"
 
 
+_session_lock = threading.Lock()
+
+
+@functools.lru_cache(maxsize=1)
+def _storage_session():
+    import botocore.session
+    return botocore.session.get_session()
+
+
+def storage_client(**options):
+    # Sessions are not thread-safe. Share the service model but serialise client creation only.
+    with _session_lock:
+        return _storage_session().create_client("s3", **options)
+
+
 @functools.lru_cache(maxsize=2)
 def _client(endpoint: str, key_id: str, secret: str, quick: bool = False):
     """One S3 client per process, shared by every namespace (making one loads botocore's S3 model: about 1-2 s and
     30 MB, once). Thread-safe; its connection pool fits every store's CONCURRENCY calls at once."""
-    import botocore.session
     from botocore.config import Config
-    return botocore.session.get_session().create_client(
-        "s3", region_name="auto", endpoint_url=endpoint, aws_access_key_id=key_id, aws_secret_access_key=secret,
+    return storage_client(
+        region_name="auto", endpoint_url=endpoint, aws_access_key_id=key_id, aws_secret_access_key=secret,
         config=Config(signature_version="s3v4", connect_timeout=2 if quick else 5, read_timeout=5 if quick else 30,
-                      retries={"total_max_attempts": 1 if quick else 3, "mode": "standard"}, max_pool_connections=CONCURRENCY * 4,
+                      retries={"total_max_attempts": 2 if quick else 3, "mode": "standard"}, max_pool_connections=CONCURRENCY * 4,
                       s3={"addressing_style": "path"},
                       # R2 checks the Content-MD5 sent with each upload; the newer default checksums aren't needed
                       request_checksum_calculation="when_required", response_checksum_validation="when_required"))

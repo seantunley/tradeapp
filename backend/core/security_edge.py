@@ -82,10 +82,24 @@ async def _fetch(client, kind, params, lo, hi):
         return {"status": "unavailable", "points": []}
 
 
-async def read_edge(replay: bool, end: int) -> dict:
+def _settings():
     zone = os.getenv("OPS_CF_ZONE_ID", "").strip()
     host = os.getenv("OPS_CF_SECURITY_HOST", "").strip().lower()
     token = os.getenv("OPS_CF_SECURITY_TOKEN", "").strip()
+    return zone, host, token
+
+
+def missing_inputs():
+    return [label for label, value in zip(("zone", "host", "token"), _settings()) if not value]
+
+
+def zone_unconfigured() -> bool:
+    """Even one configured value means the operator intends to use the domain feed."""
+    return not any(_settings())
+
+
+async def read_edge(replay: bool, end: int) -> dict:
+    zone, host, token = _settings()
     if not (host and zone and token):
         return {"status": "not_configured"}
     if not re.fullmatch(r"[a-fA-F0-9]{32}", zone) or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,251}[a-z0-9]", host):

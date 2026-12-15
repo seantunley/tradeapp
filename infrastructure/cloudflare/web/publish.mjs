@@ -1,0 +1,134 @@
+// Direct upload of a prebuilt Expo export. No Cloudflare build or npm dependency.
+import { readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+
+export const worker = "tradeapp-web-dev";
+const types = {
+  ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
+  ".json":"application/json", ".webmanifest":"application/manifest+json; charset=utf-8",
+  ".wasm":"application/wasm", ".mp4":"video/mp4", ".vtt":"text/vtt", ".jpg":"image/jpeg",
+  ".jpeg":"image/jpeg", ".png":"image/png", ".ico":"image/x-icon", ".svg":"image/svg+xml",
+  ".webp":"image/webp", ".avif":"image/avif", ".gif":"image/gif", ".txt":"text/plain; charset=utf-8",
+  ".ttf":"font/ttf", ".otf":"font/otf", ".woff":"font/woff", ".woff2":"font/woff2", ".xml":"application/xml"
+};
+
+export async function prepare(root) {
+  const manifest = Object.create(null);
+  const files = new Map();
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const key = path.slice(root.length).replaceAll("\\", "/");
+    const ext = extname(path).toLowerCase();
+    if (!entry.isFile() || !key.startsWith("/") || /\/(?:\.|_headers$|_redirects$|_worker\.js$|api\/)/i.test(key)
+        || /\.(?:env|pem|key|map|p12|pfx)$/i.test(key)) throw new Error("Unexpected export path " + key);
+    const bytes = await readFile(path);
+    if (bytes.length > 25 * 1024 * 1024) throw new Error("Oversized asset " + key);
+    // Deliberately follow Cloudflare's direct-upload SHA-256 example, not Wrangler's BLAKE3.
+    // The manifest uses 32 hex characters and includes the extension for consistent MIME identity.
+    const hash = createHash("sha256").update(bytes.toString("base64") + ext.slice(1)).digest("hex").slice(0, 32);
+    manifest[key] = { hash, size: bytes.length };
+    files.set(hash, { path, type: types[ext] || "application/octet-stream" });
+  }
+  for (const key of ["/index.html", "/manifest.webmanifest", "/sw.js", "/zxing_reader.wasm"]) {
+    if (!manifest[key]?.size) throw new Error("Missing " + key);
+  }
+  if (!Object.keys(manifest).some(k => k.startsWith("/_expo/static/") && k.endsWith(".js"))) {
+    throw new Error("Missing Expo bundle");
+  }
+  return { manifest, files };
+}
+
+export function config(vercel, manifest) {
+  const security = { ...vercel.routes[0].headers };
+  if (!security["Content-Security-Policy"] || !security["Permissions-Policy"]) throw new Error("Missing web headers");
+  security["Content-Security-Policy"] = security["Content-Security-Policy"].replace("connect-src 'self'",
+    "connect-src 'self' https://tradeapp-test.infrastructure-040.workers.dev");
+  const rule = (path, headers) => path + "\n" + Object.entries(headers).map(([k,v]) => "  " + k + ": " + v).join("\n");
+  const immutable = { "Cache-Control": "public, max-age=31536000, immutable" };
+  const headers = { ...security, "X-Robots-Tag": "noindex, nofollow, noarchive" };
+  const cache = { "/sw.js":"no-cache, max-age=0, must-revalidate", "/manifest.webmanifest":"public, max-age=3600" };
+  const video = {};
+  for (const path of Object.keys(manifest).sort()) {
+    if (!/^\/media\/[a-z0-9-]+\.[0-9a-f]{8}\.(mp4|vtt|jpg)$/.test(path)) continue;
+    cache[path] = immutable["Cache-Control"];
+    if (path.endsWith(".mp4")) video[path] = manifest[path].size;
+  }
+  const rules = [rule("/*",headers),rule("/_expo/static/*",immutable),
+    ...Object.entries(cache).map(([path,value])=>rule(path,{"Cache-Control":value}))];
+  return {
+    policy:{ headers, cache, video, immutable:immutable["Cache-Control"] },
+    assets:{ html_handling:"none", not_found_handling:"none", _headers:rules.join("\n\n") + "\n",
+      run_worker_first:["/", "/api", "/api/*", "/index.html", ...Object.keys(video)] }
+  };
+}
+
+export function workerModule(code, policy) {
+  return new Blob([code, "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
+    {type:"application/javascript+module"});
+}
+
+async function publish() {
+  const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_WEB_DEV_TOKEN: token, GITHUB_SHA: sha } = process.env;
+  if (!/^[a-f0-9]{32}$/.test(account || "") || !token || !/^[a-f0-9]{40}$/.test(sha || "")) {
+    throw new Error("Missing development deployment settings");
+  }
+  const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers";
+  async function request(path, method, body, auth = token) {
+    const headers = { Authorization: "Bearer " + auth };
+    if (body && !(body instanceof FormData)) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(body);
+    }
+    const response = await fetch(endpoint + path, { method, headers, body, redirect: "error", signal: AbortSignal.timeout(120000) });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(method + " " + path + " returned " + response.status);
+    return data.result;
+  }
+  const script = "/scripts/" + worker;
+  // Compare the inputs of the last successful release, even after canceled or failed builds.
+  const trees = execFileSync("git", ["rev-parse", "HEAD:mobile", "HEAD:infrastructure/cloudflare/web",
+    "HEAD:.github/workflows/ci.yml"], { encoding:"utf8" });
+  const tag = "web-" + createHash("sha256").update(JSON.stringify([trees, process.env.PUBLIC_KEY,
+    process.env.PUBLIC_API, process.env.ECONOMY])).digest("hex").slice(0,32);
+  if (process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
+    const workers = await request("/scripts", "GET");
+    const deployed = workers.find(w => w.id === worker);
+    if (deployed?.tags?.includes(tag)) {
+      console.log("Development web inputs already deployed.");
+      return;
+    }
+  }
+  const { manifest, files } = await prepare(resolve("mobile/dist"));
+  const settings = config(JSON.parse(await readFile("mobile/vercel.json", "utf8")), manifest);
+  const session = await request(script + "/assets-upload-session", "POST", { manifest });
+  let jwt = session.jwt;
+  for (const bucket of session.buckets) {
+    const form = new FormData();
+    for (const hash of bucket) {
+      const { path, type } = files.get(hash);
+      form.set(hash, new Blob([(await readFile(path)).toString("base64")], { type }), hash);
+    }
+    const result = await request("/assets/upload?base64=true", "POST", form, session.jwt);
+    jwt = result?.jwt;
+  }
+  if (!jwt) throw new Error("No completed asset upload");
+  const meta = {
+    tags:[tag], main_module:"origin.mjs", compatibility_date:"2026-12-03",
+    bindings:[{ type:"assets", name:"ASSETS" }], assets:{ jwt, config:settings.assets },
+    annotations:{ "workers/message":"TradeApp web dev " + sha }
+  };
+  const code = await readFile(new URL("./origin.mjs", import.meta.url));
+  const form = new FormData();
+  form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
+  form.set("origin.mjs", workerModule(code, settings.policy), "origin.mjs");
+  const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
+  if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
+  await request(script, "PUT", form);
+  console.log("Published", worker, sha, Object.keys(manifest).length, "assets");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await publish();

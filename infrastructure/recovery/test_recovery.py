@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import signal
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -318,6 +319,19 @@ def test_interrupted_upload_never_commits_and_can_resume_without_rewriting(monke
     assert s3.puts.count(media) == 1 and resumed["transfer"]["new_bytes"] == 0
     assert resumed["transfer"]["fetched"] == 2  # unverified inventory cannot skip source reads
     assert "points/" + resumed["run"] in s3.items
+
+
+@pytest.mark.parametrize("interrupt", [signal.SIGALRM, signal.SIGTERM])
+def test_task_interruption_releases_own_lock(interrupt):
+    s3 = Store()
+    previous = signal.signal(interrupt, run.stop)
+    try:
+        with pytest.raises(run.Stopped):
+            with vault.exclusive(s3, "bucket"):
+                signal.raise_signal(interrupt)
+        assert vault.LOCK not in s3.items and s3.deletes == [vault.LOCK]
+    finally:
+        signal.signal(interrupt, previous)
 
 
 def test_recovery_mutex_and_failure_release():

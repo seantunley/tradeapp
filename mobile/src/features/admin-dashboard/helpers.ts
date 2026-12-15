@@ -27,15 +27,9 @@ export const PHOTO_ORDER: { key: string; fallback?: string; label: string }[] = 
   { key: "interior", label: "Interior" },
 ];
 
-/** Format a ZAR amount for the market-value + report cost tiles. */
-export function fmtZar(v: number | null | undefined): string {
-  if (v == null || Number.isNaN(v) || v === 0) return "—";
-  return `R ${Number(v).toLocaleString("en-ZA", { maximumFractionDigits: 0 })}`;
-}
-
 /** Where the car's valuation comes from (#331): its TransUnion trade value, none, or an offer made before that. */
 export function valuationSource(s: { price: number | null; price_source?: string | null }): string {
-  if (s.price == null) return "No TransUnion valuation";
+  if (s.price == null) return "No valuation set on the car"; // TransUnion's own answer is on the TransUnion card (#1126)
   return s.price_source === "transunion" ? "TransUnion trade value" : "Earlier TradeAPP offer";
 }
 
@@ -48,22 +42,3 @@ export function formatReportName(type: string): string {
   };
   return map[type] || type.replace(/_/g, " ");
 }
-
-// ---------------------------------------------------------------
-// Admin cockpit "Home" charcoal palette — Batch A design refresh
-// (approved 2026-01-29). These values are HARDCODED on purpose so
-// the restyle is scoped to the home view and does not propagate
-// into the dealer app, native app, narrow web, or any other admin
-// sub-module (submissions / dealers / rewards / ads /
-// catalogue / partner-api) which continue to use the theme-driven
-// `colors` palette.
-// ---------------------------------------------------------------
-export const COCKPIT = {
-  bg: "#151515",
-  card: "#202020",
-  cardElev: "#242424",
-  border: "#3E3E3E",
-  textPrimary: "#F6F6F4",
-  textSecondary: "#B9B9B9",
-  textMuted: "#8A8A8A",
-};
