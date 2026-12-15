@@ -62,6 +62,16 @@ export function diagnosis(service: string, w: Wall): Guidance {
   if (service.startsWith("provider:")) {
     const name = service.slice(9), r = w.providers.find(p => p.key === name);
     const calls = r?.requests ?? 0, failed = r?.failures ?? r?.server_errors, limit = f.limits?.provider_error_rate;
+    if (name === "Postmark check") return result(
+      calls && failed != null ? count(failed) + " of " + count(calls) + " connection checks failed in five minutes." :
+        "No connection checks were measured in five minutes.",
+      "Check access to the configured mail server. A connection check sends no message.",
+      "Confirm a fresh check succeeds and review actual sends separately.");
+    if (name === "Postmark") return result(
+      calls && failed != null ? count(failed) + " of " + count(calls) + " attempts were unconfirmed in five minutes." :
+        "No recent send outcome is available.",
+      "Check the notification log for recipient refusals and scheduled retries before resending.",
+      "Confirm a new send is accepted, then verify receipt separately.");
     return result(calls && failed != null ? count(failed) + " of " + count(calls) + " calls failed in the rolling five minutes (" +
       pct(failed / calls) + ")." + (limit != null ? " Alert limit " + pct(limit) + "." : "") +
       " The incident uses completed five-minute blocks." : "No current calls for " + name + ". Silence cannot confirm recovery.",

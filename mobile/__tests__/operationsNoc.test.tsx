@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { createRoot } from "test-renderer";
 
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
@@ -54,7 +55,7 @@ test("operator steps distinguish the failing component from an external outage",
   for (const [service, expected] of Object.entries({
     database_pool: "pool", background_jobs: "jobs", database_tls: "tls", heartbeat: "heartbeat",
     certificates: "certificate", "provider:E-mail": "email", "provider:Storage": "storage",
-    "provider:New supplier": "provider", unknown: "probe",
+    "provider:Postmark": "email", "provider:Postmark check": "email", "provider:New supplier": "provider", unknown: "probe",
   })) expect(runbookFor(service).id).toBe(expected);
   const frame = { db: { poolBusy: 9, poolMax: 10 }, limits: { db_connections_pct: 85 } };
   const live = diagnosis("database_pool", { live: true, frame });
@@ -245,6 +246,55 @@ describe("operations NOC views", () => {
     expect(screen.getByText(/connections against the maximum/)).toBeTruthy();
     await fireEvent.press(screen.getByText("Open Database"));
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
+  });
+
+  test("the NOC header close button exits the wall once", async () => {
+    // Render the actual DOM controls below Expo's mocked WebView boundary.
+    const { WallTools } = require("@/src/features/operations/wall/parts");
+    const onExit = jest.fn();
+    await render(<WallTools manual={false} held={false} full={false}
+      toggle={jest.fn()} toggleFull={jest.fn()} onExit={onExit} />);
+    const [close] = screen.container.queryAll((n) => n.type === "button" && n.props["data-testid"] === "noc-close");
+    await fireEvent(close, "click");
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith();
+  });
+
+  test("Email shows Postmark sends separately from checks, even when the provider list is busy", async () => {
+    const state: any = ops();
+    state.data.instance = { id: "one" };
+    const mail = { id: "email", name: "E-mail", status: "failed", providers: ["Postmark", "Postmark check", "E-mail"] };
+    const sends = row("Postmark", { status: "failed", failures: 3, message_refusals: 2 });
+    const check = row("Postmark check", { status: "healthy", failures: 0 });
+    const other = Array.from({ length: 7 }, (_, i) => row("Other " + i, { status: "healthy" }));
+    state.data.topology = { minutes: 5, instance: "one", nodes: [mail], flows: [...other, sends, check], edges: [] };
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.status).toContainEqual(expect.objectContaining({ id: "email", name: "Email · Postmark", tone: "red" }));
+    expect(wall.linked(mail)).toEqual([sends, check]);
+    expect(diagnosis("provider:Postmark", wall).evidence).toContain("3 of 30 attempts were unconfirmed");
+    expect(diagnosis("provider:Postmark check", wall).next).toContain("sends no message");
+    const topology = { ...state.data.topology, nodes: [{ ...mail, status: "unknown" }], flows: [check] };
+    const frame = snapshotView({ ...state.data, topology }, "live");
+    const idle = buildWall({ ...mockWall.input, frame }, Date.now());
+    expect(idle.status).toContainEqual(expect.objectContaining({ id: "email", name: "Email", tone: "grey" }));
+    expect(idle.inactive).toContain("Postmark");
+    const { EmailActivity } = require("@/src/features/operations/wall/Inspector");
+    const activity = createRoot();
+    const show = (w: typeof wall) => act(async () => {
+      activity.render(<EmailActivity w={w} open={jest.fn()} />);
+    });
+    await show(wall);
+    const amounts = () => activity.container.queryAll((n) => n.type === "b").map((n) => n.children.join(""));
+    expect(amounts().slice(0, 3)).toEqual(["30", "25", "3"]);
+    await show(idle);
+    const labels = () => activity.container.queryAll((n) => n.type === "small").map((n) => n.children.join(""));
+    expect(labels()).toContain("Last acceptance · None since startup");
+    const prior = { ...idle, lastSuccess: { Postmark: "2026-12-01T09:30:00Z" } };
+    await show(prior);
+    expect(labels()).toContain("Last acceptance · 1 Dec, 11:30 SAST");
+    await act(async () => activity.unmount());
   });
 
   test("latency has its own label and successful calls stay local to their API instance", async () => {

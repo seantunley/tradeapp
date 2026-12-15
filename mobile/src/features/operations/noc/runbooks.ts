@@ -100,6 +100,7 @@ const services: Record<string, string> = {
   heartbeat: "heartbeat", api: "api", background_jobs: "jobs", replication: "failover", secondary_host: "failover",
   backups: "backup", email: "email", push: "email", storage: "storage", webhooks: "webhooks",
   authentication: "client", web: "client", mobile: "client", vehicle_reports: "provider", ai: "provider",
+  "provider:Postmark": "email", "provider:Postmark check": "email",
   "provider:E-mail": "email", "provider:Google (FCM)": "email", "provider:Apple Push": "email",
   "provider:File storage SDK": "storage", "provider:Storage": "storage",
 };

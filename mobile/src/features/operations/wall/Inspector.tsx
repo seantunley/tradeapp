@@ -79,6 +79,38 @@ function Directory({ id, w, open }: DetailProps) {
   );
 }
 
+export function EmailActivity({ w, open }: Pick<DetailProps, "w" | "open">) {
+  const mail = w.node("email");
+  if (!mail?.providers?.includes("Postmark")) return null;
+  const calls = w.linked(mail);
+  const sends = calls.find((r) => r.key === "Postmark");
+  const refused = sends?.message_refusals ?? 0;
+  const last = w.lastSuccess.Postmark;
+  return (
+    <Part title="Postmark · Last 5 minutes">
+      {sends ? (
+        <Readouts rows={[
+          ["Attempts", count(sends.requests)],
+          ["Accepted", count(sends.failures == null ? null : sends.requests - sends.failures - refused)],
+          ["Unconfirmed", count(sends.failures), sends.failures ? "amber" : "white"],
+        ]} />
+      ) : <Note>No Postmark sends in this window.</Note>}
+      {refused > 0 && <p>Message refusals · {count(refused)}. These attempts are excluded from provider failures.</p>}
+      <p>Acceptance doesn’t confirm inbox delivery. Check the notification log before resending an unconfirmed message.</p>
+      <Links>
+        <Jump id="flow:Postmark" title="Postmark sends" icon="Mail" open={open}
+          tone={sends ? providerTone(sends) : "grey"}
+          detail={sends ? ms(sends.p95_ms) + " p95 · Call history" : "Last acceptance · " +
+            (last ? formatDateTime(parseTime(last)) + " SAST" : "None since startup")} />
+        {calls.filter((r) => r.key !== "Postmark").map((r) => (
+          <Jump key={r.key} id={"flow:" + r.key} title={r.key === "Postmark check" ? "Postmark connection checks" : providerName(r)}
+            icon="Mail" open={open} tone={providerTone(r)} detail={count(r.requests) + (r.requests === 1 ? " call · " : " calls · ") + ms(r.p95_ms) + " p95"} />
+        ))}
+      </Links>
+    </Part>
+  );
+}
+
 function details(props: DetailProps) {
   const { id, w, open, actions } = props;
   const { frame: f } = w;
@@ -396,8 +428,8 @@ function details(props: DetailProps) {
         {r ? (
           <Readouts
             rows={[
-              ["Calls", count(r.requests)],
-              ["Failed", count(r.failures)],
+              [key === "Postmark" ? "Attempts" : "Calls", count(r.requests)],
+              [key === "Postmark" ? "Unconfirmed" : "Failed", count(r.failures)],
               ["p95", ms(r.p95_ms)],
             ]}
           />
@@ -412,6 +444,9 @@ function details(props: DetailProps) {
             ? formatDateTime(parseTime(w.lastSuccess[key])) + " SAST"
             : "None recorded since startup"}</p>
         )}
+        {key === "Postmark" && <p>Message refusals · {count(r?.message_refusals ?? 0)}. These count as calls only.
+          Unconfirmed attempts include account errors, throttling, and missing or invalid replies.</p>}
+        {key === "Postmark check" && <p>Connection checks verify access to the server. They send no email.</p>}
         {(key === "CarTrust" || key === "TransUnion") && (
           <p>{key === "CarTrust"
             ? "Report orders via Kredo. Incoming deliveries appear under Webhooks."
@@ -563,8 +598,10 @@ function details(props: DetailProps) {
           <button className="primary quiet" onClick={() => void actions.onExit("protection")}>Open Encryption &amp; backups</button>
         </>}
         {id === "email" && <>
+          <EmailActivity w={w} open={open} />
           <Steps plan={diagnosis("email", w)} />
-          <Jump id="flow:E-mail" title="Inspect email calls" icon="Mail" open={open} />
+          {!w.node("email")?.providers?.includes("Postmark") &&
+            <Jump id="flow:E-mail" title="Inspect email calls" icon="Mail" open={open} />}
         </>}
         <Links>
           <Jump id="services" open={open} title="Service directory" icon="Network" />
