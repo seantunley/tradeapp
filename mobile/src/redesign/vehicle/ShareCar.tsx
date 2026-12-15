@@ -1,6 +1,6 @@
 /**
  * Share this car (#1092, owner 15 Dec 2026): the dealership that loaded a car sends another dealer a link to its
- * valuation details by WhatsApp or email, or copies it. The link opens a read-only page (app/share/[token].tsx) that
+ * valuation details by WhatsApp or email, or copies it. The link opens a read-only page (app/share.tsx) that
  * lasts 24 hours, or until the car leaves the live feed. Wording: we share the "valuation details", never the
  * Trust Report. Sharing is free. The link is made once per opening of the sheet, on the first action.
  */
@@ -72,7 +72,7 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
     }
   };
 
-  const act = (how: "whatsapp" | "email" | "copy") => async () => {
+  const act = async (how: "whatsapp" | "email" | "copy") => {
     const got = await get();
     if (!got) return;
     const m = shareMessage(sub, sharer, got.url);
@@ -100,9 +100,9 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
         <Text style={s.meta}>{[sub?.mileage != null ? km(sub.mileage) : null, sub?.reference].filter(Boolean).join(" · ")}</Text>
       </View>
       <View style={s.go}>
-        <Btn label="WhatsApp" kind="primary" icon="chat" onPress={act("whatsapp")} disabled={busy} style={s.goBtn} testID="share-whatsapp" />
-        <Btn label="Email" kind="ghost" icon="mail" onPress={act("email")} disabled={busy} style={s.goBtn} testID="share-email" />
-        <Btn label="Copy link" kind="ghost" icon="link" onPress={act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
+        <Btn label="WhatsApp" kind="primary" icon="chat" onPress={() => act("whatsapp")} disabled={busy} style={s.goBtn} testID="share-whatsapp" />
+        <Btn label="Email" kind="ghost" icon="mail" onPress={() => act("email")} disabled={busy} style={s.goBtn} testID="share-email" />
+        <Btn label="Copy link" kind="ghost" icon="link" onPress={() => act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
       </View>
       {note ? <Callout tone={note.tone} style={{ marginTop: 12 }} testID="share-note">{note.text}</Callout> : null}
       <View style={s.cols}>
@@ -114,7 +114,7 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
         </View>
         <View style={s.col}>
           <Text style={s.h}>They can&apos;t</Text>
-          {item("x", "Download, print, email or screenshot it", true)}
+          {item("x", "Download or print it. Screenshots are discouraged", true)}
           {item("x", "See who owned the car", true)}
           {item("x", "See the covers, who gave them, or your offer", true)}
           {item("lock", "Give cover until they sign up", true)}

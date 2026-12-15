@@ -604,21 +604,62 @@ def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     return out
 
 
+# What a shared link shows (#1092 review): exactly the fields the shared page renders (mobile/src/redesign/share and
+# the Give cover sections it reuses), as plain values. Nothing else of the record, not even what a covering dealer
+# sees: no market data or its source, no supplier reports or their results, no submitter, no plate or disc.
+_SHARE_SCALARS = (
+    "id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
+    "mileage", "dealership_province", "mm_code", "tu_values_mm_code", "vin", "engine_number", "colour", "transmission",
+    "fuel_type", "overall_condition", "cosmetic_condition", "interior_condition", "mechanical_condition",
+    "history_condition", "service_history", "last_service_date", "factory_warranty_status", "maintenance_plan_status",
+    "service_plan_status", "extras_other", "reconditioning_total_zar", "tu_values_trade", "tu_values_retail",
+    "tu_values_list_price", "tu_values_fetched_at")
+_SHARE_PANEL = ("panel", "state", "additional_states", "other", "microns", "tread_mm")
+_SHARE_RECON = ("category", "area", "label", "amount_zar")
+_OWNERSHIP_REPORTS = {"kredo_cartrust", "cartrust", "cover_offer"}
+
+
+def _plain(v: Any) -> bool:
+    return v is None or isinstance(v, (str, int, float, bool))
+
+
+def _strings(v: Any) -> list:
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def _pick(row: Any, keys: tuple) -> dict:
+    return {k: row[k] for k in keys if isinstance(row, dict) and k in row
+            and (_plain(row[k]) or (k == "additional_states" and isinstance(row[k], list)))}
+
+
 def for_share(sub: dict, orders: Any = None) -> dict:
-    """The car as a shared link shows it to anyone holding the link (#1092): the covering dealer's view, without the
-    ownership report (not even its status: no owner or title-holder names, dates, count or last change), the
-    submitter's pictures or recon line photos, and with the seller's reports as names and status only. The plate is
-    not in the covering dealer's view either (routes/cover._plate_for_cover adds it there; this never does)."""
-    out = for_cover_agent({k: v for k, v in sub.items() if k != "report_orders"})
-    for key in ("submitter_profile_pic", "submitter_cover_photo"):
-        out.pop(key, None)
-    if isinstance(out.get("reports"), dict):
-        out["reports"].pop("kredo_cartrust", None)
-    for item in out.get("reconditioning_items") or []:
-        item.pop("photo", None)
-        item.pop("photos", None)
-    out["report_orders"] = [{k: v for k, v in r.items() if k != "result_data"}
-                            for r in report_orders(orders, None) if r.get("type") != "kredo_cartrust"]
+    """The car as a shared link shows it to anyone holding the link (#1092): an allowlist of the rendered fields,
+    built from the covering dealer's already-cleaned view. Never ownership (no owner or title-holder names, dates,
+    count, last change or the report's existence), covers, offers, the plate or disc, the submitter, market data,
+    supplier results or names. Reports are a public label and delivered or pending; the estimate is its two figures."""
+    from core.deal_log import REPORT_LABELS
+    agent = for_cover_agent({k: v for k, v in sub.items() if k != "report_orders"})
+    out = {k: agent[k] for k in _SHARE_SCALARS if k in agent and _plain(agent[k])}
+    out["extras_fitted"] = _strings(agent.get("extras_fitted")) if isinstance(agent.get("extras_fitted"), list) else None
+    if isinstance(agent.get("marked_panels"), list):
+        out["marked_panels"] = [_pick(p, _SHARE_PANEL) for p in agent["marked_panels"] if isinstance(p, dict)]
+    out["reconditioning_items"] = [_pick(r, _SHARE_RECON) for r in agent.get("reconditioning_items") or []
+                                   if isinstance(r, dict)]
+    est = agent.get("value_estimate")
+    if isinstance(est, dict):
+        out["value_estimate"] = {k: est[k] for k in ("trade", "retail", "answered") if k in est and _plain(est[k])}
+    vi = agent.get("vehicle_insights")
+    vi = vi.get("insights") if isinstance(vi, dict) and isinstance(vi.get("insights"), dict) else vi
+    if isinstance(vi, dict):
+        titles = lambda rows: [{"title": r["title"]} for r in rows or [] if isinstance(r, dict) and isinstance(r.get("title"), str)]
+        out["vehicle_insights"] = {"recalls": titles(vi.get("recalls")), "common_issues": titles(vi.get("common_issues")),
+                                   "buying_checklist": _strings(vi.get("buying_checklist"))}
+    out["report_orders"] = [
+        {"id": str(i), "name": REPORT_LABELS.get(o.get("type"), "Vehicle history report"),
+         "status": "delivered" if o.get("status") in ("delivered", "complete", "completed") else "pending"}
+        for i, o in enumerate(o for o in (orders if isinstance(orders, list) else [])
+                              if isinstance(o, dict) and o.get("type") not in _OWNERSHIP_REPORTS
+                              and o.get("status") not in ("failed", "cancelled"))]
     return out
 
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
-import { leftOf, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
+import { leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
 let mockUser: object | null = null;
@@ -67,6 +67,48 @@ describe("the shared valuation page", () => {
   it("an ended link shows that it expired", async () => {
     await open(answer(false));
     expect(screen.getByTestId("share-expired")).toBeTruthy();
+  });
+
+  it("a failed read is not an ended link: it offers to try again", async () => {
+    const f = jest.fn()
+      .mockImplementationOnce(() => Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({}) }))
+      .mockImplementation(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(shared) }));
+    await open(f as never);
+    expect(screen.queryByTestId("share-expired")).toBeNull();
+    await fireEvent.press(screen.getByTestId("share-retry"));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
+  });
+
+  it("while open it checks the link with the small status read, and clears the car once the link has ended", async () => {
+    jest.useFakeTimers();
+    try {
+      const f = jest.fn((url: string) => Promise.resolve(url.includes("/status")
+        ? { ok: false, status: 410, json: () => Promise.resolve({}) }
+        : { ok: true, status: 200, json: () => Promise.resolve(shared) }));
+      await open(f as never);
+      expect(screen.getByText("Thandi Mokoena")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(RECHECK_MS); await Promise.resolve(); await Promise.resolve(); });
+      expect(f).toHaveBeenLastCalledWith("https://api.test/api/share/status?token=tok_abcdefghijklmnopqrstuvwx");
+      expect(screen.queryByText("Thandi Mokoena")).toBeNull();
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("ends by itself at the link's end, with no request", async () => {
+    jest.useFakeTimers();
+    try {
+      const soon = { ...shared, expires_at: new Date(Date.now() + 30_000).toISOString() };
+      const f = answer(true, soon);
+      await open(f);
+      await act(async () => { jest.advanceTimersByTime(31_000); await Promise.resolve(); });
+      expect(f).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("formats the time left and a WhatsApp number", () => {

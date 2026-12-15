@@ -707,15 +707,16 @@ The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged
 
 ## Shared valuation links (#1092)
 
-[routes/share_links.py](../../backend/routes/share_links.py) adds three endpoints. Only the first needs a session.
+[routes/share_links.py](../../backend/routes/share_links.py) adds four endpoints. Only the first needs a session.
 
 | Endpoint | Who | What it does |
 | --- | --- | --- |
-| `POST /api/submissions/{id}/share` | The dealer whose dealership loaded the car | Makes a link while the car is in the live feed. Returns `{url, expires_at}`. 403 for other roles, 404 for another dealership's car, 409 off the feed, 429 past 200 live links per dealer. |
-| `GET /api/share?token=` | Anyone holding the link | The car's valuation details (`core/cover_view.for_share`), the sharer's name, dealership and phone, and when the link ends. 410 once the link has ended or the car has left the feed. |
-| `GET /api/share/photos/{digest}?token=` | Anyone holding the link | One of the car's six photos, never the licence disc. 404 for any other digest, 410 once the link has ended. |
+| `POST /api/submissions/{id}/share` | The dealer whose dealership loaded the car | Makes a link while the car is in the live feed. Returns `{url, expires_at}`; the URL is `/share#<token>`. 403 for other roles, 404 for another dealership's car, 409 off the feed, 429 past about 200 live links per dealer (a soft cap). |
+| `GET /api/share?token=` | Anyone holding the link | The car's rendered fields only (`core/cover_view.for_share`), the sharer's name, dealership and phone, and when the link ends. |
+| `GET /api/share/status?token=` | Anyone holding the link | `{expires_at}` only: the small read the open page repeats every minute and when it comes back into view. |
+| `GET /api/share/photos/{digest}?token=` | Anyone holding the link | One of the car's own photo display copies, never the licence disc or another car's photo (404). |
 
-The token is 20 to 64 URL-safe characters. The access log prints it redacted, as it does download grants.
+Every read answers 410 for no token, an unknown or expired one, or a link whose car has ended: sold, withdrawn, out of the feed, moved to another dealership, or relisted since (a new stay in the feed). The page tells 410 (ended) apart from any other failure (try again). The access log prints the token redacted, and answers are no-store.
 
 ## Revision history
 
@@ -769,3 +770,4 @@ The token is 20 to 64 URL-safe characters. The access log prints it redacted, as
 | 2026-12-15 | 3.39 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |
 | 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |

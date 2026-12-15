@@ -1,9 +1,9 @@
 /**
  * A shared car's valuation details (#1092, owner 15 Dec 2026): the public, read-only page a shared link opens
- * (app/share/[token].tsx). No sign-in. It shows what a covering dealer sees, without ownership details, covers, offers
+ * (app/share.tsx). No sign-in. It shows what a covering dealer sees, without ownership details, covers, offers
  * or the plate (the server's allowlist, core/cover_view.for_share), and the dealer who shared it, to call or WhatsApp.
  * Give cover needs a registered dealer: signed in it opens the car's Give cover page; signed out it asks to sign in
- * (then lands on that page, navigation/returnTo) or sign up. On the web the page is guarded against saving: a
+ *  (then lands on that page, navigation/returnTo) or sign up. On the web the page discourages saving (deterrents, not a lock): a
  * watermark naming the sharer, hidden while the tab is not in front, no print, copy or context menu.
  * Wording: "valuation details", never the Trust Report.
  */
@@ -41,20 +41,83 @@ export function leftOf(iso: string, now = Date.now()): string {
 /** A South African number for wa.me: 0821234567 → 27821234567. */
 export const waNumber = (phone: string) => phone.replace(/\D/g, "").replace(/^0/, "27");
 
-export function SharedValuation({ token }: { token: string }) {
+/** How often the open page asks whether its link still works (a tiny status read, never the car). */
+export const RECHECK_MS = 60_000;
+
+/** A read of the link: its answer, "gone" (410: ended for good), or "failed" (anything else: try again). */
+async function ask<T>(path: string): Promise<T | "gone" | "failed"> {
+  try {
+    const r = await fetch(buildAssetUrl(path));
+    if (r.status === 410) return "gone";
+    return r.ok ? ((await r.json()) as T) : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * The page's data while it is open: the car once, then a check that the link still works every RECHECK_MS while the
+ * page is visible, when it comes back into view, and at the link's end. An ended link (sold, withdrawn, out of the
+ * feed, expired) clears what is shown; a failed read keeps it and tries again. Owned by one token (the caller keys it).
+ */
+export function useShared(token: string) {
   const [data, setData] = useState<Shared | null>(null);
-  const [gone, setGone] = useState(false);
+  const [state, setState] = useState<"loading" | "ok" | "gone" | "failed">(token ? "loading" : "gone");
+  const [now, setNow] = useState(Date.now);
+  const [attempt, setAttempt] = useState(0);
+  const q = `token=${encodeURIComponent(token)}`;
   useEffect(() => {
+    if (!token) return;
     let live = true;
-    fetch(buildAssetUrl(`/api/share?token=${encodeURIComponent(token)}`))
-      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then((d) => { if (live) setData(d); }, () => { if (live) setGone(true); });
+    ask<Shared>(`/api/share?${q}`).then((d) => {
+      if (!live) return;
+      if (d === "gone" || d === "failed") setState(d);
+      else { setData(d); setState("ok"); }
+    });
     return () => { live = false; };
-  }, [token]);
-  useGuard(data, useIsFocused()); // off while another page (sign-in) is on top of this one
-  if (gone) return <Expired />;
-  if (!data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
-  return <Valuation data={data} />;
+  }, [token, q, attempt]);
+  const end = data?.expires_at;
+  useEffect(() => {
+    if (state !== "ok" || !end) return;
+    let live = true;
+    const gone = () => { if (live) { setData(null); setState("gone"); } };
+    const check = () => {
+      setNow(Date.now());
+      if (typeof document !== "undefined" && document.hidden) return;
+      ask<{ expires_at: string }>(`/api/share/status?${q}`).then((r) => { if (r === "gone") gone(); });
+    };
+    const every = setInterval(check, RECHECK_MS);
+    const atEnd = setTimeout(gone, Math.max(0, Date.parse(end) - Date.now()));
+    const web = Platform.OS === "web" && typeof document !== "undefined";
+    const onShow = () => { if (!document.hidden) check(); };
+    if (web) { document.addEventListener("visibilitychange", onShow); window.addEventListener("focus", check); }
+    return () => {
+      live = false; clearInterval(every); clearTimeout(atEnd);
+      if (web) { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", check); }
+    };
+  }, [state, end, q]);
+  return { data, state, now, retry: () => { setState("loading"); setAttempt((n) => n + 1); } };
+}
+
+export function SharedValuation({ token }: { token: string }) {
+  const x = useShared(token);
+  useGuard(x.data, useIsFocused()); // off while another page (sign-in) is on top of this one
+  if (x.state === "gone") return <Expired />;
+  if (x.state === "failed") {
+    return (
+      <View style={s.page}>
+        <PublicBar signedOut back={false} />
+        <Panel style={{ margin: LAYOUT.gutter, maxWidth: 520 }} testID="share-failed">
+          <View style={{ gap: 12 }}>
+            <Text style={s.sand}>The valuation details couldn&apos;t load. Check your connection and try again.</Text>
+            <Btn label="Try again" kind="primary" block onPress={x.retry} testID="share-retry" />
+          </View>
+        </Panel>
+      </View>
+    );
+  }
+  if (!x.data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
+  return <Valuation data={x.data} now={x.now} />;
 }
 
 function Expired() {
@@ -75,7 +138,7 @@ function Expired() {
   );
 }
 
-function Valuation({ data }: { data: Shared }) {
+function Valuation({ data, now }: { data: Shared; now: number }) {
   const desk = useDesk();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -83,7 +146,7 @@ function Valuation({ data }: { data: Shared }) {
   const [gate, setGate] = useState(false);
   const { car, shared_by: by } = data;
   const name = carName(car.year_registered ?? car.year, car.make_name, car.model_name, car.derivative_name);
-  const left = leftOf(data.expires_at);
+  const left = leftOf(data.expires_at, now);
   const cover = () => router.push(`/cover/${car.id}` as never); // signed out, the root layout remembers it and asks to sign in
   const give = () => (user ? cover() : setGate(true));
   const pad = desk ? LAYOUT.gutterDesk : LAYOUT.gutter;
@@ -94,7 +157,7 @@ function Valuation({ data }: { data: Shared }) {
         <NavIcon name="clock" size={16} color={C.sand} />
         <View style={{ flex: 1 }}>
           <Text style={[TYPE.textMd, { color: C.white, fontWeight: "600" }]}>{`Read-only · expires in ${left}`}</Text>
-          <Text style={s.sandSm}>{`Until ${when(data.expires_at)} SAST. No downloads, printing or screenshots. Ownership details aren't shared.`}</Text>
+          <Text style={s.sandSm}>{`Until ${when(data.expires_at)} SAST. No downloads or printing, and please don't screenshot. Ownership details aren't shared.`}</Text>
         </View>
       </View>
     </Panel>
@@ -212,7 +275,7 @@ body.shr-hidden .shr-away{display:flex}
 @media print{body>*{display:none!important}body>.shr-noprint{display:block!important;font:18px sans-serif;padding:40px}}`;
     const mark = Object.assign(document.createElement("div"), { className: "shr-mark" });
     const away = Object.assign(document.createElement("div"), { className: "shr-away" });
-    away.innerHTML = "<b>Hidden while this page isn't in front</b><span>Shared valuation details can't be captured. Come back to this tab to keep reading.</span>";
+    away.innerHTML = "<b>Hidden while this page isn't in front</b><span>Come back to this tab to keep reading.</span>";
     const noprint = Object.assign(document.createElement("div"), { className: "shr-noprint", textContent: "These valuation details can't be printed." });
     document.head.appendChild(style);
     document.body.append(mark, away, noprint);

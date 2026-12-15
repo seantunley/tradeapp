@@ -299,7 +299,7 @@
         "mobile/app/kredo-api/docs.tsx",
         "mobile/app/operations.tsx",
         "mobile/app/privacy.tsx",
-        "mobile/app/share/[token].tsx",
+        "mobile/app/share.tsx",
         "mobile/app/support.tsx",
         "mobile/app/why.tsx",
         "mobile/assets/images/body-panels.json",

@@ -202,7 +202,7 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 
 ## Shared valuation page on the web (#1092)
 
-The shared page works in any browser with no sign-in. On the web it discourages saving the page: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works.
+The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
 
 ## Revision history
 
@@ -221,3 +221,4 @@ The shared page works in any browser with no sign-in. On the web it discourages 
 | 2026-12-14 | 3.7 | Web traffic attribution (#1050). Review limited to this change. |
 | 2026-12-14 | 3.8 | Added the shared phone web layout, upload entry and desktop boundary (#1070). |
 | 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |

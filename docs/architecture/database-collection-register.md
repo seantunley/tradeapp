@@ -111,7 +111,7 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 
 | Collection | Holds | Key | Removed |
 | --- | --- | --- | --- |
-| `share_links` | One shared link to a car's valuation details: `submission_id`, `dealership_id`, `user_id`, `shared_by` {name, company, phone}, `created_at`, `expires_at`, `purge_at` | `id`: SHA-256 of the link's secret | TTL on `purge_at`: at most 24 hours after sharing |
+| `share_links` | One shared link to a car's valuation details: `submission_id`, `dealership_id`, `user_id`, `feed_end` (the car's feed end when shared), `shared_by` {name, company, phone}, `created_at`, `expires_at`, `purge_at` | `id`: SHA-256 of the link's secret | TTL on `purge_at`: at most 24 hours after sharing |
 
 ## Revision history
 
@@ -140,3 +140,4 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | 2026-12-14 | 3.19 | Area rating fields the condition editor updates (#1037). Only this section was checked. |
 | 2026-12-14 | 3.20 | Added feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.21 | Added share_links (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.22 | Added feed_end to share_links (#1092 review). Only this change was reviewed. |
