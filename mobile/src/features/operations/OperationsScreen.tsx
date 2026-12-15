@@ -92,11 +92,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const [tab, setView] = useState<View_>("overview");
   const [selectedWall, setWall] = useState<Wall | null>(null);
   const view = tab === "security" && !securityAvailable ? "overview" : tab;
-  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall;
-  useEffect(() => {
-    if (selectedWall !== wall) setWall(null);
-    if (tab !== view) setView(view);
-  }, [selectedWall, wall, tab, view]);
+  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall; // derived, never stored
   const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
   const origin = React.useRef<View>(null);
