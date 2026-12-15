@@ -232,11 +232,27 @@ jobs:
       # pull requests skip it and spend no build minutes.
       - name: Web export (Vercel's build command)
         if: ${{ needs.changes.outputs.web != 'false' }}
+        env:
+          EXPO_PUBLIC_BACKEND_URL: https://tradeapp-test.infrastructure-040.workers.dev
+          EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
+          EXPO_PUBLIC_DEALER_REDESIGN: ${{ vars.EXPO_PUBLIC_DEALER_REDESIGN }}
+          EXPO_PUBLIC_APP_ECONOMY_MODE: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
         # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
         # instead of running an empty command that passes.
         run: |
           command=$(jq -er '.buildCommand | select(type == "string" and test("\\S"))' vercel.json)
           sh -ec "$command"
+
+      # Public Expo assets only. A PR build never receives a deployment credential.
+      - name: Retain development web candidate
+        if: ${{ needs.changes.outputs.web != 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/1174-cloudflare-web-dev')) }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: tradeapp-web-${{ github.sha }}
+          path: mobile/dist
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
 
   secrets:
     runs-on: ubuntu-latest
