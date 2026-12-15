@@ -363,6 +363,17 @@ After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each
 
 From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
 
+## When Vercel builds the web app (#1171, in review)
+
+[mobile/vercel.json](../../mobile/vercel.json) carries an `ignoreCommand`, which Vercel runs before each build in the `mobile/` folder: [scripts/vercel-ignore.sh](../../mobile/scripts/vercel-ignore.sh). Exit 0 skips the build; exit 1 builds.
+
+- A push to a named branch other than `main` is skipped. Branch previews are not built; testing uses the test site and the local preview.
+- The web export is proved before merge by CI instead. The required `mobile` job runs Vercel's own build command (read from `vercel.json`) on any pull request that changes a file under `mobile/`, so a broken bundle or a missing exported WASM file fails the pull request. Backend-only and documentation-only pull requests skip that step.
+- A push to `main` is skipped when nothing under `mobile/` differs from the last commit Vercel deployed for `main` (`VERCEL_GIT_PREVIOUS_SHA`).
+- Anything unknown builds: no branch name, no previous commit, or a previous commit that is not in Vercel's shallow clone. The script skips only on a known branch name, and turns every comparison failure into exit 1. [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs each case against a real Git repository.
+
+A skipped build leaves the current deployment serving. To force a build (for example after changing only a Vercel setting or variable), choose Redeploy in the Vercel dashboard and untick "Use project's Ignore Build Step" in the dialog before confirming. Without that, redeploying the same commit compares it with itself and is skipped again. The build machine size and concurrent builds are dashboard settings, not in the repository.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -410,3 +421,5 @@ From this change on, a pull request that adds a secret must add its entry to [co
 | 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
+| 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |
+| 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |

@@ -27,24 +27,31 @@ jobs:
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
+      web: ${{ steps.diff.outputs.web }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Web export rule tests (a move out of mobile/ or a failed comparison must never skip the export)
+        run: node --test .github/scripts/web-export-needed.test.mjs
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          backend=true; files=""
+          backend=true; web=true; files=""
           if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
             if ! printf '%s\n' "$files" | grep -qvE '^mobile/' && ! printf '%s\n' "$files" | grep -qE '^mobile/assets/'; then
               backend=false
             fi
+            # The web export (#1171) is skipped only on a proven empty diff under mobile/. A path-scoped diff, not
+            # the name list above: a file moved out of mobile/ is listed there under its new folder only.
+            web=$(sh .github/scripts/web-export-needed.sh "$BASE" "$HEAD")
           fi
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "backend tests needed: $backend"; printf '%s\n' "$files"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "backend tests needed: $backend; web export needed: $web"; printf '%s\n' "$files"
 
   backend:
     # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
@@ -167,6 +174,10 @@ jobs:
           exit $rc
 
   mobile:
+    # Runs even when the changes job failed (always), so this required check is never skipped: the web export
+    # then runs, because only an explicit "false" from a successful changes job skips it.
+    needs: changes
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -216,6 +227,16 @@ jobs:
             | "\($f | ltrimstr($root)):\(.line) \(.ruleId // "-") \(.message)"' "$RUNNER_TEMP/eslint.json"
           echo "ESLint errors: $n (allowed: $max)"
           test "$n" -le "$max"
+      # Vercel builds no branch previews (#1171), so a pull request that changes anything under mobile/ proves the
+      # web export here, with Vercel's own build command read from vercel.json. Backend-only and documentation-only
+      # pull requests skip it and spend no build minutes.
+      - name: Web export (Vercel's build command)
+        if: ${{ needs.changes.outputs.web != 'false' }}
+        # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
+        # instead of running an empty command that passes.
+        run: |
+          command=$(jq -er '.buildCommand | select(type == "string" and test("\\S"))' vercel.json)
+          sh -ec "$command"
 
   secrets:
     runs-on: ubuntu-latest
