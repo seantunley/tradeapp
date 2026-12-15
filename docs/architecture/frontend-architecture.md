@@ -537,6 +537,14 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 
 The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx), #728) uploads each file on its own as a Blob with the draft capability in a header. Phones can choose a file or take a photo; images are shrunk to 2400 px JPEG on the device first. Navigation and Submit wait while a file uploads. Without server storage the step shows the preparation checklist only. In the cockpit, an application's review lists its documents with Open, and a dealership's Verification documents dialog lists what is on file with Open and Remove ([VerificationDocuments](../../mobile/src/features/admin-users/VerificationDocuments.tsx)). `openAuthedPdf` takes a MIME type so images open the same way.
 
+## Cockpit secrets register (#1163, in review)
+
+Set-up gains "Secrets register" ([nav.ts](../../mobile/src/features/admin-shell/nav.ts), cockpit view `secrets`), rendered by [SecretsRegisterScreen](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx). The screen uses the shared cockpit blocks (`AdminPage`, `PageHeader`, `Card`, `Table`) and fills the page width: four count tiles, filter chips with a search box, then one table card per group.
+
+A row opens [EntrySheet](../../mobile/src/features/admin-secrets/EntrySheet.tsx), the right-hand panel used by Notifications. It shows where the value lives, the settings that carry it with "Set on this server" or "Not set on this server", and how to change it, above four inputs: owner, value last changed, where the backup copy is kept, and notes. There is no input for a value, and a dashed note says never to type one. The server's refusal of value-like text shows in the panel. "Add an account" opens the same panel for an outside account, which can later be removed.
+
+One read when the screen opens; each save returns the whole register, so nothing is read again. Filtering and search run on the device. A 409 reads the register again and asks the admin to reopen the entry. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -631,3 +639,4 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 | 2026-12-15 | 3.81 | Profile notification choices per channel (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |
+| 2026-12-15 | 3.84 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |

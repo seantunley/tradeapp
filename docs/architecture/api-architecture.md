@@ -748,6 +748,18 @@ GET and PUT also return `email_follows` (review of PR 1140): for each email swit
 
 Admin only, under `/api/admin/notifications/templates`. GET lists every editable template with its state (revision, draft saved, live version). GET `/{event}/{channel}` returns one template: its variables, the parts an admin may edit and their limits, the fixed footer, the standard wording, the draft, the published wording and the last 10 published versions. POST `/{event}/{channel}/preview` renders the given parts (or the published wording) with sample values and returns `{problems, rendered}`; it changes nothing. The changes need step-up and the template's `revision` (409 when another admin changed it first), and are audited in the same transaction: PUT `/draft` (`{revision, parts}`), DELETE `/draft?revision=`, POST `/publish` (`{revision}`: the saved draft becomes the next version), POST `/restore` (`{revision, version}`, 0 for the standard wording, into the draft) and POST `/test` (`{request_id, parts}`: to the admin's own address, five tests an hour with the provider test, a repeated `request_id` is the same message). Wording that breaks the rules is refused with 422 `{code: "wording", detail, problems}`. An unknown event, or `admin_test`, is 404.
 
+## Secrets register (#1163, in review)
+
+[routes/admin_secrets.py](../../backend/routes/admin_secrets.py) serves the cockpit's register of deployment secrets. Every route needs an admin. None returns or accepts a secret value: the request models have no field for one and refuse unknown fields.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/admin/secrets-register` | The catalogue from [core/secrets_register.py](../../backend/core/secrets_register.py) merged with the recorded details. For each setting it says only whether this server has a value; for a cockpit-installed key, when it was installed. `Cache-Control: private, no-store`. |
+| `PUT /api/admin/secrets-register/entries/{entry_id}` | Records the owner, the day the value last changed (`YYYY-MM-DD`, not in the future), where the backup copy is kept and notes. |
+| `POST`, `PUT`, `DELETE /api/admin/secrets-register/custom[/{entry_id}]` | Adds, changes or removes an outside account the code does not know about (at most 100; names unique, ignoring case). |
+
+Writes carry the register's `revision` and get 409 when another admin saved first, 404 for an unknown entry and 422 for "nothing to change". Text that looks like a key, a token, a connection string with a password or "password: ..." gets 422 with `{"code": "looks_secret", "field": ...}`. Each write and its audit event (`secrets_register.*`) commit in one transaction under the `secrets.register` lock. The writes ask for no step-up, since nothing stored is a credential. The details live in the existing `operations_settings` table. See the [configuration register](configuration-register.md#secrets-register-1163).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -810,3 +822,4 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 | 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
 | 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
 | 2026-12-15 | 3.51 | Defined the Postmark message refusal count in the existing admin readings (#1141). |
+| 2026-12-15 | 3.52 | Secrets register routes (#1163). Only this section was checked. |

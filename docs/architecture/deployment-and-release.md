@@ -351,6 +351,14 @@ Pausing and draining: switching email off holds optional messages only; required
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
+## Secrets register rollout (#1163, in review)
+
+No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
+
+After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
+
+From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -394,3 +402,4 @@ Rollback: an older build has no Postmark adapter and sends email through the mai
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.35 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
