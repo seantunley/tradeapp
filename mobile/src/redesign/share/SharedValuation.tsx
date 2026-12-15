@@ -22,9 +22,9 @@ import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
 import { PublicBar } from "../support/PublicBar";
 import { C, LAYOUT, useDesk } from "../tokens";
-import { Btn, Callout, Label } from "../ui";
+import { Btn, Panel } from "../ui";
 import { Photos } from "../give/CarDetailView";
-import { ConditionService, facts, Identity, MileageIndicator, Recalls, Recon, Reports, TuValues } from "../give/DetailSections";
+import { ConditionService, Identity, MileageIndicator, Recalls, Recon, Reports, TuValues } from "../give/DetailSections";
 
 type By = { name?: string; company?: string; phone?: string };
 type Shared = { car: any; shared_by: By; expires_at: string; shared_at: string };
@@ -62,13 +62,15 @@ function Expired() {
   return (
     <View style={s.page}>
       <PublicBar signedOut />
-      <View style={[s.panel, { margin: LAYOUT.gutter, maxWidth: 520 }]} testID="share-expired">
-        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>This link has expired</Text>
-        <Text style={s.sand}>Shared links last 24 hours, or until the car leaves the live feed.</Text>
-        <Text style={s.sand}>TradeAPP dealers see new cars every day, read their valuation details and give cover from their phone.</Text>
-        <Btn label="Sign in" kind="primary" block onPress={() => router.push("/(auth)/login")} />
-        <Btn label="Request access" block onPress={() => router.push("/(auth)/register")} />
-      </View>
+      <Panel style={{ margin: LAYOUT.gutter, maxWidth: 520 }} testID="share-expired">
+        <View style={{ gap: 12 }}>
+          <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>This link has expired</Text>
+          <Text style={s.sand}>Shared links last 24 hours, or until the car leaves the live feed.</Text>
+          <Text style={s.sand}>TradeAPP dealers see new cars every day, read their valuation details and give cover from their phone.</Text>
+          <Btn label="Sign in" kind="primary" block onPress={() => router.push("/(auth)/login")} />
+          <Btn label="Request access" block onPress={() => router.push("/(auth)/register")} />
+        </View>
+      </Panel>
     </View>
   );
 }
@@ -87,35 +89,45 @@ function Valuation({ data }: { data: Shared }) {
   const pad = desk ? LAYOUT.gutterDesk : LAYOUT.gutter;
 
   const expiry = (
-    <Callout tone="dim" lead={`Read-only · expires in ${left}`} testID="share-expiry">
-      {`Until ${when(data.expires_at)}. No downloads, printing or screenshots. Ownership details aren't shared.`}
-    </Callout>
+    <Panel testID="share-expiry">
+      <View style={s.exp}>
+        <NavIcon name="clock" size={16} color={C.sand} />
+        <View style={{ flex: 1 }}>
+          <Text style={[TYPE.textMd, { color: C.white, fontWeight: "600" }]}>{`Read-only · expires in ${left}`}</Text>
+          <Text style={s.sandSm}>{`Until ${when(data.expires_at)} SAST. No downloads, printing or screenshots. Ownership details aren't shared.`}</Text>
+        </View>
+      </View>
+    </Panel>
   );
   const initials = (by.name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   const sharedBy = (
-    <View style={[s.panel, s.by]} testID="share-by">
-      <View style={s.round}><Text style={[TYPE.textMd, { color: C.white }]}>{initials}</Text></View>
-      <View style={{ flex: 1, minWidth: 140 }}>
-        <Label>Shared by</Label>
-        <Text style={[TYPE.textLg, { color: C.white }]}>{by.name || "A TradeAPP dealer"}</Text>
-        {by.company ? <Text style={s.sandSm}>{by.company}</Text> : null}
+    <Panel testID="share-by">
+      <View style={s.by}>
+        <View style={s.round}><Text style={[TYPE.textSm, { color: C.white, fontWeight: "600" }]}>{initials}</Text></View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.sandSm}>Shared by</Text>
+          <Text style={[TYPE.textMd, { color: C.white, fontWeight: "600" }]}>{by.name || "A TradeAPP dealer"}</Text>
+          {by.company ? <Text style={s.sandSm}>{by.company}</Text> : null}
+        </View>
       </View>
       {by.phone ? (
-        <View style={s.byAct}>
-          <Btn small label="Call" icon="phone" onPress={() => Linking.openURL(`tel:${by.phone}`)} testID="share-call" />
-          <Btn small label="WhatsApp" icon="chat" onPress={() => Linking.openURL(`https://wa.me/${waNumber(by.phone!)}`)} testID="share-wa" />
+        <View style={{ gap: 8, marginTop: 12 }}>
+          <Btn small block label="Call" icon="phone" onPress={() => Linking.openURL(`tel:${by.phone}`)} testID="share-call" />
+          <Btn small block label="WhatsApp" icon="chat" onPress={() => Linking.openURL(`https://wa.me/${waNumber(by.phone!)}`)} testID="share-wa" />
         </View>
       ) : null}
-    </View>
+    </Panel>
   );
   const first = (by.name || "The dealer").split(/\s+/)[0];
   const givePanel = (
-    <View style={s.panel} testID="share-give">
-      <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover on this car</Text>
-      <Text style={s.sand}>{`Put your price on it. ${first} sees your cover and your number, and can sell to you.`}</Text>
-      <Btn label="Give cover" kind="primary" block onPress={give} testID="share-give-cover" />
-      <Text style={s.hint}>For registered TradeAPP dealers. Not registered? Sign up and our team sets up your dealership.</Text>
-    </View>
+    <Panel testID="share-give">
+      <View style={{ gap: 12 }}>
+        <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover on this car</Text>
+        <Text style={s.sand}>{`Put your price on it. ${first} sees your cover and your number, and can sell to you.`}</Text>
+        <Btn label="Give cover" kind="primary" block onPress={give} testID="share-give-cover" />
+        <Text style={s.hint}>For registered TradeAPP dealers. Not registered? Sign up and our team sets up your dealership.</Text>
+      </View>
+    </Panel>
   );
 
   return (
@@ -124,18 +136,21 @@ function Valuation({ data }: { data: Shared }) {
       <ScrollView contentContainerStyle={{ padding: pad, paddingBottom: desk ? 40 : 110, gap: 18 }}>
         <View style={[s.cols, desk && { flexDirection: "row", alignItems: "flex-start" }]}>
           <View style={{ flex: desk ? 1 : undefined, gap: 14 }}>
-            {desk ? null : expiry}
-            <View style={s.gallery}><Photos sub={car} /></View>
-            <View style={s.panel}>
-              <Label>Valuation details</Label>
-              <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{name}</Text>
-              <Text style={s.sand}>{[car.mileage != null ? km(car.mileage) : null, car.dealership_province, car.reference].filter(Boolean).join(" · ")}</Text>
-              <View style={s.facts}>
-                {facts(car, "").slice(0, 3).map(([k, v]) => (
-                  <View key={k} style={s.fact}><Label>{k}</Label><Text style={[TYPE.displaySm, { color: C.white }]}>{v}</Text></View>
-                ))}
+            <View style={s.head}>
+              <View style={{ flex: 1, minWidth: 220 }}>
+                <Text style={s.eyebrow}>Valuation details</Text>
+                <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }, desk && { fontSize: 44, lineHeight: 48 }]}>{name}</Text>
+                <Text style={s.sand}>{[car.year_registered ?? car.year, car.mileage != null ? km(car.mileage) : null, car.dealership_province].filter(Boolean).join(" · ")}</Text>
               </View>
+              {car.reference ? (
+                <View>
+                  <Text style={s.sandSm}>Reference</Text>
+                  <Text style={[TYPE.textLg, { color: C.white, fontWeight: "600" }]}>{car.reference}</Text>
+                </View>
+              ) : null}
             </View>
+            {desk ? null : expiry}
+            <View style={s.gallery}><Photos sub={car} height={desk ? 520 : 260} /></View>
             <Identity sub={car} columns={desk ? 3 : 2} plate={false} />
             <MileageIndicator sub={car} />
             <ConditionService sub={car} />
@@ -219,18 +234,17 @@ body.shr-hidden .shr-away{display:flex}
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: C.ink },
+  page: { flex: 1, backgroundColor: C.void },
   cols: { gap: 18 },
-  panel: { backgroundColor: C.slate, borderRadius: 20, padding: 16, gap: 10 },
-  gallery: { borderRadius: 20, overflow: "hidden" },
+  gallery: { borderRadius: 14, overflow: "hidden" },
+  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
+  eyebrow: { ...body(600), fontSize: 13, lineHeight: 18, letterSpacing: 1.2, color: C.green, textTransform: "uppercase" },
+  exp: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   sand: { ...body(400), fontSize: 15, lineHeight: 22, color: C.sand },
   sandSm: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
   hint: { ...body(400), fontSize: 13, lineHeight: 19, color: C.sand },
-  facts: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  fact: { flexGrow: 1, flexBasis: 140, padding: 12, borderWidth: 1, borderColor: C.mist, borderRadius: 12 },
-  by: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
-  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.mist, alignItems: "center", justifyContent: "center" },
-  byAct: { flexDirection: "row", gap: 8 },
+  by: { flexDirection: "row", alignItems: "center", gap: 12 },
+  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
   foot: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 10, paddingTop: 8 },
   bar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 12,
     paddingHorizontal: LAYOUT.gutter, paddingTop: 10, backgroundColor: C.slate, borderTopWidth: 1, borderTopColor: C.mist },
