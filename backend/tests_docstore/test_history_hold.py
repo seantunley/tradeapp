@@ -27,6 +27,15 @@ def test_the_history_is_arriving_until_the_owners_are_in_or_90_minutes_have_pass
     assert history_arriving("pending", NOW - timedelta(minutes=1), None, NOW)  # a datetime as stored by some paths
 
 
+def test_a_report_without_an_ownership_section_waits_15_minutes():
+    # #1114 (owner, 15 Dec 2026): the delivered document has no ownership section at all, so a shorter wait
+    assert history_arriving("completed", (NOW - timedelta(minutes=14)).isoformat(), "not_included", NOW)
+    assert not history_arriving("completed", (NOW - timedelta(minutes=16)).isoformat(), "not_included", NOW)
+    # the other cases keep the 90 minutes: still ordered, or delivered without owners for another reason
+    for status, ownership in (("pending", None), ("completed", "no_record"), ("completed", "unknown")):
+        assert history_arriving(status, (NOW - timedelta(minutes=16)).isoformat(), ownership, NOW)
+
+
 def test_a_dealer_sees_the_ownership_report_in_progress_without_its_first_part():
     first_part = {"status": "completed", "ordered_at": ago(5), "completed_at": ago(4), "ownership_status": "no_record"}
     view = ownership_report_view(first_part)

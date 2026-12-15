@@ -486,7 +486,7 @@ flowchart TD
 
 ## Title holders beside owners (#1087)
 
-When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything. A delivery holding only title holders is still waiting for owners: within 90 minutes of ordering the report stays held, and after that it opens with the title holders shown. A later delivery that lists no owner is derived by the background worker, which keeps the owners already on record and adds the title holders.
+When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything. A delivery holding only title holders is still waiting for owners: within 90 minutes of ordering the report stays held, and after that it opens with the title holders shown. A delivery whose document has no ownership section at all (`not_included`) is held for 15 minutes instead (owner, 15 Dec 2026, #1114). On 15 Dec, development car TA-000024 was held for the full 90 minutes and nothing more arrived; a re-order returned the same report. The other cases keep 90 minutes: still ordered, no record, or a document that could not be read in full. One rule, `history_arriving`, decides this for the status poll, the dealer views, the PDFs and the cover pages. A later delivery that lists no owner is derived by the background worker, which keeps the owners already on record and adds the title holders.
 
 ## Sharing a car's valuation details (#1092)
 
@@ -545,3 +545,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.28 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Sharing a car's valuation details (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.30 | The phone car page no longer opens the deal log (#1107). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | An ownership report without an ownership section waits 15 minutes, not 90 (#1114). Only this change was reviewed. |
