@@ -539,7 +539,7 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 
 ## Focus ring on framed fields (#1132, in review)
 
-The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. index.html then rings the frame and not the input, so no second box shows inside it. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
 
 ## Revision history
 
@@ -636,3 +636,4 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 | 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.84 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.85 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |

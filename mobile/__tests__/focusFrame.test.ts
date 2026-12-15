@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { expect, it } from "@jest/globals";
-import { frameOf, installFocusFrames } from "@/src/utils/focusFrame";
+import { FRAME_CSS, frameOf, installFocusFrames } from "@/src/utils/focusFrame";
 
 function field(frame: string, input: string) {
   const box = document.createElement("div");
@@ -24,6 +24,8 @@ it("a bare input in a bordered frame rings the frame; a field that is its own fr
   expect(frameOf(framed.box)).toBeNull(); // not a text input
 
   installFocusFrames();
+  expect(document.getElementById("focus-frames")?.textContent).toBe(FRAME_CSS); // the frame's ring, added once
+  expect(FRAME_CSS).toContain("[data-input-frame]:has(>:is(input,textarea):focus-visible){outline:2px solid #FAFAFA");
   framed.el.focus();
   expect(framed.box.hasAttribute("data-input-frame")).toBe(true);
   own.el.focus();
