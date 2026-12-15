@@ -391,7 +391,7 @@ Keep the gateway's existing origin credentials and limiter bindings. Do not reus
 
 ## Development frontend recovery (#1176)
 
-The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. `BACKUP_WEB_BUCKET` is an optional, non-secret backend name reserved for the Backup NOC reader. Its report policy grants no access to builds.
+The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. The separate Backup NOC change introduces its own optional backend bucket name when that reader lands. Its report policy grants no access to builds.
 
 ## Revision history
 
