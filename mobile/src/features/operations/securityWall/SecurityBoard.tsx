@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { AuditPanel } from "./AuditPanel";
 import { auditSummary } from "./audit";
+import { incidentFacts, investigation, type Control, type Fact } from "./investigation";
 import { Head } from "../wall/parts";
 import type { Tone } from "../wall/readings";
 import {
@@ -12,7 +13,7 @@ import {
   dateLabel,
   edgeNote,
   events,
-  labels,
+  eventTitle,
   number,
   priority,
   sourceName,
@@ -35,14 +36,14 @@ const fmt = (value?: string | null) => {
   const t = value ? Date.parse(value) : NaN;
   return Number.isFinite(t) ? dateLabel(t / 1000) + " " + clock(t / 1000, false) : "Unknown";
 };
-const text = (r: Reading) => labels[r.kind] ?? "Security event";
+const text = eventTitle;
 const replayKey = (r?: Reading) => r?.case ?? r?.account ?? r?.kind;
-function Controls({ d, open, paused, stale }: { d: Dataset; open: () => void; paused: boolean; stale: boolean }) {
+function Controls({ d, open, paused, stale }: { d: Dataset; open: (target: Detail) => void; paused: boolean; stale: boolean }) {
   const [auditOpen, showAudit] = useState(false);
   const audit = auditSummary(d, paused || stale);
   const c = d.current,
     full = Object.values(d.sources).every((v) => v === "available");
-  const flags: [Glyph, string, string, Tone][] = [
+  const flags: [Glyph, Control | "Audit integrity", string, Tone][] = [
     [
       "ShieldCheck",
       "App protection",
@@ -55,21 +56,23 @@ function Controls({ d, open, paused, stale }: { d: Dataset; open: () => void; pa
       !c ? "Unknown" : c.mfa_exception ? "Enabled" : "Off",
       c?.mfa_exception ? "amber" : "grey",
     ],
-    ["ScanEye", "Last scan", fmt(c?.scan_at), c?.scan_at ? "blue" : "grey"],
+    ["ScanEye", "Last scan", c?.scan?.error ? "Job failed" : c?.scan?.complete === false ? "Incomplete" : fmt(c?.scan_at),
+      c?.scan?.error || c?.scan?.complete === false ? "amber" : c?.scan_at ? "blue" : "grey"],
     [
       "FileSearch",
       "Audit integrity",
       audit.label,
       audit.tone,
     ],
-    ["Mail", "Notice failures", number(c?.notice_failures), c?.notice_failures ? "amber" : "grey"],
+    ["Mail", "Notice failures", number(c?.notice_failures), c?.notice_failures || c?.scan?.notices_owed ? "amber" : "grey"],
     ["Database", "App sources", full ? "Available" : "Partial", full ? "blue" : "amber"],
     ["Cloud", "Cloudflare", edgeNote(d), edgeNote(d) === "Sampled" ? "blue" : "amber"],
   ];
   return (
     <footer>
       {flags.map(([glyph, title, value, colour]) => (
-        <button className={"flag " + colour} key={title} onClick={glyph === "FileSearch" ? () => showAudit(true) : open}>
+        <button className={"flag " + colour} key={title} aria-haspopup="dialog"
+          onClick={() => title === "Audit integrity" ? showAudit(true) : open(investigation(title, d))}>
           <Icon name={glyph} />
           <span>
             <small>{title}</small>
@@ -138,6 +141,14 @@ function Coverage({ d }: { d: Dataset }) {
   );
 }
 
+function Facts({ facts }: { facts: Fact[] }) {
+  return (
+    <dl className="sec-facts">
+      {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+    </dl>
+  );
+}
+
 function Inspector({ detail, close, props }: { detail: Detail; close: () => void; props: Props }) {
   const { data: d, onAck, onSwitch, paused, pending, stale } = props;
   const ref = useRef<HTMLDialogElement>(null);
@@ -187,10 +198,9 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
           <h1>{detail.title}</h1>
         </div>
         <p className="lede">{detail.text}</p>
-        <p>
-          Evidence at {clock(detail.at ?? d.end)} SAST. Account and source aliases may change across servers.
-          Matches require verification.
-        </p>
+        <small>{paused ? "Paused" : stale ? "Stale" : "Snapshot"} · {dateLabel(detail.at ?? d.end)} · {clock(detail.at ?? d.end)} SAST</small>
+        {detail.facts && <Facts facts={detail.facts} />}
+        {detail.next && <p className="sec-next">{detail.next}</p>}
         {selected && (
           <div className="ledger">
             <div>
@@ -204,6 +214,11 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
               {selected.source && <p>Source · {selected.source}</p>}
               {selected.amount != null && <p>Minute count · {number(selected.amount)}</p>}
               {selected.action && <p>Recorded action · {selected.action}</p>}
+              {selected.kind === "admin_outside_hours" && <>
+                <Facts facts={incidentFacts(selected)} />
+                <p>Match the time and area to the approved work in Audit and logs → Findings. Open the finding for the administrator name and recorded paths. A request alone does not prove data changed.</p>
+              </>}
+              {(selected.account || selected.source) && <small>Account and source aliases can change after a restart.</small>}
               {advisory(selected) !== detail.text && <p>{advisory(selected)}</p>}
             </div>
           </div>
@@ -281,7 +296,7 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
               </button>
             )}
           </>
-        ) : !detail.coverage ? (
+        ) : !detail.coverage && !detail.facts ? (
           <p>No records in this selection. Check source coverage on the wall.</p>
         ) : null}
       </div>
@@ -430,7 +445,7 @@ export function SecurityBoard(props: Props) {
           <Signals {...panel} />
           <Crawlers {...panel} />
         </div>
-        <Controls d={d} open={coverage} paused={paused} stale={stale} />
+        <Controls d={d} open={open} paused={paused} stale={stale} />
       </div>
       {detail && <Inspector props={props} detail={detail} close={() => inspect(null)} />}
     </div>

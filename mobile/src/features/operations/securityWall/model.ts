@@ -15,6 +15,15 @@ export type Reading = {
   finding_id?: string;
   amount?: number;
   can_ack?: boolean;
+  affected?: number;
+  renewals?: number;
+  first_at?: number;
+  last_at?: number;
+  updated_at?: number;
+  areas?: string[];
+  methods?: string[];
+  hours?: string;
+  change?: string;
 };
 export type EdgeGroup = {
   status: "sampled" | "empty" | "limited" | "unavailable";
@@ -30,6 +39,15 @@ export type Dataset = {
   current?: {
     mode: string;
     mfa_exception: boolean;
+    mfa_scope?: number | null;
+    missing_edge?: string[];
+    scan?: {
+      next_at: string | null; running: boolean; error: boolean; new: number | null;
+      rules: number | null; complete: boolean | null; checks: string[];
+      failed: string[]; behind: string[]; capped: string[]; windows_pending: number | null;
+      notices_owed: number | null; notices_failed: number | null; notices_pending_delivery: number | null;
+      notices_nobody_to_send_to: boolean | null; notices_more_owed: boolean | null;
+    };
     scan_at: string | null;
     notice_failures: number;
     integrity: string;
@@ -192,13 +210,29 @@ export function accounts(rows: Reading[]) {
         b.last.at - a.last.at,
     );
 }
+export function eventTitle(r: Reading) {
+  if (r.kind === "admin_outside_hours" && r.renewals && r.renewals === r.affected) return "After-hours session renewal";
+  return labels[r.kind] ?? "Security event";
+}
 export const advisory = (r: Reading) => {
+  if (r.kind === "admin_outside_hours") {
+    if (r.renewals && r.renewals === r.affected)
+      return "Only session renewals in this batch. The app can renew automatically. Confirm the account was in use at this time.";
+    const what = r.affected ? number(r.affected) + (r.affected === 1 ? " request" : " requests") : "Admin activity";
+    const area = r.areas?.length ? " · " + r.areas.join(", ") : "";
+    return what + area + " · " + (r.first_at ? clock(r.first_at) + " SAST" : "outside working hours") + ". Confirm the work was authorised.";
+  }
+  if (r.kind === "factor") return "A second factor was rejected. Check for repeated attempts or a later successful sign-in on this account.";
+  if (r.kind === "staff_new_address") return "Staff signed in from an address absent from their previous 90 days of sign-ins. Confirm the network change with the account owner.";
+  if (r.kind === "refusals") return number(r.affected) + " requests were refused. Compare origin access settings with the gateway and check dealer availability.";
+  if (r.kind === "trail_tampered") return "Preserve the database and independent history. Check Audit integrity before restoring or changing either copy.";
+  if (r.kind.startsWith("trail_")) return "Check Audit integrity and the latest verification in Audit and logs. Resolve missing evidence before treating the trail as verified.";
   if (r.kind === "after")
     return "A successful sign-in followed at least three rejected passwords for this account in 15 minutes. Confirm it with the account owner and review subsequent access.";
   if (r.kind === "signin_many_addresses")
-    return "Failed sign-ins came from several addresses. Check for a successful sign-in and confirm recent activity with the account owner.";
+    return "Failed sign-ins came from " + (r.affected ?? "several") + " addresses in one hour. Check for a successful sign-in and confirm recent activity with the account owner.";
   if (r.kind === "signin_spray")
-    return "Several accounts had failures from one source. Check for a shared dealership network before attributing intent.";
+    return (r.affected ?? "Several") + " accounts had failures from one source in 15 minutes. Check for a shared dealership network before attributing intent.";
   if (r.kind === "ddos")
     return "DDoS-related firewall observations can overlap with blocks. Check API availability and dealer workflows separately.";
   if (r.kind.startsWith("crawler"))
@@ -224,7 +258,7 @@ export const advisory = (r: Reading) => {
   if (r.kind === "breadth")
     return "Unusually many distinct records were opened. Check whether this was authorised work.";
   if (r.kind === "privilege" || r.kind === "privilege_change")
-    return "Verify the permission or credential change against an approved request.";
+    return (r.change ? r.change + ". " : "") + "Verify the permission or credential change against an approved request.";
   return "Review the related records in the Security console and audit trail before taking action.";
 };
 export function edgeNote(d: Dataset) {

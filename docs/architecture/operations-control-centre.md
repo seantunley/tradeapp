@@ -368,6 +368,8 @@ Open Operations → Security NOC to examine sign-in sequences, priority findings
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+Select an individual footer control to inspect detector actions, MFA scope, rule results, queued notices, application coverage or zone configuration. The [investigation reference](../modules/security-noc.md#investigating-an-alert-1145) describes when to follow an account alias into the restricted findings register. The general coverage screen remains available from the wall summary.
+
 Open **Audit integrity** on the live Security NOC for the most recent signed comparison, scheduler timing, lock evidence and recent verified uploads. Only the scheduled job contacts independent storage. A local manual check does not clear an incomplete comparison. An upload time is different from the last check time because unchanged fingerprints need no upload.
 
 ## Billing NOC investigation (#1066)
@@ -395,3 +397,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
 | 2026-12-15 | 3.14 | Added independent audit investigation steps (#1144). |
+| 2026-12-15 | 3.15 | Documented Security NOC control and incident details (#1145). |

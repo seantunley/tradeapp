@@ -8,7 +8,7 @@ import {
   dateLabel,
   edgeNote,
   events,
-  labels,
+  eventTitle,
   linked,
   number,
   priority,
@@ -18,6 +18,7 @@ import {
   usable,
 } from "./model";
 import { replayStyle } from "./replayStyle";
+import { incidentFacts } from "./investigation";
 
 type Props = { data: Dataset; logo: string; onExit: () => void; demo?: boolean; focus?: string };
 type Filter = "All" | "Identity" | "App" | "Edge";
@@ -149,7 +150,7 @@ function TimeTrack({
     </div>
   );
 }
-const title = (r: Reading) => labels[r.kind] || "Security event";
+const title = eventTitle;
 const refLabel = (r: Reading) =>
   r.account ? "Account " + r.account.slice(0, 8) : r.case ? "Case " + r.case.slice(0, 8) : sourceName[r.feed];
 function EventRow({ r, active, go }: { r: Reading; active: boolean; go: () => void }) {
@@ -459,6 +460,9 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
                 <h3>{title(active)}</h3>
                 <p>{advisory(active)}</p>
                 <dl>
+                  {incidentFacts(active).map(([key, value]) => (
+                    <div key={key}><dt>{key}</dt><dd>{value}</dd></div>
+                  ))}
                   <div>
                     <dt>{active.account ? "Account" : active.case ? "Case" : "Scope"}</dt>
                     <dd>{active.account ?? active.case ?? "Sampled minute"}</dd>

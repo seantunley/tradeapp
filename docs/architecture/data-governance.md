@@ -58,6 +58,8 @@ When independent storage is configured, the [health panel](../../mobile/src/feat
 
 ### Audit scan evidence (14 December 2026, #926)
 
+For after-hours findings, [the scanner](../../backend/core/log_scans.py) includes the first and last request times, configured work window, distinct methods and session renewal count in the latest batch. The shared wall shows only area labels from a fixed vocabulary and process-specific aliases. The original record remains in the restricted findings register. Updated batches cannot be reconstructed at an earlier replay time.
+
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
 checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
 `reconcile` starts at sequence zero. Both use the same ordered anti-join and batch
@@ -216,3 +218,4 @@ notices link to the new version and carry no other personal data than the condit
 | 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
 | 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
 | 2026-12-15 | 3.10 | Documented the administrator wall projection and evidence lifetime (#1144). |
+| 2026-12-15 | 3.11 | Documented after-hours evidence minimisation (#1145). |

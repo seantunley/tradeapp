@@ -57,6 +57,8 @@ def test_security_rules_find_what_is_planted(monkeypatch):
         await plant(db, event="api.request", actor_role="admin", actor_id="adm", actor_name="Ann Admin", method="POST",
                     path="/api/admin/dealers/ub/active", summary="POST /api/admin/dealers/ub/active → 200", details={"status": 200},
                     at=night.isoformat())
+        await plant(db, event="api.request", actor_role="admin", actor_id="adm", actor_name="Ann Admin", method="POST",
+                    path="/api/auth/renew", details={"status": 200}, at=night.isoformat())
         await scans.scan(db, night + timedelta(minutes=1))
         for i in range(5):  # one address, five accounts
             await plant(db, event="auth.login_failed", ip="203.0.113.9", entity_id=f"u{i}", details={"email": f"d{i}@example.com"})
@@ -73,7 +75,11 @@ def test_security_rules_find_what_is_planted(monkeypatch):
     assert set(by_rule) == {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change", "admin_outside_hours"}
     assert by_rule["signin_spray"]["severity"] == "high" and {k: v for k, v in by_rule["signin_spray"]["evidence"].items() if k != "window_end"} == {"ip": "203.0.113.9", "accounts": 5}
     assert by_rule["staff_new_address"]["title"] == "Ann Admin signed in from an address not seen before"
-    assert by_rule["privilege_change"]["severity"] == "high" and by_rule["admin_outside_hours"]["evidence"]["changes"] == 1
+    assert by_rule["privilege_change"]["severity"] == "high" and by_rule["admin_outside_hours"]["evidence"]["changes"] == 2
+    evidence = by_rule["admin_outside_hours"]["evidence"]
+    assert evidence["methods"] == ["POST"] and evidence["first_at"] == evidence["last_at"]
+    assert evidence["work_zone"] == "Africa/Johannesburg"
+    assert evidence["renewals"] == 1
     assert all(f["status"] == "open" and f["category"] == "security" for f in findings) and result["rules_failed"] == []
 
 

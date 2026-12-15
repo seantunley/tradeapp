@@ -152,6 +152,8 @@ Guarded audit_events/audit_seals: trigger refuses update/delete/truncate unless 
 
 ## 5. Log scanning, findings and notification delivery
 
+The after-hours rule counts successful admin and staff API requests with write methods, including automatic session renewals. A POST by itself does not prove a business change. New evidence records the work window, renewal count, methods and time range. Repeated matches update the latest batch for that account and local date. For incident review see the [Security NOC](../modules/security-noc.md#investigating-an-alert-1145).
+
 ```mermaid
 flowchart TD
  A[Scan requested] --> L{Advisory xact lock}
@@ -393,3 +395,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
 | 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |
 | 2026-12-15 | 3.4 | Documented daily R2 comparison, lock checks, recovery and limits (#641). Review limited to this change. |
+| 2026-12-15 | 3.5 | Clarified what an after-hours request proves (#1145). |

@@ -1,5 +1,6 @@
 import React from "react";
 import { auditSummary, estimatedDays } from "@/src/features/operations/securityWall/audit";
+import { incidentFacts, investigation } from "@/src/features/operations/securityWall/investigation";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import {
@@ -9,6 +10,7 @@ import {
   accounts,
   publicView,
   edgeTotal,
+  eventTitle,
   events,
   linked,
   priority,
@@ -57,6 +59,29 @@ const data: Dataset = {
   records: [finding],
 };
 const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+
+test("security controls isolate action evidence, MFA scope, scan gaps, delivery and missing edge inputs", () => {
+  const ds: Dataset = { ...data, current: {
+    mode: "enforce", mfa_exception: true, mfa_scope: 2, notice_failures: 1, scan_at: null,
+    verified_at: null, integrity: "unknown", missing_edge: ["zone", "host", "token"],
+    scan: { complete: false, rules: 1, failed: ["failed_signins"], checks: ["failed_signins"],
+      behind: [], capped: [], next_at: null, running: false, error: false, new: 1,
+      windows_pending: 1, notices_owed: 1, notices_pending_delivery: 2, notices_failed: 1,
+      notices_nobody_to_send_to: false, notices_more_owed: false },
+  }, records: [finding, audit("factor", 145), { feed: "threats", at: 150, action: "held", kind: "breadth" }] };
+  expect(investigation("App protection", ds).facts).toContainEqual(["Account holds", "1"]);
+  expect(investigation("MFA exception", ds).facts).toContainEqual(["Scope", "2 listed addresses"]);
+  expect(investigation("Last scan", ds).facts).toContainEqual(["Failed sign-ins", "Failed"]);
+  expect(investigation("Notice failures", ds).facts).toContainEqual(["Pending delivery", "2"]);
+  expect(investigation("Cloudflare", ds).facts).toContainEqual(["Proxied hostname", "Missing"]);
+  expect(investigation("App sources", ds).facts).toContainEqual(["TradeAPP audit", "available · 1"]);
+  const facts = incidentFacts({ ...finding, kind: "admin_outside_hours", affected: 3, areas: ["Security"] });
+  expect(facts).toContainEqual(["Areas sampled", "Security"]);
+  expect(facts).toContainEqual(["Methods", "Not recorded"]);
+  const renewal = { ...finding, kind: "admin_outside_hours", affected: 3, renewals: 3 };
+  expect(eventTitle(renewal)).toBe("After-hours session renewal");
+  expect(eventTitle({ ...renewal, affected: 4 })).toBe("After-hours admin activity");
+});
 
 test("audit health keeps failed, stale, local and partial evidence distinct from a confirmed match", () => {
   const at = new Date(data.end * 1000).toISOString();

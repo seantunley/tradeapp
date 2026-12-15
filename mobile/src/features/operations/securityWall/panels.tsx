@@ -21,6 +21,8 @@ import {
 } from "./model";
 
 export type Detail = {
+  facts?: [string, string][];
+  next?: string;
   title: string;
   text: string;
   rows: Reading[];

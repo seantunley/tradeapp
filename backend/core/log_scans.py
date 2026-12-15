@@ -439,9 +439,13 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
             by_admin.setdefault((e.get("actor_id"), e.get("actor_name"), local.strftime("%Y-%m-%d")), []).append(e)
     return out + [
         _finding("admin_outside_hours", "security", "low", f"{actor_id}:{day}",
-                 f"{name or 'An admin'} made changes outside working hours",
-                 f"{len(es)} change(s) outside {start}:00 to {end}:00 ({zone.key}), such as {es[0].get('summary')}.",
-                 actor_id=actor_id, changes=len(es), first_at=min(x["at"] for x in es), paths=sorted({x.get("path") for x in es})[:10])
+                 f"{name or 'An admin'} had activity outside working hours",
+                 f"{len(es)} request(s) outside {start}:00 to {end}:00 ({zone.key}), such as {es[0].get('summary')}.",
+                 actor_id=actor_id, changes=len(es), first_at=min(x["at"] for x in es),
+                 renewals=sum(x.get("path") == "/api/auth/renew" and x.get("method") == "POST" for x in es),
+                 last_at=max(x["at"] for x in es), methods=sorted({x["method"] for x in es}),
+                 work_start=start, work_end=end, work_zone=zone.key,
+                 paths=sorted({x.get("path") for x in es if x.get("path")})[:10])
         for (actor_id, name, day), es in by_admin.items()]
 
 

@@ -53,6 +53,42 @@ def test_audit_windows_use_the_existing_time_index(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_investigation_evidence_is_bounded_and_does_not_rewrite_replay(monkeypatch):
+    from core import security_wall, log_scans, config, ops_jobs
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        first = (now - timedelta(minutes=9)).isoformat()
+        later = (now - timedelta(minutes=4)).isoformat()
+        monkeypatch.setattr(config, "MFA_TEST_OFF", True)
+        monkeypatch.setattr(config, "MFA_TEST_OFF_EMAILS", {"never@example.com"})
+        monkeypatch.setattr(ops_jobs, "_readings", {"log_scan": {"next_run": now.isoformat()}})
+        monkeypatch.setattr(log_scans, "COUNTS", dict(log_scans.COUNTS, raised_last_pass=2, coverage={
+            "failed": ["failed_signins", "private-metadata"], "behind": ["privilege_changes"], "complete": False,
+            "notices_owed": 1, "notices_pending_delivery": 3, "server": "private-server"}))
+        for n, seen in enumerate([first, later]):
+            await db[log_scans.FINDINGS].insert_one({
+                "id": str(n) * 24, "rule": "admin_outside_hours", "category": "security", "severity": "low",
+                "status": "open", "first_seen": first, "last_seen": seen,
+                "evidence": {"actor_id": "private-actor", "changes": 3, "renewals": 1, "first_at": first, "last_at": seen,
+                             "paths": ["/api/admin/dealers/private-id", "/private-path"],
+                             "methods": ["POST", "private-method"], "work_start": 6, "work_end": 20,
+                             "work_zone": "Africa/Johannesburg"}})
+        live = await security_wall.snapshot(db, False, False)
+        current = live["current"]
+        assert current["mfa_scope"] == 1 and current["scan"]["failed"] == ["failed_signins"]
+        assert current["scan"]["next_at"] == now.isoformat() and current["scan"]["notices_owed"] == 1
+        assert "private-" not in json.dumps(live) and "never@" not in json.dumps(live)
+        rows = [r for r in live["records"] if r["kind"] == "admin_outside_hours"]
+        assert len(rows) == 2 and rows[0]["account"] == rows[1]["account"]
+        assert all(r["areas"] == ["Dealerships", "Other"] and r["methods"] == ["POST"]
+                   and r["hours"] == "06:00–20:00 SAST" and r["affected"] == 3 and r["renewals"] == 1 for r in rows)
+        day = await security_wall.snapshot(db, True, False)
+        repeated = next(r["case"] for r in rows if "updated_at" in r)
+        assert all("affected" not in r and "account" not in r for r in day["records"] if r.get("case") == repeated)
+    with_governance(monkeypatch, scenario)
+
+
 def test_scopes_privacy_masks_and_replay(monkeypatch):
     from core import audit_integrity, audit_r2, log_scans, ops_jobs, threat
     import governance
@@ -95,6 +131,7 @@ def test_scopes_privacy_masks_and_replay(monkeypatch):
         assert set(body["sources"].values()) == {"available"}, body["sources"]
         assert body["end"] - body["start"] == 900
         assert body["edge"]["status"] == "not_configured"
+        assert "token" in body["current"]["missing_edge"]
         assert any(e.get("finding_id") == "a" * 24 for e in body["records"])
         assert not any(e["kind"] == "automation" for e in body["records"])
         replay = await api.get(PATH + "?replay=true", headers=strong())

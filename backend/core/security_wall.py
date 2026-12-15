@@ -4,13 +4,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
 from datetime import datetime, timezone
 
 import docstore
-from core import audit_integrity, config, log_scans, security_edge, threat
+from core import audit_integrity, config, log_scans, ops_jobs, security_edge, threat
 from docstore.query import string_key
 
 _log = logging.getLogger(__name__)
@@ -70,7 +71,17 @@ def _query(db, source):
             WHERE left(doc->'at'->>'$date', 19) >= left($1, 19) AND left(doc->'at'->>'$date', 19) < left($2, 19)
             ORDER BY left(doc->'at'->>'$date', 19) DESC, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
     return f"""SELECT doc->>'first_seen' AS at, doc->>'rule' AS code, doc->>'severity' AS severity,
-        doc->>'status' AS status, doc->>'id' AS id, doc->'evidence'->>'user_id' AS uid,
+        doc->>'status' AS status, doc->>'id' AS id, doc->>'last_seen' AS seen,
+        coalesce(doc->'evidence'->>'user_id', doc->'evidence'->>'actor_id') AS uid,
+        doc->'evidence'->>'ip' AS ip,
+        coalesce(doc->'evidence'->>'changes', doc->'evidence'->>'accounts',
+                 doc->'evidence'->>'addresses', doc->'evidence'->>'count') AS amount,
+        doc->'evidence'->>'event' AS event,
+        doc->'evidence'->>'renewals' AS renewals,
+        doc->'evidence'->>'first_at' AS first_at, doc->'evidence'->>'last_at' AS last_at,
+        doc->'evidence'->>'work_start' AS work_start, doc->'evidence'->>'work_end' AS work_end,
+        doc->'evidence'->>'work_zone' AS work_zone,
+        doc->'evidence'->>'methods' AS methods, doc->'evidence'->>'paths' AS paths,
         doc->>'acknowledged_at' AS outcome_at
         FROM {db[log_scans.FINDINGS]._tbl}
         WHERE doc->>'first_seen' >= $1 AND doc->>'first_seen' < $2 AND doc->>'category' = 'security'
@@ -85,12 +96,64 @@ def _action(value):
         return "held" if "account held" in text else "throttled"
     if text.startswith("address blocked"):
         return "blocked"
+    if text.startswith("refused with 429"):
+        return "refused"
     if text == "locked":
         return "locked"
     return "recorded"
 
 
-def _events(row, source, lo, hi, can_ack):
+_AREAS = {"dealers": "Dealerships", "billing": "Billing", "auth": "Sign-in", "security": "Security",
+          "users": "User accounts", "operations": "Operations", "findings": "Findings", "audit": "Audit",
+          "submissions": "Submissions", "stock": "Stock", "covers": "Cover", "settings": "Settings",
+          "dealer-groups": "Dealer groups", "reports": "Reports", "partners": "Partners"}
+
+
+def _items(raw):
+    if not raw or len(raw) > 8192:
+        return []
+    try:
+        items = json.loads(raw)
+    except (ValueError, TypeError, RecursionError):
+        return []
+    return [item for item in items[:10] if isinstance(item, str)] if isinstance(items, list) else []
+
+
+def _finding_context(row, kind, at):
+    # Repeat findings overwrite their evidence. Never attach a later scan's details to an earlier event.
+    info = {}
+    if kind in {"admin_outside_hours", "signin_spray", "signin_many_addresses", "refusals"}:
+        if re.fullmatch(r"[0-9]{1,9}", row["amount"] or ""):
+            info["affected"] = int(row["amount"])
+    if kind == "privilege_change" and row["event"] in log_scans.PRIVILEGE_EVENTS:
+        info["change"] = log_scans.PRIVILEGE_EVENTS[row["event"]][1]
+    if kind != "admin_outside_hours":
+        return info
+    for key in ("first_at", "last_at"):
+        if row[key] and 0 < (stamp := _time(row[key])) <= at:
+            info[key] = stamp
+    areas = set()
+    paths = _items(row["paths"])
+    renewals = row["renewals"] or ""
+    if re.fullmatch(r"[0-9]{1,9}", renewals) and int(renewals) <= info.get("affected", 0):
+        info["renewals"] = int(renewals)
+    for path in paths:
+        if path == "/api/auth/renew":
+            areas.add("Session renewal")
+            continue
+        match = re.match(r"^/(?:api/)?(?:admin/)?([a-z-]+)(?:/|$)", path)
+        areas.add(_AREAS.get(match[1], "Other") if match else "Other")
+    info["areas"] = sorted(areas)
+    info["methods"] = sorted(set(_items(row["methods"])) & {"POST", "PUT", "PATCH", "DELETE"})
+    start, end = row["work_start"] or "", row["work_end"] or ""
+    if (re.fullmatch(r"\d{1,2}", start) and re.fullmatch(r"\d{1,2}", end)
+            and 0 <= int(start) < int(end) <= 24 and row["work_zone"] in {"Africa/Johannesburg", "UTC"}):
+        zone = "SAST" if row["work_zone"] == "Africa/Johannesburg" else "UTC"
+        info["hours"] = f"{int(start):02}:00–{int(end):02}:00 {zone}"
+    return info
+
+
+def _events(row, source, lo, hi, can_ack, replay=False):
     at = _time(row["at"])
     if not lo <= at < hi:
         raise ValueError("Outside the requested interval")
@@ -111,6 +174,16 @@ def _events(row, source, lo, hi, can_ack):
         elif can_ack and row["status"] == "open" and not row["outcome_at"] and re.fullmatch(
                 "[a-f0-9]{24}", row["id"] or ""):
             extra["finding_id"] = row["id"]
+    if source == "findings":
+        seen = _time(row["seen"]) if row["seen"] else at
+        if seen >= hi or (replay and seen > at):
+            account = None
+        else:
+            extra.update(_finding_context(row, kind, seen))
+            if seen > at:
+                extra["updated_at"] = seen
+            if address := _alias("source", row["ip"]):
+                extra["source"] = address
     if account:
         extra["account"] = account
     if source != "findings" and (address := _alias("source", row["ip"])):
@@ -138,7 +211,7 @@ async def _source(conn, db, name, start, end, replay, operator):
     partial = len(rows) > cap
     for row in rows[:cap]:
         try:
-            result.extend(_events(row, name, start, end, operator and not replay))
+            result.extend(_events(row, name, start, end, operator and not replay, replay))
         except (ValueError, TypeError, AttributeError, LookupError, OverflowError, OSError):
             partial = True
     return ("limited" if partial else "available"), result
@@ -173,6 +246,19 @@ async def _edge(replay, end):
         return {"status": "unavailable"}
 
 
+def _scan_reading():
+    coverage = log_scans.COUNTS.get("coverage") or {}
+    job = ops_jobs.reading("log_scan")
+    names = [rule.__name__ for rule in log_scans.RULES]
+    result = {k: coverage.get(k) for k in (
+        "complete", "rules", "windows_pending", "notices_owed", "notices_failed",
+        "notices_more_owed", "notices_nobody_to_send_to", "notices_pending_delivery")}
+    for key in ("failed", "behind", "capped"):
+        result[key] = [name for name in names if name in (coverage.get(key) or [])]
+    return {**result, "checks": names, "new": log_scans.COUNTS["raised_last_pass"] if coverage else None,
+            "next_at": job.get("next_run"), "running": bool(job.get("in_progress")), "error": bool(job.get("last_error"))}
+
+
 async def snapshot(db, replay: bool, operator: bool):
     end = int(datetime.now(timezone.utc).timestamp())
     start = end - (86400 if replay else 900)
@@ -184,6 +270,9 @@ async def snapshot(db, replay: bool, operator: bool):
         data["current"] = {
             "mode": "enforce" if threat.MODE == "enforce" else "observe",
             "mfa_exception": config.MFA_TEST_OFF,
+            "mfa_scope": len(config.MFA_TEST_OFF_EMAILS) if config.MFA_TEST_OFF else None,
+            "scan": _scan_reading(),
+            "missing_edge": security_edge.missing_inputs(),
             "scan_at": log_scans.COUNTS.get("last_pass_at"),
             "notice_failures": log_scans.COUNTS.get("notice_failures"),
             "integrity": status if status in {"ok", "failed", "incomplete"} else "unknown",

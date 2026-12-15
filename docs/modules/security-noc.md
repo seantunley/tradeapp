@@ -73,6 +73,23 @@ The [verifier](../../backend/core/audit_integrity.py) retains six comparison att
 
 Remaining days are an estimate from the latest confirmed object's modification time against the development 90-day target. The object identity cannot inspect policy duration. Only the lock probe demonstrates protection at check time. A failed, paused, stale, pending or local-only reading cannot show a green match. There is no independent upload history in incident replay. No additional storage, database or polling call runs when the panel opens.
 
+### Investigating an alert (#1145)
+
+The footer opens a [separate reading per control](../../mobile/src/features/operations/securityWall/investigation.ts). The evidence snapshot is timestamped when opened. Close and reopen it to review a fresh pass.
+
+| Control | Evidence and scope |
+| --- | --- |
+| App protection | Mode and recorded detector actions during the visible window. Active restrictions still require the Security console. |
+| MFA exception | Test scope count, rejection, sign-in and lock events. An address on the list does not prove that a bypass was used. |
+| Last scan | Last and next scheduler times, pending windows, new findings, failed, incomplete and capped rules. The scan covers all categories. |
+| Notice failures | Attempts since restart, outstanding notices, missing recipients and deliveries still pending. |
+| App sources | Event counts and coverage by source, including closure and acknowledgement records. |
+| Cloudflare | Missing setting names only, status per zone dataset and sample window. Missing zone data says nothing about Worker or storage health. |
+
+After-hours alerts show an account alias, recorded times, working window, request and renewal counts, sampled areas and methods when available. Only a batch entirely made up of confirmed session renewals earns the renewal label. Older findings have fewer fields. Use **Audit and logs → Findings** to match an authorised operator and review the original paths. The detector still records each eligible request. The same daily finding can receive another batch. Replay omits the overwritten details rather than attributing later activity to the opening event.
+
+The live projection reads selected evidence fields in the existing capped query. Path samples map to a closed list of areas. No new status endpoint or external request is made. Untrusted rule names, addresses, raw target identifiers and message text stay off the shared screen.
+
 ## Configuration
 
 The [configuration register](../architecture/configuration-register.md) defines the three optional Railway API variables. Leave them absent for application-only operation.
@@ -135,3 +152,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
 | 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
 | 2026-12-15 | 1.3 | Added audit comparison evidence, retention limits and scheduler readings (#1144). |
+| 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
