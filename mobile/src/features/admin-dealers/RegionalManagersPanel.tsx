@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pressable, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Pressable, Text, TextInput, View, useWindowDimensions } from "react-native";
 import Eye from "lucide-react-native/icons/eye";
 import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
@@ -30,15 +30,17 @@ function Choice({ name, active, disabled, pick, radio }: {
   </Pressable>;
 }
 
-export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: {
-  org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void; manage: (site: Site) => void;
+/** A group-office account, or a dealer's regional reporting. A dealer's own permissions, sign-in and status are on
+ *  their person page (Accounts, #1081), so they are changed in one place only. */
+export function RegionalManagersPanel({ org, sites, initial, onClose }: {
+  org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void;
 }) {
   const { c } = useAdminUi();
   const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
-  const [manager, setManager] = useState(!!user?.manager);
-  const [cover, setCover] = useState(!!user?.cover);
+  const manager = !!user?.manager;
+  const cover = !!user?.cover;
   const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
   const [selected, setSelected] = useState(user?.reporting_group_id ? user.provinces : []);
   const [extra, setExtra] = useState(user?.reporting_group_id ? user.direct : []);
@@ -156,15 +158,6 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
             </View>
             <Badge label={user.status} tone={suspended ? "warn" : "ok"} />
           </View>
-          {home && <View style={section}>
-            <Text style={heading}>Dealership permissions</Text>
-            <Text style={note}>{user.group_name ? "Operational group manager for " + user.group_name + ". Check group permissions before making changes." : "These apply only at " + home.name + "."}</Text>
-            {(["Manager", "Give Cover"] as const).map((name, i) => <View key={name} style={row}>
-              <View style={{ flex: 1, gap: 3 }}><Text style={{ ...heading, fontSize: 14 }}>{name}</Text>
-                <Text style={note}>{i ? "Give cover on behalf of this dealership." : "Manage the team’s valuations."}</Text></View>
-              <Switch accessibilityLabel={name} value={i ? cover : manager} disabled={lock} onValueChange={i ? setCover : setManager} />
-            </View>)}
-          </View>}
           {unassigned && !chosen && <View style={section}>
             <Text style={heading}>Choose a group office</Text>
             <TextInput value={find} placeholder="Find a group" accessibilityLabel="Find a group" placeholderTextColor={c.textSecondary}
@@ -196,10 +189,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
               </View>
             </>}
           </View>}
-          <View style={[section, { alignItems: "flex-start" }]}>
-            {home ? <Button label="Manage account" onPress={() => leave(() => manage(home))} /> :
-              <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />}
-          </View>
+          {!home && <View style={[section, { alignItems: "flex-start" }]}>
+            <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
+          </View>}
         </Card>
       </View>
       <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>

@@ -20,6 +20,8 @@ const ADMINS = () => ({
 let mockStaff = ADMINS();
 let mockStepUpNeeded = false;
 let mockRefuse: string | null = null;
+let mockDealerActive = true;
+let mockConfirm = true;
 const mockCalls: { path: string; method: string; body?: any }[] = [];
 
 function mockError(message: string, status: number, data?: object) {
@@ -39,7 +41,7 @@ jest.mock("@/src/api", () => ({
     if (path.startsWith("/api/admin/people?role=network")) return {
       total: 2, people: [
         { id: "lost", name: "Former user", email: "lost@example.com", base: "Deleted dealership", destinations: [] },
-        { id: "d1", name: "Dealer User", email: "d@example.com", base: "A Motors", destinations: [{id: "group", name: "A Group", kind: "group"}] },
+        { id: "d1", name: "Dealer User", email: "d@example.com", status: "active", dealership_id: "a", office: false, mode: "none", direct: [], provinces: [], base: "A Motors", destinations: [{id: "group", name: "A Group", kind: "group"}] },
       ] };
     if (path.startsWith("/api/admin/people?")) return {
       total: 2, sites: [{ id: "a", name: "A Motors", province: "Gauteng" }], people: [
@@ -47,6 +49,12 @@ jest.mock("@/src/api", () => ({
         { id: "d1", email: "d@example.com", name: "Dealer User", status: "active", office: false, base: "A Motors",
           dealership_id: "a", manager: false, cover: false, mode: "none", direct: [], provinces: [], scope_version: 0 }] };
     if (path.endsWith("/preview")) return { dealership_count: 1 };
+    if (path.startsWith("/api/admin/dealers?")) return { dealers: [{ id: "d1", email: "d@example.com", active: mockDealerActive,
+      is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z", dealership_id: "a",
+      dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
+      company_info: { company_name: "A Motors", company_address: "" } }] };
+    if (path === "/api/admin/users/d1/permissions") return { ok: true, ...body };
+    if (path === "/api/admin/dealers/d1/active") { mockDealerActive = body.active; return { active: body.active }; }
     if ("generation" in opts) throw mockError("Unexpected session generation", 409);
     if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
     if (method !== "GET" && mockStepUpNeeded) {
@@ -69,6 +77,14 @@ jest.mock("@/src/api", () => ({
 }));
 
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
+jest.mock("@/src/components/feedback/dialog", () => {
+  const confirm = async () => mockConfirm;
+  return { useDialog: () => ({ confirm }), dialog: { confirm } };
+});
+// The admin's own sign-in card (#1081) is its own screens' concern; here only that it is on the admins tab.
+jest.mock("@/src/features/admin-users/YourSignIn", () => ({
+  YourSignIn: () => { const { Text } = require("react-native"); return <Text>Your sign-in</Text>; },
+}));
 jest.mock("@/src/features/profile/StepUpPrompt", () => {
   const { Pressable, Text } = require("react-native");
   function MockStepUpPrompt({ onDone }: { onDone: () => void }) {
@@ -82,16 +98,18 @@ async function open(admin = true) {
   await render(<Screen />);
   await screen.findByText("Dealer User");
   if (admin) {
-    await fireEvent.press(screen.getByText("Platform admins"));
+    await fireEvent.press(screen.getByTestId("accounts-tab-admins"));
     await screen.findByTestId("staff-row-adm2");
   }
 }
 
-describe("cockpit Users & permissions", () => {
+describe("cockpit Accounts", () => {
   beforeEach(() => {
     mockStaff = ADMINS();
     mockStepUpNeeded = false;
     mockRefuse = null;
+    mockDealerActive = true;
+    mockConfirm = true;
     mockCalls.length = 0;
   });
 
@@ -120,7 +138,7 @@ describe("cockpit Users & permissions", () => {
     await open(false);
     expect(screen.getByText("Dealer User")).toBeTruthy();
     expect(screen.getByText("Regional User")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Add user"));
+    await fireEvent.press(screen.getByTestId("accounts-add-person"));
     await fireEvent.press(screen.getByTestId("invite-regional"));
     for (const [field, value] of [["first_name", "Regional"], ["last_name", "User"], ["email", "r@example.com"]])
       await fireEvent.changeText(screen.getByTestId("invite-" + field), value);
@@ -144,6 +162,7 @@ describe("cockpit Users & permissions", () => {
   test("province access is previewed in the selected dealer group without changing home permissions", async () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));
+    await fireEvent.press(await screen.findByTestId("person-reporting"));
     await fireEvent.press(screen.getByText("By province"));
     await fireEvent.press(screen.getByText("Gauteng"));
     await fireEvent.press(screen.getByText("Review changes"));
@@ -154,21 +173,44 @@ describe("cockpit Users & permissions", () => {
     });
   });
 
-  test("network search finds a missing home and opens the matching dealer group", async () => {
+  test("finding a person opens their page, and someone without a dealership can't be opened", async () => {
     await open(false);
-    await fireEvent.press(screen.getByText("Find any user"));
+    await fireEvent.press(screen.getByTestId("accounts-find-person"));
     expect(await screen.findByText("Deleted dealership")).toBeTruthy();
-    const field = screen.getByLabelText("Search all users by name or email");
+    expect(screen.getByLabelText("Open Former user").props.accessibilityState).toMatchObject({ disabled: true });
+    const field = screen.getByLabelText("Search by name or email");
     await fireEvent.changeText(field, "d@example.com");
     await waitFor(() => expect(mockCalls.some(c => c.path.includes("role=network") && c.path.includes("q=d%40example.com"))).toBe(true));
-    await fireEvent.press(await screen.findByText("Open A Group"));
-    expect(await screen.findByDisplayValue("d@example.com")).toBeTruthy();
-    expect(await screen.findByTestId("access-d1")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Open Dealer User"));
+    expect(await screen.findByTestId("person-page")).toBeTruthy();
+    expect(await screen.findByText("0821234567")).toBeTruthy();
+  });
+
+  test("a person's page holds their details, permissions and sign-in in one place", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    expect(await screen.findByText("Buyer")).toBeTruthy();
+    expect(mockCalls.some(c => c.path === "/api/admin/dealers?include_archived=true&dealership_id=a")).toBe(true);
+    for (const id of ["person-edit", "person-photos", "person-reset-password", "person-reset-factors", "person-archive"])
+      expect(screen.getByTestId(id)).toBeTruthy();
+    expect(screen.getByText("Archive")).toBeTruthy();  // three submissions: archived, never deleted
+
+    await fireEvent(screen.getByTestId("person-is_manager"), "valueChange", true);
+    await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/users/d1/permissions")?.body).toEqual({ is_manager: true }));
+
+    mockConfirm = false;  // the admin cancels: nothing is sent
+    await fireEvent.press(screen.getByTestId("person-active"));
+    expect(mockCalls.some(c => c.path === "/api/admin/dealers/d1/active")).toBe(false);
+    mockConfirm = true;
+    await fireEvent.press(screen.getByTestId("person-active"));
+    await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.body).toEqual({ active: false }));
+    expect(await screen.findByText("Allow sign-in")).toBeTruthy();
   });
 
   test("leaving an unsaved assignment requires confirmation", async () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));
+    await fireEvent.press(await screen.findByTestId("person-reporting"));
     await fireEvent.press(screen.getByText("Entire group"));
     await fireEvent.press(screen.getByText("Cancel"));
     expect(await screen.findByText("Discard changes?")).toBeTruthy();

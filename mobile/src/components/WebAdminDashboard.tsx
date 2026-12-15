@@ -6,7 +6,6 @@ import { spacing, radius, fonts, BRAND } from "@/src/theme";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { buildWhatsappUrl, buildDealerMessage } from "@/src/utils/whatsapp";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
-import DealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
 import AdminAdvertisingScreen from "@/src/components/AdminAdvertisingScreen";
 import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";
@@ -77,7 +76,7 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
 
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
-          <DealersScreen />
+          <AdminUsersScreen />
         </View>
       ) : view === "rating" ? (
         <View style={{ flex: 1 }}>
@@ -102,10 +101,6 @@ export default function WebAdminDashboard({ nav, onIncomingCount }: { nav?: Cock
       ) : view === "ai" ? (
         <View style={{ flex: 1 }}>
           <AdminAiScreen />
-        </View>
-      ) : view === "users" ? (
-        <View style={{ flex: 1 }}>
-          <AdminUsersScreen />
         </View>
       ) : view === "billing" ? (
         <View style={{ flex: 1 }}>
