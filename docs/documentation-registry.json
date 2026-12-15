@@ -170,7 +170,6 @@
         "backend/routes/onboarding.py",
         "mobile/app/(auth)/onboarding.tsx",
         "mobile/assets/images/stock/onboarding-showroom.jpg",
-        "mobile/src/features/admin-dealers/DealerApplications.tsx",
         "mobile/src/redesign/onboarding/**"
       ]
     },

@@ -197,7 +197,7 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 
 ## Pre-membership applications (#968, in review)
 
-An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter a platform-admin queue. A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. Only the existing manual verification and invitation process can create a dealership or membership.
+An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue under Cockpit > Accounts > Applications, marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. Only the existing manual verification and invitation process can create a dealership or membership.
 
 ## Revision history
 
@@ -219,3 +219,4 @@ An [onboarding application](../modules/dealer-onboarding.md) belongs to no activ
 | 2026-12-13 | 3.10 | Regional network performance (#751). |
 | 2026-12-15 | 3.11 | Cockpit > Accounts: a dealer's own permissions and sign-in moved to their person page; reporting editor changes reporting only (#1081). Only that paragraph was checked. |
 | 2026-12-15 | 3.12 | Permission changes for one person no longer undo each other when two overlap (#1085). Only that sentence was checked. |
+| 2026-12-15 | 3.13 | Full dealer applications are reviewed from Cockpit > Accounts > Applications (#968). Only the pre-membership paragraph was checked. |

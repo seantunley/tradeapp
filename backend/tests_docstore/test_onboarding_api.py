@@ -74,7 +74,14 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         assert [app["id"] for app in queue.json()["applications"]] == [ref]
         assert "1234567890" not in queue.text and "draft_token_hash" not in queue.text
         assert "onboarding_details_enc" not in queue.text
-        admin = await api.get(detail, headers=auth(tokens["admin"]))
+        # Cockpit > Accounts > Applications marks it as a full application and never lists the open draft.
+        await docstore.prepare(db, ["users"])
+        directory = await api.get("/api/admin/dealer-directory/applications", headers=auth(tokens["admin"]))
+        assert directory.status_code == 200, directory.text
+        listed = {app["id"]: app for app in directory.json()["applications"]}
+        assert list(listed) == [ref] and listed[ref]["full_application"] is True
+        assert "1234567890" not in directory.text and "draft_token_hash" not in directory.text
+        admin =await api.get(detail, headers=auth(tokens["admin"]))
         assert admin.status_code == 200, admin.text
         assert admin.json()["application"]["tax_no"] == "1234567890"
         assert "no-store" in admin.headers["cache-control"].split(", ")

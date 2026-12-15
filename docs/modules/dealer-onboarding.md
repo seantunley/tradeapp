@@ -40,7 +40,7 @@ Submitted contact details retain the existing access-request schema; additional 
 | registered_name, entity_type, tax_no, registered_address, regions, additional_sites | retained in encrypted application until explicit verified mapping/schema is agreed |
 | notification choice, privacy acknowledgement, application declaration, marketing | versioned application record; not automatically copied into user preferences |
 
-The admin Dealers screen can view applications and details, then use its established creation/invitation workflow. SA identity number and password are handled only at the existing admin activation stage. Bank details are deliberately not requested anonymously.
+Admins find submitted applications in Cockpit > Accounts > Applications, beside ordinary access requests. A full application carries a "Full application" badge (the directory read returns `full_application`) and a Review application button that opens its details. The dealership and its people are then created from the dealer network as before. SA identity number and password are handled only at the existing admin activation stage. Bank details are deliberately not requested anonymously.
 
 ## API and events
 
@@ -64,7 +64,7 @@ sequenceDiagram
     API-->>UI: Existing record ID as reference
 ```
 
-GET `/api/admin/onboarding` lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. Neither response may be cached.
+The cockpit lists applications through `/api/admin/dealer-directory/applications`, which pages, searches and leaves out drafts. GET `/api/admin/onboarding` still lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. Neither response may be cached.
 
 ## Configuration
 
