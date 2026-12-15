@@ -726,6 +726,10 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 
 The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
 
+## Admin car page reads (#1126, in review)
+
+The admin car page uses the existing one-car read (`/api/submissions/{id}?light=1&recon_links=1`), the covers read, and `/api/admin/audit?collection=submissions&entity_id={id}&limit=100` for History. Documents, charges, shares and TransUnion lookups come from `/api/admin/submissions/{id}/records`, read only when the Documents tab opens. The [earlier-valuations route](../../backend/routes/admin_submissions.py) (`vin-history`) now also returns overall condition, accident damage, the TransUnion trade value and price source, and the covers on each earlier valuation, so the compare card needs no second read.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -780,3 +784,4 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Admin car page reads and the fuller earlier-valuations response (#1126). Only this change was reviewed. |

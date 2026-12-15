@@ -535,6 +535,12 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 
 The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the complete desktop width and a compact mobile header. It creates a draft only after Start. Five seconds of inactivity coalesce edits into one save. Step changes and Save and exit flush pending edits immediately. After a stale revision, automatic writes stop and Reload replaces local changes with the server copy. The normal retry control remains available for transient save failures. Review edits return directly to Review.
 
+## Admin car page (#1126, in review)
+
+Opening a car from Admin Submissions replaces the old stack of detail sections with one page, built from the [car page parts](../../mobile/src/features/admin-dashboard/sections/car/CarPage.tsx). A header (car, badges, facts, Earlier valuations, Open Trust Report, Delete, and the dealer line with Call, WhatsApp and Open account) sits over seven tabs: Summary, Vehicle, Photos, Reports, Covers, Documents and History. A sticky values panel on the right (above the tabs on narrow widths) shows the TransUnion values, the valuation, My Offer and the market guide, each under its true source. The market guide never fills the TransUnion card. Earlier valuations open as a card on the page, and closing it keeps the car open; the compare card no longer opens on its own. The page shows nothing about purchase price, buy-in or profit. All times are SAST.
+
+The page makes one read on opening. The Documents tab reads `/api/admin/submissions/{id}/records` and the History tab reads `/api/admin/audit?collection=submissions&entity_id={id}` only when opened, once per car, with no polling. Photos reads panel photos the same way. Pure logic (values, outcome wording, cover status, report rows) is in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts) and covered by [adminCarPage.test.ts](../../mobile/__tests__/adminCarPage.test.ts) and [adminCarPageRender.test.tsx](../../mobile/__tests__/adminCarPageRender.test.tsx).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -623,3 +629,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.76 | Updated the read-only gallery, dealer contact, introduction playback, cover action and WhatsApp invitation (#1109). Review limited to this flow. |
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
+| 2026-12-15 | 3.78 | Admin car page: one page with seven tabs and a values panel, lazy Documents and History (#1126). Only this change was reviewed. |

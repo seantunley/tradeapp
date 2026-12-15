@@ -505,6 +505,20 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+## Admin looking at one car (#1126, in review)
+
+```mermaid
+flowchart TD
+  L[Submissions list] --> C[Car page: one detail read]
+  C --> T[Summary, Vehicle, Photos, Reports, Covers: from that read]
+  C --> D[Documents: read when opened]
+  C --> H[History: read when opened]
+  C --> E[Earlier valuations card, on request]
+  E --> C
+```
+
+Staff open a car, see its values by source, and move between tabs without reloading. Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -545,3 +559,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.28 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Sharing a car's valuation details (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.30 | The phone car page no longer opens the deal log (#1107). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | Admin looking at one car (#1126). Only this change was reviewed. |
