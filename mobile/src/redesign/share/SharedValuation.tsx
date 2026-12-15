@@ -7,7 +7,7 @@
  * watermark naming the sharer, hidden while the tab is not in front, no print, copy or context menu.
  * Wording: "valuation details", never the Trust Report.
  */
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -51,7 +51,7 @@ export function SharedValuation({ token }: { token: string }) {
       .then((d) => { if (live) setData(d); }, () => { if (live) setGone(true); });
     return () => { live = false; };
   }, [token]);
-  useGuard(data);
+  useGuard(data, useIsFocused()); // off while another page (sign-in) is on top of this one
   if (gone) return <Expired />;
   if (!data) return <View style={s.page}><PublicBar signedOut back={false} /><Text style={[s.sand, { padding: LAYOUT.gutter }]}>Loading the valuation details…</Text></View>;
   return <Valuation data={data} />;
@@ -197,9 +197,9 @@ function Valuation({ data }: { data: Shared }) {
  * when, the page hidden while its tab is not in front, Print Screen, print and save keys blocked, no copy, selection or
  * context menu, and printing shows a notice instead. ponytail: a deterrent, not a lock; a phone camera still works.
  */
-function useGuard(data: Shared | null) {
+function useGuard(data: Shared | null, focused: boolean) {
   useEffect(() => {
-    if (Platform.OS !== "web" || !data || typeof document === "undefined") return;
+    if (Platform.OS !== "web" || !data || !focused || typeof document === "undefined") return;
     const by = data.shared_by || {};
     const text = `Shared by ${[by.name, by.company].filter(Boolean).join(" · ")} · ${when(data.shared_at)}`.replace(/[<&]/g, "");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="220"><text x="0" y="120" transform="rotate(-24 260 110)" fill="white" fill-opacity=".09" font-family="sans-serif" font-size="15">${text}</text></svg>`;
@@ -230,7 +230,7 @@ body.shr-hidden .shr-away{display:flex}
       document.removeEventListener("visibilitychange", onVis); document.removeEventListener("contextmenu", stop); document.removeEventListener("copy", stop);
       style.remove(); mark.remove(); away.remove(); noprint.remove(); hide(false);
     };
-  }, [data]);
+  }, [data, focused]);
 }
 
 const s = StyleSheet.create({

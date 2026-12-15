@@ -24,7 +24,7 @@ type Link = { url: string; expires_at: string };
 
 const nameOf = (sub: any) => carName(sub?.year_registered ?? sub?.year, sub?.make_name, sub?.model_name, sub?.derivative_name);
 
-/** The car page's own "Live in feed" rule (VehicleDesktop): only such a car can be shared; the server checks again. */
+/** The car page's own "Open for covers" rule (VehicleDesktop): only such a car can be shared; the server checks again. */
 export function liveInFeed(x: VehicleScreen, now: number): boolean {
   return !x.committed && !x.needsCheck && x.sub.can_place_cover !== false &&
     (x.sub.can_place_cover === true || x.sub.status === "priced") && (feedUntil(x.sub) ?? 0) > now;
