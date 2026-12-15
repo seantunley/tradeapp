@@ -170,6 +170,11 @@ export function issueTitle(service: string, message: string): string {
   return message;
 }
 
+export function incidentAge(opened: number | null, observed?: string | null): string {
+  const end = parseTime(observed);
+  return opened != null && Number.isFinite(opened) && end != null && end >= opened ? formatSpan(opened, end) : DASH;
+}
+
 export function fromStored(i: StoredIncident): Issue {
   return {
     key: i.id,

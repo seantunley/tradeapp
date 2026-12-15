@@ -610,7 +610,9 @@ async def admin_actions_outside_hours(p: Pass) -> list[dict]:
         title, detail, technical = await describe_outside_hours(p, es[-1], actions, total, first_at, last_at, start, end, zone)
         out.append(_finding("admin_outside_hours", "security", "low", key, title, detail, technical=technical,
                             actor_id=actor_id, changes=total, first_at=first_at, last_at=last_at, actions=actions,
-                            paths=sorted({a.get("path") for a in actions})[:10]))
+                            methods=sorted({a["method"] for a in actions if a.get("method")}),
+                            work_start=start, work_end=end, work_zone=zone.key,
+                            paths=sorted({a["path"] for a in actions if a.get("path")})[:10]))
     return out
 
 
