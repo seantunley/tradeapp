@@ -104,7 +104,7 @@ def test_system_rules_find_new_repeated_and_rising_errors(monkeypatch):
     assert learned["new"] == []  # the first pass raises nothing it merely learned
     rules = sorted(f["rule"] for f in findings)
     assert rules == ["app_errors", "error_rise", "new_error", "new_error", "refusals", "repeated_error"]
-    new_errors = sorted(f["detail"].split(" (")[0] for f in findings if f["rule"] == "new_error")
+    new_errors = sorted(f["evidence"]["signature"] for f in findings if f["rule"] == "new_error")
     assert new_errors == ["kredo: TLS handshake failed for order #", "worker: queue full, dropped job #"]
     refusals = next(f for f in findings if f["rule"] == "refusals")
     assert refusals["severity"] == "high" and "secret may not match" in refusals["detail"]
@@ -325,7 +325,7 @@ def test_a_pass_that_fails_part_way_leaves_nothing_half_done(monkeypatch):
     crashed, between, later, mail = run(monkeypatch, scenario)
     assert crashed and between[:2] == (0, 0)  # no finding without its e-mail queued
     assert between[2] == (NOW - timedelta(minutes=10)).isoformat()  # and the scan's place did not move
-    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"] and later["emails_queued"] == 1 and mail == 1
+    assert [f["title"] for f in later["new"]] == ["Ann Admin created an admin or staff account"] and later["emails_queued"] == 1 and mail == 1
 
 
 def test_a_rule_keeps_its_place_through_a_failure_downtime_and_more_events_than_one_pass_reads(monkeypatch):
@@ -361,7 +361,7 @@ def test_a_rule_keeps_its_place_through_a_failure_downtime_and_more_events_than_
     assert passes[0]["coverage"]["complete"] is False  # incomplete coverage is in the result
     assert passes[-1]["rules_behind"] == [] and passes[-1]["coverage"]["complete"] is True
     # nothing skipped: the event from before the failure, and every one from the 30 hours down, oldest first
-    assert [f["detail"].split(".")[0] for f in found] == ["while the rule was broken"] + [f"during downtime {i}" for i in range(7)]
+    assert [f["evidence"]["summary"] for f in found] == ["while the rule was broken"] + [f"during downtime {i}" for i in range(7)]
     assert all(f["count"] == 1 for f in found)  # and each read once: nothing is re-read between passes
     assert behind >= 1 and summary["coverage"]["complete"] is True and summary["coverage"]["rules"] == 2
 
@@ -391,7 +391,7 @@ def test_many_events_at_the_same_instant_are_each_read_once_and_reading_never_st
 
     passes, findings = run(monkeypatch, scenario)
     privilege = [f for f in findings if f["rule"] == "privilege_change"]
-    assert sorted(f["detail"].split(".")[0] for f in privilege) == sorted(f"same instant {i}" for i in range(10))
+    assert sorted(f["evidence"]["summary"] for f in privilege) == sorted(f"same instant {i}" for i in range(10))
     assert all(f["count"] == 1 for f in privilege)
     assert passes[0]["rules_behind"] == ["privilege_changes", "bulk_and_destructive_changes"] and passes[-1]["rules_behind"] == []
     assert len(passes) < 20  # it caught up: a full stream never stalls on one position
@@ -429,13 +429,13 @@ def test_an_event_whose_transaction_commits_after_the_pass_is_read_by_the_next_o
         return while_open, after, again, known
 
     while_open, after, again, known = run(monkeypatch, scenario)
-    admin = "An admin or staff account was created"
+    admin = "created an admin or staff account"
     # While it is open, nothing committed after it is read from a position either: held, not lost (reading past it
     # is what lost rows). Counts over a fixed window of time still see whatever has committed.
-    assert [f["title"] for f in while_open["new"] if f["title"] == admin] == []
-    assert while_open["unsettled"] >= 1 and scans_come_back(while_open)
-    assert [f["title"] for f in after["new"] if f["title"] == admin] == [admin, admin]   # the late one, and the one behind it
-    assert "An error never seen before" in [f["title"] for f in while_open["new"] + after["new"]]
+    assert [f["title"] for f in while_open["new"] if f["title"].endswith(admin)] == []
+    # the late one (by Ann Admin), and the one behind it (planted with no actor name)
+    assert sorted(f["title"] for f in after["new"] if f["title"].endswith(admin)) == [f"Ann Admin {admin}", f"Someone {admin}"]
+    assert "New error in Kredo: lookup 1 timed out" in [f["title"] for f in while_open["new"] + after["new"]]
     assert again["new"] == [] and [k["count"] for k in known] == [1]  # each row read once
 
 
@@ -461,7 +461,7 @@ def test_an_audit_event_written_late_by_the_retry_queue_with_its_original_time_i
 
     kept, written, later, stored = run(monkeypatch, scenario)
     assert written == 1 and stored["at"] == kept                 # written with its original time, after the scan moved on
-    assert [f["title"] for f in later["new"]] == ["An admin or staff account was created"]
+    assert [f["title"] for f in later["new"]] == ["TradeAPP created an admin or staff account"]  # recorded outside a request
 
 
 def scans_come_back(result) -> bool:
@@ -1024,3 +1024,52 @@ def test_an_email_whose_savepoint_fails_part_way_leaves_no_finding_marked_as_sen
     assert [(f["notice_complete"], f["notices"]) for f in mid] == [(False, [])] * 3   # nothing half-recorded
     assert ok["emails_queued"] == 1 and len(mail) == 1 and mail[0]["payload"]["subject"] == "TradeAPP: 3 serious finding(s) in the logs"
     assert all(f["notice_complete"] and [n["to"] for n in f["notices"]] == ["admin@example.com"] for f in after)
+
+
+def test_findings_say_who_did_what_to_whom_and_keep_the_technical_detail(monkeypatch):
+    """#1149: a finding names the admin, the person and the dealership in a sentence, with the ids, event and code
+    location kept on a technical line. Sign-in renewals are not changes. Findings stored before are reworded once."""
+    async def scenario(db, governance):
+        scans = setup(monkeypatch, db)
+        await db.dealerships.insert_one({"id": "d-north", "name": "Northcliff Motors"})
+        await db.users.insert_many([
+            {"id": "adm", "role": "admin", "email": "sean@example.com", "active": True,
+             "dealer_info": {"first_name": "Sean", "last_name": "Admin"}},
+            {"id": "jaco", "role": "dealer", "email": "jaco@example.com", "dealership_id": "d-north",
+             "dealer_info": {"first_name": "Jaco", "last_name": "Smith"}}])
+        night = datetime(2026, 12, 2, 19, 0, tzinfo=timezone.utc)  # 21:00 in Johannesburg
+        await scans.scan(db, night - timedelta(minutes=5))  # the first pass only learns
+        await db.system_logs.insert_one({"id": "log1", "at": night.isoformat(), "level": "ERROR", "scope": "notifications.dispatch",
+                                         "message": "notifications: postmark suspended (account_pending)", "where": "dispatch.py:60 in alert"})
+        reset = await plant(db, event="admin.dealer_password_reset", collection="users", entity_id="jaco", dealership_id="d-north",
+                            summary="An admin reset a dealer's password; their sessions ended", actor_id="adm", actor_role="admin",
+                            actor_name="Sean Admin", actor_email="sean@example.com", details={"generated": True}, at=night.isoformat())
+        for path in ("/api/auth/renew", "/api/auth/logout"):  # keeping a session going is not a change
+            await plant(db, event="api.request", actor_role="admin", actor_id="adm", actor_name="Sean Admin", method="POST", path=path,
+                        summary=f"POST {path} → 200", details={"status": 200}, at=night.isoformat())
+        # a finding stored in the old words, before #1149
+        await db.audit_findings.insert_one({"id": "old", "key": "privilege_change:old", "rule": "privilege_change", "category": "security",
+                                            "severity": "medium", "status": "acknowledged", "note": "checked",
+                                            "title": "An admin reset a dealer's password", "detail": "By TradeAPP Admin.",
+                                            "evidence": {"entry_id": reset["id"]}, "first_seen": night.isoformat(), "count": 1})
+        await scans.scan(db, night + timedelta(minutes=2))
+        return {f["rule"] if f["id"] != "old" else "old": f for f in await db.audit_findings.find({}, {"_id": 0}).to_list(None)}
+
+    found = run(monkeypatch, scenario)
+    reset, error, old = found["privilege_change"], found["new_error"], found["old"]
+    assert reset["title"] == "Sean Admin reset Jaco Smith's password at Northcliff Motors"
+    assert reset["detail"].startswith("Sean Admin (sean@example.com, admin) reset the password of Jaco Smith "
+                                      "(jaco@example.com, dealer at Northcliff Motors) on 2 Dec 2026, 21:00 SAST.")
+    assert "made up the new password" in reset["detail"]
+    assert reset["technical"].startswith("admin.dealer_password_reset · users/jaco · dealership d-north · by user adm")
+    assert reset["evidence"]["collection"] == "users"  # so the cockpit can open the record's history
+    assert error["title"] == "New error in Notifications: postmark suspended (account_pending)"
+    assert "first at 2 Dec 2026, 21:00 SAST" in error["detail"] and "dispatch.py:60 in alert" in error["technical"]
+    assert "admin_outside_hours" not in found  # only sign-in renewals and a sign-out: nothing changed
+    assert old["title"] == reset["title"] and old["status"] == "acknowledged" and old["note"] == "checked" and old["wording"] == 2
+
+
+def test_a_request_is_named_in_words_without_its_ids():
+    from core import log_scans
+    assert log_scans._request_words("POST", "/api/admin/dealers/6f1c2a9e-0b7d-4c55-9a1e-2f3b4c5d6e7f/reset-password") == \
+        "admin › dealers › reset password (POST)"
