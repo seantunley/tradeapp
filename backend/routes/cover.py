@@ -91,18 +91,28 @@ async def admin_toggle_pricing_agent(
     return {"ok": True, "user_id": user_id, "is_pricing_agent": enabled, "is_manager": enabled, "is_cover_agent": enabled}
 
 
+# What admin_set_permissions reads: the flags is_manager / is_cover_agent look at (with the legacy fallback) and the
+# dealership for the event. Trimmed inside Postgres, not the whole user row.
+_PERMISSION_FIELDS = {"_id": 0, "role": 1, "is_manager": 1, "is_cover_agent": 1, "is_pricing_agent": 1,
+                      "dealership_id": 1}
+
+
 @router.patch("/admin/users/{user_id}/permissions")
 async def admin_set_permissions(user_id: str, payload: dict, current: dict = Depends(require_admin)):
     """Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}."""
     updates = {k: bool(payload[k]) for k in ("is_manager", "is_cover_agent") if k in payload}
     if not updates:
         raise HTTPException(400, "Send is_manager and/or is_cover_agent.")
-    user = await db.users.find_one({"id": user_id, "role": "dealer"}, {"_id": 0})
-    if not user:
-        raise HTTPException(404, "Dealer user not found")
-    merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
-    merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # Read the stored pair locked (FOR UPDATE) in the same transaction as the write (#1085): an overlapping change
+        # to the same person (another admin, another tab) waits here and then merges onto this one's result, instead
+        # of both merging onto the same old pair and the later write undoing the earlier one.
+        found = await db.users.find_locked({"id": user_id, "role": "dealer"}, _PERMISSION_FIELDS)
+        if not found:
+            raise HTTPException(404, "Dealer user not found")
+        user = found[0]
+        merged = {"is_manager": is_manager(user), "is_cover_agent": is_cover_agent(user), **updates}
+        merged["is_pricing_agent"] = merged["is_manager"] or merged["is_cover_agent"]  # kept for older app builds
         await db.users.update_one({"id": user_id}, {"$set": merged})
         await business_events.emit("user.permissions_changed", "Permissions changed", "users", user_id,
                                    dealership_id=user.get("dealership_id"), is_manager=merged["is_manager"],
