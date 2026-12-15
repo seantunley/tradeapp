@@ -172,11 +172,22 @@ def task(args, s3, kms, bucket, key, session, config):
                              args[1] if mode == "verify" else None)
 
 
+class Stopped(BaseException):
+    """Leave the mutex before reporting cancellation or timeout."""
+
+
+def stop(signum, frame):
+    signal.alarm(0)
+    raise Stopped()
+
+
 def main(args):
     global ATTEMPT, START, POINT, STAGE
     START, ATTEMPT, POINT, STAGE = time.monotonic(), None, None, "configuration"
     os.umask(0o077)
     logging.disable(logging.CRITICAL)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGALRM, stop)
     signal.alarm(1200)
     mode, s3, bucket = "", None, None
     try:
@@ -209,6 +220,11 @@ def main(args):
         print(json.dumps({"result": "passed", "job": mode, **{k: v for k, v in result.items()
                                                               if k not in {"run", "mirror_index"}}}))
         return 0
+    except Stopped:
+        if ATTEMPT:
+            note("failed")
+        print(json.dumps({"result": "interrupted", "stage": STAGE}))
+        return 1
     except vault.Busy:
         note("busy")
         print('{"result":"busy"}')
@@ -217,6 +233,8 @@ def main(args):
         note("failed")
         print(json.dumps({"result": "failed", "stage": STAGE}))
         return 1
+    finally:
+        signal.alarm(0)
 
 
 if __name__ == "__main__":

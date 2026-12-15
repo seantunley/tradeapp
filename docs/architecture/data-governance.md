@@ -60,6 +60,8 @@ When independent storage is configured, the [health panel](../../mobile/src/feat
 
 ### Audit scan evidence (14 December 2026, #926)
 
+For after-hours findings, [the scanner](../../backend/core/log_scans.py) keeps the work window, daily count, first and last times and a sample of methods and paths. The shared wall receives area labels from a fixed vocabulary and process-specific aliases. Original actions remain in the restricted findings register. Replay omits evidence that changed after the opening event.
+
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
 checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
 `reconcile` starts at sequence zero. Both use the same ordered anti-join and batch
@@ -227,3 +229,4 @@ Cover and feed emails (#1130 part C) carry what the matching push already shows 
 | 2026-12-15 | 3.11 | Cover and feed emails: what they carry and the switches that stop them (#1130). Only this paragraph was reviewed. |
 | 2026-12-15 | 3.12 | Findings name people and dealerships in words, admin only; finding e-mails carry names only to active admins (#1149). Only this change was reviewed. |
 | 2026-12-15 | 3.13 | Documented the administrator wall projection and evidence lifetime (#1144). |
+| 2026-12-15 | 3.14 | Documented after-hours evidence minimisation (#1145). |

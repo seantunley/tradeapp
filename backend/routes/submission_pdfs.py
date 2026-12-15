@@ -201,8 +201,12 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
         sub["unseen"] = True
     orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0}).sort("ordered_at", 1).to_list(50)
     reports = cover_view.report_orders(orders, user["id"])
-    fp = _compute_valuation_pdf_etag(sub, reports, [], expired=expired)
-    return audience(False, user), fp, lambda: _build_valuation_pdf(sub, reports, expired=expired, cover_agent=True), sub
+    # The ownership report, as the loading dealer's copy prints it: names, dates and status through the report's own
+    # cleaner, identifiers and contact details hidden (owner, 15 Dec 2026, #1124). The cover view keeps only its status.
+    kct = (raw.get("reports") or {}).get("kredo_cartrust")
+    pdf_sub = {**sub, "reports": {**(sub.get("reports") or {}), "kredo_cartrust": kct}} if isinstance(kct, dict) else sub
+    fp = _compute_valuation_pdf_etag(pdf_sub, reports, [], expired=expired)
+    return audience(False, user), fp, lambda: _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True), sub
 
 
 async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None,

@@ -123,7 +123,10 @@ function OperationsContent({ ops, onBack, onBackups }: { ops: OperationsData; on
     </React.Suspense>
   </ReadScope.Provider>;
   if (wall === "securityWall") return <ReadScope.Provider value={measurement}>
-    <SecurityHost onExit={() => setWall(null)} />
+    <SecurityHost onExit={(target) => {
+      setWall(null);
+      if (target === "security" && securityAvailable) { setEvidence(null); setView("security"); }
+    }} />
   </ReadScope.Provider>;
   if (wall === "wall") return <ReadScope.Provider value={measurement}>
     <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {

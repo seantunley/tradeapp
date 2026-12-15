@@ -1,4 +1,32 @@
 export const securityStyles = `
+.ops-noc :is(.worker-summary,.worker-decisions){display:flex;flex-direction:column;align-items:stretch;justify-content:space-evenly;flex:1;min-height:0;padding:.18rem 1rem .66rem;gap:.25rem}
+.ops-noc .worker-line{display:flex;justify-content:space-between;align-items:center;gap:.42rem;font-size:.95rem;line-height:1.3}
+.ops-noc .worker-line>span{color:#c8d3dd}
+.ops-noc .worker-line>b{display:flex;align-items:center;gap:.44rem}
+.ops-noc .worker-plot{height:34%;min-height:2.85rem;display:grid;place-items:center;border-bottom:1px solid #33414d;background:repeating-linear-gradient(to bottom,#2937437a 0 1px,transparent 1px 33%)}
+.ops-noc .worker-plot .spark{width:100%;height:100%;min-width:0;max-width:none}
+.ops-noc .worker-domain{font-size:.85rem;color:#efc87c;text-align:left;padding-top:.58rem;border-top:1px solid var(--line)}
+.ops-noc .worker-decisions small{text-align:left}
+.ops-noc .worker-minutes{border:1px solid var(--line);border-radius:.64rem;margin:1rem 0;padding:.88rem}
+.ops-noc .worker-check{margin:.5rem 0;padding:.56rem .9rem;border:1px solid var(--line);border-radius:.55rem}
+.ops-noc .worker-check p{line-height:1.52;margin:.7rem 0 .3rem}
+.ops-noc .worker-check summary,.ops-noc .worker-minutes summary{cursor:pointer;color:#92c7ff;font-weight:600}
+.ops-noc .worker-minutes table{width:100%;border-collapse:collapse;margin:.75rem 0;font-variant-numeric:tabular-nums}
+.ops-noc .worker-minutes :is(td,th){font-size:.9rem;line-height:1.6;text-align:right;border-bottom:1px solid var(--line);padding:.24rem 0}
+.ops-noc .worker-minutes :is(td,th):first-child{text-align:left}
+@media(max-width:400px){.ops-noc .worker-line{font-size:.9rem}.ops-noc .worker-minutes :is(td,th){font-size:.8rem}}
+.ops-noc .sec-plan{border:1px solid var(--line);background:#181e24;border-radius:.64rem;padding:.15rem .95rem}
+.ops-noc .sec-plan p{padding:.72rem 0;line-height:1.45}
+.ops-noc .sec-plan p+p{border-top:1px solid var(--line)}
+.ops-noc .sec-plan b{color:#e8f1f8;display:block;margin-bottom:.12rem}
+.ops-noc .sec-plan p:last-child b{color:var(--blue)}
+.ops-noc .sec-facts{margin:0;padding:0 .92rem;border:1px solid var(--line);background:#181e24;border-radius:.64rem}
+.ops-noc .sec-facts div{display:flex;align-items:baseline;justify-content:space-between;padding:.65rem 0;gap:.7rem;font-size:.93rem;flex-wrap:wrap}
+.ops-noc .sec-facts div+div{border-top:1px solid var(--line)}
+.ops-noc .sec-facts dt{color:#bdcbd6}
+.ops-noc .sec-facts dd{margin:0;font-weight:650}
+.ops-noc .sec-next{border-left:.16rem solid var(--blue);padding:.15rem .85rem;color:#d4dfe7;line-height:1.5}
+.ops-noc .ledger .sec-facts{margin:.8rem 0}
 .ops-noc .audit-pane{gap:1rem;overflow-wrap:anywhere}
 .ops-noc .audit-pane :is(.dtitle,.audit-pair,.audit-row,.audit-lock>div:first-child){display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap}
 .ops-noc .audit-pane :is(.audit-pill,.audit-grid small:first-child,.audit-lock b){display:flex;align-items:center;gap:.42rem}

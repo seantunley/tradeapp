@@ -59,6 +59,34 @@ def test_events_are_projected_paginated_and_deduplicable(monkeypatch):
     assert events[0]["detail"]["stage"] == "restore_blocks" and "secret" not in json.dumps(events)
 
 
+def test_logs_advance_past_bad_entries(monkeypatch):
+    class Logs:
+        def filter_log_events(self, **kw):
+            good = {"timestamp": NOW*1000, "eventId": "ok", "message": json.dumps(
+                dict(backup_event=1, job="copy", outcome="started", attempt="f"*32, duration=0))}
+            return {"events": [{"message": "{"}, {"message": "null"}, {}, good]}
+    monkeypatch.setenv("BACKUP_LOG_GROUP", "fixture")
+    monkeypatch.setattr(aws, "client", lambda service: Logs())
+    summary, events = aws.tasks(NOW, NOW-100)
+    assert summary == {"through": NOW, "rejected": 3}
+    assert len(events) == 1 and events[0]["kind"] == "copy"
+
+
+def test_points_include_last_page(monkeypatch):
+    class Inventory:
+        def get_paginator(self, operation):
+            return self
+
+        def paginate(self, Prefix, **kwargs):
+            for start in range(0, 400, 200):
+                yield {"Contents": [{"Key": Prefix + str(NOW-400+i) + "-" + "b"*32, "Size": 1}
+                                    for i in range(start, start+200)], "IsTruncated": not start}
+    monkeypatch.setattr(aws.recovery, "client", Inventory)
+    monkeypatch.setenv("RECOVERY_BUCKET", "fixture")
+    summary, _ = aws.inventory(NOW)
+    assert len(summary["points"]) == 90 and summary["points"][0]["at"] == NOW-1
+
+
 def test_access_and_status_boundaries(monkeypatch):
     app = FastAPI()
     app.include_router(noc.router)
@@ -141,7 +169,7 @@ def test_vercel_tracks_active_target_excludes_preview(monkeypatch):
 @pytest.mark.skipif(not os.getenv("BACKUP_TEST_PORT"), reason="requires local disposable PostgreSQL and backup_schema.sql")
 def test_journal_is_append_only_and_idempotent():
     async def check():
-        conn = await asyncpg.connect(host="127.0.0.1", user="noc_api", database="postgres", port=int(os.environ["BACKUP_TEST_PORT"]))
+        conn = await asyncpg.connect(host="127.0.0.1", user="tradeapp_ops_app", database="tradeapp_ops", port=int(os.environ["BACKUP_TEST_PORT"]))
         try:
             async with conn.transaction():
                 e = db.event("aws", "copy", "failed", run=RUN)
@@ -168,6 +196,13 @@ def test_journal_is_append_only_and_idempotent():
                 with pytest.raises(HTTPException):
                     await noc.record_control(conn, body, "operator", "test")
                 assert await db.verify(conn)
+                await db.put(conn, "events", {"at": 1, "success": 1, "data": {"through": 1}})
+                stamp = "SELECT updated_at FROM backup.state WHERE name='events'"
+                first = await conn.fetchval(stamp)
+                await db.put(conn, "events", {"at": 2, "success": 2, "data": {"through": 2}})
+                assert await conn.fetchval(stamp) == first
+                await db.put(conn, "events", {"at": 3, "data": {"rejected": 1}})
+                assert await conn.fetchval(stamp) > first
                 assert await db.claim(conn, "test", 60) and not await db.claim(conn, "test", 60)
                 raise Rollback()
         finally:

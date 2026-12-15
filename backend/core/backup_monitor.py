@@ -8,7 +8,7 @@ from core import backup_aws, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "vercel": 900, "kit": 3600, "spend": 21600}
-DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [60, 120], "task": [15, 20]}
+DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [600, 1080], "task": [15, 20]}
 OPTIONAL = {"spend", "requests", "kit"}
 _log = logging.getLogger(__name__)
 _last = None
@@ -72,6 +72,9 @@ def issues(values, now):
                 if key not in found and key != "kit" and not data.get("schedules"):
                     add(key, "Schedule unknown" if data.get("schedules") is None else "No snapshot schedule",
                         "Confirm that automatic snapshots cover this workload and that you can read its schedule.", "warning")
+        elif key == "events" and data.get("rejected"):
+            add(key, f"{data['rejected']} backup log entries could not be read",
+                "Check the job image and log format. Valid events were retained.", "warning")
         elif key == "points" and not data.get("points"):
             add(key, "No retained points", "Check the vault lifecycle and the copy task before attempting verification.")
         elif key == "vercel":
@@ -82,7 +85,9 @@ def issues(values, now):
             elif data.get("rollback_candidate") is not True:
                 add(key, "Previous rollback candidate unconfirmed", "Review domain history and other eligible builds in Vercel.", "warning")
         elif key == "spend":
-            if not data.get("at") or now-data["at"] > 36*3600:
+            if not data.get("at") and time.gmtime(now).tm_mday == 1 and time.gmtime(now).tm_hour < 6:
+                add(key, "Waiting for the first monthly estimate", "Recheck after the next billing poll.", "warning")
+            elif not data.get("at") or now-data["at"] > 36*3600:
                 add(key, "Estimate not reported", "Check billing alerts and the separate US East metrics read grant.", "warning")
             elif (limit := spend_limit()) is not None and data["usd"] >= limit:
                 add(key, "Estimated AWS charges reached the configured limit", "Reconcile account-wide costs and credits in AWS Billing.")

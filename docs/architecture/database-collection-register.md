@@ -27,7 +27,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Schema `docstore_internal` | Holds functions shared by every collection table, outside the application schema, so dropping or moving that schema never removes them |
 | Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
-| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933) |
+| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
@@ -175,4 +175,5 @@ The operations database now has two separately managed relations. `backup.state`
 | 2026-12-15 | 3.25 | The owner job shape keeps earlier items; missing includes definitions that differ (#1103 review 2). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 3.27 | notification_settings also keeps edited template rows (#1130). Only this paragraph was reviewed. |
-| 2026-12-15 | 3.28 | Backup records outside the document store (#1168, scoped review). |
+| 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |

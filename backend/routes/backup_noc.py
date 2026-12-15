@@ -202,7 +202,12 @@ async def control(body: Control, current: dict = Depends(ops_operator.operator))
     except Exception:
         _log.warning("Backup %s submission unconfirmed. Check provider history before retrying.", body.action)
         result = "unconfirmed"
-    async with session() as conn:
-        await db.append(conn, [db.event("operator", body.action, result, run=body.target,
-                                       actor=current["id"], request=operation)])
+    try:
+        async with session() as conn:
+            await db.append(conn, [db.event("operator", body.action, result, run=body.target,
+                                           actor=current["id"], request=operation)])
+    except Exception:
+        # The request is already durable. Do not invite a second submission after an external effect.
+        _log.error("Backup %s result could not be journalled for request %s. Check provider history.",
+                   body.action, operation)
     return {"result": result}

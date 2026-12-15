@@ -137,8 +137,6 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
                         make: sub.make_name,
                         model: sub.model_name,
                         derivative: sub.derivative_name,
-                        price: sub.price,
-                        priceNotes: sub.price_notes,
                       })
                     );
                     Linking.openURL(url);

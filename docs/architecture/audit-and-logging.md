@@ -154,6 +154,8 @@ Guarded audit_events/audit_seals: trigger refuses update/delete/truncate unless 
 
 ## 5. Log scanning, findings and notification delivery
 
+The after-hours rule groups successful write requests by staff account and local day, excluding sign-in, sign-out and session maintenance. A request alone cannot prove that a business record changed. The [Security NOC](../modules/security-noc.md#investigating-an-alert-1145) shows the work window, daily total, first and last times and methods from the retained sample. The Findings link keeps the original rule and opening second even when the live window advances.
+
 ```mermaid
 flowchart TD
  A[Scan requested] --> L{Advisory xact lock}
@@ -353,6 +355,8 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 
 `mobile/src/features/governance/` (route `/governance`, "Audit and logs" in the admin sidebar, with the count of open findings beside it): Findings, Audit trail, System log, Reports, Trail health and Trash.
 
+Security NOC handoff (#1154). The administrator link to Findings can include a rule name and a ten-digit opening second. The register uses the existing rule filter with all statuses. A time badge highlights each matching second, which can include multiple accounts. Check the original evidence before acting. The URL carries no account or finding identifier. Clear the filter to return to the wider register. The server still checks administrator access.
+
 Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens a record's history; `?tab=audit&request_id=<id>` everything one request did; `?tab=system&request_id=<id>` its log lines.
 
 ## Settings
@@ -397,3 +401,5 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |
 | 2026-12-15 | 3.4 | Documented daily R2 comparison, lock checks, recovery and limits (#641). Review limited to this change. |
 | 2026-12-15 | 3.5 | Findings name who did what to whom, with a technical line; e-mail names to admins only; whole-day out-of-hours findings (#1149). Checked this change only. |
+| 2026-12-15 | 3.6 | Clarified what an after-hours request proves (#1145). |
+| 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |

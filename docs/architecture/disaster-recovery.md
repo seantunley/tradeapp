@@ -194,6 +194,12 @@ Check the timestamp and server identity before using a [wall reading](../../mobi
 
 Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
 
+## Restoring development Worker monitoring (#1155)
+
+After replacing a development API, confirm the intended stage before restoring the test script and read-only analytics configuration. Compare one completed minute of traffic and screening decisions after benign activity. Early gaps may reflect reporting delay or the restart. These optional counters carry no customer state and require no database restore. If a release affects traffic, roll back the Worker separately using its deployment history and check both health responses. Record the time range of any gap.
+
+For commercial recovery, keep the development binding out of the replacement. Restore the approved hostname and verify zone analytics through the [production checklist](deployment-and-release.md). Never treat the test counters as proof that firewall protection recovered.
+
 ## Recovering security monitoring (#1053, in review)
 
 Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
@@ -232,7 +238,6 @@ The Backup NOC offers only currently listed points from a fresh scan. An operato
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-15 | 3.21 | Rehearsal of an encrypted recovery point for development (#1158). |
 | 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
@@ -260,5 +265,7 @@ The Backup NOC offers only currently listed points from a fresh scan. An operato
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
-| 2026-12-15 | 3.21 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
-| 2026-12-15 | 3.22 | Historical restore control (#1168, scoped review). |
+| 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
+| 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+| 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+| 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |

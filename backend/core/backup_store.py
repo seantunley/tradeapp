@@ -37,7 +37,10 @@ async def states(conn):
 
 async def put(conn, key, value):
     await conn.execute("""INSERT INTO backup.state(name,value) VALUES ($1,$2)
-        ON CONFLICT(name) DO UPDATE SET value=excluded.value,updated_at=clock_timestamp()""",
+        ON CONFLICT(name) DO UPDATE SET value=excluded.value, updated_at=CASE
+          WHEN (backup.state.value - 'at' - 'success' #- '{data,through}')
+             IS DISTINCT FROM (excluded.value - 'at' - 'success' #- '{data,through}')
+          THEN clock_timestamp() ELSE backup.state.updated_at END""",
                        key, json.dumps(value, allow_nan=False))
 
 

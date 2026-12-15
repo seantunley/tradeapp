@@ -63,15 +63,15 @@ def inventory(now):
                 run = row["Key"].removeprefix(prefix)
                 if recovery.RUN.fullmatch(run) and row["Size"] > 0:
                     points.append({"run": run, "at": timestamp(int(run[:10]), now), "layout": 2 if prefix == "points/" else 1})
-            if page.get("IsTruncated"):
-                raise ValueError("Retention inventory exceeds bound")
+            # The paginator follows continuation tokens. Keep only the latest candidates per page.
+            points = sorted(points, key=lambda p: -p["at"])[:90]
     return {"points": sorted(points, key=lambda p: -p["at"])[:90]}, []
 
 
 def job(row, now):
     data = json.loads(row["message"])
-    if data.get("backup_event") != 1:
-        return None
+    if not isinstance(data, dict) or data.get("backup_event") != 1:
+        raise ValueError()
     mode, outcome, attempt = data["job"], data["outcome"], data["attempt"]
     if (mode not in {"copy", "restore", "verify", "collect"} or
             outcome not in {"started", "passed", "busy", "failed"} or not re.fullmatch("[a-f0-9]{32}", attempt)):
@@ -96,14 +96,16 @@ def tasks(now, since):
     args = dict(logGroupName=group, startTime=max(now-14*DAY, since-3600)*1000,
                 endTime=now*1000, filterPattern='{ $.backup_event = 1 }', limit=300)
     out = []
+    rejected = 0
     for _ in range(12):
         page = client("logs").filter_log_events(**args)
         for raw in page["events"]:
-            item = job(raw, now)
-            if item:
-                out.append(item)
+            try:
+                out.append(job(raw, now))
+            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                rejected += 1
         if not page.get("nextToken"):
-            return {"through": now}, out
+            return {"through": now, "rejected": rejected}, out
         args["nextToken"] = page["nextToken"]
     raise ValueError("Incomplete log window")
 

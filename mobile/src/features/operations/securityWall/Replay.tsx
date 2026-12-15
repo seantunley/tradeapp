@@ -8,16 +8,19 @@ import {
   dateLabel,
   edgeNote,
   events,
-  labels,
+  eventTitle,
   linked,
   number,
   priority,
   recordsAt,
+  replayTarget,
   sourceName,
   tone,
   usable,
 } from "./model";
 import { replayStyle } from "./replayStyle";
+import { incidentFacts } from "./investigation";
+import { eventFacts } from "./response";
 
 type Props = { data: Dataset; logo: string; onExit: () => void; demo?: boolean; focus?: string };
 type Filter = "All" | "Identity" | "App" | "Edge";
@@ -149,7 +152,7 @@ function TimeTrack({
     </div>
   );
 }
-const title = (r: Reading) => labels[r.kind] || "Security event";
+const title = eventTitle;
 const refLabel = (r: Reading) =>
   r.account ? "Account " + r.account.slice(0, 8) : r.case ? "Case " + r.case.slice(0, 8) : sourceName[r.feed];
 function EventRow({ r, active, go }: { r: Reading; active: boolean; go: () => void }) {
@@ -178,10 +181,10 @@ function jump(list: Reading[], at: number, dir: number) {
 export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
   const all = useMemo(() => events(data), [data]);
   const target = useMemo(
-    () => all.find((r) => focus != null && (r.account === focus || r.case === focus || r.kind === focus)),
+    () => replayTarget(all, focus),
     [all, focus],
   );
-  const initial = useMemo(() => target ?? priority(all) ?? all[0], [target, all]);
+  const initial = useMemo(() => focus ? target : priority(all) ?? all[0], [target, all, focus]);
   const [at, setAt] = useState(initial?.at ?? data.start),
     [pick, setPick] = useState<Reading | undefined>(initial);
   const [filter, filterBy] = useState<Filter>("All"),
@@ -310,7 +313,7 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
           <span className="r-pill">
             <span className="r-ind blue" />
             {focus && !target ? (
-              <span className="r-warning">No match · Full replay</span>
+              <span className="r-warning">No unique match · Full replay</span>
             ) : demo ? (
               "Simulated replay"
             ) : (
@@ -458,10 +461,14 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
                 </div>
                 <h3>{title(active)}</h3>
                 <p>{advisory(active)}</p>
+                {active.case && active.account && <small>Case · {active.case}</small>}
                 <dl>
+                  {[...eventFacts(active), ...incidentFacts(active)].map(([key, value]) => (
+                    <div key={key}><dt>{key}</dt><dd>{value}</dd></div>
+                  ))}
                   <div>
                     <dt>{active.account ? "Account" : active.case ? "Case" : "Scope"}</dt>
-                    <dd>{active.account ?? active.case ?? "Sampled minute"}</dd>
+                    <dd>{active.account ?? active.case ?? (active.feed === "edge" ? "Sampled minute" : "Account unknown")}</dd>
                   </div>
                   <div>
                     <dt>{active.amount != null ? "Count" : "Source alias"}</dt>

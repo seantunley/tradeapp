@@ -15,10 +15,13 @@ flowchart TD
     C --> D["Read existing audit, detector and finding tables"]
     C --> E{"Zone configured?"}
     E -->|Yes| F["Read three hostname-scoped datasets"]
-    E -->|No| G["Mark edge unavailable"]
+    E -->|No| G["Mark zone evidence missing"]
+    G --> N{"Live development wall with no zone settings and test script?"}
+    N -->|Yes| W["Read Worker minutes and screening counters separately"]
+    W --> H
+    N -->|No| H
     D --> H["Mask, limit and label evidence"]
     F --> H
-    G --> H
     H --> I["Host removes finding identifiers"]
     I --> J["Live wall"]
     I --> K["Read-only replay"]
@@ -75,6 +78,25 @@ The [verifier](../../backend/core/audit_integrity.py) retains six comparison att
 
 Remaining days are an estimate from the latest confirmed object's modification time against the development 90-day target. The object identity cannot inspect policy duration. Only the lock probe demonstrates protection at check time. A failed, paused, stale, pending or local-only reading cannot show a green match. There is no independent upload history in incident replay. No additional storage, database or polling call runs when the panel opens.
 
+### Investigating an alert (#1145)
+
+The footer opens a [separate reading per control](../../mobile/src/features/operations/securityWall/investigation.ts). The evidence snapshot is timestamped when opened. Close and reopen it to review a fresh pass. The wall shows the MFA exception scope and, for a complete pass today, the SAST time and number of new findings across categories. **Setup needed** means the website analytics connection is missing settings. **Unavailable** means no reading could be obtained.
+
+| Control | Evidence and scope |
+| --- | --- |
+| App protection | Mode and recorded detector actions during the visible window. Active restrictions still require the Security console. |
+| MFA exception | Test scope count, rejection, sign-in and lock events. An address on the list does not prove that a bypass was used. |
+| Last scan | Last and next scheduler times, pending windows, new findings, failed, incomplete and capped rules. The scan covers all categories. |
+| Notice failures | Attempts since restart, outstanding notices, missing recipients and deliveries still pending. |
+| App sources | Event counts and coverage by source, including closure and acknowledgement records. |
+| Cloudflare | Zone configuration, dataset status and sample window. During development, the test Worker can supply separately labelled traffic and screening records. |
+
+After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
+
+**Open findings** follows the rule and opening second in the pinned drawer, even after the live window moves on. Match the operator and check the original paths in the protected register. Clearing the rule restores the open status filter. Acknowledgement still requires a matching live reading. An invalid optional time leaves the alert visible. An unreadable revision time withholds the identity, evidence and acknowledgement action. Replay omits details from later revisions.
+
+The live projection reads selected evidence fields in the existing capped query. Path samples map to a closed list of areas. No new status endpoint or external request is made. Untrusted rule names, addresses, raw target identifiers and message text stay off the shared screen.
+
 ## Configuration
 
 The [configuration register](../architecture/configuration-register.md) defines the three optional Railway API variables. Leave them absent for application-only operation.
@@ -82,6 +104,29 @@ The [configuration register](../architecture/configuration-register.md) defines 
 1. **#1055** verifies an active zone and a TradeAPP hostname that actually passes through it. Check benign requests in the dashboard. Direct origin URLs and a shared `workers.dev` address do not contribute to a separate custom zone. Get explicit approval before routing or DNS changes.
 2. **#1056** verifies the zone plan and query limits, provisions an analytics-read token restricted to the intended resources, and sets `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together in the intended API environment. The host is a single hostname without scheme, port or path. Keep credentials outside the repository, app and ticket. Check the [Cloudflare token instructions](https://developers.cloudflare.com/analytics/graphql-api/getting-started/authentication/api-token-auth/) and [dataset limits](https://developers.cloudflare.com/analytics/graphql-api/limits/). No DNS or firewall edit grant is needed.
 3. **#1057** compares the result with the dashboard for the same hostname and completed UTC minutes. Confirm freshness, partial data and optional alert delivery separately. No live change is part of #1053.
+
+## Development Worker monitoring (#1155)
+
+[The reader](../../backend/core/security_worker.py) runs only on an administrator’s live view when `APP_STAGE=development`, the selected script is `tradeapp-test` and **all** zone settings are empty. It keeps `edge.status` at `not_configured`. Production, replay, partial configuration and a failed zone query never fall back to this dataset. The [release checklist](../architecture/deployment-and-release.md) covers the production switch.
+
+The optional `worker` object carries a 15-minute UTC window, a traffic summary, up to 30 one-minute traffic and execution error samples and up to 120 decision buckets (15 minutes and eight fixed categories). Each source can independently be available, unavailable, unconfigured or empty. [The wall](../../mobile/src/features/operations/securityWall/WorkerPanels.tsx) compares the two consecutive 15-minute windows and preserves gaps. [The guide](../../mobile/src/features/operations/securityWall/worker.ts) flags a doubling from at least 20 previous requests as a prompt to compare sign-ins and deployment times. This is a local display rule. It sends no alert and changes no restriction.
+
+- Open **Worker requests** to check peak time, sample size and the previous period. CPU time excludes time waiting for the app. Compare API errors separately in Operations.
+- Open **Rate limited** for Worker refusals by general API, authentication and sensitive account operations. A Worker execution can succeed even when it returns 429. The screening details separate 503 responses caused by missing proxy credentials, missing visitor addresses and a failed limiter check. The first two require a separate gateway release beyond v14. A passed decision includes requests forwarded to WEB_DEV even when the service call fails. Those requests can leave a gap on earlier deployments. Early request screening is a separate category. The estimated counts use the provider’s sampling weights.
+- Open the minute table to compare timing. A missing sample leaves a gap. A mismatch, sampling or incomplete source keeps coverage partial. Zero seen describes the sample alone. The two feeds can arrive at different times. No screen identifies an individual from these aggregates.
+- Replay still contains application evidence and any configured zone evidence. No development Worker samples enter replay, the audit trail or the incident acknowledgement workflow.
+
+One GraphQL request and one Analytics Engine query run concurrently with the application read. Each API process shares a single result for 60 seconds per configuration, including errors. Each response is checked against 64 KiB. Both reads have a 2.5-second limit and the overall Worker wait is capped at three seconds. No extra database query, separate polling loop, log export or permanent background task is required.
+
+## Investigating a signal (#1154)
+
+The drawer pins the 15-minute reading while an operator is reviewing it. A new snapshot is announced. If a later pass changed the selected finding, reopen it before acknowledging. Compare the recorded response with active restrictions in Security. A recorded block is historical. An account and a shared address are separate scopes. Account history counts later audit activity after the underlying event or window end when available. A limited feed can omit activity. Source-only totals never identify a specific account.
+
+The [response guide](../../mobile/src/features/operations/securityWall/response.ts) pairs each type of event with an investigation, a conditional response and a check for recovery. For example, compare an unexpected permission grant with approval and check subsequent access. For missing audit events, preserve both histories. A later valid signature cannot account for missing events. The original consoles retain all changes to access or scanning. Opening a guide performs no remediation.
+
+The live host opens the existing Security tab or a fixed Audit and logs destination. A related finding can supply the scan rule and opening second, never an account or finding ID. Multiple results may share a batch. Replay uses a unique match on feed, time, event type and available case or account and source codes. A longer window can reveal preceding failures for the same sign-in. Ambiguous, expired or rotated codes leave replay unfiltered with a warning. The original finding time remains distinct from any updated evidence.
+
+The bounded queries also project permitted request areas and methods, refusal status, hourly resource class and limit, lost or retried audit counts, omitted detections and original event times when known. The read limit has its own mode. No new request is issued by opening a detail. Navigating to a separate console retains that console’s normal access checks and reads.
 
 ## Security and privacy
 
@@ -119,7 +164,7 @@ A failed feed leaves other readings visible. A failed live refresh marks the las
 
 ## Deployment and recovery
 
-Land #1052 first, refresh this change against main, then release the API before the corresponding clients. Until enabled, only zone evidence remains optional. To roll back the connection remove the three optional security variables, redeploy the API and revoke its dedicated token. Keep the Worker monitoring credentials intact. To roll back the screen, revert clients before the route. No migration or restoration of a replay store is needed.
+Land #1052 first, refresh this change against main, then release the API before the corresponding clients. The development Worker view is optional. Validate full hostname analytics before production. To roll back the connection remove the three optional security variables, redeploy the API and revoke its dedicated token. Keep the Worker monitoring credentials intact. To roll back the screen, revert clients before the route. No migration or restoration of a replay store is needed.
 
 ## Testing
 
@@ -137,3 +182,6 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
 | 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
 | 2026-12-15 | 1.3 | Added audit comparison evidence, retention limits and scheduler readings (#1144). |
+| 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
+| 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |
+| 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |

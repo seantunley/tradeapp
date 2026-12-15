@@ -32,7 +32,7 @@ flowchart TD
 | --- | --- | --- |
 | Cape Town recovery | 5 min | [Existing verifier checks](../../backend/core/recovery_status.py) compare the copy, restore and last verified pointer, including media membership. Missing or mismatched reports cannot clear a failed restore. R2 is the source. Its row shares the encrypted copy and restore evidence. |
 | Workload events | 5 min | The [worker](../../infrastructure/recovery/run.py) emits bounded lifecycle JSON. [Reader](../../backend/core/backup_aws.py) filters one configured group. Initial import covers up to 14 days, then one hour of overlap. A truncated read fails closed after twelve pages of 300. |
-| Vault inventory | 15 min | Only point and legacy archive prefixes. No body reads. The newest 90 points are shown. A truncated prefix above 200 is unavailable. Inventory alone proves no successful restore. |
+| Vault inventory | 15 min | Only point and legacy archive prefixes. No body reads. The newest 90 points are shown. Continuation pages are read with at most 90 retained candidates between pages. Inventory alone proves no successful restore. |
 | CloudWatch storage | 6 h | Daily Average for BucketSizeBytes with StandardStorage and NumberOfObjects with AllStorageTypes. Standard storage is only one class. Date labels come from AWS. |
 | Optional S3 request filter | 5 min | Two hours of five-minute sums for uploads, downloads, requests, 4xx and 5xx. Best effort and separately billed. Unreported buckets stay blank. |
 | Optional AWS spend | 6 h | USD account estimate using AWS/Billing EstimatedCharges in us-east-1. This is distinct from backup cost and remaining credits. |
@@ -83,8 +83,8 @@ AWS permission for the optional operator is restricted to a single Lambda invoca
 ## Configuration and deployment
 
 1. Land the recovery dependencies in order and review the [stack](../../infrastructure/recovery/stack.yaml). Deploy its worker image with structured logging. Keep schedules disabled until the recovery drill passes. No production rollout is implied.
-2. Apply `backend/backup_schema.sql` as the independent monitoring database owner after the normal operations schema. Grant the existing restricted API login USAGE on schema backup, SELECT, INSERT and UPDATE on backup.state and SELECT and INSERT on backup.journal only. Do not give it membership in an owner role. Run the restricted checks below. This migration is outside the business docstore shape. Preserve the journal during rollback.
-3. Provision explicitly scoped, server-side configuration. Keep action permissions separate. For a staged rollout use read-only collection first. Set `APP_STAGE=development` and `BACKUP_NOC=enabled` only after grants are in place. Set the latter switch off and restart to stop the collector and its write endpoints.
+2. After the normal operations schema, use the independent owner connection in OPS_DATABASE_URL to run `python -m scripts.database_roles prepare --backup` from backend. Switch to the runtime connection for `python -m scripts.database_roles check --backup`. The owner SQL grants the existing restricted API login USAGE on schema backup, SELECT, INSERT and UPDATE on backup.state and SELECT and INSERT on backup.journal only. Do not give it membership in an owner role. Run the restricted checks below. The deployment fingerprint includes the separate SQL file while the business migration record stays independent. Preserve the journal during rollback.
+3. Provision explicitly scoped, server-side configuration. Keep action permissions separate. For a staged rollout start with controls disabled. Collector code only reads inventory, but Neon and Railway credentials may also allow deletion of branches, snapshots, volumes or backups. Keep separate Neon keys per project and restrict Railway tokens to development. A separate retry token does not narrow the inventory token’s powers. Set `APP_STAGE=development` and `BACKUP_NOC=enabled` only after grants are in place. Set the latter switch off and restart to stop the collector and its write endpoints.
 4. Verify status, the heartbeat, collection gaps, timelines and the notification route on development. Match each reported point with provider history and confirm a controlled isolated restore. A failed run must remain in the journal after a retry. Repeat after broad role-grant changes.
 
 | Server variables | Purpose |
@@ -95,7 +95,7 @@ AWS permission for the optional operator is restricted to a single Lambda invoca
 | BACKUP_S3_FILTER_ID | Optional exact S3 request filter ID. The stack does not enable charged request metrics. |
 | BACKUP_AWS_BILLING, BACKUP_SPEND_LIMIT_USD | Optional enabled switch and positive integer alert threshold. Requires billing alerts and OptionalBillingPolicy. Confirm account-wide visibility is appropriate first. |
 | BACKUP_NEON_DB_PROJECT, BACKUP_NEON_DB_BRANCH, BACKUP_NEON_OPS_PROJECT, BACKUP_NEON_OPS_BRANCH | Explicit project and branch for each store. |
-| BACKUP_NEON_DB_TOKEN, BACKUP_NEON_OPS_TOKEN | Prefer separate restricted keys. BACKUP_NEON_TOKEN is an optional common fallback. |
+| BACKUP_NEON_DB_TOKEN, BACKUP_NEON_OPS_TOKEN | Prefer separate project keys. BACKUP_NEON_TOKEN is an optional common fallback. |
 | BACKUP_RAILWAY_TOKEN, BACKUP_RAILWAY_BILLING_VOLUME, BACKUP_RAILWAY_REDIS_VOLUME | Project token and volume **instance** identifiers for the relevant environment. BACKUP_RAILWAY_RETRY_TOKEN enables the separately confirmed capture action. |
 | OPS_VERCEL_PROJECT_ID, OPS_VERCEL_TEAM_ID, OPS_VERCEL_TOKEN | Existing project and read credentials. Team is optional on personal projects. |
 | BACKUP_DRILL_FUNCTION, BACKUP_DRILL_ACCESS_KEY_ID, BACKUP_DRILL_SECRET_ACCESS_KEY | Optional DrillFunction and dedicated principal with only DrillInvokePolicy. Never grant generic task launch or role passing to the API. |
@@ -116,8 +116,14 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 
 ## Verification and history
 
-[API and PostgreSQL tests](../../backend/tests_docstore/test_backup_noc.py) include access, source parsing, idempotent redelivery, alert lifecycle and CSV safety. Use BACKUP_TEST_PORT only on a disposable local cluster with the schema above and the restricted noc_api role. [UI tests](../../mobile/__tests__/backupNoc.test.ts) exercise SAST boundaries, freshness and retries. The [console](../../mobile/src/features/backups/BackupSurface.tsx) uses the dedicated React surface, account-scoped reads and no provider SDK on the device.
+[API and PostgreSQL tests](../../backend/tests_docstore/test_backup_noc.py) include access, source parsing, idempotent redelivery, alert lifecycle and CSV safety. Use BACKUP_TEST_PORT only on a disposable local cluster with the schema above and the restricted tradeapp_ops_app role. [UI tests](../../mobile/__tests__/backupNoc.test.ts) exercise SAST boundaries, freshness and retries. The [console](../../mobile/src/features/backups/BackupSurface.tsx) uses the dedicated React surface, account-scoped reads and no provider SDK on the device.
 
 | Date | Change |
 | --- | --- |
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
+
+## Review and operation · #1168
+
+A malformed workload line counts as rejected and raises a warning. Other events and the completed cursor still commit. A failed final journal write after an external action leaves the initial request and logs its reference. Reconcile it with provider history before repeating any action. A dedicated 14-day log group captures Lambda failures. The first billing sample can be pending early on the first UTC day.
+
+Restore time defaults to a warning at ten minutes and critical at eighteen minutes, below the twenty-minute job deadline. Tune these once development timings are available. Receipt-only timestamp changes do not advance the pulse revision. Privilege checks still run on acquisition so a grant change cannot silently weaken journal protection.

@@ -171,10 +171,14 @@ def reconstruct(folder, point, s3, bucket, opener):
 
     target = folder / "database.dump"
     target.mkdir()
-    for member, blocks in point["files"].items():
-        with (target / member).open("xb") as output:
-            for address, size in blocks:
-                output.write(fetch(address, size))
+    # Bound read-ahead even when a slow first GET stalls output. Preserve dump order.
+    with ThreadPoolExecutor(max_workers=4) as readers:
+        for member, blocks in point["files"].items():
+            with (target / member).open("xb") as output:
+                for start in range(0, len(blocks), 4):
+                    pending = [readers.submit(fetch, *block) for block in blocks[start:start + 4]]
+                    for block in pending:
+                        output.write(block.result())
 
     def recover(name):
         address, size, _, _ = point["objects"][name]
