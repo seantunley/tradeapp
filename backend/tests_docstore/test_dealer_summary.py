@@ -37,5 +37,5 @@ def test_summary_reads_one_dealer_without_photos_or_secrets(monkeypatch):
 
         assert (await api.get("/api/admin/dealers/adm/summary", headers=adm)).status_code == 404  # not a dealer
         assert (await api.get("/api/admin/dealers/nobody/summary", headers=adm)).status_code == 404
-        assert (await api.get(path, headers=auth(tokens["b"]))).status_code == 403
+        assert (await api.get(path, headers=auth(tokens["a"]))).status_code == 403  # a dealer (ub is archived by now)
     run(monkeypatch, scenario)

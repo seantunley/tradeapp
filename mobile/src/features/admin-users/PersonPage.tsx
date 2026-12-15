@@ -59,7 +59,9 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const [gone, setGone] = useState(false);
   const home = person.dealership_id;
 
-  /** Reads under session `asked`; an answer that arrives after the session changed is dropped. */
+  /** Reads under session `asked`; an answer that arrives after the session changed is dropped. Every action needs a
+   *  current read of this person at this dealership (#1091 review): a moved or removed person, or a failed read, clears
+   *  it, so nothing acts on what the page showed before. */
   const load = useCallback((asked: number) => {
     if (!home) return Promise.resolve();
     return apiFetch(`/api/admin/dealers/${encodeURIComponent(person.id)}/summary`, { generation: asked }).then((res) => {
@@ -70,8 +72,11 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
       setError(found ? "" : "This person is no longer at this dealership.");
     }, (e: any) => {
       if (asked !== authGeneration()) return;
-      if (e?.status === 404) { setDealer(null); setError("This person is no longer at this dealership."); }
-      else setError(e?.message || "Couldn't load this person.");
+      setDealer(null);
+      // Only the route's own answer means the person is gone. A server without the route (an older API during a
+      // rollout) also answers 404, with the framework's "Not Found": that is a failed read, not a removed person.
+      if (e?.status === 404 && e?.data?.detail === "Dealer not found") setError("This person is no longer at this dealership.");
+      else setError("Couldn't load this person. Go back and open them again.");
     });
   }, [home, person.id]);
   useEffect(() => { void load(authGeneration()); }, [load]);
@@ -180,8 +185,8 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         {person.group_name ? <Text style={[muted, { paddingTop: 8 }]}>Also group manager for {person.group_name}. Change that under Dealer groups.</Text> : null}
       </Card>
       <Card title="Regional reporting" description="Read-only reports across other dealerships in their group."
-        actions={<Button size="small" label="Change" testID="person-reporting" disabled={busy !== null}
-          onPress={() => onReporting({ ...person, manager, cover })} />}>
+        actions={<Button size="small" label="Change" testID="person-reporting" disabled={!dealer || busy !== null}
+          onPress={() => dealer && onReporting({ ...person, manager, cover })} />}>
         <Text style={muted}>{reporting(person)}</Text>
       </Card>
     </View>
