@@ -33,7 +33,7 @@ def enabled() -> bool:
 
 async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key: str, data: Optional[dict] = None,
                  actor_id: Optional[str] = None, pinned: Optional[str] = None,
-                 application_id: Optional[str] = None) -> Optional[str]:
+                 provider: Optional[str] = None, application_id: Optional[str] = None) -> Optional[str]:
     """Queue one message to a user, or to an applicant without an account (`application_id`). Returns its delivery
     id (the same one again for a repeated key), or None while the layer is switched off. The cockpit's test message
     is always allowed: it is how an admin proves the settings. Inside a caller's transaction this joins it (as a
@@ -50,14 +50,19 @@ async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key
     to = await recipients.address(target, channel)
     if not to:
         raise NotSendable(channel)
+    if provider is None:  # the channel's provider now; a pinned test names its own. Sending reads it again.
+        row = await db[settings.COLL].find_one({"id": settings.ID}, {"_id": 0, "channels": 1, "providers": 1})
+        provider = settings.provider_for(channel, row or {})
+    elif settings.PROVIDERS.get(provider) != channel:
+        raise ValueError(f"{provider} does not send {channel}")
     expires = (datetime.now(timezone.utc) + timedelta(seconds=spec["expires_s"])).isoformat()
     await docstore.prepare(db, TABLES)  # tables before the transaction (#105)
     async with docstore.transaction(db):
         if await notify_outbox.enqueue(key, CHANNEL, target,
                                        {"delivery_id": key, "event": event, "data": data or {}}):
             await deliveries.create(delivery_id=key, event=event, channel=channel,
-                                    provider=settings.CHANNEL_PROVIDER[channel], recipient_ref=recipients.ref(target),
-                                    to=to, expires_at=expires, actor_id=actor_id, pinned=pinned)
+                                    provider=provider, recipient_ref=recipients.ref(target), to=to,
+                                    expires_at=expires, actor_id=actor_id, pinned=pinned)
     return key
 
 
@@ -69,7 +74,7 @@ async def ready(channel: str) -> bool:
     if not enabled():
         return False
     doc = await settings.load()
-    provider = settings.CHANNEL_PROVIDER[channel]
+    provider = settings.provider_for(channel, doc)  # the admin's choice now (#1127)
     if doc.get("dispatch_paused") or not ((doc.get("channels") or {}).get(channel) or {}).get("enabled"):
         return False
     if settings.suspended(provider, doc):

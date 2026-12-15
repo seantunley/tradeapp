@@ -23,13 +23,13 @@ from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
 from notifications import catalogue, deliveries, recipients, settings
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
-from notifications.channels.email import smtp
+from notifications.channels.email import postmark, smtp
 from notifications.channels.sms import bulksms
 
 logger = logging.getLogger(__name__)
 CHANNEL = "notify.v1"
 WAIT_S = 900  # how long a waiting message sleeps before it is looked at again (a fixed setting wakes it sooner)
-ADAPTERS = {"smtp": smtp, "bulksms": bulksms}
+ADAPTERS = {"postmark": postmark, "smtp": smtp, "bulksms": bulksms}
 
 
 def _expired(row: dict) -> bool:
@@ -96,7 +96,11 @@ async def handle(to, payload: dict) -> bool:
         raise Failed("expired")
 
     doc = await settings.load()
-    provider = settings.CHANNEL_PROVIDER[row["channel"]]
+    # A pinned test goes through the provider it was queued for (it proves those settings); anything else through the
+    # channel's provider now, so switching provider moves waiting messages with it.
+    pinned_to = row.get("provider") if row.get("pinned") else None
+    provider = pinned_to if pinned_to in settings.CHANNEL_PROVIDERS[row["channel"]] \
+        else settings.provider_for(row["channel"], doc)
     spec = catalogue.EVENTS.get(row["event"])
     if spec is None:
         await deliveries.move(row, "skipped", reason="unknown_event")
@@ -126,7 +130,7 @@ async def handle(to, payload: dict) -> bool:
                       html=content.get("html"))
 
     # The outbox's attempt number for this try (#1038); outside the worker (a direct call) the next one.
-    sending = await deliveries.move(row, "sending",
+    sending = await deliveries.move(row, "sending", provider=provider,  # the log names the provider actually used
                                     attempt=notify_outbox.attempt() or int(row.get("attempts") or 0) + 1)
     if sending is None:
         raise Retry("changed_meanwhile")
