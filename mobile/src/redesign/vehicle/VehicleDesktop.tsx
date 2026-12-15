@@ -124,7 +124,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
         <View style={ds.meta}>
           <Text style={ds.headerMeta}>{[x.reference, x.sub?.mileage != null ? km(x.sub.mileage) : null].filter(Boolean).join(" · ")}</Text>
           <View style={ds.pills}>
-            {live ? <Tag label="Live in feed" tone="green" testID="vehicle-status" /> : <Tag {...x.statusBadge} testID="vehicle-status" />}
+            {live ? <Tag label="Open for covers" tone="green" testID="vehicle-status" /> : <Tag {...x.statusBadge} testID="vehicle-status" />}
             {x.needsCheck ? <SubmissionAttention /> : null}
             {!x.committed && (live || feed === "Feed ended") ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
           </View>

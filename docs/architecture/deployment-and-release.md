@@ -276,6 +276,10 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+## Vehicle page pill wording (#1097)
+
+The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
+
 ## Shared links release (#1092)
 
 Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). Its TTL index is registered in the process on first use, with no database work. The `share_links` table is new: a server in `DB_SCHEMA_MODE=manage` creates it at start-up, but a restricted (`runtime`) server cannot, so the owner job must run first (see Schema changes below). Development was missed: its first deploy of #1096 stopped at the pre-deploy check until the owner job ran on 15 December 2026 (#1103).
@@ -339,4 +343,5 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
 | 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |

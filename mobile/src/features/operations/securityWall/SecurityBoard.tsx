@@ -368,7 +368,7 @@ export function SecurityBoard(props: Props) {
           {!manual && tool(paused ? "Resume" : "Pause", paused ? "Play" : "Pause", onToggle)}
           {tool("Refresh", "RefreshCw", onRefresh, paused)}
           {tool(wide ? "Exit full screen" : "Full screen", wide ? "Minimize" : "Maximize", full)}
-          {tool("Security console", "X", onExit)}
+          {tool("Back to Operations", "X", onExit)}
         </div>
       </header>
       <div className="body">

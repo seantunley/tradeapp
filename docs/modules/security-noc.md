@@ -6,7 +6,7 @@ TradeAPP Engineering owns `security-noc`. This reference covers the implementati
 
 ## Architecture
 
-An administrator opens Operations → Security → Security NOC. The normal Operations snapshot and detail readers pause while the wall is open. The host authenticates each read. The locally bundled renderer receives a projection of that read and can request a refresh, view change or acknowledgement. It cannot choose an API URL or change Cloudflare settings.
+An administrator selects **Security NOC** in the Operations header. Closing the wall returns to the previous tab. **Protect → Security** still opens the investigation tools. When the server disables Security, both entry points disappear. The normal Operations snapshot and detail readers pause while the wall is open. The host authenticates each read. The locally bundled renderer receives a projection of that read and can request a refresh, view change or acknowledgement. It cannot choose an API URL or change Cloudflare settings.
 
 ```mermaid
 flowchart TD
@@ -117,3 +117,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | --- | --- | --- |
 | 2026-12-14 | 1.0 | Initial implementation and activation checks for #1053. In review. |
 | 2026-12-14 | 1.1 | Matched the audit time index, checked live and replay plans, and recorded the separate threat cost check (#1053, #1057). |
+| 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
