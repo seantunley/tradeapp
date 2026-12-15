@@ -124,6 +124,7 @@ async def _pipeline(conn, db, start, stop):
         SELECT count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
                min(doc->>'at') FILTER (WHERE doc->>'status'='pending') AS oldest,
                count(*) FILTER (WHERE doc->>'status'='rejected') AS rejected,
+               min(doc->>'at') FILTER (WHERE doc->>'status'='rejected') AS oldest_rejected,
                count(*) FILTER (WHERE doc->>'status'='rejected' AND (doc->>'attempts')::int >= $1) AS exhausted,
                count(*) FILTER (WHERE doc->'late'->>'state'='pending') AS late,
                count(*) FILTER (WHERE doc->'late'->>'state'='refused') AS late_failed,
