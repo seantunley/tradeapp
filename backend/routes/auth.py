@@ -352,8 +352,20 @@ SETUP_PURPOSE = "dealer_setup"
 
 def setup_origin() -> str:
     """The configured app address for links in emails (APP_BASE_URL), never one taken from a request: a set-up link
-    is made by the sender, long after any request. "" when unset."""
-    return _app_base_url_from_request(None)
+    is made by the sender, long after any request. Only a plain https origin counts ("https://host[:port]", an
+    optional path, no user name, password, query or fragment); anything else gives "", so no link is made."""
+    from urllib.parse import urlsplit
+    raw = (os.environ.get("APP_BASE_URL") or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(raw)
+        port = parts.port  # raises on a malformed port
+    except ValueError:
+        return ""
+    if (parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or "@" in parts.netloc or any(c.isspace() for c in raw)
+            or (port is not None and not 0 < port < 65536)):
+        return ""
+    return raw
 
 
 def credential_fp(password_hash: Optional[str]) -> str:

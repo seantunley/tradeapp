@@ -104,6 +104,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | rewards.rejected | Rewards | An admin rejected a redemption | Yes |
 | auth.password_reset_requested | Sign-in | A password reset was requested | Not mandated by set |
 | auth.password_reset | Sign-in | A password was reset with an e-mailed link | Yes |
+| auth.password_setup | Sign-in | A new dealer set their first password with the welcome email's link (#1130) | Yes |
 | auth.logout | Sign-in | A user signed out | Not mandated by set |
 | audit.report_run | Audit and logs | An admin ran an audit or log report | Not mandated by set |
 | audit.exported | Audit and logs | An admin exported audit entries or log lines | Not mandated by set |
