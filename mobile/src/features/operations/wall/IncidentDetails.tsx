@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDateTime, parseTime, type Issue } from "../model";
+import { formatDateTime, incidentAge, parseTime, type Issue } from "../model";
 import { runbookFor } from "../noc/runbooks";
 import { count, ms, names, type Wall } from "./readings";
 import { Dot, type Open } from "./parts";
@@ -132,6 +132,11 @@ export function IncidentDetails(props: DetailProps) {
   const related = w.sameServer(i);
   const guide = runbookFor(i.service);
   const api = i.service === "api";
+  const failedJobs = related && i.service === "background_jobs"
+    ? f.jobs.filter((job) => job.health === "failed" || job.status === "failed" || job.status === "stopped")
+    : [];
+  // The store projects the outbox next_attempt under the legacy last_attempt field.
+  const retry = i.alert === "retrying" ? parseTime(stored?.last_attempt) : null;
   const checks = api
     ? w.affected
     : w.rows.filter((r) => ["trust_report", "photos"].includes(r.key) && i.service === "storage");
@@ -161,17 +166,51 @@ export function IncidentDetails(props: DetailProps) {
         </Part>
       ) : (
         <>
+          {stored && (
+            <>
+              <Readouts rows={[
+                ["Open at reading", incidentAge(i.openedAt, f.at)],
+                ["Latest alert", i.alert ?? "—", i.alert === "failed" ? "red" : i.alert === "sent" ? "blue" : "amber"],
+                ["Last seen · SAST", formatDateTime(parseTime(stored.last_seen))],
+              ]} />
+              {i.alert === "failed" && <Note tone="red">Retries stopped. Contact the on-call operator directly and inspect the alert outbox.</Note>}
+              {i.alert === "retrying" && <Note tone="amber">Send pending. {retry != null
+                ? "Retry scheduled for " + formatDateTime(retry) + " SAST. Check the outbox after this time."
+                : "Check the alert outbox for the next attempt."}</Note>}
+              {i.alert === "sent" && <Note>Send recorded. Confirm receipt with the on-call operator.</Note>}
+              {i.alert === "not sent" && <Note tone="amber">No send recorded. Check alert settings and the outbox before assuming someone was notified.</Note>}
+              {i.handedOver && <Note tone="amber">Server handover recorded. Check the replacement server for a fresh reading.</Note>}
+            </>
+          )}
           {!related && (
             <Note tone="amber">This incident belongs to another server. Current local timings are excluded.</Note>
           )}
           {related && api && (
             <Readouts
               rows={[
-                ["API p95 · 1 min", ms(w.rt), w.latency],
-                ["5xx · 5 min", count(w.e)],
+                ["1 min p95 / limit", ms(w.rt) + " / " + ms(w.limit), w.latency],
+                ["5xx / calls · 5 min", count(w.e) + " / " + count(w.n)],
                 ["Affected flows", count(w.affected.length)],
               ]}
             />
+          )}
+          {related && i.service === "database" && (
+            <Readouts rows={[
+              ["Last probe", f.db?.status ?? "—", w.dbTone],
+              ["Response", ms(w.dbMs), w.dbTone],
+              ["Server limit", ms(f.limits?.db_latency_ms)],
+            ]} />
+          )}
+          {failedJobs.length > 0 && (
+            <Part title={"Failed or stopped jobs · " + count(failedJobs.length)}>
+              {failedJobs.slice(0, 5).map((job) => (
+                <p key={job.id}>
+                  <b>{job.id}</b> · {job.status === "stopped" ? "Stopped" : "Failed"} · Backlog {count(job.backlog)}
+                  <br />Last success {formatDateTime(parseTime(job.last_success))} · Next run {formatDateTime(parseTime(job.next_run))} SAST
+                </p>
+              ))}
+              {failedJobs.length > 5 && <small>Showing the first five jobs.</small>}
+            </Part>
           )}
           <div className="actionbar">
             {ack && (
@@ -247,7 +286,9 @@ export function IncidentDetails(props: DetailProps) {
                 {[
                   [stored.last_seen, "Last seen"],
                   [stored.acknowledged_at, "Acknowledged"],
-                  [stored.notified_at, "Alert delivered"],
+                  [stored.notified_at, "Alert sent"],
+                  [stored.handed_over_at, "Server handover"],
+                  [stored.unconfirmed_since, "Recovery unconfirmed"],
                   [stored.opened_at, "Incident opened"],
                 ]
                   .filter((row) => row[0])

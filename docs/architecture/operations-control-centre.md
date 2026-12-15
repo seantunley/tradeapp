@@ -350,6 +350,12 @@ A solid path indicates requests in the last five minute buckets, including the c
 
 Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
+### Investigating alerts (#1148, 15 December 2026)
+
+Open an incident to compare its age at the snapshot, last observation and latest alert. Age is unknown for missing or reversed timestamps. The incident store projects the most recent alert event’s scheduled retry as `last_attempt`. A send timestamp records transmission only. Check the outbox when a retry is due and reach the on-call operator separately if retries stopped. Handover and unconfirmed recovery stay visible on the timeline until the collector updates the incident.
+
+For the reporting server, compare one-minute API p95 with its limit and five-minute server errors with request volume. Database incidents show probe status, latency and the server threshold when present. Job incidents show up to five failed or stopped jobs with backlog, last success and next run. These are current snapshot readings. Other servers’ incidents exclude local measurements. No extra polling, provider calls or raw job errors are needed.
+
 ## Web and supplier diagnostics (#1060)
 
 Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
@@ -391,4 +397,5 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
+| 2026-12-15 | 3.12.1 | Detailed incident investigation and billing register links (#1148). |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |

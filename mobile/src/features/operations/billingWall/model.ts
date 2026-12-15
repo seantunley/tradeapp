@@ -7,6 +7,7 @@ export type Invoice = {
   number: string; payer: string; issued: string; due: string | null; selected: boolean;
   net: number; vat: number; total: number; paid: number; balance: number; trigger: boolean;
   state: "partial" | "paid" | "unpaid"; age: string; hold_on: string | null; pdf: string;
+  settlement_refused?: boolean; check_incomplete?: boolean;
   lines: [string, number, number][];
 };
 export type Conflict = "missing_group" | "duplicate_payer" | "missing_held_group";
@@ -103,6 +104,9 @@ export function exceptions(d: Reading) {
 }
 
 export function filterInvoices(rows: Invoice[], key: string) {
+  if (key === "refused") return rows.filter(r => r.selected && r.settlement_refused);
+  if (key === "incomplete") return rows.filter(r => r.selected && r.check_incomplete);
+  if (key === "blocked" || key === "waiting") return rows.filter(r => r.selected && r.pdf === key);
   if (key === "open") return rows.filter(r => r.balance > 0);
   if (key.startsWith("age/")) return rows.filter(r => r.balance > 0 && r.age === key.slice(4));
   if (key.startsWith("item/")) return rows.filter(r => r.selected && r.lines.some(l => l[0] === key.slice(5)));

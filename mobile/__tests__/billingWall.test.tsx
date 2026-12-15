@@ -86,6 +86,11 @@ test("debt includes older balances but item and invoice lists respect the issue 
   expect(filterInvoices([cycle, old], "age/older")).toEqual([old]);
   expect(filterInvoices([cycle, old], "partial")).toEqual([cycle]);
   expect(filterInvoices([cycle, old], "item/trust_report")).toEqual([cycle]);
+  const flagged = { ...cycle, state: "paid" as const, pdf: "blocked", settlement_refused: true, check_incomplete: true };
+  const waiting = { ...cycle, pdf: "waiting" };
+  const rows = [cycle, flagged, { ...flagged, selected: false }, waiting, { ...waiting, selected: false }];
+  for (const key of ["refused", "blocked", "incomplete"]) expect(filterInvoices(rows, key)).toEqual([flagged]);
+  expect(filterInvoices(rows, "waiting")).toEqual([waiting]);
 });
 
 test("conflict alert only reports the count and the register explains affected payers", () => {

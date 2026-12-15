@@ -97,6 +97,7 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
         rows = [base, dict(base, state="paid", id="b", payer="dlr-b", paid=0),
                 dict(base, selected=False, id="old", due="2026-09-07", paid=0),
                 dict(base, id="c", payer="dlr-c", paid=0)]
+        rows[1].update(mark="refused", check_state="incomplete", pdf="blocked")
         data = dict(clients=[client], groups={"grp-a": ["d", "e"]}, plan=4000, invoices=rows,
                     names={"grp-a": "Private group"}, holds=[dict(id="grp-a", invoice="old", since="2026-09-21")],
                     history=[dict(month="2026-12", count=3, gross=34500, collected=11900)], mix=[],
@@ -119,6 +120,11 @@ class BillingReadings(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(debt["next_check"], "2026-12-21")
         self.assertEqual(sum(v["amount"] for v in debt["buckets"].values()), debt["total"])
         detail = summarise(data, *days, True)
+        self.assertEqual(result["checks"]["incomplete"], 1)
+        self.assertEqual(result["marks"]["refused"], 1)
+        self.assertNotIn("settlement_refused", str(result))
+        for key in ("settlement_refused", "check_incomplete"):
+            self.assertEqual([row.get(key) for row in detail["register"]["invoices"]], [False, True, None, False])
         self.assertTrue(detail["register"]["invoices"][2]["trigger"])
         self.assertEqual(detail["register"]["invoices"][1]["balance"], 0)
         client.update(mode="dealership", fee=None, synced=[])
