@@ -486,6 +486,15 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 
 The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note, and only title holders: never an owner row, count or date. The admin reports card opens them from "View title holders".
 
+## Sharing a car (#1092)
+
+The vehicle page has a Share button while the car is open for covers: in the desktop header beside the Trust Report button, and in the phone header beside the deal log. It opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
+
+The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
+
+While open, the page asks `GET /api/share/status` every minute when visible, and ends by itself at the link's end. When the page comes back into view it takes the details out of the page (not an overlay, so nothing hidden can be reached by keyboard or screen reader) and shows "Checking the link is still live…" until a check passes, including a check that was already on its way. The page fails closed: an ended link (410) clears the car and shows "This link has expired" for good; a check that can't be answered (offline, a server error, or no answer within 10 seconds) also clears the car and offers Try again, which shows it again only after a full read succeeds. Only one check runs at a time, and the link's end wins over a pending retry.
+
+Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
 ## Deleting a saved draft (#1098)
 
 [SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
@@ -569,4 +578,8 @@ The ownership timeline carries `role` (`owner` or `title_holder`) on each row. T
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
 | 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
 | 2026-12-15 | 3.68 | Dealers can delete a saved draft after confirming (#1098). Review limited to this change. |
-| 2026-12-15 | 3.69 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |
+| 2026-12-15 | 3.69 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.70 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.71 | Shared page fails closed: a failed or slow check hides the car, focus covers it until checked (#1092 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
+| 2026-12-15 | 3.73 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |

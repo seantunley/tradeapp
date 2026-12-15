@@ -280,6 +280,14 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 
 The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
 
+## Shared links release (#1092)
+
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). The `share_links` table is created with the other collections at start-up, and its TTL index is registered on first use.
+
+Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
+
+Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -314,4 +322,5 @@ The desktop vehicle page's green status pill reads "Open for covers" (it read "L
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
-| 2026-12-15 | 3.26 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |

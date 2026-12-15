@@ -20,6 +20,7 @@ import { DealLogButton } from "./DealLog";
 import { Overlays } from "./Overlays";
 import { OutcomeSheets } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
+import { liveInFeed, ShareButton } from "./ShareCar";
 import { HistoryTab, PhotosTab, reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -130,7 +131,10 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
     <SafeAreaView edges={["top", "bottom"]} style={p.frame}>
-      <PhoneHeader title="Covers received" back={back} right={<DealLogButton sub={x.sub} />} />
+      <PhoneHeader title="Covers received" back={back} right={<View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+        {liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : null}
+        <DealLogButton sub={x.sub} />
+      </View>} />
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"

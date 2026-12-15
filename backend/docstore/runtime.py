@@ -21,7 +21,7 @@ TX_COLLECTIONS = [
 COLLECTIONS = frozenset(TX_COLLECTIONS) | {
     "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters", "cover_declines",
     "log_scan_known_errors", "log_scan_state", "market_searches", "outvin_vin_cache", "partner_api_calls",
-    "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit",
+    "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
     "public_valuation_ratelimit", "push_events", "push_tokens", "stock_items", "suppliers", "tu_lookup_log",
     "billing_charges", "billing_clients", "billing_holds", "billing_invoices", "billing_items",
     "billing_payments", "billing_settings", "billing_state",

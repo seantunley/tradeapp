@@ -147,7 +147,7 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
+    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why"]);
     if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);
