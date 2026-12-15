@@ -399,6 +399,12 @@ The step reads the build command on its own line before running it. A missing or
 
 [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs Vercel's skip script against a real Git repository: a named branch is skipped, `main` is skipped only when `mobile/` is unchanged, and a blank branch name or a missing or unreachable previous commit builds. It runs with the other Jest tests in the same job.
 
+## Development web release checks (#1174)
+
+The [workflow](../../.github/workflows/ci.yml) now also exports when the static origin or CI workflow changes. The existing Expo job validates file sizes, essential files, headers and the entry bundle through [validate.mjs](../../infrastructure/cloudflare/web/validate.mjs). A PR only tests the bundle. It cannot use the environment token. On enabled main builds the required public Turnstile site key and development API URL must be in the built JS or retention fails. The matching artifact, `tradeapp-web-${{ github.sha }}`, expires after one day. Only the same workflow run consumes it. This is a development export, never a production release.
+
+Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs`. The [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise navigation, missing files, API isolation, content headers and single-range MP4 responses. The gateway suite checks that a service binding receives no session headers or query string. An absent binding still exercises the Vercel route. CI uses mocks for these checks. Real browser, device and rollback evidence is required at [activation](deployment-and-release.md#cloudflare-development-web-origin-1174).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -415,3 +421,4 @@ The step reads the build command on its own line before running it. A missing or
 | 2026-12-14 | 3.7 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-16 | 3.8 | Web export check in the mobile job and the Vercel skip script's test (#1171). Only this section was reviewed. |
 | 2026-12-16 | 3.9 | Web export check: folder-scoped diff with its tests; a blank or unreadable build command fails (second review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |

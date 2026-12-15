@@ -328,6 +328,13 @@ ENTRIES: tuple = (
            "working."),
 
     # ---- Code, builds and releases ---------------------------------------------------------------------------------
+    _entry("cf-web-dev", "build", "Development web deployment token (Cloudflare)",
+           "Publishes only the development static origin from the protected GitHub deployment environment.",
+           ("github", "account"),
+           "Create a Workers Scripts Write token scoped to the development Cloudflare account. Replace the "
+           "CLOUDFLARE_WEB_DEV_TOKEN secret in the cloudflare-web-dev GitHub environment, validate a main "
+           "deployment and revoke the old token. The account ID and widget site key are public configuration.",
+           github=("CLOUDFLARE_WEB_DEV_TOKEN",), provider="Cloudflare"),
     _entry("release-token", "build", "Release pull request token (GitHub)",
            "Optional fine-grained token (contents and pull requests: write) so CI runs on the release pull request. "
            "Without it the workflow uses GitHub's own token.",
@@ -452,7 +459,7 @@ def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
 
 
 # Worker bindings (infrastructure/cloudflare/worker.mjs reads `env.<NAME>`) that are not secrets.
-WORKER_NOT_SECRET = frozenset(("API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER"))
+WORKER_NOT_SECRET = frozenset(("WEB_DEV", "API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER"))
 
 # Settings whose name looks like a secret but which carry none. Each needs its reason.
 _PLAIN_ADDRESSES = {

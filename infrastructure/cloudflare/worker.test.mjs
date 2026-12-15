@@ -356,3 +356,30 @@ for (const [name, path, status, originHeaders, expected] of [
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+
+test('bound web origin receives public asset metadata only and never handles the API', async t => {
+  const { calls, request, env } = setup(t);
+  let count = 0;
+  let forwarded;
+  env.WEB_DEV = { fetch: async req => {
+    count++;
+    forwarded = req;
+    return new Response('static');
+  } };
+  delete env.VERCEL_PROTECTION_BYPASS;
+  const res = await request('/media/intro.12345678.mp4?q=unused', { headers: {
+    Cookie: 'unrelated=example', Authorization: 'test', 'X-Session-Reference': 'test', Range: 'bytes=1-2' } });
+  assert.equal(await res.text(), 'static');
+  assert.equal(new URL(forwarded.url).search, '');
+  assert.equal(forwarded.headers.get('Range'), 'bytes=1-2');
+  for (const key of ['Cookie','Authorization','X-Session-Reference','X-TradeApp-Origin-Secret']) {
+    assert.equal(forwarded.headers.has(key), false);
+  }
+  assert.equal(calls.fetch.length, 0);
+  await request('/api/operations/live', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });
+  assert.equal(count, 1);
+  assert.equal(calls.fetch.length, 1);
+  env.WEB_DEV.fetch = async () => { throw new Error('down'); };
+  assert.equal((await request('/')).status, 502);
+  assert.equal(calls.fetch.length, 1);
+});

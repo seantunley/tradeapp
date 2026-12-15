@@ -366,6 +366,22 @@ Vercel supplies both only while the project setting "Automatically expose System
 
 See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
 
+## Development web deployment (#1174)
+
+The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
+
+| Name | Source | Behavior |
+| --- | --- | --- |
+| `EXPO_PUBLIC_BACKEND_URL` | GitHub variable | Defaults to the existing tradeapp-test Worker address. The deploy gate requires the approved address and checks that the bundle includes it. Update the CSP and gate together if the address moves. |
+| `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | GitHub variable | Public site key of the development widget registered for the gateway. Required for retention. Never use the verification secret. |
+| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Match the development client setting. A change requires a fresh export. |
+| `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
+| `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
+| `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |
+| `WEB_DEV` | Development gateway service binding | Optional reference to the static Worker. With it absent the gateway still uses Vercel. |
+
+Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -397,3 +413,4 @@ See [deployment and release](deployment-and-release.md) for the rule and how to 
 | 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
 | 2026-12-16 | 2.22 | Vercel build skip: the two Vercel-supplied variables `ignoreCommand` reads (#1171). Only this section was reviewed. |
 | 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 2.24 | Registered the GitHub deployment credential, controls and optional development service binding (#1174). Review limited to this section. |
