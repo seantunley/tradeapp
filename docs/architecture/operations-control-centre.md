@@ -326,6 +326,8 @@ flowchart TD
 
 ### Investigate and hand over
 
+The header **X** returns to the previous Operations view and clears any wall pause (#1142). It uses the same exit action as **Monitoring → Exit NOC wall**. The X inside a detail panel closes only that panel. The header keeps the wall controls and server identity on narrow screens, hiding the wordmark at 350 px and below.
+
 Open a panel to inspect evidence without losing the rest of the board. Use Monitoring to review all services, inspect sources, refresh or exit. On a keyboard, F requests full screen where supported, P pauses or resumes automatic reads and refreshes in manual mode, and Esc closes the current overlay or leaves the wall. Acknowledgement requires an eligible, open, unacknowledged shared incident, a fresh reading, an available store and permission. Enter a trimmed note of 3–500 characters. The host rejects overlapping submissions and waits for a fresh reading after success. The API remains responsible for authorisation. An acknowledgement records a handover and leaves the incident open.
 
 ### Scope and polling
@@ -350,6 +352,25 @@ A solid path indicates requests in the last five minute buckets, including the c
 
 Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
+### Investigating alerts (#1148, 15 December 2026)
+
+Open an incident to compare its age at the snapshot, last observation and latest alert. Age is unknown for missing or reversed timestamps. The incident store projects the most recent alert event’s scheduled retry as `last_attempt`. A send timestamp records transmission only. Check the outbox when a retry is due and reach the on-call operator separately if retries stopped. Handover and unconfirmed recovery stay visible on the timeline until the collector updates the incident.
+
+For the reporting server, compare one-minute API p95 with its limit and five-minute server errors with request volume. Database incidents show probe status, latency and the server threshold when present. Job incidents show up to five failed or stopped jobs with backlog, last success and next run. These are current snapshot readings. Other servers’ incidents exclude local measurements. No extra polling, provider calls or raw job errors are needed.
+
+### Verifying recovery (#1154)
+
+For email incidents, use **Postmark sends** to check unconfirmed submissions, message refusals and retries. The separate connection check verifies access only. Confirm receipt independently before retrying an uncertain send. Where the mail service has no Postmark provider, the drawer keeps its existing email activity link.
+
+Use the recorded message and time to establish what triggered the alert. The investigation panel adds the latest evidence for the reporting server, the next check and how to confirm recovery. The runbook opens the relevant console view. Connection pool saturation, database encryption, background jobs, heartbeat, storage and delivery each have their own guidance. An unknown check opens service investigation. Local measurements and shortcuts are withheld on another server’s incident.
+
+* For API incidents, inspect failures, request count, time, the slowest route and its sample size in the last complete minute. Compare five-minute endpoint activity and 15-minute dealer workflows separately. The server checks the failure rate above its critical limit from 20 calls or five failures, and latency above its limit from five calls. Check two distinct complete minutes with sufficient activity before relying on recovery.
+* For providers, compare the rolling five-minute view with the collector’s completed five-minute blocks. Look for two distinct blocks, each with five or more successes and a failure rate below the limit. No traffic leaves the outcome unknown.
+* For a full pool, compare the busy connections with the limit on that API server and check waiting locks. For a failed job check the last success, the next run and whether processing is still active before intervening. Check the delivery queue and receiver separately. Older stopped retries remain visible for seven days.
+* Refresh uses the existing server read. A closed incident needs a fresh stored resolution for the exact record. A disappearing observation, acknowledgement or a send timestamp cannot establish that the dealer workflow recovered. Verify the workflow after the recorded closure.
+
+The guidance reads the existing snapshot. It adds no polling or provider calls and performs no restarts, resends or configuration changes.
+
 ## Web and supplier diagnostics (#1060)
 
 Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
@@ -362,11 +383,40 @@ The [collector](../../backend/routes/operations.py) groups the same counters by 
 
 With ten synthetic web templates per minute added to the earlier eight-key workload, the source object occupied 1,931 JSON bytes (386 bytes compressed separately). Local recording averaged 3.6 microseconds over 100,000 calls and reading the sources took about 0.2 ms over 1,000 snapshots. These figures cover in-memory work only. Existing refreshes carry the extra fields without new polling, database writes or supplier requests.
 
+### Email and Postmark (#1141)
+
+Source review on 15 December 2026 against `4490e8f` and this change. The checks below used simulated responses on a local server. Hosted settings and live deliveries were not verified.
+
+```mermaid
+flowchart LR
+  S[Send attempt] --> A[Validate acknowledgement]
+  A -->|Valid acceptance| M[Postmark counters]
+  A -->|Known message refusal| R[Answered call and message refusal]
+  R --> M
+  A -->|Provider failure or uncertain reply| F[Failure]
+  F --> M
+  C[Check connection] --> H[Postmark check counters]
+  M --> E[Email service]
+  H -->|Failed checks| E
+  L[Existing email calls] --> E
+  E --> N[Operations NOC]
+```
+
+Open **Email** in the wall footer, then **Postmark sends** for the current server's five-minute history and p95. When the window is idle, the link shows the last acceptance in SAST or “None since startup”. Each submission counts once, including a test send or retry. Accepted requires a valid acknowledgement. Known recipient or message refusals count separately. Unconfirmed includes configuration errors, throttling, timeouts and invalid replies. Check the notification log before taking action.
+
+A successful **Postmark connection check** measures access only. If there are no sends, a successful check alone leaves Email unmeasured. Failed checks, earlier email providers and configured probe failures still contribute to service health. The wall uses the worst measured status and the existing sample rules for incident escalation.
+
+The [send adapter](../../backend/notifications/channels/email/postmark.py) records the attempt after validation and marks its request to skip duplicate HTTP measurement. The [meter](../../backend/core/ops_telemetry.py) keeps aggregate timings and counts, never addresses, message identifiers, credentials or content. A restart clears local counters. The existing admin snapshot, data flows and collector consume these readings with no extra polling or provider traffic. Reverting both changes restores the previous grouping. Tests cover ambiguous replies, refusals, throttling, transport failures, duplicate counts, inactive periods and server-specific readings in `test_notifications_postmark.py` and `operationsNoc.test.tsx`.
+
 ## Security wall workflow (#1053, in review)
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+Select an individual footer control to inspect detector actions, MFA scope, rule results, queued notices, application coverage or zone configuration. The [investigation reference](../modules/security-noc.md#investigating-an-alert-1145) describes when to follow an account alias into the restricted findings register. The general coverage screen remains available from the wall summary.
+
+Open **Audit integrity** on the live Security NOC for the most recent signed comparison, scheduler timing, lock evidence and recent verified uploads. Only the scheduled job contacts independent storage. A local manual check does not clear an incomplete comparison. An upload time is different from the last check time because unchanged fingerprints need no upload.
 
 ## Billing NOC investigation (#1066)
 
@@ -392,3 +442,10 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
+| 2026-12-15 | 3.14 | Measured Postmark submissions and connection checks separately in Email (#1141). Scoped review. |
+| 2026-12-15 | 3.15 | Added the Operations wall header exit (#1142). Tested in Chromium from 320 to 1440 px against the changes from 4490e8f. |
+| 2026-12-15 | 3.16 | Separated message refusals from service failures and clarified the idle Email display (#1141). |
+| 2026-12-15 | 3.17 | Added independent audit investigation steps (#1144). |
+| 2026-12-15 | 3.18 | Detailed incident investigation and billing register links (#1148). |
+| 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
+| 2026-12-15 | 3.20 | Documented Security NOC control and incident details (#1145). |
