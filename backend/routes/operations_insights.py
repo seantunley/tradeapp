@@ -206,6 +206,9 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int =
         if not names:
             continue
         rows = [r for r in flows if r["key"] in names and r["requests"]]
+        # A token check can expose an outage, but cannot prove email submission works.
+        if service["id"] == "email":
+            rows = [r for r in rows if r["key"] != ops_telemetry.POSTMARK_CHECK or r.get("failures")]
         if not rows:
             measured = {"status": "unknown", "source": f"no calls in the last {minutes} minutes"}
         else:

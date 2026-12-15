@@ -138,6 +138,10 @@ For a small window, inspect the request count first. With 38 observations, the 3
 
 An intentionally disabled billing module shows off. The wall distinguishes missing worker evidence from a reported failure, flags stale readings and stops automatic retry after an unavailable response. The enabled summary normally refreshes 60 seconds after a successful read. Manual economy mode and fixed registers make no repeated reads. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Email acceptance and alerts (#1141)
+
+The Email tile reflects the worst active send provider or failed connection check. Inspect individual rows before escalating. An unconfirmed attempt can mean a rejected recipient, configuration problem, timeout or an invalid acknowledgement. Check the notification log for the reason and provider suspension state. The current window can turn red on a small sample. The collector evaluates each provider separately over complete five-minute blocks using the existing error threshold and gate of 20 calls or five failures. A successful check cannot clear a send incident. Idle traffic provides no recovery evidence. These are source rules from `4490e8f` plus #1141, verified with simulated requests only.
+
 ## Revision history
 
 | Date | Change |
@@ -151,3 +155,4 @@ An intentionally disabled billing module shows off. The wall distinguishes missi
 | 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
 | 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |
 | 2026-12-14 | Billing reading health (#1066). Review limited to this change. |
+| 2026-12-15 | Postmark acceptance, connection checks and the existing alert thresholds (#1141). Scoped review. |

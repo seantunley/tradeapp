@@ -214,6 +214,26 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
   });
 
+  test("Email shows Postmark sends separately from checks, even when the provider list is busy", async () => {
+    const state: any = ops();
+    state.data.instance = { id: "one" };
+    const mail = { id: "email", name: "E-mail", status: "failed", providers: ["Postmark", "Postmark check", "E-mail"] };
+    const sends = row("Postmark", { status: "failed", failures: 3 });
+    const check = row("Postmark check", { status: "healthy", failures: 0 });
+    const other = Array.from({ length: 7 }, (_, i) => row("Other " + i, { status: "healthy" }));
+    state.data.topology = { minutes: 5, instance: "one", nodes: [mail], flows: [...other, sends, check], edges: [] };
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.status).toContainEqual(expect.objectContaining({ id: "email", name: "Email · Postmark", tone: "red" }));
+    expect(wall.linked(mail)).toEqual([sends, check]);
+    const topology = { ...state.data.topology, nodes: [{ ...mail, status: "unknown" }], flows: [check] };
+    const frame = snapshotView({ ...state.data, topology }, "live");
+    const idle = buildWall({ ...mockWall.input, frame }, Date.now());
+    expect(idle.status).toContainEqual(expect.objectContaining({ id: "email", name: "Email", tone: "grey" }));
+    expect(idle.inactive).toContain("Postmark");
+  });
+
   test("latency has its own label and successful calls stay local to their API instance", async () => {
     const state:any = ops();
     state.data.instance = {id:"one"};

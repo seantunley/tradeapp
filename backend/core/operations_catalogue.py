@@ -31,7 +31,8 @@ CATALOGUE: tuple[dict, ...] = (
                      "VIN Request"],
      # A provider without its settings makes no calls: the card says "not configured" instead of leaving it out (#368).
      "setup": {"OutVIN": ("OUTVIN_USERNAME", "OUTVIN_PASSWORD")}},
-    {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [], "measured_by": ["E-mail"]},
+    {"id": "email", "name": "E-mail", "group": "providers", "depends_on": [],
+     "measured_by": ["Postmark", "E-mail", "Postmark check"]},
     {"id": "push", "name": "Push notifications", "group": "providers", "depends_on": [],
      "measured_by": ["Google (FCM)", "Apple Push"]},
     {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": [], "measured_by": ["OpenAI", "Anthropic"]},

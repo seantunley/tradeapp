@@ -78,6 +78,34 @@ function Directory({ id, w, open }: DetailProps) {
   );
 }
 
+function EmailActivity({ w, open }: Pick<DetailProps, "w" | "open">) {
+  const mail = w.node("email");
+  if (!mail?.providers?.includes("Postmark")) return null;
+  const calls = w.linked(mail);
+  const sends = calls.find((r) => r.key === "Postmark");
+  return (
+    <Part title="Postmark · Last 5 minutes">
+      {sends ? (
+        <Readouts rows={[
+          ["Attempts", count(sends.requests)],
+          ["Accepted", count(sends.failures == null ? null : sends.requests - sends.failures)],
+          ["Unconfirmed", count(sends.failures), sends.failures ? "amber" : "white"],
+        ]} />
+      ) : <Note>No Postmark sends in this window.</Note>}
+      <p>Acceptance doesn’t confirm inbox delivery. Check the notification log before resending an unconfirmed message.</p>
+      <Links>
+        <Jump id="flow:Postmark" title="Postmark sends" icon="Mail" open={open}
+          tone={sends ? providerTone(sends) : "grey"}
+          detail={sends ? ms(sends.p95_ms) + " p95 · Call history" : "Last recorded acceptance"} />
+        {calls.filter((r) => r.key !== "Postmark").map((r) => (
+          <Jump key={r.key} id={"flow:" + r.key} title={r.key === "Postmark check" ? "Postmark connection checks" : providerName(r)}
+            icon="Mail" open={open} tone={providerTone(r)} detail={count(r.requests) + (r.requests === 1 ? " call · " : " calls · ") + ms(r.p95_ms) + " p95"} />
+        ))}
+      </Links>
+    </Part>
+  );
+}
+
 function details(props: DetailProps) {
   const { id, w, open, actions } = props;
   const { frame: f } = w;
@@ -388,8 +416,8 @@ function details(props: DetailProps) {
         {r ? (
           <Readouts
             rows={[
-              ["Calls", count(r.requests)],
-              ["Failed", count(r.failures)],
+              [key === "Postmark" ? "Attempts" : "Calls", count(r.requests)],
+              [key === "Postmark" ? "Unconfirmed" : "Failed", count(r.failures)],
               ["p95", ms(r.p95_ms)],
             ]}
           />
@@ -401,6 +429,8 @@ function details(props: DetailProps) {
             ? formatDateTime(parseTime(w.lastSuccess[key])) + " SAST"
             : "None recorded since startup"}</p>
         )}
+        {key === "Postmark" && <p>Success means Postmark accepted the message. Unconfirmed attempts include refusals and missing or invalid replies.</p>}
+        {key === "Postmark check" && <p>Connection checks verify access to the server. They send no email.</p>}
         {(key === "CarTrust" || key === "TransUnion") && (
           <p>{key === "CarTrust"
             ? "Report orders via Kredo. Incoming deliveries appear under Webhooks."
@@ -529,6 +559,7 @@ function details(props: DetailProps) {
       flag.tone,
       <>
         <p className="lede">{flag.detail}</p>
+        {id === "email" && <EmailActivity w={w} open={open} />}
         {id === "jobs" &&
           f.jobs.map((j) => (
             <Part key={j.id} title={j.id}>

@@ -210,6 +210,10 @@ Check the instance identifier and window completeness before comparing readings.
 
 Recover the business ledger through the existing recovery process. Compare an invoice total, a part payment and a held group with the source records before relying on the display. Worker status is local to the responding API instance. The wall has no durable state to restore. An unavailable reading must never prompt automatic charge replay. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Postmark after a restart (#1141)
+
+Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -239,3 +243,4 @@ Recover the business ledger through the existing recovery process. Compare an in
 | 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |
 | 2026-12-14 | 3.17 | Recovery checks for local route and supplier history (#1060). Review limited to this change. |
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
+| 2026-12-15 | 3.19 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |

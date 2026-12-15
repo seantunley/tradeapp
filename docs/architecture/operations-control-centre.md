@@ -362,6 +362,25 @@ The [collector](../../backend/routes/operations.py) groups the same counters by 
 
 With ten synthetic web templates per minute added to the earlier eight-key workload, the source object occupied 1,931 JSON bytes (386 bytes compressed separately). Local recording averaged 3.6 microseconds over 100,000 calls and reading the sources took about 0.2 ms over 1,000 snapshots. These figures cover in-memory work only. Existing refreshes carry the extra fields without new polling, database writes or supplier requests.
 
+### Email and Postmark (#1141)
+
+Source review on 15 December 2026 against `4490e8f` and this change. The checks below used simulated responses on a local server. Hosted settings and live deliveries were not verified.
+
+```mermaid
+flowchart LR
+  S[Send attempt] --> A[Validate acknowledgement]
+  A --> M[Postmark counters]
+  C[Check connection] --> H[Postmark check counters]
+  M --> E[Email service]
+  H -->|Failed checks| E
+  L[Existing email calls] --> E
+  E --> N[Operations NOC]
+```
+
+Open **Email** in the wall footer, then **Postmark sends** for the current server's five-minute history, p95 and last acceptance since startup. Accepted means the API returned a valid acknowledgement. Unconfirmed includes refusals, timeouts and invalid replies, so check the notification log before taking action. An attempt is a single submission, including a test send or retry. A successful **Postmark connection check** measures access only. If there are no sends, a successful check alone leaves Email unmeasured. Failed checks, earlier email providers and configured probe failures still contribute to service health. The wall uses the worst measured status and the existing sample rules for incident escalation.
+
+The [send adapter](../../backend/notifications/channels/email/postmark.py) records the attempt after validation and marks its request to skip duplicate HTTP measurement. The [meter](../../backend/core/ops_telemetry.py) keeps aggregate timings and counts, never addresses, message identifiers, credentials or content. A restart clears local counters. The existing admin snapshot, data flows and collector consume these readings with no extra polling or provider traffic. Reverting both changes restores the previous grouping. Tests cover ambiguous replies, refusals, throttling, transport failures, duplicate counts, inactive periods and server-specific readings in `test_notifications_postmark.py` and `operationsNoc.test.tsx`.
+
 ## Security wall workflow (#1053, in review)
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
@@ -392,3 +411,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
+| 2026-12-15 | 3.14 | Measured Postmark submissions and connection checks separately in Email (#1141). Scoped review. |

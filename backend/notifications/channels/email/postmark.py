@@ -13,12 +13,14 @@ notifications-architecture.md, sections 6 and 9.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass
 from email.headerregistry import Address
 from typing import Optional
 
 import httpx
 
+from core import ops_telemetry
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Outcome, Refused, Uncertain
 
 API = "https://api.postmarkapp.com"
@@ -132,13 +134,28 @@ async def send(s: PostmarkSettings, msg: Message) -> Outcome:
         payload = body(s, msg)
     except (ValueError, TypeError):
         raise Refused("message_invalid") from None
+    # Count once, after validating the acknowledgement. HTTP 200 alone does not mean accepted.
+    start, status, accepted = time.monotonic(), 599, False
     try:
         async with _http() as client:
-            r = await client.post(f"{API}/email", headers=_headers(s), json=payload)
+            r = await client.post(f"{API}/email", headers=_headers(s), json=payload, extensions={"ops_metered": True})
+        status = r.status_code
+        outcome = _outcome(r)
+        accepted = True
+        return outcome
     except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
         raise NotSubmitted("server_unreachable") from None  # the request never left
     except httpx.HTTPError:
         raise Uncertain("no_final_reply") from None  # it may have reached Postmark
+    finally:
+        try:
+            ops_telemetry.outbound.add(ops_telemetry.POSTMARK, status, (time.monotonic() - start) * 1000,
+                                       unconfirmed=not accepted)
+        except Exception:  # silent-ok: a meter failure must never change the send result or cause a retry
+            pass
+
+
+def _outcome(r: httpx.Response) -> Outcome:
     if r.status_code != 200:
         _status(r, sending=True)
     # Accepted only on an explicit success: ErrorCode 0 and a well-formed MessageID. Anything else after a 200 may
