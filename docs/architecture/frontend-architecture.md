@@ -495,6 +495,9 @@ The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUB
 While open, the page asks `GET /api/share/status` every minute when visible and again when it comes back into view, and ends by itself at the link's end. An ended link (410) clears the car and shows "This link has expired"; any other failure keeps what is shown and offers Try again.
 
 Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car. The page's web guards switch off while another page is on top of it.
+## Deleting a saved draft (#1098)
+
+[SavedDrafts.tsx](../../mobile/src/redesign/getcover/SavedDrafts.tsx) gives each draft a Delete button: beside the row on phones (the row still resumes it) and next to Resume in the desktop table. Delete asks "Delete draft?" first; Cancel changes nothing. A confirmed delete calls the existing `DELETE /api/drafts/{id}`, which moves the draft and its photos to the trash, then reads the list again. A second tap while the question is open is ignored. A yes given after a sign-out or account switch sends nothing. A failed delete shows the error and reloads, since the draft may already be gone. It adds one request per confirmed delete and no polling.
 
 ## Revision history
 
@@ -574,5 +577,6 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
 | 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
-| 2026-12-15 | 3.68 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |
-| 2026-12-15 | 3.69 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.68 | Dealers can delete a saved draft after confirming (#1098). Review limited to this change. |
+| 2026-12-15 | 3.69 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.70 | Shared page: token after #, status rechecks, ended versus failed reads (#1092 review). Only this change was reviewed. |
