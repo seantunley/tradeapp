@@ -255,25 +255,22 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
           <Text style={s.hint}>Remove photo</Text>
         </Pressable>
       </View>)}
-      {/* A phone offers the camera and the photo library as two equal tiles (#1076); a computer's one tile already
-          opens the file picker. */}
+      {/* One tile: the camera on a phone, the file picker on a computer. A phone also gets the photo library as a
+          round button in the tile's corner, as on the Photos step (#1076, owner 15 Dec 2026). It is a sibling of the
+          tile, never inside it, so one tap never fires both. */}
       {free ? <View style={s.tile}>
         <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
           (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
           accessibilityLabel={touch ? "Take a photo of " + name : "Add a photo of " + name}
           testID="add-panel-photo" onPress={() => pick(free)}>
           <NavIcon name="camera" size={24} color={C.paper} />
-          <Text style={s.hint}>{busy ? "Opening…" : touch ? "Take photo" : "Add photo"}</Text>
+          <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
         </Pressable>
-      </View> : null}
-      {free && touch ? <View style={s.tile}>
-        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
-          (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
+        {touch ? <Pressable disabled={busy} accessibilityRole="button" hitSlop={8} style={s.gallery}
           accessibilityLabel={"Choose a photo of " + name + " from your photos"}
           testID="choose-panel-photo" onPress={() => pick(free, "gallery")}>
-          <NavIcon name="gallery" size={24} color={C.paper} />
-          <Text style={s.hint}>{busy ? "Opening…" : "Choose photo"}</Text>
-        </Pressable>
+          <NavIcon name="gallery" size={14} color={C.white} />
+        </Pressable> : null}
       </View> : null}
     </View>
   </View>;
@@ -585,6 +582,8 @@ const s = StyleSheet.create({
   photoLabel: { ...body(700), fontSize: 14, color: C.white },
   optional: { ...body(400), color: C.sand },
   tile: { width: "31%", minWidth: 78 },
+  gallery: { position: "absolute", top: 5, right: 5, width: 26, height: 26, borderRadius: 999, borderWidth: 1, borderColor: C.mist,
+    backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
   stagedPhoto: { width: "100%", aspectRatio: 1.45, borderRadius: 8, backgroundColor: C.void },
   remove: { minHeight: 36, alignItems: "center", justifyContent: "center" },
   add: { aspectRatio: 1.7, minHeight: 66, borderWidth: 1, borderRadius: 8, borderStyle: "dashed",
