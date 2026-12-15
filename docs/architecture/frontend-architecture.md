@@ -492,7 +492,7 @@ The ownership timeline carries `role` (`owner` or `title_holder`) on each row. T
 
 ## Sharing a car (#1092)
 
-The vehicle page has a Share button while the car is open for covers: in the desktop header beside the Trust Report button, and in the phone header beside the deal log. It opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
+The vehicle page has a Share button while the car is open for covers: in the desktop header beside the Trust Report button, and in the phone header. The phone header has no Deal log: managers open it on the desktop car page (owner, 15 December 2026, #1107). The Share button opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
 
 The link opens [app/share.tsx](../../mobile/app/share.tsx), a public route (`PUBLIC_ROUTES`) that reads the token from the address after `#` and renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
 
@@ -596,3 +596,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.72 | Shared page: details removed, not overlaid, while checking; a focus during a pending check waits for it (#1092 review 3). Only this change was reviewed. |
 | 2026-12-15 | 3.73 | My Valuations opens on In Progress (#1093). Review limited to this change. |
 | 2026-12-15 | 3.74 | Documented the shared Operations header, wall selection and tab restoration (#1082). Review limited to this change. |
+| 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |

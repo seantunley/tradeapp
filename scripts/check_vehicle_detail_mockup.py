@@ -277,9 +277,11 @@ def main():
         browser = launch(p)
         context, page, errors = opened(browser, state(), 390, 844)
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
-        # The phone layout keeps its own page (#1101 is desktop only): no details block, the deal log stays in its header.
+        # The phone layout keeps its own page (#1101 is desktop only): no details block. The phone has no Deal log
+        # (#1107); Share takes the header's right end while the car is live.
         expect(page.get_by_test_id("vehicle-details-block")).to_have_count(0)
-        expect(page.get_by_test_id("deal-log-open")).to_be_visible()
+        expect(page.get_by_test_id("deal-log-open")).to_have_count(0)
+        expect(page.get_by_test_id("share-open")).to_be_visible()
         expect(page.get_by_test_id("covers-reference-figures")).to_be_visible()
         capture(page, "mobile-390x844")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -287,4 +289,34 @@ def main():
         context.close()
         browser.close()
         print("PASS: read-only, empty states and phone layout", flush=True)
+        # Share this car on narrow phones (#1106): nothing in the sheet passes its edge, at normal and enlarged text.
+        for width, scale in ((320, 1), (360, 1), (320, 1.3)):
+            browser = launch(p)
+            context, page, errors = opened(browser, state(), width, 740)
+            if scale != 1:
+                page.evaluate(f"document.documentElement.style.zoom = '{scale}'")
+            page.get_by_test_id("share-open").click()
+            sheet = page.get_by_test_id("share-car")
+            expect(sheet).to_be_visible()
+            over = sheet.evaluate("""(box) => { const r = box.getBoundingClientRect();
+                return [...box.querySelectorAll('*')].filter(el => { const b = el.getBoundingClientRect();
+                  return b.width && (b.right > r.right + 0.5 || b.left < r.left - 0.5); }).length; }""")
+            assert over == 0, f"{over} share sheet parts pass its edge at {width} px, zoom {scale}"
+            phone = sheet.get_by_test_id("share-whatsapp").bounding_box()
+            email, copy_link = (sheet.get_by_test_id(t).bounding_box() for t in ("share-email", "share-copy"))
+            assert email["y"] > phone["y"] and abs(email["y"] - copy_link["y"]) < 1 and abs(email["width"] - copy_link["width"]) < 1
+            assert not errors, errors
+            context.close()
+            browser.close()
+        print("PASS: share sheet at 320 and 360 px, and with enlarged text", flush=True)
+        # Not live: no Share on the phone either.
+        browser = launch(p)
+        data = state()
+        data["sub"]["feed_until"] = "2026-12-01T07:14:00Z"
+        context, page, errors = opened(browser, data, 390, 844)
+        expect(page.get_by_test_id("share-open")).to_have_count(0)
+        expect(page.get_by_test_id("deal-log-open")).to_have_count(0)
+        context.close()
+        browser.close()
+        print("PASS: phone header without Share once the car has left the feed", flush=True)
 if __name__ == "__main__": main()

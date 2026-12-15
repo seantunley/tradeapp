@@ -439,8 +439,8 @@ the live feed for the car's own number of days and queues dealer notices. The de
 before covering it again. A photo on its own, a private note edit, a mileage edit or an unchanged save leaves covers intact.
 A completed deal and its accepted cover keep their outcome. The original submission date and the
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
-Managers open that log on a computer from the Deal log row under the car page's valuation timeline, and on a phone
-from the page header (#1101). Each step is still recorded by the server as it happens, wherever the log is opened from.
+Managers open that log on a computer from the Deal log row under the car page's valuation timeline (#1101); the phone
+car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
 
 ## Opening photos on repair lines (#609, in review)
 
@@ -544,3 +544,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.27 | Dealer permission changes merge under a row lock (#1085). Only this row was checked. |
 | 2026-12-15 | 3.28 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Sharing a car's valuation details (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.30 | The phone car page no longer opens the deal log (#1107). Only this change was reviewed. |
