@@ -102,7 +102,7 @@ export function CarHeader({ screen, now }: { screen: WebAdminDashboardVM; now: n
               <Button testID="admin-whatsapp-button" icon={MessageCircle} label="WhatsApp" size="small" onPress={whatsapp} />
             </>
           ) : null}
-          <Button testID="admin-open-account" label="Open account" size="small" onPress={() => setView("dealers")} />
+          <Button testID="admin-open-account" label="Go to Accounts" size="small" onPress={() => setView("dealers")} />
         </View>
       </View>
     </View>

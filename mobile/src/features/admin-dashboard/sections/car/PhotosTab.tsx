@@ -2,7 +2,7 @@ import { Image, Pressable, Text, View } from "react-native";
 import { Card, useAdminUi } from "@/src/features/admin-shell/ui";
 import { resolvePhoto, photoUri } from "@/src/utils/vehicle-detail";
 import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
-import { Muted } from "./parts";
+import { Link, Muted } from "./parts";
 import { panelLabel, type Car } from "./model";
 import type { Lazy } from "./useLazyRead";
 
@@ -59,7 +59,18 @@ export function PhotosTab({ car, panels, open }: { car: Car; panels: Lazy<Record
         {main.length ? <Tiles tiles={main} onOpen={open} /> : <Muted>No main photos were loaded.</Muted>}
       </Card>
       <Card title="Panels, documents and reconditioning" description="Each opens at full size">
-        {rest.length ? <Tiles tiles={rest} onOpen={open} /> : <Muted>{panels.loading ? "Looking for more photos…" : "No other photos."}</Muted>}
+        <View style={{ gap: 12 }}>
+          {/* The panel photos are their own read: its state is shown on its own, whatever the other tiles. */}
+          {panels.loading ? <Muted>Loading the panel photos…</Muted> : null}
+          {panels.failed ? (
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }} testID="admin-panel-photos-failed">
+              <Muted>Couldn't load the panel photos.</Muted>
+              <Link label="Try again" onPress={panels.reload} testID="admin-panel-photos-retry" />
+            </View>
+          ) : null}
+          {rest.length ? <Tiles tiles={rest} onOpen={open} />
+            : !panels.loading && !panels.failed ? <Muted>No other photos.</Muted> : null}
+        </View>
       </Card>
     </View>
   );

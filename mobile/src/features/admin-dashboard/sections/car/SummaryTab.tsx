@@ -1,9 +1,9 @@
 import { Text, View } from "react-native";
 import { Badge, Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
-import { Callout, Cols, Fact, Facts, Kv, Muted, Plain, Rows, type Column } from "./parts";
+import { Callout, Cols, Fact, Facts, Kv, Link, Muted, Plain, Rows, type Column } from "./parts";
 import {
   archivesOn, coverFacts, fullTime, feedFacts, mmBadge, outcomeOf, reportRows, shortTime, tuCard,
-  type Car, type CoverRow, type ReportRow,
+  type Car, type CoverBook, type ReportRow,
 } from "./model";
 
 const REPORT_COLUMNS = (c: { textSecondary: string }): Column<ReportRow>[] => [
@@ -14,15 +14,15 @@ const REPORT_COLUMNS = (c: { textSecondary: string }): Column<ReportRow>[] => [
 ];
 
 /** Summary: what needs a look, four facts, the car's identity and timeline, and the reports on it. */
-export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: CoverRow[]; now: number; onReports: () => void }) {
+export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: CoverBook; now: number; onReports: () => void }) {
   const { c } = useAdminUi();
-  const tu = tuCard(car);
+  const tu = tuCard(car, formatRand);
   const feed = feedFacts(car, now);
-  const cf = coverFacts(covers);
+  const cf = coverFacts(covers.rows, covers.counts);
   const reports = reportRows(car);
   const delivered = reports.filter((r) => r.delivered).length;
   const badge = mmBadge(car);
-  const outcome = outcomeOf(car.deal, covers);
+  const outcome = outcomeOf(car.deal, covers.rows);
   const chosenCode = car.mm_code && String(car.mm_code).toUpperCase() !== "FREETEXT" ? String(car.mm_code) : null;
   const outcomeText = outcome.state === "done"
     ? [outcome.buyer, outcome.price != null ? formatRand(outcome.price) : null].filter(Boolean).join(" · ") || "Deal done"
@@ -32,9 +32,10 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
       {tu.state === "found" && tu.foundBy === "M&M code" ? (
         <Callout tone="info" title="TransUnion found this car by its M&M code">The VIN is not on TransUnion's file, so the first lookup by VIN returned nothing.</Callout>
       ) : null}
-      {tu.state === "none" ? (
-        <Callout tone="warn" title="No TransUnion value">
-          {tu.noCarForVin ? "TransUnion has no car for this VIN. Look the car up by its M&M code." : "TransUnion has not returned a trade value for this car."}
+      {tu.state !== "found" ? (
+        <Callout tone="warn" title="No current TransUnion value">
+          {tu.note ?? (tu.noCarForVin ? "TransUnion has no car for this VIN. Look the car up by its M&M code." : "TransUnion has not returned a trade value for this car.")}
+          {tu.state === "estimate" ? " Dealers see an estimate from the M&M code, year and model instead." : ""}
         </Callout>
       ) : null}
       {car.unseen ? (
@@ -42,11 +43,22 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
       ) : null}
 
       <Facts>
-        <Fact label="Covers" value={cf.total} note={cf.note} />
-        <Fact label="Highest open cover" value={cf.highest ? formatRand(cf.highest.price_zar) : "None"} note={cf.highest ? cf.highest.agent_dealership_name || cf.highest.agent_name : "No open cover"} />
-        <Fact label="Days left in the feed" value={feed.left ?? "—"} note={`of ${feed.chosen} chosen at loading`} />
+        {covers.status === "ready" ? (
+          <>
+            <Fact label="Covers" value={cf.total} note={cf.note} />
+            <Fact label="Highest open cover" value={cf.highest ? formatRand(cf.highest.price_zar) : "None"} note={cf.highest ? cf.highest.agent_dealership_name || cf.highest.agent_name : "No open cover"} />
+          </>
+        ) : (
+          <>
+            <Fact label="Covers" value="—" note={covers.status === "failed" ? "Couldn't load the covers" : "Loading…"} />
+            <Fact label="Highest open cover" value="—" note={covers.status === "failed" ? "Not known" : "Loading…"} />
+          </>
+        )}
+        <Fact label="Days left in the feed" value={feed.closed ? "Closed" : feed.left ?? "—"} small={feed.closed}
+          note={feed.closed ? "No longer in the live feed" : `of ${feed.chosen} chosen at loading`} />
         <Fact label="Reports" value={delivered} note={reports.length === 0 ? "none ordered" : delivered === reports.length ? "all delivered" : `${reports.length - delivered} not delivered`} />
       </Facts>
+      {covers.status === "failed" ? <Link label="Load the covers again" onPress={covers.reload} testID="admin-covers-retry" /> : null}
 
       <Cols>
         <Card title="Identity">

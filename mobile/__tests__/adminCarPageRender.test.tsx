@@ -18,15 +18,18 @@ const mockApi = jest.fn(async (path: string): Promise<any> => {
     };
   }
   if (path.includes("/admin/audit")) return { items: [{ seq: 2, at: "2026-12-15T15:19:00Z", event: "cover.placed", summary: "Cover of R655 000 placed on TA-000026", actor_name: "Thandi" }] };
+  if (path === "/api/kredo/tu-values") return { trade: 661000, retail: 744000, list_price: null, mm_code: "29035470", key: "K", fetched_at: "2026-12-15T18:00:00Z", last_attempt_at: "2026-12-15T18:00:00Z" };
   return {};
 });
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
+const mockConfirm = jest.fn(async () => true);
+jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/src/components/PhotoCarousel", () => () => null);
 jest.mock("@/src/components/ComparableListingsCard", () => () => null);
 jest.mock("@/src/components/WeBuyCarsListingsCard", () => () => null);
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: jest.fn(async () => "opened") }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: () => {}, info: () => {} } }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: () => {}, info: () => {}, success: () => {} } }));
 
 import { CarPage } from "@/src/features/admin-dashboard/sections/car/CarPage";
 
@@ -48,8 +51,9 @@ const covers = [
   { id: "c1", price_zar: 655000, status: "active", created_at: "2026-12-15T15:12:00Z", agent_name: "Thandi", agent_phone: "083 555 0142", agent_dealership_name: "Ridgeway Auto" },
   { id: "c2", price_zar: 630000, status: "declined", created_at: "2026-12-15T13:55:00Z", agent_name: "Ayesha", agent_dealership_name: "Metro Motor Group" },
 ];
+const book = (over: Record<string, unknown> = {}) => ({ status: "ready", rows: covers, counts: { open: 1, all: 2 }, reload: jest.fn(), ...over });
 const vm = (over: Record<string, unknown> = {}) => ({
-  selected, isWideGrid: true, coverOffers: covers, vinMatches: [], vinCompareOpen: false, setVinCompareOpen: jest.fn(),
+  selected, isWideGrid: true, coverBook: book(), vinMatches: [], vinCompareOpen: false, setVinCompareOpen: jest.fn(), setSelected: jest.fn(),
   handleDelete: jest.fn(), deleting: false, setSelectedId: jest.fn(), setView: jest.fn(),
   analysing: false, handleAnalyse: jest.fn(), estimatingTyres: false, handleTyreEstimate: jest.fn(), ...over,
 }) as any;
@@ -89,9 +93,9 @@ describe("the car page", () => {
     expect(mockCalls).toEqual([]);
   });
 
-  test("Documents and History read their data only when opened; Lookups then appears", async () => {
+  test("Documents and History read their data only when opened; Lookups then shows its count", async () => {
     await render(<CarPage screen={vm()} />);
-    expect(screen.queryByTestId("admin-tu-lookups")).toBeNull();
+    expect(screen.getByText("Lookups")).toBeTruthy();  // there from the start, without a count until read
     await open("documents");
     await act(async () => {});
     expect(mockCalls).toEqual(["/api/admin/submissions/S1/records"]);
@@ -107,6 +111,73 @@ describe("the car page", () => {
     await open("summary");
     await open("documents");
     expect(mockCalls).toHaveLength(2);  // kept while the car stays open: no second read
+  });
+
+  test("Lookups reads the records on its first press, and Documents then reuses that read", async () => {
+    await render(<CarPage screen={vm()} />);
+    await fireEvent.press(screen.getByTestId("admin-tu-lookups"));
+    await act(async () => {});
+    expect(mockCalls).toEqual(["/api/admin/submissions/S1/records"]);
+    expect(screen.getByText("Lookups (1)")).toBeTruthy();
+    expect(screen.getByText("by VIN · System")).toBeTruthy();
+    await open("documents");
+    expect(screen.getByText("Cover copy")).toBeTruthy();
+    expect(mockCalls).toHaveLength(1);
+  });
+
+  test("Look up again asks first, uses the guarded lookup, and shows the new figures", async () => {
+    const setSelected = jest.fn();
+    await render(<CarPage screen={vm({ setSelected })} />);
+    mockConfirm.mockResolvedValueOnce(false);
+    await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
+    await act(async () => {});
+    expect(mockCalls).toEqual([]);  // declined: nothing asked, nothing paid
+    await fireEvent.press(screen.getByTestId("admin-tu-lookup-again"));
+    await act(async () => {});
+    expect(mockConfirm).toHaveBeenCalledTimes(2);
+    expect(mockCalls).toEqual(["/api/kredo/tu-values"]);
+    expect(setSelected).toHaveBeenCalledWith(expect.objectContaining({ id: "S1", tu_values_trade: 661000, tu_values_retail: 744000 }));
+  });
+
+  test("covers still loading or failed are never shown as none; a retry reads again", async () => {
+    const view = await render(<CarPage screen={vm({ coverBook: book({ status: "loading", rows: [], counts: null }) })} />);
+    expect(screen.getAllByText("Loading…").length).toBeGreaterThan(0);
+    await open("covers");
+    expect(screen.getByText("Loading the covers…")).toBeTruthy();
+    expect(screen.queryByText("No covers have been given on this car.")).toBeNull();
+    const reload = jest.fn();
+    await view.rerender(<CarPage screen={vm({ coverBook: book({ status: "failed", rows: [], counts: null, reload }) })} />);
+    await fireEvent.press(screen.getByTestId("admin-covers-tab-retry"));
+    expect(reload).toHaveBeenCalled();
+    expect(screen.queryByText("No covers have been given on this car.")).toBeNull();
+  });
+
+  test("more covers than the list holds: the full count and a note", async () => {
+    await render(<CarPage screen={vm({ coverBook: book({ counts: { open: 101, all: 102 } }) })} />);
+    expect(screen.getByText("101 open, 1 closed or declined")).toBeTruthy();
+    await open("covers");
+    expect(screen.getByTestId("admin-covers-truncated")).toBeTruthy();
+  });
+
+  test("a closed car shows no days left in the feed", async () => {
+    await render(<CarPage screen={vm({ selected: { ...selected, can_place_cover: false, deal: { done: true } } })} />);
+    expect(screen.getByText("Closed")).toBeTruthy();
+    expect(screen.getAllByText("No longer in the live feed").length).toBeGreaterThan(0);
+  });
+
+  test("a failed panel-photo read is said so, with a retry, beside the other photos", async () => {
+    const car = { ...selected, panel_photo_ids: ["p1"], reconditioning_items: [{ label: "Tyres", category: "Tyres", amount_zar: 8000, photos: ["https://img.test/r.jpg"] }] };
+    mockApi.mockRejectedValueOnce(new Error("500"));
+    await render(<CarPage screen={vm({ selected: car })} />);
+    await open("photos");
+    await act(async () => {});
+    expect(screen.getByTestId("admin-panel-photos-failed")).toBeTruthy();
+    expect(screen.getByTestId("admin-recon-thumb-0-0")).toBeTruthy();
+    expect(mockCalls).toEqual([]);  // the rejected read is not recorded by the mock
+    await fireEvent.press(screen.getByTestId("admin-panel-photos-retry"));
+    await act(async () => {});
+    expect(mockCalls).toEqual(["/api/submissions/S1/panel-photos"]);
+    expect(screen.queryByTestId("admin-panel-photos-failed")).toBeNull();
   });
 
   test("a failed records read says it is not available yet", async () => {

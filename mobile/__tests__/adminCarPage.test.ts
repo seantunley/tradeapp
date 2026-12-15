@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   coverEarlier, coverFacts, coverStatus, documentOpen, feedFacts, headerState, mmBadge, offerInfo, outcomeOf, readRecords,
-  reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult,
+  reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult, tuLookupPatch, tuLookupOutcome, panelRows,
 } from "@/src/features/admin-dashboard/sections/car/model";
 
 const market = { trade_price_zar: 800166, retail_price_zar: 874242, new_list_price_zar: 1_000_000, mm_code: "99999999", fetched_at: "2026-12-15T10:20:00Z" };
@@ -33,7 +33,60 @@ describe("TransUnion card", () => {
   it("never fills the card from the market guide (#1121)", () => {
     const tu = tuCard({ market_values: market });
     expect(tu).toMatchObject({ state: "none", trade: null, retail: null, listPrice: null, mmCode: null });
-    expect(marketGuide({ market_values: market })).toEqual({ trade: 800166, retail: 874242, at: "2026-12-15T10:20:00Z" });
+    expect(marketGuide({ market_values: market })).toMatchObject({ trade: 800166, retail: 874242, at: "2026-12-15T10:20:00Z" });
+  });
+});
+
+describe("TransUnion card by the dealers' rule (#1126 review)", () => {
+  // R215 000 on 1 December, then a no-price MSG039 answer on 10 December: no current TransUnion value.
+  const superseded = {
+    tu_values_trade: 215000, tu_values_retail: 240000, tu_values_list_price: 300000, tu_values_fetched_at: "2026-12-01T09:00:00Z",
+    tu_values_valued_key: "K", tu_values_mm_code: "11111111", mm_code: "11111111",
+    tu_values_attempt: { key: "K", at: "2026-12-10T09:00:00Z", trade: null, retail: null, list_price: null, result_code: "MSG039" },
+  };
+
+  it("a superseded price is never the current value, only a labelled earlier figure", () => {
+    const tu = tuCard(superseded, (n) => `R${n}`);
+    expect(tu).toMatchObject({ state: "none", trade: null, retail: null, listPrice: null, foundBy: null, noCarForVin: true,
+      fetchedAt: "2026-12-10T09:00:00Z" });
+    expect(tu.previous).toBe("Earlier TransUnion value: R215000 trade · R240000 retail");
+    expect(tu.note).toMatch(/couldn't match this VIN/);
+  });
+
+  it("with the server's estimate, the card shows what dealers see: the estimate, labelled", () => {
+    const car = { ...superseded, value_estimate: { trade: 195000, retail: 220000, answered: true }, market_values: market };
+    expect(tuCard(car)).toMatchObject({ state: "estimate", trade: 195000, retail: 220000, foundBy: null });
+    expect(marketGuide(car).dealers).toMatch(/^Dealers see these as the estimate/);
+  });
+
+  it("a guide for another M&M code: no estimate for dealers, and the guide says it is not shown", () => {
+    const car = { ...superseded, value_estimate: null, market_values: { ...market, mm_code: "99999999" } };
+    expect(tuCard(car).state).toBe("none");
+    expect(marketGuide(car).dealers).toBe("Not shown to dealers: priced for other details or another M&M code");
+    expect(marketGuide({ tu_values_trade: 600000, market_values: market }).dealers).toBe("Not shown to dealers: TransUnion's value stands");
+  });
+
+  it("a newer priced answer is the current value again", () => {
+    const car = { ...superseded, tu_values_trade: 230000, tu_values_fetched_at: "2026-12-11T09:00:00Z",
+      tu_values_attempt: { key: "K", at: "2026-12-11T09:00:00Z", trade: 230000, retail: 250000 } };
+    expect(tuCard(car)).toMatchObject({ state: "found", trade: 230000, previous: null, note: null });
+  });
+});
+
+describe("Look up again", () => {
+  it("a priced reply replaces the figures; a reply without a price keeps the last good valuation", () => {
+    const priced = tuLookupPatch({ trade: 650000, retail: 700000, list_price: null, mm_code: "123", key: "K", fetched_at: "2026-12-15T10:00:00Z", last_attempt_at: "2026-12-15T10:00:00Z" });
+    expect(priced).toMatchObject({ tu_values_trade: 650000, tu_values_retail: 700000, tu_values_fetched_at: "2026-12-15T10:00:00Z",
+      tu_values_attempt: { key: "K", at: "2026-12-15T10:00:00Z", trade: 650000 } });
+    const none = tuLookupPatch({ trade: null, retail: null, result_code: "MSG039", last_attempt_at: "2026-12-15T11:00:00Z" });
+    expect(none).not.toHaveProperty("tu_values_trade");
+    expect(none).toMatchObject({ tu_values_result_code: "MSG039", tu_values_attempt: { at: "2026-12-15T11:00:00Z", trade: null } });
+  });
+
+  it("says whether the answer was reused (not paid again), found or empty", () => {
+    expect(tuLookupOutcome({ reused: true, fetched_at: "2026-12-15T10:00:00Z", trade: 1 })).toEqual({ kind: "reused", at: "2026-12-15T10:00:00Z" });
+    expect(tuLookupOutcome({ trade: 650000, retail: null })).toEqual({ kind: "found", trade: 650000, retail: null });
+    expect(tuLookupOutcome({ result_code: "MSG039" })).toEqual({ kind: "none", noCarForVin: true });
   });
 });
 
@@ -93,6 +146,27 @@ describe("covers", () => {
     expect(f.highest?.id).toBe("1");
     expect(coverFacts([])).toMatchObject({ total: 0, open: 0, highest: null });
   });
+  it("101 offers: the server's counts, not the 100 rows listed (#1126 review)", () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, price_zar: 200000 - i, status: "active" }));
+    const f = coverFacts(rows, { open: 101, all: 101 });
+    expect(f).toMatchObject({ total: 101, open: 101, shown: 100, note: "101 open" });
+    expect(f.highest?.id).toBe("c0");
+    const sold = [{ id: "won", price_zar: 90000, status: "accepted" }, ...rows.slice(1).map((r) => ({ ...r, status: "closed" }))];
+    expect(coverFacts(sold, { open: 0, all: 101 })).toMatchObject({ total: 101, open: 0, shown: 100, note: "0 open, 101 closed or declined" });
+    expect(outcomeOf({ done: true, sold: true, buyer: { kind: "cover", cover_id: "won" } }, [
+      { id: "won", price_zar: 90000, status: "accepted", agent_dealership_name: "Ridgeway Auto" }]).buyer).toBe("Ridgeway Auto");
+  });
+});
+
+describe("panels (#1126 review)", () => {
+  it("the panel's own recon amount; paint readings only where a record has them", () => {
+    const rows = panelRows({ marked_panels: [
+      { panel: "front_bumper", state: "Scratches", microns: null, recon_zar: 4500 },
+      { panel: "bonnet", state: "Dents", microns: 145 },
+      { panel: "left_front_tyre", state: null, microns: null, recon_zar: 2000 },
+    ] });
+    expect(rows.map((r) => [r.key, r.recon, r.microns])).toEqual([["front_bumper", 4500, null], ["bonnet", null, 145]]);
+  });
 });
 
 describe("values panel", () => {
@@ -128,6 +202,14 @@ describe("header and feed", () => {
     expect(f).toMatchObject({ chosen: 14, left: 14 });
     expect(feedFacts({ created_at: "2026-12-15T10:31:00Z" }, now).chosen).toBe(14);
     expect(feedFacts({ created_at: "2026-11-01T10:00:00Z", feed_days: 7 }, now).left).toBe(0);
+  });
+  it("a car that takes no covers now is closed, whatever its date (#1126 review)", () => {
+    const now = Date.parse("2026-12-15T12:00:00Z");
+    const future = "2026-12-25T12:00:00Z";
+    expect(feedFacts({ feed_until: future, can_place_cover: false, deal: { done: true } }, now)).toMatchObject({ closed: true, left: 0 });
+    expect(feedFacts({ feed_until: future, can_place_cover: false, retracted: true }, now)).toMatchObject({ closed: true, left: 0 });
+    // re-submitted after an edit: a fresh window, taking covers again
+    expect(feedFacts({ feed_until: future, can_place_cover: true }, now)).toMatchObject({ closed: false, left: 10 });
   });
 });
 

@@ -1,4 +1,5 @@
 import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
+import type { CoverBook, CoverCounts } from "@/src/features/admin-dashboard/sections/car/model";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { adminVehicleRequests, mergeAdminVehicle } from "./adminVehicleRequests";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
@@ -73,16 +74,29 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [analysing, setAnalysing] = useState(false);
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
+  // The open car's covers, kept per car with their state: loading, failed (with a retry) or ready, and the server's
+  // counts of the whole book (the list holds at most 100 rows) (#1126 review).
+  const [coverRead, setCoverRead] = useState<{ key: string; rows: CoverOffer[]; counts: CoverCounts | null; failed: boolean } | null>(null);
+  const [coverRound, setCoverRound] = useState(0);
   const coversRequest = useCallback(async () => {
-    if (!selectedId) return [] as CoverOffer[];
-    try {
-      return ((await apiFetch(`/api/submissions/${selectedId}/covers`))?.covers as CoverOffer[]) || [];
-    } catch {
-      return [] as CoverOffer[];
-    }
-  }, [selectedId]);
-  useLoadOnOpen(coversRequest, { apply: setCoverOffers });
+    if (!selectedId) return null;
+    const r = await apiFetch(`/api/submissions/${selectedId}/covers`);
+    return { key: selectedId, rows: (r?.covers as CoverOffer[]) || [], counts: (r?.counts as CoverCounts) ?? null, failed: false };
+  }, [selectedId, coverRound]); // eslint-disable-line react-hooks/exhaustive-deps -- `coverRound` reads again
+  useLoadOnOpen(coversRequest, {
+    apply: (r) => { if (r) setCoverRead(r); },
+    fail: () => { if (selectedId) setCoverRead({ key: selectedId, rows: [], counts: null, failed: true }); },
+  });
+  const reloadCovers = useCallback(() => {
+    setCoverRead(null);
+    setCoverRound((n) => n + 1);
+  }, []);
+  const mineCovers = coverRead && coverRead.key === selectedId ? coverRead : null;
+  const coverBook: CoverBook = {
+    status: !mineCovers ? "loading" : mineCovers.failed ? "failed" : "ready",
+    rows: mineCovers?.rows ?? [], counts: mineCovers?.counts ?? null, reload: reloadCovers,
+  };
+  const coverOffers = coverBook.rows;
   // Search covers the entire bucket, including cars outside the pages already fetched.
   const queue = view === "submissions";
   const listPath = queue ? `/api/admin/submissions?bucket=${bucket}${search ? "" : "&limit=40"}`
@@ -187,7 +201,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     deleting,
     setDeleting,
     coverOffers,
-    setCoverOffers,
+    coverBook,
     loadList,
     loadSelected,
     filtered,

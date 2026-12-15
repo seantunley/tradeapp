@@ -83,9 +83,9 @@ export function Link({ label, onPress, testID }: { label: string; onPress: () =>
   );
 }
 
-export const Muted = ({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) => {
+export const Muted = ({ children, style, testID }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) => {
   const { c } = useAdminUi();
-  return <Text style={[{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }, style as object]}>{children}</Text>;
+  return <Text testID={testID} style={[{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }, style as object]}>{children}</Text>;
 };
 
 export const Strong = ({ children }: { children: React.ReactNode }) => {

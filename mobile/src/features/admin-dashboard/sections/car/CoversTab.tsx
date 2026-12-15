@@ -3,8 +3,8 @@ import MessageCircle from "lucide-react-native/icons/message-circle";
 import { modelLabel } from "@/src/utils/carName";
 import { buildWhatsappUrl } from "@/src/utils/whatsapp";
 import { Badge, Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
-import { Cols, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
-import { coverEarlier, coverStatus, fullTime, IN_PROGRESS_TEXT, offerInfo, outcomeOf, shortTime, type Car, type CoverRow } from "./model";
+import { Cols, Kv, Link, Muted, Plain, Rows, Strong, type Column } from "./parts";
+import { coverEarlier, coverFacts, coverStatus, fullTime, IN_PROGRESS_TEXT, offerInfo, outcomeOf, shortTime, type Car, type CoverBook, type CoverRow } from "./model";
 
 /** A cover agent's WhatsApp link, the message as the old page built it; none without a phone number. */
 export function coverWhatsappUrl(c: CoverRow, car: Car): string | null {
@@ -14,8 +14,10 @@ export function coverWhatsappUrl(c: CoverRow, car: Car): string | null {
 }
 
 /** Covers: every cover with its dealership, agent, amount, state and a way to reach the agent; the outcome; My Offer. */
-export function CoversTab({ car, covers }: { car: Car; covers: CoverRow[] }) {
+export function CoversTab({ car, book }: { car: Car; book: CoverBook }) {
   const { c } = useAdminUi();
+  const covers = book.rows;
+  const facts = coverFacts(covers, book.counts);
   const outcome = outcomeOf(car.deal, covers);
   const offer = offerInfo(car);
   const history: { price_zar: number; at?: string; by_name?: string }[] = Array.isArray(car.deal?.dealer_offer_history) ? car.deal.dealer_offer_history : [];
@@ -51,7 +53,22 @@ export function CoversTab({ car, covers }: { car: Car; covers: CoverRow[] }) {
     <View style={{ gap: 16 }}>
       <Card title="Covers" flush
         description={`${car.unseen ? "Subject to view: the car was loaded unseen. " : ""}Covers stay open until the outcome is recorded.`}>
-        {covers.length ? <Rows columns={columns} rows={covers} rowKey={(r) => r.id} /> : <View style={{ padding: 16 }}><Muted>No covers have been given on this car.</Muted></View>}
+        {book.status === "loading" ? <View style={{ padding: 16 }}><Muted>Loading the covers…</Muted></View>
+          : book.status === "failed" ? (
+            <View style={{ padding: 16, flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <Muted>Couldn't load the covers.</Muted>
+              <Link label="Try again" onPress={book.reload} testID="admin-covers-tab-retry" />
+            </View>
+          ) : covers.length ? (
+            <>
+              <Rows columns={columns} rows={covers} rowKey={(r) => r.id} />
+              {facts.total > facts.shown ? (
+                <View style={{ padding: 16 }} testID="admin-covers-truncated">
+                  <Muted>{`Showing ${facts.shown} of ${facts.total} covers: every open cover first, highest first, then the accepted one. The rest are not listed here.`}</Muted>
+                </View>
+              ) : null}
+            </>
+          ) : <View style={{ padding: 16 }}><Muted>No covers have been given on this car.</Muted></View>}
       </Card>
       <Cols>
         <Card title="Outcome" testID="admin-deal-tracking">

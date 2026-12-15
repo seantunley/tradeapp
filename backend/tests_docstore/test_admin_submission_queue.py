@@ -169,3 +169,38 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
                  "sipho@example.com", "sha256", "OTHERVIN", "sub-b"):
         assert leak not in text, leak
     assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "TradeAPP Trust Report"
+
+
+def test_earlier_valuations_carry_the_highest_standing_cover_in_one_bounded_read(monkeypatch):
+    """#1126 review: a VIN with many earlier valuations. Each match gets its highest cover that is not declined or
+    cancelled, from one grouped read; the agents' names are not looked up for the compare card."""
+    import time
+    vin = "WVWZZZ1KZAW000777"
+
+    async def scenario(api, tokens, db):
+        car = {"vin": vin, "dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT}
+        await db.submissions.insert_many([{**car, "id": "now"}] + [{**car, "id": f"m{i}"} for i in range(60)])
+        await db.cover_offers.insert_many([
+            {"id": f"c{i}-{j}", "submission_id": f"m{i}", "agent_user_id": "ub", "created_at": RECENT,
+             "price_zar": 100000 + 1000 * j, "status": "declined" if j == 19 else "closed" if j % 2 else "active"}
+            for i in range(60) for j in range(20)])
+        user_reads = 0
+        users_find = db.users.find
+
+        def counting(*a, **k):
+            nonlocal user_reads
+            user_reads += 1
+            return users_find(*a, **k)
+        monkeypatch.setattr(db.users, "find", counting)
+        started = time.perf_counter()
+        r = await api.get("/api/admin/submissions/now/vin-history", headers=auth(tokens["admin"]))
+        took = time.perf_counter() - started
+        return r, user_reads, took
+
+    r, user_reads, took = run(monkeypatch, scenario)
+    print(f"vin-history, 50 matches x 20 covers: {took * 1000:.0f} ms, {len(r.content)} bytes")
+    assert r.status_code == 200, r.text
+    matches = r.json()["matches"]
+    assert len(matches) == 50                                              # the route's own cap
+    assert all(m["highest_cover_zar"] == 118000 for m in matches)          # 119 000 was declined
+    assert user_reads == 0

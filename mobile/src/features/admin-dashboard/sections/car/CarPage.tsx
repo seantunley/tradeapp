@@ -13,7 +13,7 @@ import { ReportsTab } from "./ReportsTab";
 import { SummaryTab } from "./SummaryTab";
 import { ValuesPanel } from "./ValuesPanel";
 import { VehicleTab } from "./VehicleTab";
-import { readRecords, reportRows, type AuditEntry, type Car, type CarRecords, type CoverRow } from "./model";
+import { readRecords, reportRows, type AuditEntry, type Car, type CarRecords, type CoverBook } from "./model";
 import { useLazyRead } from "./useLazyRead";
 
 type Tab = "summary" | "vehicle" | "photos" | "reports" | "covers" | "documents" | "history";
@@ -28,7 +28,7 @@ const readPanelPhotos = (raw: any): Record<string, string> => (raw?.panel_photos
  */
 export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
-  const { selected, isWideGrid, coverOffers, vinMatches, vinCompareOpen, setVinCompareOpen } = screen;
+  const { selected, isWideGrid, coverBook, vinMatches, vinCompareOpen, setVinCompareOpen } = screen;
   const now = useNow();
   // The tab belongs to one car: opening another starts on Summary again, and its heavy tabs unread.
   const [picked, setPicked] = useState<Picked>({ tab: "summary", seen: {} });
@@ -38,14 +38,17 @@ export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
   const [slide, setSlide] = useState<number | null>(null);
   const id = selected?.id ?? null;
   const car = (selected ?? {}) as Car;
-  const records = useLazyRead<CarRecords>(id ? `/api/admin/submissions/${id}/records` : null, !!cur.seen.documents, readRecords);
+  // The records are read when Documents opens or the TransUnion card's Lookups is first pressed: one read for both.
+  const [lookupsFor, setLookupsFor] = useState<string | null>(null);
+  const records = useLazyRead<CarRecords>(id ? `/api/admin/submissions/${id}/records` : null, !!cur.seen.documents || (!!id && lookupsFor === id), readRecords);
   const audit = useLazyRead<AuditEntry[]>(id ? `/api/admin/audit?collection=submissions&entity_id=${encodeURIComponent(id)}&limit=100` : null, !!cur.seen.history, readAudit);
   const panelPhotos = useLazyRead<Record<string, string>>(id && car.panel_photo_ids?.length ? `/api/submissions/${id}/panel-photos` : null, !!cur.seen.photos, readPanelPhotos);
   if (!selected) return null;
 
   const sideBySide = isWideGrid && areaWidth >= 940;
-  const covers = coverOffers as CoverRow[];
+  const covers = coverBook as CoverBook;
   const photoTiles = [...mainPhotos(car), ...otherPhotos(car, panelPhotos.value)];
+  const coverCount = covers.status === "ready" ? covers.counts?.all ?? covers.rows.length : undefined;
   const open = (uri: string) => setSlide(Math.max(0, photoTiles.findIndex((t) => t.uri === uri)));
   const body = (
     <View style={{ gap: 16 }}>
@@ -56,9 +59,9 @@ export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
         options={[
           { value: "summary", label: "Summary", testID: "admin-detail-tab-summary" },
           { value: "vehicle", label: "Vehicle", testID: "admin-detail-tab-vehicle" },
-          { value: "photos", label: "Photos", count: mainPhotos(car).length + otherPhotos(car, null).length, testID: "admin-detail-tab-photos" },
+          { value: "photos", label: "Photos", count: photoTiles.length, testID: "admin-detail-tab-photos" },
           { value: "reports", label: "Reports", count: reportRows(car).length, testID: "admin-detail-tab-reports" },
-          { value: "covers", label: "Covers", count: covers.length, testID: "admin-detail-tab-covers" },
+          { value: "covers", label: "Covers", count: coverCount, testID: "admin-detail-tab-covers" },
           { value: "documents", label: "Documents", testID: "admin-detail-tab-documents" },
           { value: "history", label: "History", testID: "admin-detail-tab-history" },
         ]}
@@ -67,12 +70,21 @@ export function CarPage({ screen }: { screen: WebAdminDashboardVM }) {
       {cur.tab === "vehicle" ? <VehicleTab car={car} /> : null}
       {cur.tab === "photos" ? <PhotosTab car={car} panels={panelPhotos} open={open} /> : null}
       {cur.tab === "reports" ? <ReportsTab screen={screen} /> : null}
-      {cur.tab === "covers" ? <CoversTab car={car} covers={covers} /> : null}
+      {cur.tab === "covers" ? <CoversTab car={car} book={covers} /> : null}
       {cur.tab === "documents" ? <DocumentsTab carId={selected.id} records={records} /> : null}
       {cur.tab === "history" ? <HistoryTab carId={selected.id} audit={audit} /> : null}
     </View>
   );
-  const rail = <ValuesPanel car={car} records={records.value} onHistory={() => go("history")} />;
+  // After "Look up again": the car's TransUnion fields as the server now holds them, and the lookups and history read
+  // again if their tabs were opened.
+  const lookedUp = (patch: Car) => {
+    screen.setSelected({ ...selected, ...patch });
+    records.reload();
+    audit.reload();
+  };
+  const rail = (
+    <ValuesPanel car={car} records={records} onWantRecords={() => setLookupsFor(selected.id)} onHistory={() => go("history")} onLookedUp={lookedUp} />
+  );
   const railWidth = areaWidth <= 1056 ? 300 : 360;
 
   return (

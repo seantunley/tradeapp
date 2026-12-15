@@ -8,11 +8,14 @@ import {
 type PanelRow = ReturnType<typeof panelRows>[number];
 type TyreRow = ReturnType<typeof tyreRows>[number];
 
+// The panel's recon amount as the dealer entered it on the panel map (`recon_zar`); the same amount is a line in
+// Reconditioning below, counted there once. Paint readings only on older records that have them.
 const PANEL_COLUMNS: Column<PanelRow>[] = [
   { key: "panel", label: "Panel", flex: 2, render: (r) => <Plain>{r.panel}</Plain> },
   { key: "state", label: "State", flex: 2, render: (r) => <Plain>{r.state}</Plain> },
-  { key: "microns", label: "Paint (microns)", flex: 1, align: "right", render: (r) => <Plain right>{r.microns ?? "—"}</Plain> },
+  { key: "recon", label: "Recon", flex: 1, align: "right", render: (r) => <Plain right>{r.recon != null ? formatRand(r.recon) : "—"}</Plain> },
 ];
+const MICRONS_COLUMN: Column<PanelRow> = { key: "microns", label: "Paint (microns)", flex: 1, align: "right", render: (r) => <Plain right>{r.microns ?? "—"}</Plain> };
 const TYRE_COLUMNS: Column<TyreRow>[] = [
   { key: "wheel", label: "Wheel", flex: 1, render: (r) => <Plain>{r.wheel}</Plain> },
   { key: "tread", label: "Tread (mm)", flex: 1, align: "right", render: (r) => <Plain right>{r.tread != null ? r.tread.toFixed(1) : "—"}</Plain> },
@@ -56,7 +59,9 @@ export function VehicleTab({ car }: { car: Car }) {
 
       <Cols>
         <Card title="Body panels" description={`${panels.length} panel${panels.length === 1 ? "" : "s"} marked`} flush>
-          {panels.length ? <Rows columns={PANEL_COLUMNS} rows={panels} rowKey={(r) => r.key} /> : <View style={{ padding: 16 }}><Muted>No panels were marked.</Muted></View>}
+          {panels.length ? (
+            <Rows columns={panels.some((p) => p.microns != null) ? [...PANEL_COLUMNS, MICRONS_COLUMN] : PANEL_COLUMNS} rows={panels} rowKey={(r) => r.key} />
+          ) : <View style={{ padding: 16 }}><Muted>No panels were marked.</Muted></View>}
         </Card>
         <Card title="Tyres" description={car.rim_size ? `Rim size ${car.rim_size} inch` : undefined} flush>
           {tyres.length ? <Rows columns={TYRE_COLUMNS} rows={tyres} rowKey={(r) => r.key} /> : <View style={{ padding: 16 }}><Muted>No tyre readings were recorded.</Muted></View>}

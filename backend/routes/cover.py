@@ -1114,16 +1114,18 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
 
 
 async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
-    """The first 100 covers, open first and highest within each group."""
+    """The first 100 covers: open first, then the accepted one (the sale's buyer is always listed, #1126 review), then
+    the rest, highest within each group."""
     query = {"submission_id": sub_id}
     active = {**query, "status": "active"}
     covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).limit(100).to_list(100)
     open_rows = len(covers)
-    if len(covers) < 100:
+    for status in ("accepted", {"$nin": ["active", "accepted"]}):
+        if len(covers) >= 100:
+            break
         # A cover may have closed between reads in the ordinary (non-snapshot) list.
-        covers += await db.cover_offers.find({**query, "status": {"$ne": "active"},
-                                             "id": {"$nin": [c["id"] for c in covers]}}, fields).sort(
-            "price_zar", -1).limit(100 - len(covers)).to_list(100 - len(covers))
+        covers += await db.cover_offers.find({**query, "status": status, "id": {"$nin": [c["id"] for c in covers]}},
+                                             fields).sort("price_zar", -1).limit(100 - len(covers)).to_list(100 - len(covers))
     return covers, open_rows
 
 

@@ -6,6 +6,7 @@ import { PANELS, panelConditions, type MarkedPanel } from "@/src/features/submit
 import { dayMonthYear, dayMonthTime } from "@/src/redesign/format";
 import { FEED_DAYS, feedUntil, needsSubmissionCheck, submissionStatusOf } from "@/src/redesign/carStatus";
 import { parseTime, sastParts } from "@/src/utils/sast";
+import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 
 /** The car's record as the admin detail returns it, plus fields the typed record does not list. */
 export type Car = Record<string, any>;
@@ -30,16 +31,23 @@ export const shortTime = (iso?: string | null) => dayMonthTime(iso).replace(" ·
 // ---- TransUnion --------------------------------------------------------------------------------------------------
 
 export type TuCard = {
-  /** found: TransUnion has a trade value. none: it has not. */
-  state: "found" | "none";
+  /** found: dealers see TransUnion's value. estimate: TransUnion has no current value and dealers see the server's
+   *  estimate instead. none: dealers see no value. */
+  state: "found" | "estimate" | "none";
+  /** The figures dealers see now (TransUnion's, or the estimate when state is "estimate"). */
   trade: number | null;
   retail: number | null;
   listPrice: number | null;
   mmCode: string | null;
   foundBy: "M&M code" | "VIN" | null;
+  /** When the figures shown were looked up; for none and estimate, when TransUnion was last asked. */
   fetchedAt: string | null;
   /** TransUnion answered "no car for this VIN" (result code MSG039). */
   noCarForVin: boolean;
+  /** The dealers' note when TransUnion's latest answer had no price. */
+  note: string | null;
+  /** An older TransUnion price the latest answer superseded, labelled as such ("Earlier TransUnion value: ..."). */
+  previous: string | null;
 };
 
 /** The M&M code a stored value holds, never the placeholder for a typed-in car. */
@@ -49,23 +57,58 @@ const code = (v: unknown) => {
 };
 
 /**
- * The TransUnion card: only TransUnion's own fields, never `market_values` (the market guide is another source, #1121).
- * `tu_values_attempt.mm_used` (from #1122; absent before it) says the answer came from the M&M code; otherwise the VIN.
+ * The TransUnion card: what dealers see, by the dealers' own rule (tuAnswer.tuFigures, on the server's
+ * `value_estimate`, core/value_estimate.py). A TransUnion price that a newer no-price answer superseded is never shown
+ * as the current value, only as a labelled earlier figure; the market guide's raw figures never fill the card (#1121),
+ * only the server's estimate, labelled as one. `tu_values_attempt.mm_used` (from #1122; absent before it) says the
+ * answer came from the M&M code; otherwise the VIN.
  */
-export function tuCard(s: Car): TuCard {
-  const trade = num(s.tu_values_trade);
+export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
   const attempt = s.tu_values_attempt && typeof s.tu_values_attempt === "object" ? s.tu_values_attempt : null;
   const resultCode = text(attempt?.result_code) ?? text(s.tu_values_result_code);
+  const latest = latestNoPrice(s);
+  const shown = tuFigures(s, money);
+  const priced = shown.trade != null || shown.retail != null;
+  const state = !priced ? "none" : shown.estimate ? "estimate" : "found";
   return {
-    state: trade != null ? "found" : "none",
-    trade,
-    retail: num(s.tu_values_retail),
-    listPrice: num(s.tu_values_list_price),
-    mmCode: code(s.tu_values_mm_code) ?? code(s.mm_code),
-    foundBy: trade == null ? null : attempt?.mm_used ? "M&M code" : "VIN",
-    fetchedAt: text(s.tu_values_fetched_at),
-    noCarForVin: trade == null && resultCode === "MSG039",
+    state,
+    trade: shown.trade,
+    retail: shown.retail,
+    listPrice: state === "found" ? num(s.tu_values_list_price) : null,
+    mmCode: latest ? code(latest.mmCode) ?? code(s.mm_code) : code(s.tu_values_mm_code) ?? code(s.mm_code),
+    foundBy: state !== "found" ? null : attempt?.mm_used ? "M&M code" : "VIN",
+    fetchedAt: state === "found" ? text(s.tu_values_fetched_at) : text(attempt?.at) ?? text(s.tu_values_last_attempt_at),
+    noCarForVin: state !== "found" && resultCode === "MSG039",
+    note: shown.note,
+    previous: shown.previous,
   };
+}
+
+/**
+ * "Look up again" (#1126): the car's TransUnion fields as the server now holds them after the lookup's reply
+ * (POST /api/kredo/tu-values, the same write as the dealer's Refresh). An answer without a price keeps the last good
+ * valuation, as the server does (CORE-17).
+ */
+export function tuLookupPatch(r: Car): Car {
+  const trade = num(r?.trade), retail = num(r?.retail), listPrice = num(r?.list_price);
+  const at = text(r?.last_attempt_at) ?? text(r?.fetched_at);
+  const mm = code(r?.mm_code);
+  return {
+    tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: mm, result_code: text(r?.result_code) },
+    tu_values_last_attempt_at: at,
+    tu_values_result_code: text(r?.result_code),
+    ...(trade != null || retail != null || listPrice != null
+      ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at }
+      : {}),
+  };
+}
+
+/** What "Look up again" got: an answer from the last 10 minutes reused (not paid again), a value, or none. */
+export function tuLookupOutcome(r: Car): { kind: "reused"; at: string | null } | { kind: "found"; trade: number | null; retail: number | null } | { kind: "none"; noCarForVin: boolean } {
+  if (r?.reused) return { kind: "reused", at: text(r?.fetched_at) };
+  const trade = num(r?.trade), retail = num(r?.retail);
+  if (trade != null || retail != null) return { kind: "found", trade, retail };
+  return { kind: "none", noCarForVin: text(r?.result_code) === "MSG039" };
 }
 
 /** The M&M code chosen at loading against TransUnion's: a badge only when they are the same, else what differs. */
@@ -123,9 +166,22 @@ export function offerInfo(s: Car): OfferInfo {
   };
 }
 
+/**
+ * The market guide's stored figures, and whether dealers see them: only as the server's estimate (`value_estimate`),
+ * which it gives only while TransUnion has no current value and the guide was priced for this car's details and its own
+ * M&M code (core/value_estimate.py). Otherwise the figures are kept for staff only.
+ */
 export function marketGuide(s: Car) {
   const m = s.market_values && typeof s.market_values === "object" ? s.market_values : null;
-  return { trade: num(m?.trade_price_zar), retail: num(m?.retail_price_zar), at: text(m?.fetched_at) };
+  const used = s.value_estimate && typeof s.value_estimate === "object"
+    && (num(s.value_estimate.trade) != null || num(s.value_estimate.retail) != null);
+  const tuStands = !used && tuFigures(s, String).trade != null;
+  return {
+    trade: num(m?.trade_price_zar), retail: num(m?.retail_price_zar), at: text(m?.fetched_at),
+    dealers: used ? "Dealers see these as the estimate, as TransUnion has no current value"
+      : tuStands ? "Not shown to dealers: TransUnion's value stands"
+        : "Not shown to dealers: priced for other details or another M&M code",
+  };
 }
 
 // ---- Feed, outcome, badges ---------------------------------------------------------------------------------------
@@ -139,14 +195,17 @@ export const headerState = (s: Car): HeaderState => ({
   unseen: s.unseen === true,
 });
 
-/** The car's days in the live feed, and when they end. */
+/** The car's days in the live feed, and when they end. A server that says the car takes no covers now
+ *  (`can_place_cover` false: deal recorded, withdrawn) is believed over the date, as the header's feedLine does. */
 export function feedFacts(s: Car, now: number) {
   const until = feedUntil(s);
   const chosen = typeof s.feed_days === "number" ? s.feed_days : FEED_DAYS;
+  const closed = s.can_place_cover === false || (until != null && until <= now);
   return {
     until: until == null ? null : new Date(until).toISOString(),
     chosen,
-    left: until == null ? null : Math.max(0, Math.ceil((until - now) / DAY)),
+    closed,
+    left: until == null ? null : closed ? 0 : Math.max(0, Math.ceil((until - now) / DAY)),
   };
 }
 
@@ -193,14 +252,28 @@ export function coverEarlier(c: CoverRow): number | null {
 
 export const isOpenCover = (c: { status?: string | null }) => (c.status ?? "active") === "active";
 
-export function coverFacts(covers: CoverRow[]) {
+/** The whole book's counts from the covers read (`counts`): the list holds at most 100 rows. */
+export type CoverCounts = { open: number; all: number };
+/** The open car's covers: still loading, failed (retry with `reload`), or ready. */
+export type CoverBook = { status: "loading" | "failed" | "ready"; rows: CoverRow[]; counts: CoverCounts | null; reload: () => void };
+
+/** The covers fact: the server's counts of the whole book; the open/declined/closed split is from the rows shown, so it is
+ *  given only when every cover is in them. `shown` is less than `total` when the list stops at 100. */
+export function coverFacts(covers: CoverRow[], counts?: CoverCounts | null) {
   const open = covers.filter(isOpenCover);
+  const total = counts?.all ?? covers.length;
+  const openCount = counts?.open ?? open.length;
   const declined = covers.filter((c) => c.status === "declined").length;
-  const highest = [...open].sort((a, b) => b.price_zar - a.price_zar)[0] ?? null;
-  const parts = [`${open.length} open`, ...(declined ? [`${declined} declined`] : [])];
-  const closed = covers.length - open.length - declined;
-  if (closed > 0) parts.push(`${closed} closed`);
-  return { total: covers.length, open: open.length, note: covers.length ? parts.join(", ") : "none yet", highest };
+  const highest = [...open].sort((a, b) => b.price_zar - a.price_zar)[0] ?? null;  // the list is open first, highest first
+  const parts = [`${openCount} open`];
+  if (total > covers.length) {
+    if (total > openCount) parts.push(`${total - openCount} closed or declined`);
+  } else {
+    if (declined) parts.push(`${declined} declined`);
+    const closed = covers.length - open.length - declined;
+    if (closed > 0) parts.push(`${closed} closed`);
+  }
+  return { total, open: openCount, shown: covers.length, note: total ? parts.join(", ") : "none yet", highest };
 }
 
 export const coverDealership = (c: Partial<CoverRow>) => c.agent_dealership_name || c.agent_name || "A covering dealer";
@@ -243,13 +316,15 @@ export function conditionRatings(s: Car): { label: string; value: number | null 
 const isBodyPart = (panel: string) => !/_(tyre|rim)$/.test(panel) && !panel.startsWith("detail_")
   && !["suspension", "gearbox", "drivetrain", "engine", "electrical", "brakes"].includes(panel);
 
-/** Marked panels (not wheels, mechanical parts or detailing): the panel, what is wrong, the paint reading. */
-export function panelRows(s: Car): { key: string; panel: string; state: string; microns: number | null }[] {
+/** Marked body panels (not wheels, mechanical parts or detailing): state, the recon amount entered on the panel (`recon_zar`; the server mirrors it as a recon line
+ *  tied to the panel, so totals use the lines only), and a paint reading where an older record has one. */
+export function panelRows(s: Car): { key: string; panel: string; state: string; recon: number | null; microns: number | null }[] {
   const marks: MarkedPanel[] = Array.isArray(s.marked_panels) ? s.marked_panels : [];
   return marks.filter((m) => isBodyPart(m.panel)).map((m) => ({
     key: m.panel,
     panel: panelLabel(m.panel),
     state: panelConditions(m).map((c) => (c === "Other" && m.other ? `Other: ${m.other}` : c)).join(", ") || "Marked",
+    recon: num(m.recon_zar) != null && (m.recon_zar as number) > 0 ? (m.recon_zar as number) : null,
     microns: num(m.microns),
   }));
 }
