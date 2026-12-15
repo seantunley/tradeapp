@@ -329,6 +329,10 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
 
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
 ## Revision history
 
 | Date | Version | Change |
