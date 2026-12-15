@@ -29,6 +29,11 @@ COLLECTIONS = frozenset(TX_COLLECTIONS) | {
 AUDIT = frozenset(("audit_events", "audit_seals", "audit_seal_checkpoint", "tradeapp_audit_bypass"))
 
 
+class MigrationNeeded(RuntimeError):
+    """The owner job has not prepared what this build needs. The message names only schema objects (tables, indexes),
+    never a connection or a credential, so the pre-deploy job may print it (#1103)."""
+
+
 def app_role() -> str:
     name = os.environ.get("AUDIT_APP_ROLE", "").strip()
     if not name or name.upper() in ("PUBLIC", "CURRENT_USER", "SESSION_USER") or len(name.encode()) > 63:
@@ -60,7 +65,7 @@ async def inspect_schema(db, conn) -> None:
     if not await conn.fetchval(
             "SELECT has_schema_privilege($1::text, 'USAGE') AND has_schema_privilege('docstore_internal', 'USAGE')",
             db._schema):
-        raise RuntimeError("Runtime schema access is incomplete")
+        raise MigrationNeeded("Runtime schema access is incomplete. Run the owner migration.")
     rows = await conn.fetch(
         "SELECT c.relname, array_agg(a.attname::text) AS cols, "
         "has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') AND "
@@ -74,10 +79,10 @@ async def inspect_schema(db, conn) -> None:
     ready = {r["relname"] for r in rows if r["ok"] and {"seq", "_id", "raw", "doc", "raw_only"} <= set(r["cols"])
              and (r["relname"] not in docstore.COMMIT_ORDERED or "txid" in r["cols"])}
     if missing := COLLECTIONS - ready:
-        raise RuntimeError("Run the owner migration for missing tables or grants: " + ", ".join(sorted(missing)))
+        raise MigrationNeeded("Run the owner migration for missing tables or grants: " + ", ".join(sorted(missing)))
     for name in docstore.COMMIT_ORDERED:
         if not await docstore._txid_stamped(conn, db[name]._tbl):
-            raise RuntimeError("Transaction stamp is missing on " + name)
+            raise MigrationNeeded("Transaction stamp is missing on " + name + ". Run the owner migration.")
     # Legacy cleanup includes table drops. This mode targets an already initialised database.
     if not await conn.fetchval(f"SELECT EXISTS (SELECT FROM {db.migrations._tbl} WHERE _id = $1)",
                                docstore.values._key("billing_removed_v1")):

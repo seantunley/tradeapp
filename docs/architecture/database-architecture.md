@@ -351,6 +351,18 @@ In review for #365, #325 and #642. This is an opt-in migration for a dedicated, 
 
 Runtime startup reads catalogues and checks required unique keys and predicates. Missing tables, grants, transaction stamps or guard functions stop the restricted service. Startup skips index builds and column backfill. Existing raw text remains authoritative where flags are untrusted. New collections and DDL require the owner job before rollout. Ordinary startup still runs application data migrations. Authorization and tenant filters continue to apply in the application. This change does not add row-level security.
 
+**Owner job record (#1103).** `prepare` records its result in the `migrations` table.
+- **One at a time:** `prepare` holds the `owner_job:<schema>` lock for its whole run. A second job changes nothing and fails, saying so.
+- **The record:** the current row `owner_job` holds the schema shape prepared so far (earlier jobs' items are kept, because nothing is dropped), this build's fingerprint, the commit, the environment, the time, the result (`complete` or `incomplete`) and any missing items. The shape is every table, unique index and query index, by name and a hash of its definition, from `database_roles.shape()`. A history row `owner_job:<time>` holds the same details without the shape.
+- **Complete only when built as the code says:** `prepare` checks the catalogue after building. Query indexes that a contended lock or a failed build left out are not recorded as prepared, and the job fails. So are query indexes and statistics built differently under the same name (`query_indexes.changed_query_indexes`). That check builds each expected definition on an empty copy of its table, inside a rolled-back transaction, so both sides are compared as Postgres writes them. Unique indexes are compared by key and filter in both modes (docstore `create_index`).
+- **Changed definitions:** never dropped or rebuilt. A changed definition gets a new name, so an older build rolled back to keeps its own; the `schema-migration` check refuses a same-name change.
+- **The deploy check:** `check`, which Railway runs before every deploy, fails on any missing or invalid query index. It then compares the build's shape with `owner_job`. A missing item raises `MigrationNeeded`, whose message names the items and the validated details of the last owner job, and the job prints it. Missing tables found by the catalogue check raise the same type.
+- **Its only write:** a passing `check` writes `verified_at` and `verified_commit` to the row, and only after everything passes.
+- **Not evidence:** the runtime login can write this table, so the record is operational metadata, not evidence.
+- **The CI check:** the `schema-migration` check compares the shape of a PR with its base. It requires the body to declare the owner job for this head's fingerprint; that is a declaration, which the reviewer confirms from the `check` output.
+
+The release steps are in [deployment and release](deployment-and-release.md#schema-changes-and-the-owner-job-1103).
+
 ## 9. Configuration and resource limits
 
 Code defaults, not live decrypted values.
@@ -554,3 +566,6 @@ The [dealer application](../modules/dealer-onboarding.md) uses the existing acce
 | 2026-12-14 | 2.23 | Billing read boundaries (#1066). Review limited to this change. |
 | 2026-12-15 | 2.24 | Shared links table and its reads (#1092). Only this change was reviewed. |
 | 2026-12-15 | 2.25 | Shared link feed_end and the status read (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 2.26 | Owner job record, schema shape and named missing-migration failures (#1103). Only this change was reviewed. |
+| 2026-12-15 | 2.27 | Owner job record: complete only after a catalogue check, hashed index definitions, validated values (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
