@@ -10,7 +10,9 @@
  *
  * An email switch the dealer has never set follows the push switch on the server (`email_follows`, PR 1140 review):
  * here it moves with the push switch, and goes back with it if that save fails. Setting it once ends the following.
- * Each save's reply brings the server's view; it updates every switch with no change of ours still on its way.
+ * A save's reply is a snapshot that another save may have overtaken, so only what that save decided is taken from it:
+ * the following email switch's new value after a push save. A failed email save puts the switch back to following
+ * push if the server still has it unset.
  */
 import { useEffect, useRef, useState } from "react";
 
@@ -44,7 +46,8 @@ export function usePrefs() {
   const [saveErrors, setSaveErrors] = useState<Record<string, boolean>>({});
   const saved = useRef<Prefs>({});
   const wanted = useRef<Prefs>({});
-  const follows = useRef<Prefs>({});
+  const follows = useRef<Prefs>({});      // following push here, including a change of ours on its way
+  const followsSaved = useRef<Prefs>({}); // following push on the server, as last confirmed
   const busy = useRef(new Set<string>());
   const mounted = useRef(true);
 
@@ -58,6 +61,7 @@ export function usePrefs() {
         saved.current = { ...all };
         wanted.current = { ...all };
         follows.current = { ...(r?.email_follows || {}) };
+        followsSaved.current = { ...follows.current };
         setCatalog(r?.catalog || {});
         setShown(all);
         setFollowing({ ...follows.current });
@@ -84,22 +88,30 @@ export function usePrefs() {
     show[id] = value;
   };
 
-  /** The server's view after a save: taken for every switch with nothing of ours pending. */
-  const settle = (r: unknown) => {
-    if (!mounted.current || !r || typeof r !== "object") return;
-    const view = r as View;
-    const all = ids(view);
-    const show: Prefs = {};
-    for (const [k, v] of Object.entries(view.email_follows || {})) {
-      if (!pending(`email:${k}`)) follows.current[k] = !!v;
+  /** After a save of `id` succeeded. Its reply is a snapshot taken when it was answered, and another save may have
+   * landed since, so only what this save decides is taken from it (PR 1140 re-review): an email save confirms that
+   * switch no longer follows; a push save gives a following email switch its new value. Nothing else is read. */
+  const settle = (id: string, r: unknown) => {
+    if (!mounted.current) return;
+    const { group, key } = split(id);
+    if (group === "email") {
+      followsSaved.current[key] = false;
+      return;
     }
-    for (const [id, v] of Object.entries(all)) {
-      if (pending(id)) continue;
-      saved.current[id] = v;
-      wanted.current[id] = v;
-      show[id] = v;
-    }
-    if (Object.keys(show).length) setShown((s) => ({ ...s, ...show }));
+    const view = (r && typeof r === "object" ? r : {}) as View;
+    const email = `email:${key}`;
+    const value = view.email?.[key];
+    if (!follows.current[key] || typeof value !== "boolean" || pending(email) || !(email in saved.current)) return;
+    saved.current[email] = value;
+    wanted.current[email] = value;
+    setShown((s) => ({ ...s, [email]: value }));
+  };
+
+  /** A failed email save: the switch goes back to how the server has it, following push again if it never was set. */
+  const unsetEmail = (key: string, show: Prefs) => {
+    if (!followsSaved.current[key]) return;
+    follows.current[key] = true;
+    mirror(key, !!wanted.current[`main:${key}`], show); // push may have changed while the email save was out
     setFollowing({ ...follows.current });
   };
 
@@ -116,13 +128,14 @@ export function usePrefs() {
           saved.current[id] = value;
           if (wanted.current[id] === value) {
             busy.current.delete(id);
-            settle(reply);
+            settle(id, reply);
           }
         } catch {
           wanted.current[id] = saved.current[id];
           if (mounted.current) {
             const show: Prefs = { [id]: saved.current[id] };
             if (group === "preferences") mirror(key, saved.current[id], show); // a following email goes back too
+            else unsetEmail(key, show);
             setShown((s) => ({ ...s, ...show }));
             setSaveErrors(errors => ({ ...errors, [key]: true }));
           }

@@ -734,7 +734,7 @@ Two admin-only commands decide an application listed in Cockpit > Accounts > App
 
 GET and PUT `/api/notifications/preferences` gain two keys, `feed_ending` ("My car is leaving the live feed", email) and `cover_outcome` (the covering dealer's accepted, declined or cancelled emails), both on unless switched off. GET also returns `email`: the separate email switch of each item sent by push and email (today `cover_offer_received`), which follows the push switch until the dealer sets it; each catalogue item names its `channels`, `always` and `linked`. PUT takes `email` beside `preferences`; the save rule is unchanged (only the keys sent, unknown keys and keys without their own email switch ignored), and an older app that sends only `preferences` still works. No cover route changes its request or response: the emails are queued beside the existing pushes.
 
-GET and PUT also return `email_follows` (review of PR 1140): for each email switch, whether the dealer has never set it, so it still moves with the push switch. The app mirrors such a switch when push changes, takes each save's reply for every switch with no change of its own on the way, and stops following once the dealer sets the email switch. `cover_wanted` is one linked switch for every channel a saved search alerts by (push, email or WhatsApp, as each search is set).
+GET and PUT also return `email_follows` (review of PR 1140): for each email switch, whether the dealer has never set it, so it still moves with the push switch. The app mirrors such a switch when push changes and stops following once the dealer sets the email switch (back to following if that first change fails). From a save's reply it reads only what that save decided, never other switches, since a reply may be older than a save that landed after it. `cover_wanted` is one linked switch for every channel a saved search alerts by (push, email or WhatsApp, as each search is set).
 
 ## Notification templates (#1130)
 
@@ -799,3 +799,4 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 | 2026-12-15 | 3.46 | Notification template routes (#1130). Only this section was checked. |
 | 2026-12-15 | 3.47 | Notification preferences per channel (#1130). Only this section was checked. |
 | 2026-12-15 | 3.48 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.49 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
