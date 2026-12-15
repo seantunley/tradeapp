@@ -30,14 +30,17 @@ const PLAN: Record<string, string> = { active: "Active", expired: "Expired" };
 export const FoldDetails = React.createContext(false);
 
 /** A detail section is the design system's Panel: a bordered ink block on desktop, a hairline section on the phone. */
-export function Section({ title, right, children, compact, testID }: {
+export function Section({ title, right, children, compact, testID, defaultOpen }: {
   title: string; right?: React.ReactNode; children: React.ReactNode; compact?: boolean; testID?: string;
+  /** Folded (shared page) only: start expanded. */
+  defaultOpen?: boolean;
 }) {
   const folded = React.useContext(FoldDetails);
-  const [open, setOpen] = React.useState(title === "Condition & service");
+  const [open, setOpen] = React.useState(!!defaultOpen);
   if (folded) return (
-    <View style={{ backgroundColor: C.ink, borderRadius: 12, borderWidth: 1, borderColor: C.mist }}>
+    <View style={{ backgroundColor: C.ink, borderRadius: 12, borderWidth: 1, borderColor: C.mist }} testID={testID}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+        testID={testID ? `${testID}-toggle` : undefined}
         style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <NavIcon name="submissions" color={C.sand} size={17} />
         <Text style={[body(600), { fontSize: 16, color: C.white, flex: 1 }]}>{title}</Text>
@@ -160,7 +163,7 @@ export function ConditionService({ sub, compact, section }: { sub: any; compact?
     );
   }
   return (
-    <Section title="Condition & service">
+    <Section title="Condition & service" defaultOpen>
       <View style={[s.overall, { borderColor: t.text }]}>
         <View style={{ flex: 1 }}>
           <Label size={10} style={{ color: muted55(t.mode) }}>Overall condition</Label>

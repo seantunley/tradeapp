@@ -224,6 +224,17 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
 bytes. To roll back, redeploy the previous web build.
 
+## Content-hashed public media (#1109)
+
+`mobile/public/media/` holds the shared page's introduction video, captions and poster. Each name ends in the first
+eight hex characters of the file's SHA-256 (for example `tradeapp-intro.4c71da0f.mp4`), and `mobile/vercel.json` sends
+`Cache-Control: public, max-age=31536000, immutable` for `/media/` names of exactly that shape (mp4, vtt, jpg). A browser
+therefore keeps them for a year without revalidating. To replace a file, add it under its new hash name, point
+`IntroVideo.tsx` at it and remove the old one in the same web deploy; `mobile/__tests__/pwa.test.tsx` fails if a name
+does not match its content or the route. The service worker does not intercept `/media/`. No backend release, variable
+or migration is involved. Rolling back the web build restores the previous names and files together; a browser that
+cached a removed name simply never asks for it again.
+
 ## Role and audit rollout
 
 Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
@@ -366,3 +377,4 @@ Deploy the API supporting draft commands before exposing the new registration li
 | 2026-12-15 | 3.29 | Review round: the check fails closed and needs an exact hashed declaration; the declaration is not evidence; owner job results, rebuilt changed indexes and the validated record (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
+| 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |

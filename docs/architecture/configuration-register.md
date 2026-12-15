@@ -210,6 +210,10 @@ Use the source configuration and [PWA](pwa-architecture.md) for build-time versu
 
 The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
 
+### Public media cache header (#1109)
+
+`mobile/vercel.json` adds one header route: `/media/<name>.<8 hex>.(mp4|vtt|jpg)` gets `Cache-Control: public, max-age=31536000, immutable`. The eight hex characters are the start of the file's SHA-256, so the rule is safe only while every file under `mobile/public/media/` is renamed when its content changes; `mobile/__tests__/pwa.test.tsx` enforces that. Files that don't match the pattern keep Vercel's default revalidating cache. It adds no variable, secret or provider setting, and the CSP's `media-src 'self'` already allows these same-origin files.
+
 ## Restore and change procedure
 
 1. Export a redacted inventory of names, scopes, source provider, environment, non-sensitive values and last verification date to the private operating record.
@@ -318,3 +322,4 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
+| 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
