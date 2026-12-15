@@ -186,6 +186,10 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
+"vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
+notices link to the new version and carry no other personal data than the condition notices.
+
 ## Days in the live feed (#1063)
 
 `feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
@@ -202,3 +206,4 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |

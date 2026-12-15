@@ -83,6 +83,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar"))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Valuation not found")
+    # An edit being saved as a new version holds the car (#1117 review): no outcome or offer is recorded meanwhile, so
+    # none is lost when the original is withdrawn. A withdrawn car's deal belongs on its new version.
+    if sub.get("resubmit_in_progress"):
+        raise HTTPException(409, "This vehicle is being saved as a new version. Open it again in a moment.")
+    if sub.get("retracted"):
+        raise HTTPException(409, "This vehicle was edited and loaded again. Record this on its new version.")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
