@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
+import { AuditPanel } from "./AuditPanel";
+import { auditSummary } from "./audit";
 import { Head } from "../wall/parts";
 import type { Tone } from "../wall/readings";
 import {
@@ -35,7 +37,9 @@ const fmt = (value?: string | null) => {
 };
 const text = (r: Reading) => labels[r.kind] ?? "Security event";
 const replayKey = (r?: Reading) => r?.case ?? r?.account ?? r?.kind;
-function Controls({ d, open }: { d: Dataset; open: () => void }) {
+function Controls({ d, open, paused, stale }: { d: Dataset; open: () => void; paused: boolean; stale: boolean }) {
+  const [auditOpen, showAudit] = useState(false);
+  const audit = auditSummary(d, paused || stale);
   const c = d.current,
     full = Object.values(d.sources).every((v) => v === "available");
   const flags: [Glyph, string, string, Tone][] = [
@@ -54,9 +58,9 @@ function Controls({ d, open }: { d: Dataset; open: () => void }) {
     ["ScanEye", "Last scan", fmt(c?.scan_at), c?.scan_at ? "blue" : "grey"],
     [
       "FileSearch",
-      "Last audit check",
-      c?.integrity ?? "Unknown",
-      c?.integrity === "failed" ? "red" : c?.integrity === "ok" ? "blue" : "grey",
+      "Audit integrity",
+      audit.label,
+      audit.tone,
     ],
     ["Mail", "Notice failures", number(c?.notice_failures), c?.notice_failures ? "amber" : "grey"],
     ["Database", "App sources", full ? "Available" : "Partial", full ? "blue" : "amber"],
@@ -65,7 +69,7 @@ function Controls({ d, open }: { d: Dataset; open: () => void }) {
   return (
     <footer>
       {flags.map(([glyph, title, value, colour]) => (
-        <button className={"flag " + colour} key={title} onClick={open}>
+        <button className={"flag " + colour} key={title} onClick={glyph === "FileSearch" ? () => showAudit(true) : open}>
           <Icon name={glyph} />
           <span>
             <small>{title}</small>
@@ -73,6 +77,7 @@ function Controls({ d, open }: { d: Dataset; open: () => void }) {
           </span>
         </button>
       ))}
+      {auditOpen && <AuditPanel d={d} paused={paused} stale={stale} close={() => showAudit(false)} />}
     </footer>
   );
 }
@@ -425,7 +430,7 @@ export function SecurityBoard(props: Props) {
           <Signals {...panel} />
           <Crawlers {...panel} />
         </div>
-        <Controls d={d} open={coverage} />
+        <Controls d={d} open={coverage} paused={paused} stale={stale} />
       </div>
       {detail && <Inspector props={props} detail={detail} close={() => inspect(null)} />}
     </div>

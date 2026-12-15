@@ -52,6 +52,8 @@ On web the governance route requests its screen module when opened. Route parame
 
 ### Manual and scheduled verification (#641)
 
+The [Security NOC audit panel](../modules/security-noc.md#audit-integrity-1144) reads a bounded projection of the scheduled check. It receives seal numbers, counts, outcomes and timestamps. Digests, signing material, storage keys, raw errors and the unfiltered verification record stay off the wall. Comparison attempts reset on restart and a verified R2 listing restores up to five upload times.
+
 When independent storage is configured, the [health panel](../../mobile/src/features/governance/HealthPanel.tsx) explains the difference between **Verify now** and the scheduled comparison, including while the first comparison is pending. The manual result appears immediately. A local success cannot clear an incomplete or failed comparison. A local failure still updates the badge.
 
 ### Audit scan evidence (14 December 2026, #926)
@@ -213,3 +215,4 @@ notices link to the new version and carry no other personal data than the condit
 | 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |
 | 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
 | 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
+| 2026-12-15 | 3.10 | Documented the administrator wall projection and evidence lifetime (#1144). |

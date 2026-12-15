@@ -1121,6 +1121,26 @@ async def overdue(db, now: Optional[datetime] = None, days: int = 7) -> int:
             (now - timedelta(days=days)).isoformat(), (now - timedelta(seconds=OVERDUE_S)).isoformat(), _KEY_PREFIX)
 
 
+def wall_evidence() -> dict:
+    """Small admin wall projection. Never return raw verification, storage or job records."""
+    from core import ops_jobs
+    job = ops_jobs.reading("audit_verify")
+    active = audit_r2.configured()
+    verified = STATE.get("last_verify") or {}
+    return {
+        "configured": active,
+        "running": bool(job.get("in_progress")),
+        "job_failed": bool(job.get("last_error")),
+        "next_at": job.get("next_run"),
+        "checked": verified.get("checked"),
+        "signed": verified.get("signed_head"),
+        "guarded": STATE.get("guard") == "installed",
+        "confirmed_at": STATE.get("external_anchor_at") if active else None,
+        "uploads": STATE.get("confirmed_uploads", []) if active else [],
+        "comparisons": STATE.get("comparisons", []) if active else [],
+    }
+
+
 async def _scheduled_verify(db, store=None) -> dict:
     """Use a fresh adapter for each pass. A partial configuration must never silently fall back."""
     if store is None and audit_r2.configured():
@@ -1136,18 +1156,30 @@ async def _scheduled_verify(db, store=None) -> dict:
         logger.warning("Independent audit anchor read failed (%s)", type(exc).__name__)
         anchors = None
     result = await verify(db, stored_anchors=anchors, _scheduled=True)
+    outcome = "read_failed" if not anchors else "incomplete"
     if result["stored_anchor_mismatches"]:
         status = "independent comparison failed"
+        outcome = "mismatch"
     elif anchors and result["ok"] and result["signed_head"] and result["keyed"]:
         try:
             await asyncio.to_thread(audit_anchor.publish, store, anchors, result["head"])
         except Exception as exc:
             logger.warning("Independent audit anchor publication failed (%s)", type(exc).__name__)
+            outcome = "write_uncertain"
         else:
             status = "confirmed"
+            outcome = "published" if result["head"]["n"] > max(anchors) else "matched"
             STATE["external_anchor_at"] = result["at"]
+            # Only expose object metadata after the entire chain and read-back agree.
+            if isinstance(store, audit_r2.R2History):
+                STATE["confirmed_uploads"] = store.uploads
     elif anchors:
         status = "waiting for a fully verified signed head"
+        if result["status"] == "failed":
+            outcome = "failed"
+    comparison = {"at": result["at"], "outcome": outcome, "seal": (result.get("head") or {}).get("n"),
+                  "count": len(anchors) if anchors else None}
+    STATE["comparisons"] = [comparison, *STATE.get("comparisons", [])[:5]]
     STATE["external_anchor"] = status
     if status != "confirmed" and result["status"] != "failed":
         result.update(status="incomplete", ok=False)

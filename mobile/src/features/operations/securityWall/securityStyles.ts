@@ -1,4 +1,24 @@
 export const securityStyles = `
+.ops-noc .audit-pane{gap:1rem;overflow-wrap:anywhere}
+.ops-noc .audit-pane :is(.dtitle,.audit-pair,.audit-row,.audit-lock>div:first-child){display:flex;align-items:center;justify-content:space-between;gap:.55rem;flex-wrap:wrap}
+.ops-noc .audit-pane :is(.audit-pill,.audit-grid small:first-child,.audit-lock b){display:flex;align-items:center;gap:.42rem}
+.ops-noc .audit-pane .audit-pill{padding:.31rem .62rem;border-radius:2rem;border:1px solid currentColor;font-size:.86rem}
+.ops-noc .audit-pane .lede{margin:0;font-size:1rem;color:#d2dfe8;line-height:1.48}
+.ops-noc .audit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.58rem}
+.ops-noc :is(.audit-grid>div,.audit-lock){background:#191f25;border:1px solid #303942;border-radius:.62rem;padding:.9rem}
+.ops-noc .audit-grid strong{display:block;font-size:1.1rem;letter-spacing:-.025em;margin:.52rem 0 .18rem}
+.ops-noc .audit-grid .ico,.ops-noc .audit-lock .ico{color:var(--blue)}
+.ops-noc .audit-lock strong{font-size:.85rem;color:#cfdae4}
+.ops-noc .audit-lock small{margin-top:.52rem;line-height:1.52}
+.ops-noc .audit-track{height:.34rem;overflow:hidden;border-radius:1rem;background:#35414a;margin-top:.72rem}
+.ops-noc .audit-track i{display:block;height:100%;background:var(--blue);border-radius:inherit}
+.ops-noc .audit-pair,.ops-noc .audit-row{font-size:.91rem}
+.ops-noc .audit-pane :is(.audit-pair span,.audit-empty){color:var(--muted)}
+.ops-noc .audit-pane h2{font-size:1.1rem;margin:.3rem 0}
+.ops-noc .audit-row,.ops-noc .audit-empty{border-top:1px solid var(--line);padding:.75rem 0 .26rem;margin-top:.65rem}
+.ops-noc .audit-row small{margin-top:.2rem}
+.ops-noc .audit-pane summary{cursor:pointer;padding:.72rem 0;color:var(--blue);font-weight:620}
+@media(max-width:500px){.ops-noc .audit-grid>div{padding:.75rem}.ops-noc .audit-pane small{font-size:.9rem}}
 .ops-noc{--orange:#ff994b}
 :where(.ops-noc) .logo{height:auto}:where(.ops-noc) .choices{max-height:min(42rem,78dvh);overflow-y:auto}
 :where(.ops-noc) .identityrow{grid-template-columns:1.4fr 1.09fr .72fr .93fr}
