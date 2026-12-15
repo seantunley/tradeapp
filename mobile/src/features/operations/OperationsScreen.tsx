@@ -92,7 +92,11 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const [tab, setView] = useState<View_>("overview");
   const [selectedWall, setWall] = useState<Wall | null>(null);
   const view = tab === "security" && !securityAvailable ? "overview" : tab;
-  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall; // derived, never stored
+  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall;
+  // A security view closed because Security went away stays closed when it returns. Adjusted during render
+  // (React's "adjust state when a prop changes"), not in an effect, so there is no extra render pass.
+  if (selectedWall !== wall) setWall(null);
+  if (tab !== view) setView(view);
   const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
   const origin = React.useRef<View>(null);
