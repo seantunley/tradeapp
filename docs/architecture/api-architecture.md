@@ -691,6 +691,12 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 ## Operations traffic details (#1060)
 
+### Postmark readings (#1141)
+
+Scoped revision 2, 15 December 2026, based on `4490e8f` plus the changes for #1141. The existing admin flows and topology responses use two additional fixed keys, `Postmark` for submission attempts and `Postmark check` for server access checks. Only the send row includes `message_refusals`, a count of HTTP 422 responses with message error codes 300, 402, 403 or 406. These contribute to `requests` and `client_errors` and are excluded from `failures`. Accepted submissions equal `requests - failures - message_refusals`. Account errors and unrecognised replies remain failures. A malformed success reply adds a failure without adding an HTTP server error. Only validated acknowledgements advance `provider_last_success.Postmark`. A successful connection check alone leaves the Email node unknown in the absence of other evidence. The five-minute wall uses the same rows and series. No new endpoint, access scope or recipient fields.
+
+### Route and gateway measurements
+
 Unmatched API requests remain in the overall endpoint meter under `(unmatched)` and are excluded from classified web traffic. The flows response groups outbound requests by product for display. The background collector groups them by host provider for alert evaluation. HTTP 401 responses from Kredo count against Kredo even on product paths.
 
 In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` lists up to five distinct routes ordered by their maximum duration in the requested window. Each entry carries `route` (method and registered template), `peak_ms`, HTTP `status` and UTC `at` for that same request. The [inbound meter](../../backend/core/ops_inbound.py) excludes raw paths, IDs, query strings, headers and bodies. A route peak can be available before there are enough samples for p95.
@@ -803,3 +809,4 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 | 2026-12-15 | 3.48 | Notification preferences per channel (#1130). Only this section was checked. |
 | 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
 | 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.51 | Defined the Postmark message refusal count in the existing admin readings (#1141). |
