@@ -120,6 +120,12 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
             records.append({
                 **{k: row[k] for k in ("number", "payer", "issued", "due", "selected", "net", "vat", "total", "pdf", "lines")},
                 "state": state, "paid": paid, "balance": amount, "age": bucket, "hold_on": check,
+                **({
+                    "settlement_refused": state == "paid" and row["mark"] == "refused",
+                    "check_incomplete": row["check_state"] == "incomplete",
+                    "settlement_pending": state == "paid" and row["mark"] in ("pending", "sending"),
+                    "check_pending": row["check_state"] == "pending",
+                } if row["selected"] else {}),
                 "trigger": holds.get(payer, {}).get("invoice") == row["id"],
             })
     affected = set()

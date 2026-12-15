@@ -127,10 +127,12 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
         got = await api.get("/api/admin/submissions/c1/records", headers=auth(tokens["admin"]))
         await db.share_links.insert_many([{"id": f"bulk{i}", "submission_id": "sub-b", "created_at": _ago(1 + i / 1000),
                                            "expires_at": _ago(0)} for i in range(105)])
+        newest = _ago(0.01)  # stored last, so an unsorted read capped first would drop it
+        await db.share_links.insert_one({"id": "bulk-new", "submission_id": "sub-b", "created_at": newest, "expires_at": _ago(0)})
         capped = (await api.get("/api/admin/submissions/sub-b/records", headers=auth(tokens["admin"]))).json()
-        return got, capped
+        return got, capped, newest
 
-    got, capped = run(monkeypatch, scenario)
+    got, capped, newest = run(monkeypatch, scenario)
     assert got.status_code == 200
     body = got.json()
     assert set(body) == {"documents", "charges", "shares", "tu_lookups"}
@@ -169,6 +171,7 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
                  "sipho@example.com", "sha256", "OTHERVIN", "sub-b"):
         assert leak not in text, leak
     assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "TradeAPP Trust Report"
+    assert capped["shares"][0]["created_at"] == newest
 
 
 def test_a_car_valued_before_answers_were_kept_still_lists_its_lookup(monkeypatch):
@@ -182,6 +185,61 @@ def test_a_car_valued_before_answers_were_kept_still_lists_its_lookup(monkeypatc
     lookups = run(monkeypatch, scenario)["tu_lookups"]
     assert [(x["at"], x["result"], x["trade_zar"], x["by"]) for x in lookups] == [
         ("2026-12-03T18:45:00+00:00", "found", 493510, "vin")]
+
+
+def test_a_newer_answer_without_a_price_needs_attention_in_the_list_and_the_counts(monkeypatch):
+    """Review of ff0dc0aa: the older R215,000 is kept by design, but a newer MSG039 means no current TransUnion value."""
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        valued, later = _ago(3), _ago(1)
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT, "tu_values_trade": 215000,
+               "tu_values_fetched_at": valued}
+        stale = {"at": later, "trade": None, "retail": None, "list_price": None, "result_code": "MSG039"}
+        await db.submissions.insert_many([
+            {**car, "id": "stale", "tu_values_attempt": stale},
+            {**car, "id": "stale-done", "tu_values_attempt": stale, "deal": {"done": True}},   # finished: no attention
+            {**car, "id": "current", "tu_values_attempt": {**stale, "at": _ago(5)}},           # the valuation is newer
+            {**car, "id": "priced-again", "tu_values_attempt": {**stale, "trade": 220000}}])
+        headers = auth(tokens["admin"])
+        counts = (await api.get("/api/admin/submissions/counts", headers=headers)).json()["state_counts"]
+        listed = (await api.get("/api/admin/submissions?state=attention", headers=headers)).json()
+        paged = (await api.get("/api/admin/submissions?limit=10", headers=headers)).json()      # the page read, not the snapshot
+        return counts, listed, paged
+
+    counts, listed, paged = run(monkeypatch, scenario)
+    assert [r["id"] for r in listed["submissions"]] == ["stale"] and counts["attention"] == listed["state_counts"]["attention"] == 1
+    assert {r["id"]: r["attention"] for r in paged["submissions"]} == {
+        "stale": True, "stale-done": False, "current": False, "priced-again": False}
+
+
+def test_lookups_list_a_quote_once_name_no_contact_and_tell_no_car_from_no_price(monkeypatch):
+    """Review of ff0dc0aa: the accepted quote and the car's copy of its time are one lookup; a name that is an email is
+    not shown; a recognised car without trade or retail is not "no car"."""
+    async def scenario(api, tokens, db):
+        base = {"dealership_id": "DA", "dealer_id": "ua", "created_at": RECENT}
+        quoted = datetime(2026, 12, 10, 9, 0, 0, 1000, tzinfo=timezone.utc)
+        await db.tu_lookup_log.insert_many([
+            {"id": "qa", "vin": "AHTKB3CD702600002", "fetched_at": quoted.isoformat(), "timestamp": quoted + timedelta(milliseconds=4),
+             "trade": 300000, "retail": 340000, "user_name": "dealer@example.com"},
+            {"id": "qb", "vin": "AHTKB3CD702600003", "fetched_at": _ago(2), "timestamp": datetime.now(timezone.utc) - timedelta(days=2),
+             "trade": None, "retail": None, "list_price": 610000, "mm_code": "29035470", "result_code": "MSG000",
+             "user_name": "+27 82 123 4567"},
+            {"id": "qc", "vin": "AHTKB3CD702600003", "fetched_at": _ago(3), "timestamp": datetime.now(timezone.utc) - timedelta(days=3),
+             "trade": None, "retail": None, "result_code": "MSG039", "user_name": "Thandi Mokoena"}])
+        # Valued with quote qa: the car carries the quote's `timestamp`, 4 ms after its `fetched_at`.
+        await db.submissions.insert_many([
+            {**base, "id": "quoted", "vin": "AHTKB3CD702600002", "tu_quote_id": "qa", "tu_values_trade": 300000,
+             "tu_values_fetched_at": (quoted + timedelta(milliseconds=4)).isoformat()},
+            {**base, "id": "unquoted", "vin": "AHTKB3CD702600003"}])
+        headers = auth(tokens["admin"])
+        return [(await api.get(f"/api/admin/submissions/{i}/records", headers=headers)).json()["tu_lookups"]
+                for i in ("quoted", "unquoted")]
+
+    quoted, unquoted = run(monkeypatch, scenario)
+    assert [(x["result"], x["trade_zar"], x["who"]) for x in quoted] == [("found", 300000, None)]  # once; the email dropped
+    assert [(x["result"], x["mm_code"], x["who"]) for x in unquoted] == [
+        ("no_price", "29035470", None),             # recognised, no trade or retail yet; a phone number isn't a name
+        ("no_match", None, "Thandi Mokoena")]
 
 
 def test_earlier_valuations_carry_the_highest_standing_cover_in_one_bounded_read(monkeypatch):
