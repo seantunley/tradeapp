@@ -7,8 +7,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+let mockTouch = false; // a computer, unless a test says phone
 jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
-  isTouchScreen: () => false,
+  isTouchScreen: () => mockTouch,
   pickImage: async () => "data:image/jpeg;base64,evidence",
 }));
 // The phone's wheel renders its rows lazily: each option as a plain button here.
@@ -29,7 +30,7 @@ import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
 import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
-import { InteractivePanelDiagram, PanelDiagram, PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
+import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
@@ -230,6 +231,25 @@ describe("Body panels", () => {
     expect(Object.keys(photosOfMarkedPanels(last.panelPhotos, last.markedPanels))).toEqual(["left_mirror__2", "left_mirror__3"]);
     await press("add-panel-photo");
     expect(Object.keys(last.panelPhotos)).toHaveLength(3);
+  });
+
+  it("offers the camera and the photo library as two tiles on a phone, one Add photo on a computer (#1076)", async () => {
+    const pick = jest.fn();
+    const tiles = () => <PartPhotos panel="front_bumper" name="Front bumper" photos={{}} pick={pick} remove={jest.fn()} />;
+    await render(tiles());
+    expect(screen.getByText("Add photo")).toBeTruthy();
+    expect(screen.queryByTestId("choose-panel-photo")).toBeNull();
+    mockTouch = true;
+    try {
+      await render(tiles());
+      expect(screen.getByText("Take photo")).toBeTruthy();
+      expect(screen.getByText("Choose photo")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("add-panel-photo"));
+      await fireEvent.press(screen.getByTestId("choose-panel-photo"));
+      expect(pick.mock.calls).toEqual([["front_bumper"], ["front_bumper", "gallery"]]);
+    } finally {
+      mockTouch = false;
+    }
   });
 
   it("works the same on a phone (owner, 8 Dec), saying tap", async () => {

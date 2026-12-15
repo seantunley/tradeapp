@@ -255,15 +255,25 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
           <Text style={s.hint}>Remove photo</Text>
         </Pressable>
       </View>)}
+      {/* A phone offers the camera and the photo library as two equal tiles (#1076); a computer's one tile already
+          opens the file picker. */}
       {free ? <View style={s.tile}>
         <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
           (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
+          accessibilityLabel={touch ? "Take a photo of " + name : "Add a photo of " + name}
           testID="add-panel-photo" onPress={() => pick(free)}>
           <NavIcon name="camera" size={24} color={C.paper} />
-          <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
+          <Text style={s.hint}>{busy ? "Opening…" : touch ? "Take photo" : "Add photo"}</Text>
         </Pressable>
-        {touch ? <Btn small kind="link" label="Gallery" accessibilityLabel="Choose from gallery"
-          disabled={busy} onPress={() => pick(free, "gallery")} /> : null}
+      </View> : null}
+      {free && touch ? <View style={s.tile}>
+        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
+          (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
+          accessibilityLabel={"Choose a photo of " + name + " from your photos"}
+          testID="choose-panel-photo" onPress={() => pick(free, "gallery")}>
+          <NavIcon name="gallery" size={24} color={C.paper} />
+          <Text style={s.hint}>{busy ? "Opening…" : "Choose photo"}</Text>
+        </Pressable>
       </View> : null}
     </View>
   </View>;
