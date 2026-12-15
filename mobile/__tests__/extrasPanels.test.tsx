@@ -233,7 +233,7 @@ describe("Body panels", () => {
     expect(Object.keys(last.panelPhotos)).toHaveLength(3);
   });
 
-  it("offers the camera and the photo library as two tiles on a phone, one Add photo on a computer (#1076)", async () => {
+  it("offers the photo library from the Add photo tile's corner on a phone only (#1076)", async () => {
     const pick = jest.fn();
     const tiles = () => <PartPhotos panel="front_bumper" name="Front bumper" photos={{}} pick={pick} remove={jest.fn()} />;
     await render(tiles());
@@ -242,8 +242,8 @@ describe("Body panels", () => {
     mockTouch = true;
     try {
       await render(tiles());
-      expect(screen.getByText("Take photo")).toBeTruthy();
-      expect(screen.getByText("Choose photo")).toBeTruthy();
+      expect(screen.getByText("Add photo")).toBeTruthy();
+      expect(screen.getByLabelText("Choose a photo of Front bumper from your photos")).toBeTruthy();
       await fireEvent.press(screen.getByTestId("add-panel-photo"));
       await fireEvent.press(screen.getByTestId("choose-panel-photo"));
       expect(pick.mock.calls).toEqual([["front_bumper"], ["front_bumper", "gallery"]]);
