@@ -379,6 +379,8 @@ Open a provider circuit after five transient failures in two minutes. After five
 
 ## 10. Monitoring and operations
 
+**Postmark monitoring, revision 2 (#1141, 15 December 2026).** Source on `4490e8f` plus this change, verified locally with simulated responses. [Operations → Email](operations-control-centre.md#email-and-postmark-1141) counts each attempted submission once after recipient and payload validation. Only a valid success code and message identifier advance the last acceptance. Known recipient and message refusals remain refused in the delivery log and are counted separately on the wall. Account errors, throttling, ambiguous replies and transport errors count against provider health. These measurements cannot trigger a retry or change a delivery state. Local validation failures never reach the provider and remain in the notification log. The connection check has a separate counter. Inbox delivery, bounces and opens are outside this measurement.
+
 Show oldest **due** work separately from scheduled quiet hours, paused channels and missing setup. Distinguish accepted, confirmed, uncertain, failed, skipped, expired and dead. Compute an SMS delivery rate using confirmed deliveries divided by the same cohort of accepted messages. Email shows an **acceptance rate** only, because the mail server reports nothing after acceptance. Display pending receipts and the reporting interval. Use SAST for shown times and UTC for durable deadlines.
 
 Proposed alerts cover oldest due work over 15 minutes, an open circuit over 30 minutes, missing credentials, blocked opt-outs and accumulating uncertain sends. Log a durable incident with a bounded reason and raise it via an independent monitored path. Keep unresolved incidents visible when email is down. A failed escalation must never enqueue its own copy. The cockpit offers investigation by opaque reference, safe recovery where eligible and no message-body export.
@@ -452,3 +454,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-15 | Review fixes: one five-an-hour budget for template and provider tests; the welcome email's button locked and its link notice fixed after the message; button labels take no values. | PR #1139 review |
 | 2026-12-15 | Separate push and email choices in Profile; the covering dealer's outcome emails get their own switch. | #1130 |
 | 2026-12-15 | Review fixes: `email_follows` in the preferences reply and the app keeping following email switches in step with push; `cover_wanted` shown as one switch for every saved-search alert. | PR #1140 review |
+| 2026-12-15 | Counted message refusals separately from provider failures without changing send outcomes. | #1141 |
