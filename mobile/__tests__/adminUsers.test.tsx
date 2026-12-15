@@ -53,10 +53,10 @@ jest.mock("@/src/api", () => ({
         { id: "d1", email: "d@example.com", name: "Dealer User", status: "active", office: false, base: "A Motors",
           dealership_id: "a", manager: false, cover: false, mode: "none", direct: [], provinces: [], scope_version: 0 }] };
     if (path.endsWith("/preview")) return { dealership_count: 1 };
-    if (path.startsWith("/api/admin/dealers?")) return { dealers: [{ id: "d1", email: "d@example.com", active: mockDealerActive,
+    if (path === "/api/admin/dealers/d1/summary") return { dealer: { id: "d1", email: "d@example.com", active: mockDealerActive,
       is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z", dealership_id: "a",
       dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
-      company_info: { company_name: "A Motors", company_address: "" } }] };
+      company_info: { company_name: "A Motors", company_address: "" } } };
     if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
     if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
     if (path === "/api/admin/users/d1/regional-scope") return { scope_version: 1 };
@@ -198,7 +198,7 @@ describe("cockpit Accounts", () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));
     expect(await screen.findByText("Buyer")).toBeTruthy();
-    expect(mockCalls.some(c => c.path === "/api/admin/dealers?include_archived=true&dealership_id=a")).toBe(true);
+    expect(mockCalls.some(c => c.path === "/api/admin/dealers/d1/summary")).toBe(true);
     for (const id of ["person-edit", "person-photos", "person-reset-password", "person-reset-factors", "person-archive"])
       expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.getByText("Archive")).toBeTruthy();  // three submissions: archived, never deleted
@@ -241,10 +241,10 @@ describe("cockpit Accounts", () => {
     const asked = authGeneration();
     await fireEvent.press(screen.getByTestId("person-active"));
     await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.generation).toBe(asked));
-    const reads = mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length;
+    const reads = mockCalls.filter(c => c.path === "/api/admin/dealers/d1/summary").length;
     await act(async () => { bumpAuthGeneration(); release(); });
     await new Promise((r) => setTimeout(r, 20));
-    expect(mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length).toBe(reads);
+    expect(mockCalls.filter(c => c.path === "/api/admin/dealers/d1/summary").length).toBe(reads);
     expect(screen.queryByText("Allow sign-in")).toBeNull();
   });
 
