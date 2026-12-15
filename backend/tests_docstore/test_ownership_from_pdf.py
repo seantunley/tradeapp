@@ -59,8 +59,9 @@ def test_one_bounded_read_with_confirmed_rows_and_an_outcome(monkeypatch):
     assert headings == {"outcome": "complete", "rows": [], "section": True}  # headings alone are not owners
     rows = read(pdf(ROWS))
     assert rows["outcome"] == "complete"
-    assert rows["rows"] == [{"name": "EXAMPLE HOLDINGS (PTY) LTD", "kind": "current", "date_iso": "2026-04-14"},
-                            {"name": "DOE", "kind": "previous", "date_iso": "2020-11-25"}]  # the ID cell dropped
+    assert rows["rows"] == [{"name": "EXAMPLE HOLDINGS (PTY) LTD", "kind": "current", "role": "owner",
+                             "date_iso": "2026-04-14"},
+                            {"name": "DOE", "kind": "previous", "role": "owner", "date_iso": "2020-11-25"}]  # ID dropped
     assert len(read(pdf(ROWS + ROWS[2:]))["rows"]) == 2  # the same owner twice is one owner
     late = read(pdf(*([["Filler page"]] * 11), ROWS))  # owners on page 12: past the old ten-page limit
     assert late["outcome"] == "complete" and len(late["rows"]) == 2
@@ -86,6 +87,60 @@ def test_ta_000001_empty_json_and_nine_owners_in_the_pdf():
     view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
     assert view["ownership_summary"]["count"] == 9 and view["ownership_summary"]["complete"] is True
     assert "OWNER NINE" in [e.get("name") for e in view["ownership_summary"]["timeline"]]  # names shown (#404)
+
+
+def test_title_holders_are_listed_by_date_newest_first_and_only_owners_are_counted():
+    """#1087: the report's title holders (the bank or finance house) are kept beside the owners, newest first."""
+    from core.cover_view import ownership_report_view
+    from services.cartrust_ownership import derive_ownership
+    lines = ["Ownership History", "Name ID Status Type Date",
+             "DOE [HIDDEN] PREVIOUS OWNER 25/11/2020",
+             "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026",
+             "SMITH [HIDDEN] CURRENT OWNER 14/04/2026",
+             "OTHER FINANCE [HIDDEN] PREVIOUS TITLE HOLDER 01/03/2018"]
+    status, summary = derive_ownership(REAL_SHAPE, pdf(lines))
+    assert status == "populated" and summary["count"] == 2 and summary["last_change"] == "2026-04-14"
+    assert [(r["name"], r["kind"], r["role"]) for r in summary["timeline"]] == [
+        ("EXAMPLE BANK", "current", "title_holder"),  # same date as SMITH: the report's order is kept
+        ("SMITH", "current", "owner"),
+        ("DOE", "previous", "owner"),
+        ("OTHER FINANCE", "previous", "title_holder")]
+    view = ownership_report_view({"status": "completed", "ownership_status": status, "ownership_summary": summary})
+    assert [e["role"] for e in view["ownership_summary"]["timeline"]] == ["title_holder", "owner", "owner",
+                                                                          "title_holder"]
+
+
+def test_title_holders_alone_are_not_owner_evidence():
+    """#1087 review: a delivery with a title holder but no owner keeps the status it had before title holders were
+    read (so the owner-details wait, #838, and billing are unchanged), carries the title holders to show once the
+    wait ends, never replaces owners already known, and leaves owners from the JSON in charge."""
+    from datetime import datetime, timedelta, timezone
+
+    from services.cartrust_ownership import derive_ownership, history_arriving, ownership_fields
+    from services.cartrust_store import open_summary
+    title_only = pdf(["Ownership History", "Name ID Status Type Date",
+                      "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026"])
+    status, summary = derive_ownership(REAL_SHAPE, title_only)
+    assert status == "no_record" and summary["count"] == 0 and summary["last_change"] is None
+    assert [(r["name"], r["role"]) for r in summary["timeline"]] == [("EXAMPLE BANK", "title_holder")]
+    now = datetime.now(timezone.utc)
+    assert history_arriving("completed", (now - timedelta(minutes=10)).isoformat(), status)  # still waiting
+    assert not history_arriving("completed", (now - timedelta(hours=2)).isoformat(), status)  # the wait is over
+    written = ownership_fields(status, summary, None, "src")
+    assert written["ownership_status"] == "no_record"
+    assert open_summary(written["ownership_summary"])["timeline"][0]["name"] == "EXAMPLE BANK"  # shown when final
+    # Owners already known are never replaced by a delivery that holds only a title holder.
+    status_u, held = derive_ownership(REAL_SHAPE, pdf([], ["Ownership History",  # a scanned page: read in part
+                                                           "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026"],
+                                                      image_pages={0}))
+    assert status_u == "unknown" and held["count"] == 0
+    assert "ownership_summary" not in ownership_fields(status_u, held, "populated", "src")
+    assert "ownership_status" not in ownership_fields(status_u, held, "populated", "src")
+    # Owners in the JSON stay the owners: their count, with the title holders listed.
+    json_owner = {"cartrust_json": {"ownership": {**EMPTY, "OwnerSurname": "SMITH", "OwnerID": "8001015009087"}}}
+    status_j, summary_j = derive_ownership(json_owner, title_only)
+    assert status_j == "populated" and summary_j["count"] == 1
+    assert [r["role"] for r in summary_j["timeline"]] == ["title_holder"]
 
 
 def test_no_record_only_on_explicit_absence_and_owners_only_from_owner_fields():
@@ -151,6 +206,51 @@ def test_fingerprints_stamps_and_sealed_writes():
 
 
 NEEDS_DB = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
+
+
+@NEEDS_DB
+def test_a_later_delivery_listing_no_owner_keeps_the_owners_on_record(monkeypatch):
+    """#1087 re-review: owners on record are never taken away by a later delivery that lists none (a title holder
+    alone, with the JSON block empty or holding owners): the callback leaves it to the worker, which keeps the
+    owners and adds the title holders, on cars and on VIN report orders."""
+    from routes import cartrust_reports as cr
+    from routes.cartrust import _content_refresh
+    from services.cartrust_ownership import derive_ownership, lists_owners
+    from services.cartrust_store import open_summary, seal_summary
+    title_only = pdf(["Ownership History", "EXAMPLE BANK [HIDDEN] CURRENT TITLE_HOLDER 01/12/2026"])
+    json_owner = {"cartrust_json": {"ownership": {**EMPTY, "OwnerSurname": "SMITH", "OwnerID": "8001015009087"}}}
+    known = derive_ownership(REAL_SHAPE, pdf(ROWS))[1]  # two owners listed before
+
+    for content in (REAL_SHAPE, json_owner):  # the callback never writes it itself: no owner listed
+        _, summary = derive_ownership(content, title_only)
+        assert not lists_owners(summary)
+        refreshed = _content_refresh({"r.ownership_status": "x", "r.ownership_summary": "y", "r.pdf_b64": "z"},
+                                     None, "r.")
+        assert refreshed == {"r.pdf_b64": "z", "r.ownership_derivation": None}
+
+    def later(content):  # a populated report whose content a later, owner-less delivery replaced (unstamped)
+        return {**sealed_report(content, title_only), "ownership_status": "populated",
+                "ownership_summary": seal_summary(known), "ownership_derivation": None}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([{"id": "car-empty", "dealership_id": "DB",
+                                           "reports": {"kredo_cartrust": later(REAL_SHAPE)}},
+                                          {"id": "car-json", "dealership_id": "DB",
+                                           "reports": {"kredo_cartrust": later(json_owner)}}])
+        await db.vin_report_orders.insert_one({"id": "o-th", "report_type": "kredo_cartrust", "status": "completed",
+                                               "result_data": later(REAL_SHAPE)})
+        await cr.rederive_stored_ownership()
+        cars = {c["id"]: c["reports"]["kredo_cartrust"] for c in await db.submissions.find(
+            {"id": {"$in": ["car-empty", "car-json"]}}, {"_id": 0}).to_list(None)}
+        order = (await db.vin_report_orders.find_one({"id": "o-th"}, {"_id": 0}))["result_data"]
+        return [cars["car-empty"], cars["car-json"], order]
+
+    for report in run(monkeypatch, scenario):
+        assert report["ownership_status"] == "populated"
+        summary = open_summary(report["ownership_summary"])
+        assert summary["count"] == 2  # the owners on record, not the JSON's one, not zero
+        assert [(r["name"], r["role"]) for r in summary["timeline"]] == [
+            ("EXAMPLE BANK", "title_holder"), ("EXAMPLE HOLDINGS (PTY) LTD", "owner"), ("DOE", "owner")]
 
 
 @NEEDS_DB

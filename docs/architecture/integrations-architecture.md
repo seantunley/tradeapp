@@ -169,6 +169,10 @@ The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only 
 
 No supplier call is added or changed. The days are chosen beside the TransUnion reference on the last step of Submit, and changing them does not ask for a new lookup.
 
+## Title holders beside owners (#1087)
+
+The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped. Title holders alone are not owner evidence: such a delivery keeps the status it would have had without them (populated only from owners in the PDF or JSON), so the owner-details wait (#838) and billing are unchanged, and it never replaces owners already stored. Policy: once owners are on record, a later delivery that lists no owner (title holders alone, or owners only in its JSON) keeps the stored owners, their count and last change, and adds its title holders. The callback leaves such a delivery to the background worker, which reads the stored summary and merges. A delivery listing owners replaces the summary as before; one carrying nothing keeps the existing authoritative no-record rule.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -187,3 +191,4 @@ No supplier call is added or changed. The days are chosen beside the TransUnion 
 | 2026-12-14 | 3.7 | Inbound delivery counting (#1050). Review limited to this change. |
 | 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |

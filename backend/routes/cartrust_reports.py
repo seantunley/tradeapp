@@ -17,7 +17,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VER
 
 from core import field_crypto
 from services import cartrust_files
-from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
+from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, open_summary, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
@@ -130,7 +130,8 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     status, summary, source = out
     if status == "unchanged":
         return {}
-    fields = ownership_fields(status, summary, report.get("ownership_status"), source)
+    fields = ownership_fields(status, summary, report.get("ownership_status"), source,
+                              open_summary(report.get("ownership_summary")))  # owners on record are kept (#1087)
     paths = (*version_fields, *(prefix + k for k in (
         "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
