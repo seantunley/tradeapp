@@ -383,9 +383,9 @@ export function reportRows(s: Car): ReportRow[] {
 // ---- Records and history -----------------------------------------------------------------------------------------
 
 export type CarRecords = {
-  documents: { kind: string; edition?: string | null; audience?: string | null; for_name?: string | null; version?: number | null; versions?: number | null; created_at?: string | null; sealed?: boolean; size_bytes?: number | null }[];
-  charges: { item: string; at?: string | null; amount_zar?: number | null; payer_name?: string | null }[];
-  shares: { created_at?: string | null; expires_at?: string | null; status?: string | null; opened?: number | boolean | null }[];
+  documents: { kind: string; edition?: string | null; audience?: string | null; for_name?: string | null; version?: number | null; versions?: number | null; created_at?: string | null; size_bytes?: number | null }[];
+  charges: { item: string; at?: string | null; payer_name?: string | null }[];
+  shares: { created_at?: string | null; expires_at?: string | null; status?: string | null }[];
   tu_lookups?: { at?: string | null; by?: string | null; mm_used?: string | null; result?: string | null; trade_zar?: number | null; retail_zar?: number | null; who?: string | null }[];
 };
 
@@ -411,6 +411,10 @@ export function documentOpen(d: CarRecords["documents"][number], id: string): { 
 }
 
 export type AuditEntry = { seq?: number; at?: string; event?: string; summary?: string; actor_name?: string | null; actor_role?: string | null; details?: Car | null };
+
+/** A TransUnion lookup's result in words (the records route sends found, no_match or error). */
+export const lookupResult = (r?: string | null) =>
+  r === "found" ? "Found" : r === "no_match" ? "No car found" : r === "error" ? "Failed" : "No answer";
 
 /** A history line's dot colour from its event name. */
 export function eventTone(event?: string): "ok" | "info" | "warn" | "neutral" {
@@ -448,6 +452,6 @@ export function compareRows(cur: Car, other: Car): { label: string; a: string; b
     ["Highest cover", money(cur.highest_cover_zar), money(other.highest_cover_zar)],
     ["Outcome", outcome(cur), outcome(other)],
   ];
-  // Two loadings are always on different days, so that row is never highlighted.
+  // The load date always differs between two loadings: not a difference worth flagging.
   return rows.map(([label, a, b]) => ({ label, a, b, differs: label !== "Loaded" && a !== b }));
 }

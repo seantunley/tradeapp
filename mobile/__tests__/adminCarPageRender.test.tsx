@@ -9,10 +9,10 @@ const mockApi = jest.fn(async (path: string): Promise<any> => {
   if (path.includes("/records")) {
     return {
       documents: [
-        { kind: "valuation", edition: null, audience: "owner", for_name: "Northgate Motors", version: 2, versions: 2, created_at: "2026-12-15T13:48:00Z", sealed: true },
-        { kind: "valuation", edition: null, audience: "cover", for_name: "Ridgeway Auto", version: 1, versions: 1, created_at: "2026-12-15T15:19:00Z", sealed: true },
+        { kind: "valuation", edition: null, audience: "owner", for_name: "Northgate Motors", version: 2, versions: 2, created_at: "2026-12-15T13:48:00Z", size_bytes: 120000 },
+        { kind: "valuation", edition: null, audience: "agent", for_name: "Ridgeway Auto", version: 1, versions: 1, created_at: "2026-12-15T15:19:00Z" },
       ],
-      charges: [{ item: "Trust Report", at: "2026-12-15T13:00:00Z", amount_zar: 45, payer_name: "Northgate Motors" }],
+      charges: [{ item: "Trust Report", at: "2026-12-15T13:00:00Z", payer_name: "Northgate Motors" }],
       shares: [],
       tu_lookups: [{ at: "2026-12-15T10:32:00Z", result: "No car on file", who: "System" }],
     };

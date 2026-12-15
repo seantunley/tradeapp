@@ -58,7 +58,7 @@ export function PhotosTab({ car, panels, open }: { car: Car; panels: Lazy<Record
       <Card title="Main photos" description="As dealers see them">
         {main.length ? <Tiles tiles={main} onOpen={open} /> : <Muted>No main photos were loaded.</Muted>}
       </Card>
-      <Card title="Panels, documents and reconditioning" description="Opened at full size on click; originals load only then">
+      <Card title="Panels, documents and reconditioning" description="Each opens at full size">
         {rest.length ? <Tiles tiles={rest} onOpen={open} /> : <Muted>{panels.loading ? "Looking for more photos…" : "No other photos."}</Muted>}
       </Card>
     </View>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Kv, Link, Muted, NUMS } from "./parts";
-import { fullTime, marketGuide, offerInfo, shortTime, tuCard, valuationInfo, type Car, type CarRecords } from "./model";
+import { fullTime, lookupResult, marketGuide, offerInfo, shortTime, tuCard, valuationInfo, type Car, type CarRecords } from "./model";
 
 /** A figure with its label, the big ones first. */
 function Figure({ label, value, big }: { label: string; value: string; big?: boolean }) {
@@ -67,10 +67,10 @@ export function ValuesPanel({ car, records, onHistory }: { car: Car; records: Ca
                 {looked.map((l, i) => (
                   <View key={i}>
                     <Text style={{ color: c.text, fontSize: 13 }}>
-                      {shortTime(l.at)} · {l.result || "No answer"}
+                      {shortTime(l.at)} · {lookupResult(l.result)}
                       {l.trade_zar != null ? ` · trade ${formatRand(l.trade_zar)}` : ""}
                     </Text>
-                    <Muted>{[l.mm_used ? `M&M code ${l.mm_used}` : "VIN", l.who || l.by].filter(Boolean).join(" · ")}</Muted>
+                    <Muted>{[l.mm_used ? `by M&M code ${l.mm_used}` : "by VIN", l.who].filter(Boolean).join(" · ")}</Muted>
                   </View>
                 ))}
               </View>

@@ -1,17 +1,16 @@
 import { Text, View } from "react-native";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import { modelLabel } from "@/src/utils/carName";
+import { buildWhatsappUrl } from "@/src/utils/whatsapp";
 import { Badge, Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Cols, Kv, Muted, Plain, Rows, Strong, type Column } from "./parts";
 import { coverEarlier, coverStatus, fullTime, IN_PROGRESS_TEXT, offerInfo, outcomeOf, shortTime, type Car, type CoverRow } from "./model";
 
 /** A cover agent's WhatsApp link, the message as the old page built it; none without a phone number. */
 export function coverWhatsappUrl(c: CoverRow, car: Car): string | null {
-  const digits = (c.agent_phone || "").replace(/[^0-9]/g, "");
-  const number = digits.startsWith("27") ? digits : digits.startsWith("0") ? "27" + digits.slice(1) : digits;
-  if (!number) return null;
+  if (!(c.agent_phone || "").replace(/\D/g, "")) return null;
   const message = `Hi ${c.agent_name || "there"}, regarding your cover of R${c.price_zar.toLocaleString()} on ${car.reference || "our vehicle"} (${[car.make_name, car.derivative_name || modelLabel(car.model_name)].filter(Boolean).join(" ")}).`;
-  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+  return buildWhatsappUrl(c.agent_phone!, message);
 }
 
 /** Covers: every cover with its dealership, agent, amount, state and a way to reach the agent; the outcome; My Offer. */

@@ -45,7 +45,6 @@ export function CarHeader({ screen, now }: { screen: WebAdminDashboardVM; now: n
     const url = buildWhatsappUrl(selected.dealer_phone!, buildDealerMessage({
       dealerFirstName: selected.dealer_first_name, reference: selected.reference, year: selected.year,
       make: selected.make_name, model: selected.model_name, derivative: selected.derivative_name,
-      price: selected.price, priceNotes: selected.price_notes,
     }));
     if (Platform.OS === "web") window.open(url, "_blank");
   };

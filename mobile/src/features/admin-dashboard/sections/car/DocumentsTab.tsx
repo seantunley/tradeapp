@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import FileX from "lucide-react-native/icons/file-x";
-import { Badge, Button, Card, EmptyState, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
+import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdminPdfOpener";
 import { Cols, Muted, Plain, Rows, Strong, type Column } from "./parts";
 import { documentOpen, fullTime, shortTime, type CarRecords } from "./model";
@@ -22,7 +22,6 @@ export function DocumentsTab({ carId, records }: { carId: string; records: Lazy<
     { key: "for", label: "For", flex: 2, render: (d) => <Plain>{[d.for_name, d.edition === "dealer-file" ? "(internal)" : null].filter(Boolean).join(" ") || "—"}</Plain> },
     { key: "version", label: "Version", flex: 1, render: (d) => <Plain>{d.version != null ? (d.versions && d.versions > 1 ? `${d.version} of ${d.versions}` : String(d.version)) : "—"}</Plain> },
     { key: "made", label: "Made", flex: 1, render: (d) => <Text style={{ color: c.textSecondary, fontSize: 14 }}>{shortTime(d.created_at)}</Text> },
-    { key: "seal", label: "Seal", flex: 1, render: (d) => <Badge label={d.sealed ? "Sealed" : "Not sealed"} tone={d.sealed ? "ok" : "warn"} /> },
     { key: "open", label: "", flex: 1, align: "right", render: (d) => {
       const target = documentOpen(d, carId);
       const key = `${target.title}-${d.version ?? ""}-${d.created_at ?? ""}`;
@@ -34,8 +33,7 @@ export function DocumentsTab({ carId, records }: { carId: string; records: Lazy<
   ];
   const chargeColumns: Column<CarRecords["charges"][number]>[] = [
     { key: "item", label: "Item", flex: 2, render: (r) => <Plain>{r.item}</Plain> },
-    { key: "at", label: "Date", flex: 1, render: (r) => <Text style={{ color: c.textSecondary, fontSize: 14 }}>{shortTime(r.at).split(",")[0]}</Text> },
-    { key: "amount", label: "Amount", flex: 1, align: "right", render: (r) => <Plain right>{r.amount_zar != null ? formatRand(r.amount_zar, 2) : "—"}</Plain> },
+    { key: "at", label: "Date", flex: 1, align: "right", render: (r) => <Text style={{ color: c.textSecondary, fontSize: 14 }}>{shortTime(r.at).split(",")[0]}</Text> },
   ];
   const payer = charges.find((x) => x.payer_name)?.payer_name;
   return (
@@ -45,7 +43,7 @@ export function DocumentsTab({ carId, records }: { carId: string; records: Lazy<
           : <View style={{ padding: 16 }}><Muted>No copies have been built for this car yet.</Muted></View>}
       </Card>
       <Cols>
-        <Card title="Charges for this car" description={payer ? `Recorded for ${payer}` : "What was charged for this car"} flush>
+        <Card title="Charges for this car" description={`${payer ? `Recorded for ${payer}` : "What was charged for this car"}; amounts are on the invoice`} flush>
           {charges.length ? <Rows columns={chargeColumns} rows={charges} rowKey={(r) => `${r.item}-${r.at}`} />
             : <View style={{ padding: 16 }}><Muted>Nothing has been charged for this car.</Muted></View>}
         </Card>
@@ -56,8 +54,7 @@ export function DocumentsTab({ carId, records }: { carId: string; records: Lazy<
                 <View key={i} style={{ flexDirection: "row", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                   <Plain>{`Made ${shortTime(s.created_at)}`}</Plain>
                   <Muted>{s.expires_at ? `ends ${fullTime(s.expires_at)}` : ""}</Muted>
-                  {s.status ? <Badge label={s.status} tone={s.status === "active" ? "info" : "neutral"} /> : null}
-                  {s.opened ? <Muted>{typeof s.opened === "number" ? `opened ${s.opened} time${s.opened === 1 ? "" : "s"}` : "opened"}</Muted> : null}
+                  {s.status ? <Badge label={s.status === "active" ? "Active" : "Ended"} tone={s.status === "active" ? "info" : "neutral"} /> : null}
                 </View>
               ))}
             </View>
