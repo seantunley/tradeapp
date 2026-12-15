@@ -17,8 +17,8 @@ class Denied(Exception):
     pass
 
 
-def setting(name, *, identifier=False):
-    value = os.getenv(name, "").strip()
+def required(raw, *, identifier=False):
+    value = (raw or "").strip()
     if not value:
         raise Missing()
     if identifier and not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", value):
@@ -71,9 +71,16 @@ def copies(rows, source, now):
 
 
 async def neon(source, now):
-    prefix = "BACKUP_NEON_" + source.upper()
-    token = os.getenv(prefix + "_TOKEN") or setting("BACKUP_NEON_TOKEN")
-    pid, branch = (setting(prefix + suffix, identifier=True) for suffix in ("_PROJECT", "_BRANCH"))
+    if source == "db":
+        project_id, branch_id = os.getenv("BACKUP_NEON_DB_PROJECT"), os.getenv("BACKUP_NEON_DB_BRANCH")
+        credential = os.getenv("BACKUP_NEON_DB_TOKEN")
+    elif source == "ops":
+        project_id, branch_id = os.getenv("BACKUP_NEON_OPS_PROJECT"), os.getenv("BACKUP_NEON_OPS_BRANCH")
+        credential = os.getenv("BACKUP_NEON_OPS_TOKEN")
+    else:
+        raise ValueError()
+    token = required(credential or os.getenv("BACKUP_NEON_TOKEN"))
+    pid, branch = required(project_id, identifier=True), required(branch_id, identifier=True)
     base = "https://console.neon.tech/api/v2/projects/" + pid
     project, listing = await asyncio.gather(request("GET", base, token), request("GET", base+"/snapshots", token))
     history = project["project"]["history_retention_seconds"]
@@ -101,8 +108,9 @@ RETRY = """mutation Capture($v:String!){ capture:volumeInstanceBackupCreate(volu
 async def railway(source, now, *, retry=False):
     if source not in ("billing", "redis"):
         raise ValueError()
-    volume = setting("BACKUP_RAILWAY_" + source.upper() + "_VOLUME", identifier=True)
-    token = setting("BACKUP_RAILWAY_RETRY_TOKEN" if retry else "BACKUP_RAILWAY_TOKEN")
+    volume = required(os.getenv("BACKUP_RAILWAY_BILLING_VOLUME") if source == "billing" else
+                      os.getenv("BACKUP_RAILWAY_REDIS_VOLUME"), identifier=True)
+    token = required(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN") if retry else os.getenv("BACKUP_RAILWAY_TOKEN"))
     obj = await request("POST", "https://backboard.railway.com/graphql/v2", token,
                         project_token=True, json={"query": RETRY if retry else VOLUME, "variables": {"v": volume}})
     if obj.get("errors"):
@@ -121,9 +129,10 @@ def revision(item):
 
 
 async def vercel(source, now):
-    token = setting("OPS_VERCEL_TOKEN")
-    pid = setting("OPS_VERCEL_PROJECT_ID", identifier=True)
-    params = {"teamId": setting("OPS_VERCEL_TEAM_ID", identifier=True)} if os.getenv("OPS_VERCEL_TEAM_ID") else {}
+    token = required(os.getenv("OPS_VERCEL_TOKEN"))
+    pid = required(os.getenv("OPS_VERCEL_PROJECT_ID"), identifier=True)
+    team = os.getenv("OPS_VERCEL_TEAM_ID")
+    params = {"teamId": required(team, identifier=True)} if team else {}
     base = "https://api.vercel.com"
     project, listing = await asyncio.gather(
         request("GET", base+"/v9/projects/"+pid, token, params=params),

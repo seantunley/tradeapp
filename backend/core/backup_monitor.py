@@ -9,7 +9,7 @@ from core import backup_aws, backup_providers as providers, backup_store as db
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "vercel": 900, "kit": 3600, "spend": 21600}
 DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [60, 120], "task": [15, 20]}
-OPTIONAL = {"spend": "BACKUP_AWS_BILLING", "requests": "BACKUP_S3_FILTER_ID", "kit": "BACKUP_KIT_REPORT"}
+OPTIONAL = {"spend", "requests", "kit"}
 _log = logging.getLogger(__name__)
 _last = None
 
@@ -170,9 +170,9 @@ def signals(values, now):
 
 
 async def capture(key, now, previous):
-    if key in OPTIONAL and not os.getenv(OPTIONAL[key]):
-        raise providers.Missing()
-    if key in {"spend", "kit"} and os.getenv(OPTIONAL[key]) != "enabled":
+    if ((key == "spend" and os.getenv("BACKUP_AWS_BILLING") != "enabled")
+            or (key == "kit" and os.getenv("BACKUP_KIT_REPORT") != "enabled")
+            or (key == "requests" and not os.getenv("BACKUP_S3_FILTER_ID"))):
         raise providers.Missing()
     if key in ("db", "ops"):
         return await providers.neon(key, now)
@@ -198,6 +198,7 @@ async def poll(key, now, gate):
         except providers.Denied:
             code = "denied"
         except Exception as exc:
+            _log.warning("Could not collect backup source %s. Check the provider and read permissions.", key)
             error = getattr(exc, "response", None)
             if isinstance(error, dict) and error.get("Error", {}).get("Code") in {
                     "AccessDenied", "AccessDeniedException", "ExpiredToken", "InvalidClientTokenId"}:

@@ -3,6 +3,7 @@ import asyncio
 import csv
 import io
 import json
+import logging
 import os
 import time
 import uuid
@@ -26,6 +27,7 @@ def private(response: Response):
 
 
 router = APIRouter(prefix="/backups", tags=["backup-noc"], dependencies=[Depends(private)])
+_log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -40,8 +42,8 @@ async def session():
 
 
 def actions():
-    return {"verify": all(os.getenv(k) for k in ("BACKUP_DRILL_FUNCTION", "BACKUP_DRILL_ACCESS_KEY_ID",
-                                                 "BACKUP_DRILL_SECRET_ACCESS_KEY")),
+    return {"verify": all((os.getenv("BACKUP_DRILL_FUNCTION"), os.getenv("BACKUP_DRILL_ACCESS_KEY_ID"),
+                           os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY"))),
             "retry": bool(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN"))}
 
 
@@ -198,6 +200,7 @@ async def control(body: Control, current: dict = Depends(ops_operator.operator))
             await backup_providers.railway(body.target, int(time.time()), retry=True)
         result = "submitted"
     except Exception:
+        _log.warning("Backup %s submission unconfirmed. Check provider history before retrying.", body.action)
         result = "unconfirmed"
     async with session() as conn:
         await db.append(conn, [db.event("operator", body.action, result, run=body.target,

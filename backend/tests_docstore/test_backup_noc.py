@@ -180,6 +180,21 @@ def test_journal_is_append_only_and_idempotent():
         asyncio.run(check())
 
 
+def test_optional_reads_and_actions_start_disabled(monkeypatch):
+    for name in ("BACKUP_AWS_BILLING", "BACKUP_KIT_REPORT", "BACKUP_S3_FILTER_ID",
+                 "BACKUP_RAILWAY_RETRY_TOKEN", "BACKUP_DRILL_FUNCTION", "BACKUP_DRILL_ACCESS_KEY_ID",
+                 "BACKUP_DRILL_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert not any(noc.actions().values())
+    for key in monitor.OPTIONAL:
+        with pytest.raises(sources.Missing):
+            asyncio.run(monitor.capture(key, NOW, {}))
+    monkeypatch.setenv("BACKUP_RAILWAY_TOKEN", "test-read")
+    assert not noc.actions()["retry"]
+    with pytest.raises(ValueError):
+        asyncio.run(sources.neon("unexpected", NOW))
+
+
 def test_spend_limit_rejects_invalid_input(monkeypatch):
     for raw in ("0", "²", "9"*5000, "-1", "4.25", ""):
         monkeypatch.setenv("BACKUP_SPEND_LIMIT_USD", raw)

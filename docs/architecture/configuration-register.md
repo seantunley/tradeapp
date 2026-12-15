@@ -317,7 +317,7 @@ See [development recovery](../modules/development-recovery.md) and [backup dedup
 
 ## Backup NOC environment · #1168
 
-The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the existing Vercel project. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. See the module table for exact server variables. No hosted values are asserted.
+The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the existing Vercel project. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. The [server example](../../backend/.env.example) lists all switches and leaves them off. See the module table for exact server variables. No hosted values are asserted.
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 

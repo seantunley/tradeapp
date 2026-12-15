@@ -52,14 +52,13 @@ const details = (o: unknown): string =>
     : String(o ?? "—");
 
 export function BackupLogs({ s, initial, web, load, download }: Props) {
-  const [filters, filter] = useState<Filters>(initial),
+  const [filters, setFilters] = useState<Filters>(initial),
     [run, setRun] = useState(initial.run ?? "");
   const [history, remember] = useState<Filters[]>([]),
     [data, setData] = useState<Journal | null>(null);
   const [id, select] = useState<number>(),
     [notice, tell] = useState(""),
     [busy, setBusy] = useState(false);
-  const [reload, refresh] = useState(0);
   const target = useRef<HTMLElement>(null);
   const [anchor] = useState(s.now);
   const latest = useRef(load);
@@ -68,9 +67,6 @@ export function BackupLogs({ s, initial, web, load, download }: Props) {
   }, [load]);
   useEffect(() => {
     let cancelled = false;
-    setData(null);
-    select(undefined);
-    tell("");
     latest
       .current(filters)
       .then((d) => {
@@ -82,7 +78,13 @@ export function BackupLogs({ s, initial, web, load, download }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [filters, reload]);
+  }, [filters]);
+  function filter(next: Filters) {
+    setData(null);
+    select(undefined);
+    tell("");
+    setFilters(next);
+  }
   function change(f: Filters) {
     remember([]);
     filter({ ...f, cursor: undefined });
@@ -160,7 +162,7 @@ export function BackupLogs({ s, initial, web, load, download }: Props) {
         <button className="link" onClick={() => find("")}>
           Clear
         </button>
-        <button className="square" aria-label="Reload logs" onClick={() => refresh((n) => n + 1)}>
+        <button className="square" aria-label="Reload logs" onClick={() => filter({ ...filters })}>
           <Icon name="RefreshCw" />
         </button>
         {web && (

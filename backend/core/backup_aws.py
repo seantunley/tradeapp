@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 
 from core import recovery_status as recovery
-from core.backup_providers import setting, timestamp
+from core.backup_providers import required, timestamp
 from core.backup_store import event, fingerprint
 
 DAY = 86400
@@ -19,9 +19,9 @@ STAGES = set(recovery.REMEDIES) | {"inspect_retention", "exclusive"}
 def client(service):
     import botocore.session
     from botocore.config import Config
-    prefix = "BACKUP_DRILL_" if service == "lambda" else "RECOVERY_"
-    access = setting(prefix + "ACCESS_KEY_ID")
-    secret = setting(prefix + "SECRET_ACCESS_KEY")
+    drill = service == "lambda"
+    access = required(os.getenv("BACKUP_DRILL_ACCESS_KEY_ID") if drill else os.getenv("RECOVERY_ACCESS_KEY_ID"))
+    secret = required(os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY") if drill else os.getenv("RECOVERY_SECRET_ACCESS_KEY"))
     billing = service == "billing"
     return botocore.session.get_session().create_client(
         "cloudwatch" if billing else service, region_name="us-east-1" if billing else recovery.REGION, aws_access_key_id=access, aws_secret_access_key=secret,
@@ -30,7 +30,7 @@ def client(service):
 
 
 def metrics(source, now):
-    bucket = setting("RECOVERY_BUCKET", identifier=True)
+    bucket = required(os.getenv("RECOVERY_BUCKET"), identifier=True)
     storage = source == "storage"
     period = DAY if storage else 300
     end = now//period * period
@@ -39,7 +39,7 @@ def metrics(source, now):
     if storage:
         fields = {"BucketSizeBytes": "StandardStorage", "NumberOfObjects": "AllStorageTypes"}
     else:
-        filter_id = setting("BACKUP_S3_FILTER_ID")
+        filter_id = required(os.getenv("BACKUP_S3_FILTER_ID"))
         fields = dict.fromkeys(["AllRequests", "4xxErrors", "5xxErrors", "BytesUploaded", "BytesDownloaded"], filter_id)
     result = {}
     for name, value in fields.items():
@@ -53,7 +53,7 @@ def metrics(source, now):
 
 
 def inventory(now):
-    bucket = setting("RECOVERY_BUCKET", identifier=True)
+    bucket = required(os.getenv("RECOVERY_BUCKET"), identifier=True)
     points = []
     for prefix in ("points/", "archives/"):
         pages = recovery.client().get_paginator("list_objects_v2").paginate(
@@ -91,7 +91,7 @@ def job(row, now):
 
 
 def tasks(now, since):
-    group = setting("BACKUP_LOG_GROUP")
+    group = required(os.getenv("BACKUP_LOG_GROUP"))
     # Re-read the trailing overlap for late ingestion and deduplicate by source event.
     args = dict(logGroupName=group, startTime=max(now-14*DAY, since-3600)*1000,
                 endTime=now*1000, filterPattern='{ $.backup_event = 1 }', limit=300)
@@ -126,7 +126,7 @@ def collect(source, now, last):
         return metrics(source, now)
     if source == "events":
         return tasks(now, last.get("through", 0))
-    setting("RECOVERY_BUCKET", identifier=True)
+    required(os.getenv("RECOVERY_BUCKET"), identifier=True)
     if source == "points":
         return inventory(now)
     if source == "kit":
@@ -144,7 +144,8 @@ def collect(source, now, last):
 def verify(run, op):
     if os.getenv("APP_STAGE") != "development" or not recovery.RUN.fullmatch(run):
         raise ValueError()
-    invocation = client("lambda").invoke(FunctionName=setting("BACKUP_DRILL_FUNCTION", identifier=True),
+    function = required(os.getenv("BACKUP_DRILL_FUNCTION"), identifier=True)
+    invocation = client("lambda").invoke(FunctionName=function,
                                          InvocationType="RequestResponse",
                                          Payload=json.dumps({"request": op, "point": run}).encode())
     with closing(invocation["Payload"]) as stream:
