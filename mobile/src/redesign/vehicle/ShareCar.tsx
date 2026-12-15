@@ -16,7 +16,7 @@ import { body, heading } from "../fonts";
 import { km } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { C } from "../tokens";
+import { C, useDesk } from "../tokens";
 import { Btn, Callout } from "../ui";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -54,6 +54,7 @@ export function shareMessage(sub: any, sharer: string, url: string): { subject: 
 const enc = encodeURIComponent;
 
 export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: string; open: boolean; onClose: () => void }) {
+  const desk = useDesk();
   const link = useRef<Link | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "amber"; text: string } | null>(null);
@@ -99,20 +100,24 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
         <Text style={s.carName}>{nameOf(sub)}</Text>
         <Text style={s.meta}>{[sub?.mileage != null ? km(sub.mileage) : null, sub?.reference].filter(Boolean).join(" · ")}</Text>
       </View>
-      <View style={s.go}>
-        <Btn label="WhatsApp" kind="primary" icon="chat" onPress={() => act("whatsapp")} disabled={busy} style={s.goBtn} testID="share-whatsapp" />
-        <Btn label="Email" kind="ghost" icon="mail" onPress={() => act("email")} disabled={busy} style={s.goBtn} testID="share-email" />
-        <Btn label="Copy link" kind="ghost" icon="link" onPress={() => act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
+      {/* Fixed rows, no wrapping: on Android a wrapping row with a gap and growing buttons ran past the sheet's edge and
+          widened everything in it (#1106). Phone: WhatsApp on its own line, Email and Copy link sharing the next. */}
+      <View style={desk ? s.row : s.stack}>
+        <Btn label="WhatsApp" kind="primary" icon="chat" onPress={() => act("whatsapp")} disabled={busy} style={desk ? s.goBtn : undefined} testID="share-whatsapp" />
+        <View style={[s.row, desk && { flex: 2 }]}>
+          <Btn label="Email" kind="ghost" icon="mail" onPress={() => act("email")} disabled={busy} style={s.goBtn} testID="share-email" />
+          <Btn label="Copy link" kind="ghost" icon="link" onPress={() => act("copy")} disabled={busy} style={s.goBtn} testID="share-copy" />
+        </View>
       </View>
       {note ? <Callout tone={note.tone} style={{ marginTop: 12 }} testID="share-note">{note.text}</Callout> : null}
-      <View style={s.cols}>
-        <View style={s.col}>
+      <View style={[s.cols, desk && { flexDirection: "row" }]}>
+        <View style={[s.col, desk && s.colDesk]}>
           <Text style={s.h}>They can read</Text>
           {item("check", "The valuation details, as a web page")}
           {item("check", "Photos, condition, values, service and reports")}
           {item("check", "Your name and dealership, to call or WhatsApp you")}
         </View>
-        <View style={s.col}>
+        <View style={[s.col, desk && s.colDesk]}>
           <Text style={s.h}>They can&apos;t</Text>
           {item("x", "Download or print it. Screenshots are discouraged", true)}
           {item("x", "See who owned the car", true)}
@@ -130,10 +135,12 @@ const s = StyleSheet.create({
   car: { marginTop: 14, marginBottom: 14, padding: 12, borderRadius: 14, backgroundColor: C.slate, gap: 2 },
   carName: { ...heading(600), fontSize: 18, lineHeight: 22, color: C.white, textTransform: "uppercase" },
   meta: { ...body(400), fontSize: 14, lineHeight: 20, color: C.sand },
-  go: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  goBtn: { flexGrow: 1 },
-  cols: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 18, marginBottom: 6 },
-  col: { flexGrow: 1, flexBasis: 240, gap: 6 },
+  stack: { gap: 8 },
+  row: { flexDirection: "row", gap: 8 },
+  goBtn: { flex: 1, flexBasis: 0, minWidth: 0, paddingHorizontal: 12 },
+  cols: { gap: 14, marginTop: 18, marginBottom: 6 },
+  col: { gap: 6 },
+  colDesk: { flex: 1, flexBasis: 0, minWidth: 0 },
   h: { ...heading(600), fontSize: 16, lineHeight: 20, color: C.white, textTransform: "uppercase", marginBottom: 2 },
   li: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
   liText: { ...body(400), fontSize: 14, lineHeight: 20, color: C.white, flexShrink: 1 },
