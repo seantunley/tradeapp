@@ -1,5 +1,6 @@
 import React from "react";
 import { auditSummary, estimatedDays } from "@/src/features/operations/securityWall/audit";
+import { eventFacts, response, sequence } from "@/src/features/operations/securityWall/response";
 import { incidentFacts, investigation } from "@/src/features/operations/securityWall/investigation";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
@@ -15,12 +16,16 @@ import {
   linked,
   priority,
   recordsAt,
+  replayKey,
+  replayTarget,
 } from "@/src/features/operations/securityWall/model";
 
 type Props = React.ComponentProps<
   typeof import("@/src/features/operations/securityWall/SecuritySurface").default
 >;
 let mockSurface: Props;
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ router: { push: (route: unknown) => mockPush(route) } }));
 const mockFetch = jest.fn<(path: string, opts?: { method?: string; body?: string }) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({
   apiFetch: (path: string, opts?: { method?: string }) => mockFetch(path, opts),
@@ -186,6 +191,44 @@ test("no finding handle crosses the display boundary and acknowledgement fails c
   expect(ackId(data, "A9", "verified", 120001, false, false)).toBeNull();
   expect(ackId(data, "A9", "verified", 300001, false, true)).toBeNull();
 });
+test("replay requires one matching event and handles a longer history changing the login label", () => {
+  const focus = replayKey(audit("login", 30));
+  const same = audit("after", 30);
+  expect(replayTarget([audit("login", 2), same], focus)).toBe(same);
+  expect(replayTarget([same, same], focus)).toBeUndefined();
+  expect(replayTarget([{ ...same, account: "D2" }], focus)).toBeUndefined();
+  expect(replayTarget([{ ...finding, kind: "ack", at: 154 }], replayKey(finding))).toBeUndefined();
+});
+
+test("response separates shared sources and account activity, incomplete coverage and controls", () => {
+  const row = audit("failure", 10);
+  const rows = [row, { ...audit("login", 25), account: "other" }, audit("document", 28)];
+  const own = sequence(row, rows, data.sources);
+  expect(own).toContainEqual(["Successful sign-ins", "None shown"]);
+  expect(own).toContainEqual(["Later documents / permissions / refusals", "1 / 0 / 0"]);
+  expect(sequence({ ...finding, source: row.source }, rows, data.sources)).toContainEqual(["Account aliases seen", "2"]);
+  expect(sequence(row, rows, { ...data.sources, audit: "unavailable" })).toEqual([["Sign-in history", "Unavailable"]]);
+  expect(eventFacts({ ...row, action: "observed" })).toContainEqual(["Recorded response", "Observed only"]);
+  expect(response({ ...finding, kind: "trail_events_lost" }).destination).toBe("health");
+  expect(response({ ...finding, kind: "admin_outside_hours", affected: 2, renewals: 2 }).check).toContain("refreshed");
+});
+
+test("investigation buttons use only known screens and are inactive in replay", async () => {
+  const exit = jest.fn();
+  const root = await render(<SecurityHost onExit={exit} />);
+  await act(async () => { await mockSurface.onInspect("findings"); await mockSurface.onInspect("security"); });
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/(app)/governance", params: { tab: "findings" } });
+  expect(exit).toHaveBeenCalledWith("security");
+  await mockSurface.onInspect("findings", "A9");
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/governance", params: {
+    tab: "findings", rule: "signin_spray", seen: "140",
+  } });
+  await act(async () => { await mockSurface.onSwitch(); });
+  await mockSurface.onInspect("audit");
+  expect(mockPush).toHaveBeenCalledTimes(2);
+  await root.unmount();
+});
+
 test("changing from live to replay stops polling and cannot replay a write", async () => {
   const root = await render(<SecurityHost onExit={() => {}} />);
   await act(async () => {});

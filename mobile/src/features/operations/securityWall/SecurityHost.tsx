@@ -1,12 +1,13 @@
 import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
+import { router } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "../economy";
 import { useInsight } from "../noc/useInsight";
 import { type Dataset, ackId, publicView } from "./model";
 import SecuritySurface from "./SecuritySurface";
 
-type HostProps = { onExit: () => void };
+type HostProps = { onExit: (target?: "security") => void };
 export function SecurityHost({ onExit }: HostProps) {
   const [mode, switchMode] = useState<{ replay: boolean; focus?: string }>({ replay: false });
   return <Reader key={mode.replay ? "replay" : "live"} {...mode} onExit={onExit} switchMode={switchMode} />;
@@ -50,11 +51,22 @@ function Reader({
         }}
         input={{ data: display, receivedAt, manual, paused, pending, replay, failing, focus }}
         onExit={async () => onExit()}
+        onInspect={async (target, selectedCase) => {
+          if (sending.current || replay) return;
+          if (target === "security") onExit("security");
+          else if (target === "audit" || target === "findings" || target === "health") {
+            const row = selectedCase && target === "findings" && display?.records.find(r =>
+              r.feed === "findings" && r.case === selectedCase && r.kind !== "ack" && r.kind !== "finding");
+            // Send only the rule and time. A batch may contain several findings for the same rule.
+            const params = row ? { tab: target, rule: row.kind, seen: String(Math.floor(row.at)) } : { tab: target };
+            router.push({ pathname: "/(app)/governance", params });
+          }
+        }}
         onSwitch={async (target?: string) => {
           if (!sending.current)
             switchMode({
               replay: !replay,
-              focus: typeof target === "string" ? target.slice(0, 40) : undefined,
+              focus: typeof target === "string" ? target.slice(0, 128) : undefined,
             });
         }}
         onToggle={async () => {

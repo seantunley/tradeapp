@@ -98,6 +98,16 @@ The [configuration register](../architecture/configuration-register.md) defines 
 2. **#1056** verifies the zone plan and query limits, provisions an analytics-read token restricted to the intended resources, and sets `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together in the intended API environment. The host is a single hostname without scheme, port or path. Keep credentials outside the repository, app and ticket. Check the [Cloudflare token instructions](https://developers.cloudflare.com/analytics/graphql-api/getting-started/authentication/api-token-auth/) and [dataset limits](https://developers.cloudflare.com/analytics/graphql-api/limits/). No DNS or firewall edit grant is needed.
 3. **#1057** compares the result with the dashboard for the same hostname and completed UTC minutes. Confirm freshness, partial data and optional alert delivery separately. No live change is part of #1053.
 
+## Investigating a signal (#1154)
+
+The drawer pins the 15-minute reading while an operator is reviewing it. A new snapshot is announced. If a later pass changed the selected finding, reopen it before acknowledging. Compare the recorded response with active restrictions in Security. A recorded block is historical. An account and a shared address are separate scopes. Account history counts later audit activity after the underlying event or window end when available. A limited feed can omit activity. Source-only totals never identify a specific account.
+
+The [response guide](../../mobile/src/features/operations/securityWall/response.ts) pairs each type of event with an investigation, a conditional response and a check for recovery. For example, compare an unexpected permission grant with approval and check subsequent access. For missing audit events, preserve both histories. A later valid signature cannot account for missing events. The original consoles retain all changes to access or scanning. Opening a guide performs no remediation.
+
+The live host opens the existing Security tab or a fixed Audit and logs destination. A related finding can supply the scan rule and opening second, never an account or finding ID. Multiple results may share a batch. Replay uses a unique match on feed, time, event type and available case or account and source codes. A longer window can reveal preceding failures for the same sign-in. Ambiguous, expired or rotated codes leave replay unfiltered with a warning. The original finding time remains distinct from any updated evidence.
+
+The bounded queries also project permitted request areas and methods, refusal status, hourly resource class and limit, lost or retried audit counts, omitted detections and original event times when known. The read limit has its own mode. No new request is issued by opening a detail. Navigating to a separate console retains that console’s normal access checks and reads.
+
 ## Security and privacy
 
 The API emits process-keyed HMAC aliases. It discards raw account IDs, emails, IP addresses, URLs, agents, provider payloads, titles, notes and request bodies. The live API includes the existing finding ID only for an eligible open security finding and a security operator. The host strips it before rendering. A restart or a different process can change aliases. A requested alias missing from replay is flagged. Avoid posting wall screenshots containing activity patterns outside the authorised audience.
@@ -153,3 +163,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-15 | 1.2 | Updated the Security NOC shortcut and return path (#1082). |
 | 2026-12-15 | 1.3 | Added audit comparison evidence, retention limits and scheduler readings (#1144). |
 | 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
+| 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |

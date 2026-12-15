@@ -89,6 +89,42 @@ def test_investigation_evidence_is_bounded_and_does_not_rewrite_replay(monkeypat
     with_governance(monkeypatch, scenario)
 
 
+def test_response_context_is_allowlisted_and_counts_omissions(monkeypatch):
+    from core import security_wall, threat, log_scans
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        at = now - timedelta(minutes=4)
+        iso = at.isoformat()
+        for signal in ("budget", "dropped", "rate"):
+            await db[threat.EVENTS].insert_one({
+                "id": signal, "signal": signal, "at": at, "severity": "high", "dropped_total": 27,
+                "path": "/api/admin/dealers/private-name?token=private", "action": "refused with 429",
+                "kind": "photos" if signal == "budget" else "private", "budget": 4200, "method": "private-method",
+            })
+        await db.audit_events.insert_one({"id": "denied", "event": "api.request", "at": iso,
+            "path": "/api/stock/private-id", "method": "PATCH", "details": {"status": 403}})
+        for rule in ("trail_events_lost", "signin_spray", "staff_new_address"):
+            await db[log_scans.FINDINGS].insert_one({
+                "id": rule, "rule": rule, "first_seen": iso, "category": "security", "severity": "high",
+                "evidence": {"count": 7, "window_end": (at - timedelta(seconds=9)).isoformat(),
+                             "at": now.isoformat(), "ip": "private-address"},
+            })
+        for replay in (False, True):
+            data = await security_wall.snapshot(db, replay, False)
+            rows = {r["kind"]: r for r in data["records"]}
+            assert "private" not in json.dumps(data)
+            assert rows["denied"]["response"] == 403 and rows["denied"]["areas"] == ["Stock"]
+            assert rows["denied"]["methods"] == ["PATCH"]
+            assert rows["budget"]["resource"] == "photos" and rows["budget"]["budget"] == 4200
+            assert rows["budget"]["areas"] == ["Dealerships"] and "methods" not in rows["budget"]
+            assert "budget" not in rows["rate"] and "resource" not in rows["rate"]
+            assert rows["dropped"]["affected"] == 27 and rows["trail_events_lost"]["affected"] == 7
+            assert rows["signin_spray"]["window_end"] == (at - timedelta(seconds=9)).timestamp()
+            assert "event_at" not in rows["staff_new_address"]
+    with_governance(monkeypatch, scenario)
+
+
 def test_scopes_privacy_masks_and_replay(monkeypatch):
     from core import audit_integrity, audit_r2, log_scans, ops_jobs, threat
     import governance

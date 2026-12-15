@@ -1,4 +1,9 @@
 export const securityStyles = `
+.ops-noc .sec-plan{border:1px solid var(--line);background:#181e24;border-radius:.64rem;padding:.15rem .95rem}
+.ops-noc .sec-plan p{padding:.72rem 0;line-height:1.45}
+.ops-noc .sec-plan p+p{border-top:1px solid var(--line)}
+.ops-noc .sec-plan b{color:#e8f1f8;display:block;margin-bottom:.12rem}
+.ops-noc .sec-plan p:last-child b{color:var(--blue)}
 .ops-noc .sec-facts{margin:0;padding:0 .92rem;border:1px solid var(--line);background:#181e24;border-radius:.64rem}
 .ops-noc .sec-facts div{display:flex;align-items:baseline;justify-content:space-between;padding:.65rem 0;gap:.7rem;font-size:.93rem;flex-wrap:wrap}
 .ops-noc .sec-facts div+div{border-top:1px solid var(--line)}

@@ -11,7 +11,7 @@ import secrets
 from datetime import datetime, timezone
 
 import docstore
-from core import audit_integrity, config, log_scans, ops_jobs, security_edge, threat
+from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, threat
 from docstore.query import string_key
 
 _log = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ _KINDS = {
 _SIGNALS = {"honeypot", "probing", "breadth", "rate", "budget", "automation", "dropped"}
 _RULES = {"signin_spray", "signin_many_addresses", "trail_tampered", "trail_sealing_stopped",
           "unusual_downloads", "staff_new_address", "privilege_change", "admin_outside_hours", "refusals",
+          "trail_events_lost", "trail_degraded_entries", "trail_event_write_failures",
           "trail_unguarded", "trail_not_production_ready", "trail_unverified", "trail_verify_stale", "trail_unsealed"}
 _SEVERITIES = {"critical", "high", "medium", "low"}
 _KEY = secrets.token_bytes(32)
@@ -54,7 +55,9 @@ def _query(db, source):
                  WHEN doc->>'event' IN ('api.request','auth.logout') THEN doc->>'actor_id' END AS uid,
             CASE WHEN doc->>'event' = 'auth.login_failed' AND doc->>'entity_id' IS NULL
                 THEN doc->'details'->>'email' END AS unknown_login,
-            doc->>'ip' AS ip, doc->'details'->>'status' AS status
+            doc->>'ip' AS ip, doc->'details'->>'status' AS status,
+            CASE WHEN doc->>'event' = 'api.request' THEN left(doc->>'path', 80) END AS path,
+            CASE WHEN doc->>'event' = 'api.request' THEN doc->>'method' END AS method
             FROM {db[docstore.AUDIT_COLLECTION]._tbl}
             WHERE {at} >= $1 AND {at} < $2
               AND (doc->>'event' = ANY($4::text[]) OR
@@ -66,7 +69,9 @@ def _query(db, source):
         # Windows start on whole UTC seconds. Compare that prefix even if the milliseconds were omitted.
         return f"""SELECT doc->'at'->>'$date' AS at, doc->>'signal' AS code, doc->>'user_id' AS uid,
             doc->>'ip' AS ip, doc->>'action' AS action, doc->>'severity' AS severity,
-            doc->>'closed_at' AS outcome_at, doc->>'id' AS id
+            doc->>'closed_at' AS outcome_at, doc->>'id' AS id,
+            left(doc->>'path', 80) AS path, doc->>'method' AS method, doc->>'kind' AS resource,
+            doc->>'budget' AS budget, doc->>'dropped_total' AS dropped
             FROM {db[threat.EVENTS]._tbl}
             WHERE left(doc->'at'->>'$date', 19) >= left($1, 19) AND left(doc->'at'->>'$date', 19) < left($2, 19)
             ORDER BY left(doc->'at'->>'$date', 19) DESC, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
@@ -75,7 +80,8 @@ def _query(db, source):
         coalesce(doc->'evidence'->>'user_id', doc->'evidence'->>'actor_id') AS uid,
         doc->'evidence'->>'ip' AS ip,
         coalesce(doc->'evidence'->>'changes', doc->'evidence'->>'accounts',
-                 doc->'evidence'->>'addresses', doc->'evidence'->>'count') AS amount,
+                 doc->'evidence'->>'addresses', doc->'evidence'->>'count', doc->'evidence'->>'overdue') AS amount,
+        doc->'evidence'->>'window_end' AS window_end, doc->'evidence'->>'at' AS event_at,
         doc->'evidence'->>'event' AS event,
         doc->'evidence'->>'renewals' AS renewals,
         doc->'evidence'->>'first_at' AS first_at, doc->'evidence'->>'last_at' AS last_at,
@@ -109,6 +115,13 @@ _AREAS = {"dealers": "Dealerships", "billing": "Billing", "auth": "Sign-in", "se
           "dealer-groups": "Dealer groups", "reports": "Reports", "partners": "Partners"}
 
 
+def _area(path):
+    if path == "/api/auth/renew":
+        return "Session renewal"
+    match = re.match(r"^/(?:api/)?(?:admin/)?([a-z-]+)(?:/|$)", path)
+    return _AREAS.get(match[1], "Other") if match else "Other"
+
+
 def _items(raw):
     if not raw or len(raw) > 8192:
         return []
@@ -122,7 +135,17 @@ def _items(raw):
 def _finding_context(row, kind, at):
     # Repeat findings overwrite their evidence. Never attach a later scan's details to an earlier event.
     info = {}
-    if kind in {"admin_outside_hours", "signin_spray", "signin_many_addresses", "refusals"}:
+    if kind in {"signin_spray", "signin_many_addresses", "staff_new_address", "privilege_change"}:
+        key = "window_end" if kind.startswith("signin_") else "event_at"
+        if row[key]:
+            try:
+                stamp = _time(row[key])
+                if 0 < stamp <= at:
+                    info[key] = stamp
+            except (ValueError, OverflowError, OSError):
+                pass  # An invalid optional timestamp must not hide the alert.
+    if kind in {"admin_outside_hours", "signin_spray", "signin_many_addresses", "refusals",
+                "trail_events_lost", "trail_degraded_entries", "trail_event_write_failures", "trail_unsealed"}:
         if re.fullmatch(r"[0-9]{1,9}", row["amount"] or ""):
             info["affected"] = int(row["amount"])
     if kind == "privilege_change" and row["event"] in log_scans.PRIVILEGE_EVENTS:
@@ -132,18 +155,11 @@ def _finding_context(row, kind, at):
     for key in ("first_at", "last_at"):
         if row[key] and 0 < (stamp := _time(row[key])) <= at:
             info[key] = stamp
-    areas = set()
     paths = _items(row["paths"])
     renewals = row["renewals"] or ""
     if re.fullmatch(r"[0-9]{1,9}", renewals) and int(renewals) <= info.get("affected", 0):
         info["renewals"] = int(renewals)
-    for path in paths:
-        if path == "/api/auth/renew":
-            areas.add("Session renewal")
-            continue
-        match = re.match(r"^/(?:api/)?(?:admin/)?([a-z-]+)(?:/|$)", path)
-        areas.add(_AREAS.get(match[1], "Other") if match else "Other")
-    info["areas"] = sorted(areas)
+    info["areas"] = sorted({_area(path) for path in paths})
     info["methods"] = sorted(set(_items(row["methods"])) & {"POST", "PUT", "PATCH", "DELETE"})
     start, end = row["work_start"] or "", row["work_end"] or ""
     if (re.fullmatch(r"\d{1,2}", start) and re.fullmatch(r"\d{1,2}", end)
@@ -162,6 +178,10 @@ def _events(row, source, lo, hi, can_ack, replay=False):
     extra = {}
     if source == "audit":
         kind = ("denied" if row["status"] in ("401", "403") else "document") if code == "api.request" else _KINDS[code]
+        if code in log_scans.PRIVILEGE_EVENTS:
+            extra["change"] = log_scans.PRIVILEGE_EVENTS[code][1]
+        if kind == "denied":
+            extra["response"] = int(row["status"])
         if kind == "failure" and not account:
             account = _alias("unknown", row["unknown_login"])
     else:
@@ -171,9 +191,20 @@ def _events(row, source, lo, hi, can_ack, replay=False):
         extra["case"] = _alias(source, row["id"])
         if source == "threats":
             extra["action"] = _action(row["action"])
+            if kind == "dropped" and re.fullmatch(r"[0-9]{1,9}", row["dropped"] or ""):
+                extra["affected"] = int(row["dropped"])
+            if kind == "budget" and row["resource"] in read_budget.BUDGETS:
+                extra["resource"] = row["resource"]
+                if re.fullmatch(r"[0-9]{1,9}", row["budget"] or ""):
+                    extra["budget"] = int(row["budget"])
         elif can_ack and row["status"] == "open" and not row["outcome_at"] and re.fullmatch(
                 "[a-f0-9]{24}", row["id"] or ""):
             extra["finding_id"] = row["id"]
+    if source == "threats" or code == "api.request":
+        if row["path"]:
+            extra["areas"] = [_area(row["path"])]
+        if row["method"] in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}:
+            extra["methods"] = [row["method"]]
     if source == "findings":
         seen = _time(row["seen"]) if row["seen"] else at
         if seen >= hi or (replay and seen > at):
@@ -268,6 +299,7 @@ async def snapshot(db, replay: bool, operator: bool):
         verified = audit_integrity.STATE.get("last_verify") or {}
         status = verified.get("status") or ("ok" if verified.get("ok") else "unknown")
         data["current"] = {
+            "read_mode": read_budget.MODE,
             "mode": "enforce" if threat.MODE == "enforce" else "observe",
             "mfa_exception": config.MFA_TEST_OFF,
             "mfa_scope": len(config.MFA_TEST_OFF_EMAILS) if config.MFA_TEST_OFF else None,

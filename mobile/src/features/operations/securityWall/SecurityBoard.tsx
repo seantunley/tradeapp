@@ -16,10 +16,12 @@ import {
   eventTitle,
   number,
   priority,
+  replayKey,
   sourceName,
   tone,
 } from "./model";
-import type { Actions } from "./SecuritySurface";
+import type { Actions, Destination } from "./SecuritySurface";
+import { destinations, eventFacts, response, sequence } from "./response";
 import { type Detail, Metrics, Passwords, Signals, EdgeMap, Timeline, Crawlers } from "./panels";
 
 type Props = Actions & {
@@ -37,8 +39,7 @@ const fmt = (value?: string | null) => {
   return Number.isFinite(t) ? dateLabel(t / 1000) + " " + clock(t / 1000, false) : "Unknown";
 };
 const text = eventTitle;
-const replayKey = (r?: Reading) => r?.case ?? r?.account ?? r?.kind;
-function Controls({ d, open, paused, stale }: { d: Dataset; open: (target: Detail) => void; paused: boolean; stale: boolean }) {
+function Controls({ d, open, paused, stale, onInspect }: { d: Dataset; open: (target: Detail) => void; paused: boolean; stale: boolean; onInspect: Actions["onInspect"] }) {
   const [auditOpen, showAudit] = useState(false);
   const audit = auditSummary(d, paused || stale);
   const c = d.current,
@@ -64,7 +65,7 @@ function Controls({ d, open, paused, stale }: { d: Dataset; open: (target: Detai
       audit.label,
       audit.tone,
     ],
-    ["Mail", "Notice failures", number(c?.notice_failures), c?.notice_failures || c?.scan?.notices_owed ? "amber" : "grey"],
+    ["Mail", "Notice failures", c?.scan?.notices_nobody_to_send_to ? "No recipient" : c?.scan?.notices_owed ? number(c.scan.notices_owed) + " owed" : number(c?.notice_failures), c?.notice_failures || c?.scan?.notices_owed || c?.scan?.notices_nobody_to_send_to ? "amber" : "grey"],
     ["Database", "App sources", full ? "Available" : "Partial", full ? "blue" : "amber"],
     ["Cloud", "Cloudflare", edgeNote(d), edgeNote(d) === "Sampled" ? "blue" : "amber"],
   ];
@@ -80,7 +81,7 @@ function Controls({ d, open, paused, stale }: { d: Dataset; open: (target: Detai
           </span>
         </button>
       ))}
-      {auditOpen && <AuditPanel d={d} paused={paused} stale={stale} close={() => showAudit(false)} />}
+      {auditOpen && <AuditPanel onInspect={onInspect} d={d} paused={paused} stale={stale} close={() => showAudit(false)} />}
     </footer>
   );
 }
@@ -149,7 +150,7 @@ function Facts({ facts }: { facts: Fact[] }) {
   );
 }
 
-function Inspector({ detail, close, props }: { detail: Detail; close: () => void; props: Props }) {
+function Inspector({ detail, close, props, snapshot }: { detail: Detail; close: () => void; props: Props; snapshot: Dataset }) {
   const { data: d, onAck, onSwitch, paused, pending, stale } = props;
   const ref = useRef<HTMLDialogElement>(null);
   const [selected, choose] = useState(detail.selected);
@@ -160,9 +161,18 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
     const el = ref.current;
     if (el && !el.open) el.showModal();
   }, []);
+  const advice = selected && response(selected);
+  const request = selected ? eventFacts(selected) : [];
+  const target: Destination | undefined = advice?.destination ??
+    (detail.control === "App protection" ? "security"
+      : detail.control === "Last scan" || detail.control === "Notice failures" ? "findings"
+      : detail.control === "MFA exception" || detail.control === "App sources" ? "audit" : undefined);
+  const newer = snapshot.end !== d.end;
   const match = selected?.case ? d.records.find((r) => r.case === selected.case && r.can_ack) : undefined;
   const allowed =
-    !!match && selected?.can_ack && !paused && !stale && !pending && d.sources.findings === "available";
+    !!match && selected?.can_ack && selected.at === match.at && selected.updated_at === match.updated_at &&
+    selected.kind === match.kind && snapshot.sources.findings === "available" &&
+    !paused && !stale && !pending && d.sources.findings === "available";
   const busy = status === "saving";
   const save = async () => {
     if (!allowed || !match?.case || busy) return;
@@ -195,37 +205,51 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
       </div>
       <div className="inside">
         <div className="dtitle">
-          <h1>{detail.title}</h1>
+          <h1>{selected ? text(selected) : detail.title}</h1>
         </div>
-        <p className="lede">{detail.text}</p>
+        <p className="lede">{selected ? advisory(selected) : detail.text}</p>
         <small>{paused ? "Paused" : stale ? "Stale" : "Snapshot"} · {dateLabel(detail.at ?? d.end)} · {clock(detail.at ?? d.end)} SAST</small>
-        {detail.facts && <Facts facts={detail.facts} />}
-        {detail.next && <p className="sec-next">{detail.next}</p>}
+        {(newer || stale || paused) && (
+          <p className="sec-next">{stale || paused ? "Resume or refresh before acting." : "A newer reading is available."} This panel keeps the original evidence. Reopen it for current results.</p>
+        )}
+        {!selected && detail.next && <p className="sec-next">{detail.next}</p>}
+        {!selected && detail.facts && <Facts facts={detail.facts} />}
+        {selected && !detail.selected && <button className="primary quiet" disabled={busy} onClick={() => {
+          choose(undefined); setNote(""); report("idle");
+        }}><Icon name="ChevronLeft" />Back to {detail.title}</button>}
         {selected && (
           <div className="ledger">
             <div>
-              <b className={tone(selected)}>{text(selected)}</b>
+              <b className={tone(selected)}>{selected.feed === "findings" ? "Finding opened" : "Event recorded"}</b>
               <p>
-                {clock(selected.at)} · {sourceName[selected.feed]}
+                {clock(selected.at)} SAST · {sourceName[selected.feed]}
                 {selected.severity ? " · " + selected.severity : ""}
               </p>
-              {selected.account && <p>Account · {selected.account}</p>}
+              {selected.account && <p>{selected.kind === "privilege_change" ? "Changed by" : "Account"} · {selected.account}</p>}
               {selected.case && <p>Case · {selected.case}</p>}
               {selected.source && <p>Source · {selected.source}</p>}
               {selected.amount != null && <p>Minute count · {number(selected.amount)}</p>}
-              {selected.action && <p>Recorded action · {selected.action}</p>}
-              {selected.kind === "admin_outside_hours" && <>
-                <Facts facts={incidentFacts(selected)} />
-                <p>Match the time and area to the approved work in Audit and logs → Findings. Open the finding for the administrator name and recorded paths. A request alone does not prove data changed.</p>
-              </>}
+              {!!request.length && <Facts facts={request} />}
+              {selected.kind === "admin_outside_hours" && <Facts facts={incidentFacts(selected).slice(1)} />}
               {(selected.account || selected.source) && <small>Account and source aliases can change after a restart.</small>}
-              {advisory(selected) !== detail.text && <p>{advisory(selected)}</p>}
+              {!selected.account && selected.source && <small> A source may serve multiple users.</small>}
             </div>
           </div>
         )}
+        {advice && <section className="sec-plan" aria-label="Investigation steps">
+          <p><b>Check</b>{advice.check}</p>
+          <p><b>Respond</b>{advice.action}</p>
+          <p><b>Verify</b>{advice.verify}</p>
+        </section>}
+        {target && <button className="primary quiet" disabled={busy} onClick={() => void props.onInspect(target, selected?.case)}>
+          <Icon name="FileSearch" />{destinations[target]}
+        </button>}
+        {selected && (selected.account || selected.source) && (
+          <Facts facts={sequence(selected, snapshot.records, snapshot.sources)} />
+        )}
         {allowed && status !== "saved" && (
           <div className="sec-ack">
-            <label htmlFor="sec-note">Record what you checked. Leave personal data out.</label>
+            <label htmlFor="sec-note">Record what you checked. Leave personal data out. Acknowledging records your review only.</label>
             <textarea
               id="sec-note"
               rows={3}
@@ -254,7 +278,7 @@ function Inspector({ detail, close, props }: { detail: Detail; close: () => void
           <Icon name="History" />
           Open 24-hour replay
         </button>
-        {detail.coverage && <Coverage d={d} />}
+        {detail.coverage && <Coverage d={snapshot} />}
         {detail.rows.length ? (
           <>
             <b>Recent evidence · {number(detail.rows.length)}</b>
@@ -307,8 +331,8 @@ export function SecurityBoard(props: Props) {
   const { data: d, logo, manual, paused, stale, wide, full, onSwitch, onToggle, onExit, onRefresh } = props;
   const rows = events(d);
   const urgent = priority(rows);
-  const [detail, inspect] = useState<Detail | null>(null);
-  const open = (target: Detail) => inspect({ ...target, at: d.end });
+  const [detail, inspect] = useState<(Detail & { snapshot: Dataset }) | null>(null);
+  const open = (target: Detail) => inspect({ ...target, at: d.end, snapshot: d });
   const coverage = () =>
     open({
       title: "Source coverage",
@@ -326,7 +350,8 @@ export function SecurityBoard(props: Props) {
             (r) =>
               r === urgent ||
               (urgent.case && r.case === urgent.case) ||
-              (urgent.account && r.account === urgent.account),
+              (urgent.account && r.account === urgent.account) ||
+              (!urgent.account && urgent.source && urgent.source === r.source),
           ),
         })
       : coverage();
@@ -341,7 +366,7 @@ export function SecurityBoard(props: Props) {
         ? text(urgent)
         : partial
           ? "Partial application data"
-          : "No priority signal";
+          : "No new priority signal";
   const tool = (label: string, ic: Glyph, run: () => Promise<void>, disabled = false) => (
     <button className="tbtn" disabled={disabled} aria-label={label} title={label} onClick={() => void run()}>
       <Icon name={ic} />
@@ -426,8 +451,8 @@ export function SecurityBoard(props: Props) {
               ) : (
                 <button className="clearcase" onClick={coverage}>
                   <Icon name="ShieldCheck" />
-                  <b>{partial ? "Coverage incomplete" : "No priority signal"}</b>
-                  <p>Review coverage and individual signals.</p>
+                  <b>{partial ? "Coverage incomplete" : "No new priority signal"}</b>
+                  <p>Check older open findings separately.</p>
                 </button>
               )}
               <div className="btnrow">
@@ -445,9 +470,9 @@ export function SecurityBoard(props: Props) {
           <Signals {...panel} />
           <Crawlers {...panel} />
         </div>
-        <Controls d={d} open={open} paused={paused} stale={stale} />
+        <Controls onInspect={props.onInspect} d={d} open={open} paused={paused} stale={stale} />
       </div>
-      {detail && <Inspector props={props} detail={detail} close={() => inspect(null)} />}
+      {detail && <Inspector snapshot={detail.snapshot} props={props} detail={detail} close={() => inspect(null)} />}
     </div>
   );
 }
