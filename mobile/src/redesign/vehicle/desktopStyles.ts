@@ -41,6 +41,7 @@ export const ds = StyleSheet.create({
   referenceLabel: { flexDirection: "row", alignItems: "center", minHeight: 30, gap: 4, zIndex: 1 },
   value: { flex: 1, minWidth: 0 },
   retail: { borderLeftWidth: 1, borderColor: D.border, paddingLeft: "6%" },
+  sourceLogo: { width: 84, alignItems: "flex-end", justifyContent: "center" },
   valueAmount: { ...body(700), color: D.text, fontSize: 21, lineHeight: 26 },
   factsHeading: { ...body(700), fontSize: 17, color: D.text },
   quickFacts: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 28, rowGap: 3 },

@@ -135,6 +135,7 @@ The details block folds nothing away. Service history comes first, as a tile tha
 | Contact and history | The phone button opens Call and WhatsApp, and is off when there is no number. The arrow opens that dealer in the covers window |
 | Deal Done and No Deal Done | Below Covers received, a mint button with a check opens Deal Done. A graphite button with an amber cross opens No Deal Done. Both have explicit text labels. Managers can open either form once the vehicle is ready, even with no covers. No buyer is preselected. The outcome changes only on save. Closed deals show Change outcome for managers |
 | My offer to customer (**Place offer** without a saved offer, **Change offer** with one) | Changes `dealer_offer_zar` only |
+| Trade and retail values | TransUnion's one-colour logo ([TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx)) sits at the right of the two figures (#1101). An estimate is not TransUnion's, so it shows no logo, and the slot keeps its width so the figures stay put |
 | Share and Trust Report PDF | Top right of the header: Share while the car is live (#1096), then the Trust Report, which took the Deal log button's place (#1101) |
 
 `useVehicleData` asks for price changes in the same covers request when the page opens on a computer. There is no polling. Rules for the figures are in [desktopModel.ts](../../mobile/src/redesign/vehicle/desktopModel.ts). Tests: redesignMyCarResize, vehicleDetailMockup, and the browser check in [deployment](deployment-and-release.md).

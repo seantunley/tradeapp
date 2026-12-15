@@ -273,6 +273,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
   expect(screen.getByTestId("cover-percent")).toHaveTextContent("6.8% below");
   expect(screen.getByText("vs estimated trade")).toBeTruthy();
+  expect(within(screen.getByTestId("valuation-source-logo")).queryByLabelText("TransUnion")).toBeNull(); // an estimate is not TransUnion's
   expect(screen.getByText("Back to My Valuations")).toBeTruthy();
   expect(screen.getByText("+R 5 000")).toBeTruthy();
   expect(screen.getByText("−R 2 000")).toBeTruthy();
@@ -315,6 +316,7 @@ it("shows service history, identifiers and the timeline open, and mileage for it
   expect(screen.getByTestId("cover-mileage-value")).toHaveTextContent("184 213");
   expect(screen.getByTestId("cover-mileage-band")).toBeTruthy();
   expect(within(screen.getByTestId("vehicle-header")).queryByTestId("deal-log-open")).toBeNull();
+  expect(within(screen.getByTestId("valuation-source-logo")).getByLabelText("TransUnion")).toBeTruthy();
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
 });
 

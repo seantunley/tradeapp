@@ -24,6 +24,7 @@ import { Overlays } from "./Overlays";
 import { ReportsTab, SiteButtons, VehicleRecon } from "./Tabs";
 import { serviceLabel, stripItems } from "./model";
 import { mono } from "../fonts";
+import { TransUnionLogo } from "../TransUnionLogo";
 import { DesktopGallery, DesktopTimeline } from "./DesktopGallery";
 import { DesktopCoverTable } from "./DesktopCovers";
 import { ScrollRegion } from "../ScrollRegion";
@@ -90,6 +91,11 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
             <Text style={ds.valueAmount}>{rand(x.tu[key])}</Text>
           </View>
         ))}
+      {/* TransUnion's one-colour logo beside its figures (owner, 15 Dec 2026, #1101). The slot keeps its width when the values
+          are an estimate, which is not TransUnion's, so the figures never shift. */}
+      {x.tu.trade == null && x.tu.retail == null ? null : <View style={ds.sourceLogo} testID="valuation-source-logo">
+        {x.tu.estimate ? null : <TransUnionLogo height={20} color={D.text} />}
+      </View>}
     </View>
     {valuationNote ? <Text style={ds.small} testID="spec-tu-latest">{valuationNote}</Text> : null}
   </View>;
