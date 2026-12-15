@@ -482,6 +482,27 @@ flowchart TD
 
 [core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days. Home lists today's price changes on a car for as long as it is in the feed, including one put back in it.
 
+## Title holders beside owners (#1087)
+
+When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything. A delivery holding only title holders is still waiting for owners: within 90 minutes of ordering the report stays held, and after that it opens with the title holders shown. A later delivery that lists no owner is derived by the background worker, which keeps the owners already on record and adds the title holders.
+
+## Sharing a car's valuation details (#1092)
+
+The dealership that loaded a car can share its valuation details with any dealer while the car is in the live feed. Sharing is free.
+
+```mermaid
+flowchart TD
+  V[Vehicle page, car in the live feed] --> S[Share: WhatsApp, Email or Copy link]
+  S --> L[Link, 24 hours or until the car leaves the feed]
+  L --> P[Read-only valuation details, no sign-in]
+  P --> G{Give cover}
+  G -->|Signed in| C[The car's Give cover page]
+  G -->|Signed out| I[Sign in, then the car's Give cover page]
+  G -->|Not registered| R[Sign up: request access]
+```
+
+The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -519,3 +540,5 @@ flowchart TD
 | 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
 | 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.27 | Dealer permission changes merge under a row lock (#1085). Only this row was checked. |
+| 2026-12-15 | 3.28 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Sharing a car's valuation details (#1092). Only this change was reviewed. |

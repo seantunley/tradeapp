@@ -286,6 +286,13 @@ OWNER_ONLY = [
 ]
 
 
+# Shared links (#1092) are a deliberate bearer capability: the link's secret, not a session, opens one car's valuation
+# details and photos. A session alone, with no token or a made-up one, gets the same "gone" (410) as anyone; these
+# probe B's world with a made-up token. test_share_links proves a live link opens only its own car's photos.
+BEARER = ["/api/share?token=" + "x" * 32, "/api/share/status?token=" + "x" * 32,
+          f"/api/share/photos/{'0' * 40}?token={'x' * 32}"]
+
+
 def test_no_dealer_reaches_another_dealers_data(monkeypatch):
     async def scenario(api, tokens, db):
         before = await snapshot_b(db)
@@ -301,6 +308,10 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
             for who in ("a", "agent"):
                 r = await api.request(method, url, headers=auth(tokens[who]), json=payload)
                 results.append((method, url, f"{who} (owner-only)", r.status_code, MARK in r.text or "777777" in r.text))
+        for url in BEARER:
+            for who in ("a", "agent"):
+                r = await api.get(url, headers=auth(tokens[who]))
+                results.append(("GET", url, f"{who} (bearer)", r.status_code, MARK in r.text or "777777" in r.text))
         return results, diff(before, await snapshot_b(db))
 
     results, changed = run_as_dealer_a(monkeypatch, scenario)
@@ -312,6 +323,8 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
     leaks = [r for r in results if r[4]]
     opened = [r for r in results if "{" in r[1] and r[3] < 300 and not (r[2] == "agent" and (r[0], r[1]) in AGENT_MAY)]
     owner_only = [r for r in results if "owner-only" in r[2] and r[3] not in (403, 404)]
+    bearer = [r for r in results if "bearer" in r[2] and r[3] != 410]
+    assert bearer == [], f"a shared-link route answered without a live link: {bearer}"
     assert leaks == [], f"another dealer's data in a response: {leaks}"
     assert opened == [], f"another dealer's record answered: {opened}"
     assert owner_only == [], f"owner-only endpoint not refused: {owner_only}"

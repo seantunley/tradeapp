@@ -311,6 +311,21 @@ export function VinLinkedReportsCard({
                         {String(cartrust.status).toUpperCase()}
                       </Text>
                     </View>
+                    {/* No owners listed but title holders are (#1087): they open in the timeline. */}
+                    {cartrust.status === "completed" &&
+                    cartrust.ownership_status !== "populated" &&
+                    ownershipTimeline.some((r: any) => r?.role === "title_holder") ? (
+                      <TouchableOpacity
+                        style={styles.cartrustOwnershipChip}
+                        testID="cartrust-title-holders"
+                        onPress={() => setOwnerTimelineOpen(true)}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={1}>
+                          View title holders
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                     {/* Inline "Natis Owners Query Pending" pill — surfaced when
                         Kredo's ownership feed hasn't backfilled yet. Kept as a
                         single compact chip so it slots next to the status pill

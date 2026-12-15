@@ -291,6 +291,10 @@ Remove the three settings and revoke only this token to disconnect. The hostname
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
+## Title holders beside owners (#1087)
+
+No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -313,3 +317,4 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 | 2026-12-14 | 2.12 | Optional server-side Worker metrics settings (#1043). Only this change was reviewed. |
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
+| 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |

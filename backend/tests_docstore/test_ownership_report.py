@@ -45,6 +45,7 @@ def vendor_pdf(pages: int = 2, image_page: bool = False) -> bytes:
     line("Ownership History", bold=True, size=12)
     line("Name ID Type Date", bold=True)
     line("EXAMPLE HOLDINGS (PTY) LTD [HIDDEN] CURRENT OWNER 14/04/2026")
+    line("EXAMPLE FINANCE [HIDDEN] CURRENT TITLE_HOLDER 14/04/2026")
     line("DOE [HIDDEN] PREVIOUS OWNER 25/11/2020")
     line("SMITH 8001015009087 PREVIOUS OWNER 02/02/2018")
     line("Owner Details", bold=True, size=12)
@@ -117,6 +118,7 @@ def test_sections_merged_and_no_source_or_ai_wording():
                      "Requested By", "Jane Dealer",                                        # requested-by
                      "Vehicle Confirmation", "XYZ123GP", "Colour: WHITE (verified)",       # a branded token, line kept
                      "Ownership History", "EXAMPLE HOLDINGS (PTY) LTD", "Current owner", "14/04/2026",
+                         "EXAMPLE FINANCE", "Current title holder",                            # title holders (#1087)
                      "DOE", "Previous owner", "25/11/2020", "SMITH", "02/02/2018",          # owner history
                      "Mileage History", "12/03/2022 45 000 km", "81 500 km",               # mileage over time
                      "Financial Interest", "SAMPLE BANK", "OTHER BANK", "Active",          # JSON rows merged in
