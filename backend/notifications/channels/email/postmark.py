@@ -25,7 +25,7 @@ API = "https://api.postmarkapp.com"
 TIMEOUT_S = 10
 _EMAIL = re.compile(r"^[^@\s<>\"\r\n,]{1,64}@[a-z0-9.-]{1,253}$", re.I)
 _STREAM = re.compile(r"^[a-z0-9-]{1,100}$")
-_MESSAGE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")  # Postmark gives a UUID
+_MESSAGE_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")  # Postmark gives a UUID
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,100}$")  # a UUID, or POSTMARK_API_TEST
 
 
@@ -149,6 +149,6 @@ async def send(s: PostmarkSettings, msg: Message) -> Outcome:
         raise Uncertain("unexpected_reply") from None
     code = data.get("ErrorCode") if isinstance(data, dict) else None
     mid = data.get("MessageID") if isinstance(data, dict) else None
-    if type(code) is not int or code != 0 or not isinstance(mid, str) or not _MESSAGE_ID.match(mid):
+    if type(code) is not int or code != 0 or not isinstance(mid, str) or not _MESSAGE_ID.fullmatch(mid):
         raise Uncertain("unexpected_reply")
     return Outcome(provider_message_id=mid)

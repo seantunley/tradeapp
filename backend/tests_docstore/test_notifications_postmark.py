@@ -68,6 +68,8 @@ def test_postmark_sends_one_message_with_the_server_token(monkeypatch):
     (200, {"ErrorCode": 0, "MessageID": ""}, Uncertain, "unexpected_reply"),
     (200, {"ErrorCode": 0, "MessageID": 12345678}, Uncertain, "unexpected_reply"),
     (200, {"ErrorCode": 0, "MessageID": "<not an id>"}, Uncertain, "unexpected_reply"),
+    (200, {"ErrorCode": 0, "MessageID": MID + "\n"}, Uncertain, "unexpected_reply"),  # fullmatch, not match
+    (200, {"ErrorCode": 0, "MessageID": "abcdef12-not-a-uuid"}, Uncertain, "unexpected_reply"),
     (200, [], Uncertain, "unexpected_reply"),
 ])
 def test_postmark_outcomes(monkeypatch, status, payload, kind, code):
