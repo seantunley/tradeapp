@@ -18,7 +18,7 @@ from core.tenancy import live, recheck_admin
 from core.util import now_utc
 from models.onboarding import AcceptApplication, DeclineApplication, DraftCommand, DraftFields
 from models.registration import PROVINCES
-from routes.admin_dealers import claim_dealership_name
+from routes.admin_dealers import canonical_dealership_name, claim_dealership_name
 from services.referral import allocate_unique_code
 
 router = APIRouter()
@@ -175,7 +175,7 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
         if await db.users.find_one({"email": email}, {"_id": 0, "id": 1}):
             raise HTTPException(409, "That email already has an account. Decline this application instead.")
         details = open_data(row["onboarding_details_enc"], row["id"], "submitted") if row.get("onboarding_details_enc") else {}
-        name = " ".join((row.get("dealership") or "").split())
+        name = canonical_dealership_name(row.get("dealership") or "")
         if body.dealership_id:
             found = await db.dealerships.find_locked({"id": body.dealership_id}, {
                 "_id": 0, "id": 1, "name": 1, "address": 1, "company_reg_no": 1, "vat_no": 1, "active": 1,

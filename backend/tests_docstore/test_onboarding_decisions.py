@@ -201,3 +201,25 @@ def test_one_name_across_accept_create_and_rename(monkeypatch):
         assert (await api.patch("/api/admin/dealerships/DA", headers=admin, json={"name": "A MOTORS"})).status_code == 200
 
     run(monkeypatch, scenario)
+
+
+def test_names_compare_ignoring_spacing_and_case_across_routes(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        admin = auth(tokens["admin"])
+        made = await api.post("/api/admin/dealerships", headers=admin, json={"name": "  Race   Motors "})
+        assert made.status_code == 200 and made.json()["dealership"]["name"] == "Race Motors"  # stored canonical
+        ref = await _application(db, dealership="race motors", email="race@example.com")
+        clash = await api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={})
+        assert clash.status_code == 409 and clash.json()["dealership_name"] == "Race Motors"
+        # A legacy name stored with odd spacing still counts, and isn't rewritten or merged.
+        await db.dealerships.insert_one({"id": "DL", "name": " Old\t Town  Cars", "active": True})
+        other = await _application(db, dealership="Old Town Cars", email="old@example.com")
+        legacy = await api.post(f"/api/admin/onboarding/{other}/accept", headers=admin, json={})
+        assert legacy.status_code == 409 and legacy.json()["dealership_id"] == "DL"
+        assert (await api.post("/api/admin/dealerships", headers=admin, json={"name": "OLD TOWN CARS"})).status_code == 409
+        assert (await api.patch("/api/admin/dealerships/DB", headers=admin, json={"name": "old  town cars"})).status_code == 409
+        assert (await db.dealerships.find_one({"id": "DL"}))["name"] == " Old\t Town  Cars"
+        assert await db.dealerships.count_documents({}) == 4
+
+    run(monkeypatch, scenario)
