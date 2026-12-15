@@ -337,6 +337,10 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. index.html then rings the frame and not the input, so no second box shows inside it. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -378,3 +382,4 @@ Deploy the API supporting draft commands before exposing the new registration li
 | 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.33 | Focus ring on framed fields (#1132). Only this section was reviewed. |

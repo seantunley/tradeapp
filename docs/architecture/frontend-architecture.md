@@ -535,6 +535,10 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 
 The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the complete desktop width and a compact mobile header. It creates a draft only after Start. Five seconds of inactivity coalesce edits into one save. Step changes and Save and exit flush pending edits immediately. After a stale revision, automatic writes stop and Reload replaces local changes with the server copy. The normal retry control remains available for transient save failures. Review edits return directly to Review.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. index.html then rings the frame and not the input, so no second box shows inside it. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -623,3 +627,4 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.75 | Phone car page: no Deal log, Share takes its place; Share this car sheet fits narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.76 | Updated the read-only gallery, dealer contact, introduction playback, cover action and WhatsApp invitation (#1109). Review limited to this flow. |
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
+| 2026-12-15 | 3.79 | Focus ring on framed fields (#1132). Only this section was reviewed. |

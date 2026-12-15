@@ -329,6 +329,10 @@ The page's screenshot guards are deterrents, not a lock: a camera, or a copy mad
 
 Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. index.html then rings the frame and not the input, so no second box shows inside it. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -366,3 +370,4 @@ Both public draft start and final submission use the existing web access-request
 | 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Focus ring on framed fields (#1132). Only this section was reviewed. |
