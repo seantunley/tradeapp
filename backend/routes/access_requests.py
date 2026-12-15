@@ -53,7 +53,8 @@ class AccessRequestIn(BaseModel):
     draft_token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     draft_revision: Optional[int] = Field(default=None, ge=0, le=10000)
     # The supporting documents the applicant reviewed (#728): a file added or removed in another window since then means
-    # they would send something they did not see, so it is refused (409) and they reload. Older clients leave it out.
+    # they would send something they did not see, so it is refused (409) and they reload. Left out or
+    # null counts as no files, so an older client can still send a draft that holds none, and only that.
     document_ids: Optional[list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]]] = Field(default=None, max_length=8)
 
     @field_validator("first_name", "surname", "dealership")
@@ -98,8 +99,7 @@ async def request_access(body: AccessRequestIn, request: Request):
             return {"ok": True, "reference": draft["id"]}
         if draft and body.draft_revision != draft["draft_revision"]:
             raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
-        if draft and body.document_ids is not None and \
-                sorted(body.document_ids) != sorted(d["id"] for d in draft.get("documents") or []):
+        if draft and sorted(body.document_ids or []) != sorted(d["id"] for d in draft.get("documents") or []):
             raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
         submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
         if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \

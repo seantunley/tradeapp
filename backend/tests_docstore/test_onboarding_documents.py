@@ -123,8 +123,9 @@ def _upload(api, token, data, kind="address"):
                     headers={"X-Draft-Token": token, "Content-Type": "application/octet-stream"})
 
 
-async def _submit(api, token, revision=0):
-    sent = await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token, "draft_revision": revision})
+async def _submit(api, token, ids, revision=0):
+    sent = await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token, "draft_revision": revision,
+                                                         "document_ids": ids})
     assert sent.status_code == 201, sent.text
     return sent.json()["reference"]
 
@@ -183,7 +184,7 @@ def test_upload_is_sealed_private_bounded_and_fixed_once_sent(monkeypatch, fake)
         assert name not in fake.objects
         assert (await api.post(DOCS + "/delete", json={"token": token, "id": doc["id"]})).status_code == 404
         # Once sent, the documents can't change.
-        ref = await _submit(api, token)
+        ref = await _submit(api, token, [image.json()["document"]["id"]])
         assert (await _upload(api, token, pdf)).status_code in (404, 409)
         kept = image.json()["document"]["id"]
         assert (await api.post(DOCS + "/delete", json={"token": token, "id": kept})).status_code in (404, 409)
@@ -229,9 +230,11 @@ def test_accepted_dealers_keep_their_documents_and_the_rest_go_with_the_applicat
         refs = {}
         for who in ("accepted", "declined"):
             start = await _draft(api)
-            assert (await _upload(api, start["token"], _pdf(), kind="registration")).status_code == 201
+            filed = await _upload(api, start["token"], _pdf(), kind="registration")
+            assert filed.status_code == 201
             payload = {**APPLICATION, "email": f"{who}@example.com", "dealership": f"{who.title()} Motors"}
-            sent = await api.post("/api/access-requests", json={**payload, "draft_token": start["token"], "draft_revision": 0})
+            sent = await api.post("/api/access-requests", json={**payload, "draft_token": start["token"], "draft_revision": 0,
+                                                                "document_ids": [filed.json()["document"]["id"]]})
             assert sent.status_code == 201, sent.text
             refs[who] = sent.json()["reference"]
         accepted = await api.post(f"/api/admin/onboarding/{refs['accepted']}/accept", headers=admin, json={})
@@ -279,7 +282,7 @@ def test_a_removal_whose_delete_failed_is_swept_before_the_purge_and_a_sibling_s
         admin = auth(tokens["admin"])
         start = await _draft(api)
         ids = [(await _upload(api, start["token"], _pdf(), kind=k)).json()["document"]["id"] for k in ("registration", "address")]
-        ref = await _submit(api, start["token"])
+        ref = await _submit(api, start["token"], ids)
         site = (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=admin, json={})).json()["dealership"]["id"]
         assert "documents" not in await db.access_requests.find_one({"id": ref})  # the dealership owns them now
         listing = f"/api/admin/dealerships/{site}/verification-documents"
@@ -307,7 +310,7 @@ def test_a_document_is_never_sent_without_its_view_record(monkeypatch, fake):  #
         for i, s in enumerate(starts):
             sent = await api.post("/api/access-requests", json={**APPLICATION, "email": f"d{i}@example.com",
                                                                 "dealership": f"Dealer {i} Motors", "draft_token": s["token"],
-                                                                "draft_revision": 0})
+                                                                "draft_revision": 0, "document_ids": [doc_ids[i]]})
             refs.append(sent.json()["reference"])
         site = (await api.post(f"/api/admin/onboarding/{refs[1]}/accept", headers=admin, json={})).json()["dealership"]["id"]
         paths = [f"/api/admin/onboarding/{refs[0]}/documents/{doc_ids[0]}",
@@ -350,8 +353,28 @@ def test_a_review_made_before_another_window_changed_the_documents_is_refused(mo
         assert (await _sent_with(api, token, shown)).status_code == 409
         now = [d["id"] for d in removed.json()["documents"]]
         assert now == [added["document"]["id"]]
+        # An older client that leaves the list out, or sends null, saw no files: refused while the draft holds one.
+        for left_out in (await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token,
+                                                                      "draft_revision": 0}),
+                         await _sent_with(api, token, None)):
+            assert left_out.status_code == 409 and "Reload" in left_out.text
         sent = await _sent_with(api, token, now)
         assert sent.status_code == 201, sent.text
+    run(monkeypatch, scenario)
+
+
+@needs_db
+def test_a_draft_without_files_sends_with_the_list_left_out_or_null(monkeypatch, fake):  # noqa: F811
+    """#728 review: older clients send no document_ids; a draft holding no files still goes through."""
+    async def scenario(api, tokens, db):
+        await _quiet(monkeypatch, db)
+        for i, extra in enumerate(({}, {"document_ids": None}, {"document_ids": []})):
+            start = await _draft(api)
+            sent = await api.post("/api/access-requests", json={**APPLICATION, "email": f"n{i}@example.com",
+                                                                "dealership": f"None {i} Motors",
+                                                                "draft_token": start["token"], "draft_revision": 0,
+                                                                **extra})
+            assert sent.status_code == 201, sent.text
     run(monkeypatch, scenario)
 
 
