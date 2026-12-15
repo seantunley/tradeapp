@@ -49,6 +49,10 @@ export function card(s: Row) {
 
 export type Card = ReturnType<typeof card>;
 
+/** A car its dealership can still edit (#1117): no outcome recorded, not declined or already replaced. The server also
+ *  refuses an archived car. */
+export const editable = (c: Card) => c.status === "progress" && !c.raw.retracted && c.raw.status !== "declined";
+
 /** How many cars each chip would show. */
 export function counts(cards: Card[]): Record<Filter, number> {
   const total = { all: cards.length, progress: 0, done: 0, nodeal: 0, check: 0 };

@@ -144,7 +144,7 @@ Verify both a fresh build and a stored download against synthetic media. A store
 
 ## Restoring an independently anchored trail
 
-Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. No automated storage integration is active in this change. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
+Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. Exclude all five `AUDIT_R2_*` settings from recovery copies before startup. Inspect the [retained history](audit-and-logging.md#daily-fingerprints-in-development-641) separately using read-only access. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
 
 ## Provider evidence boundary
 
@@ -239,3 +239,4 @@ Recover the business ledger through the existing recovery process. Compare an in
 | 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |
 | 2026-12-14 | 3.17 | Recovery checks for local route and supplier history (#1060). Review limited to this change. |
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
+| 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
