@@ -543,7 +543,9 @@ Set-up gains "Secrets register" ([nav.ts](../../mobile/src/features/admin-shell/
 
 A row opens [EntrySheet](../../mobile/src/features/admin-secrets/EntrySheet.tsx), the right-hand panel used by Notifications. It shows where the value lives, the settings that carry it with "Set on this server" or "Not set on this server", and how to change it, above four inputs: owner, value last changed, where the backup copy is kept, and notes. There is no input for a value, and a dashed note says never to type one. The server's refusal of value-like text shows in the panel. "Add an account" opens the same panel for an outside account, which can later be removed.
 
-One read when the screen opens; each save returns the whole register, so nothing is read again. Filtering and search run on the device. A 409 reads the register again and asks the admin to reopen the entry. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
+One read when the screen opens; each save is one request and returns the whole register, so nothing is read again. Filtering and search run on the device.
+
+A draft in the panel belongs to the register as it was when the panel opened: every save sends that revision, kept in a ref that a refreshed list never moves. After a 409 the screen reads the register again and the panel stops saving: Save and Remove are replaced by Close, and the message says nothing was saved and to open the entry again. The panel still holds the admin's older fields, so letting it retry would send them over the other admin's change. Reopening starts a new draft from the current entry and revision. If the re-read fails, the panel says so and the list shows a "may be out of date" note with "Read it again". The date field accepts only a real day, and an added account goes to the server with its details in a single request. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
 
 ## Revision history
 
@@ -640,3 +642,4 @@ One read when the screen opens; each save returns the whole register, so nothing
 | 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.84 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
+| 2026-12-15 | 3.85 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |

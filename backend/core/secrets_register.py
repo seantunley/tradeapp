@@ -393,6 +393,38 @@ ENTRIES: tuple = (
            variables=("TRADEAPP_TEST_ADMIN_PASSWORD", "TRADEAPP_TEST_DAVE_PASSWORD", "TRADEAPP_TEST_DEALER_PASSWORD")),
 )
 
+# A sealed field the code writes inside its provider's object, so the source names only the bare field. Each belongs
+# to ONE sealed credential above and may be named only in the files that handle that credential: the same field name
+# in another file is another provider's key, and needs its own entry (tests_docstore/test_secrets_register.py).
+SEALED_BARE_FIELDS = {
+    "api_key_enc": ("ai_settings:anthropic.api_key_enc",
+                    ("routes/admin_ai.py", "services/ai_settings.py", "services/anthropic_client.py")),
+    "token_enc": ("ai_settings:chatgpt.token_enc",
+                  ("routes/admin_ai.py", "services/chatgpt_auth.py", "services/chatgpt_tokens.py")),
+    "login_token_enc": ("ai_settings:chatgpt_login.login_token_enc", ("services/chatgpt_auth.py",)),
+}
+_SEALED_FIELD = re.compile(r"""["']((?:[a-z0-9_]+\.)*[a-z0-9_]*(?:key|token|password|secret)[a-z0-9_]*_enc)["']""")
+
+
+def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
+    """The sealed credential fields named in `sources` (path -> text) that no entry registers. A dotted path
+    ("provider.api_key_enc") must be registered in full, so two providers sharing a field name are two entries; a
+    bare field must be mapped in SEALED_BARE_FIELDS and named only in that credential's files."""
+    sealed = {s for e in (entries or ENTRIES) for s in e["sealed"]}
+    paths = {s.split(":", 1)[1] for s in sealed}
+    missing = set()
+    for path, text in sources.items():
+        for field in _SEALED_FIELD.findall(text):
+            if "." in field:
+                if field not in paths:
+                    missing.add(f"{path}: {field}")
+            else:
+                owner, files = SEALED_BARE_FIELDS.get(field, (None, ()))
+                if owner not in sealed or path.replace("\\", "/") not in files:
+                    missing.add(f"{path}: {field}")
+    return sorted(missing)
+
+
 # Worker bindings (infrastructure/cloudflare/worker.mjs reads `env.<NAME>`) that are not secrets.
 WORKER_NOT_SECRET = frozenset(("API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER"))
 

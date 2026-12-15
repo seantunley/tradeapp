@@ -76,12 +76,16 @@ class Details(BaseModel):
 
 
 class Custom(BaseModel):
-    """An outside account or secret the code does not know about."""
+    """An outside account or secret the code does not know about, with its details: one save writes both or neither."""
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0)
     name: str = Field(min_length=2, max_length=80)
     purpose: str = Field("", max_length=300)
     where: str = Field("", max_length=160)
+    owner: str = Field("", max_length=80)
+    last_changed: Optional[str] = Field(None, max_length=10)
+    kept_in: str = Field("", max_length=160)
+    notes: str = Field("", max_length=600)
 
 
 async def _installed() -> dict:
@@ -192,27 +196,39 @@ def _name_for_summary(entry_id: str) -> str:
     return entry["name"] if entry else "an added entry"
 
 
-def _custom(body: Custom) -> dict:
-    return {"name": _text(body.name, "name"), "purpose": _text(body.purpose, "purpose"),
-            "where": _text(body.where, "where")}
+def _custom(body: Custom) -> tuple[dict, dict]:
+    """(the entry, its details), all validated before anything is written."""
+    row = {"name": _text(body.name, "name"), "purpose": _text(body.purpose, "purpose"),
+           "where": _text(body.where, "where")}
+    if len(row["name"]) < 2:
+        raise HTTPException(422, "Give the entry a name.")
+    details = {"owner": _text(body.owner, "owner"), "last_changed": _day(body.last_changed),
+               "kept_in": _text(body.kept_in, "kept_in"), "notes": _text(body.notes, "notes")}
+    return row, details
+
+
+def _name_free(stored: dict, name: str, own_id: Optional[str] = None) -> None:
+    """Names are unique across the catalogue and the added entries, ignoring case and outer spaces. Checked inside
+    the change's transaction, for a new entry and for a rename (which may keep its own name)."""
+    taken = {e["name"].strip().lower() for e in register.ENTRIES}
+    taken |= {(c.get("name") or "").strip().lower() for cid, c in (stored.get("custom") or {}).items() if cid != own_id}
+    if name.strip().lower() in taken:
+        raise HTTPException(422, "An entry with that name is already in the register.")
 
 
 @router.post("/custom")
 async def add_custom(body: Custom, current: dict = Depends(require_admin)):
-    row = _custom(body)
-    if len(row["name"]) < 2:
-        raise HTTPException(422, "Give the entry a name.")
+    row, details = _custom(body)
     cid = "custom-" + uuid.uuid4().hex[:12]
 
     def apply(stored: dict):
-        existing = stored.get("custom") or {}
-        if len(existing) >= MAX_CUSTOM:
+        if len(stored.get("custom") or {}) >= MAX_CUSTOM:
             raise HTTPException(422, f"The register holds at most {MAX_CUSTOM} added entries.")
-        names = {(c.get("name") or "").strip().lower() for c in existing.values()}
-        names |= {e["name"].lower() for e in register.ENTRIES}
-        if row["name"].lower() in names:
-            raise HTTPException(422, "An entry with that name is already in the register.")
-        return ({f"custom.{cid}": {**row, "added_at": _now(), "added_by": current.get("email")}}, [], {"entry": row})
+        _name_free(stored, row["name"])
+        sets = {f"custom.{cid}": {**row, "added_at": _now(), "added_by": current.get("email")}}
+        if any(details.values()):
+            sets[f"details.{cid}"] = {**details, "updated_at": _now(), "updated_by": current.get("email")}
+        return sets, [], {"entry": row, "details": details}
 
     return await _change(body.revision, "secrets_register.entry_added",
                          f"Secrets register: added {row['name']}", cid, apply)
@@ -220,18 +236,23 @@ async def add_custom(body: Custom, current: dict = Depends(require_admin)):
 
 @router.put("/custom/{entry_id}")
 async def change_custom(entry_id: str, body: Custom, current: dict = Depends(require_admin)):
-    row = _custom(body)
-    if len(row["name"]) < 2:
-        raise HTTPException(422, "Give the entry a name.")
+    row, details = _custom(body)
 
     def apply(stored: dict):
         before = (stored.get("custom") or {}).get(entry_id)
         if not before:
             raise HTTPException(404, "That entry is not in the register.")
+        _name_free(stored, row["name"], own_id=entry_id)
         shown = {k: before.get(k) or "" for k in row}
-        if shown == row:
+        had = {k: v for k, v in _details(stored, entry_id).items() if k in details}
+        if shown == row and had == details:
             raise HTTPException(422, "Nothing to change.")
-        return {f"custom.{entry_id}": {**before, **row}}, [], {"before": shown, "after": row}
+        sets = {}
+        if shown != row:
+            sets[f"custom.{entry_id}"] = {**before, **row}
+        if had != details:
+            sets[f"details.{entry_id}"] = {**details, "updated_at": _now(), "updated_by": current.get("email")}
+        return sets, [], {"before": {**shown, **had}, "after": {**row, **details}}
 
     return await _change(body.revision, "secrets_register.entry_changed",
                          f"Secrets register: changed {row['name']}", entry_id, apply)

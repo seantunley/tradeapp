@@ -24,13 +24,17 @@ def _read(*parts: str) -> str:
         return f.read()
 
 
-def _backend_sources():
+def _backend_sources() -> dict:
+    """Backend source by its path from backend/ (forward slashes), without tests and this catalogue's own examples."""
+    out = {}
     for folder, _, files in os.walk(BACKEND):
         if os.path.relpath(folder, BACKEND).split(os.sep)[0] in (".venv", "tests_docstore", "__pycache__", ".data"):
             continue
         for name in files:
-            if name.endswith(".py"):
-                yield _read(folder, name)
+            path = os.path.relpath(os.path.join(folder, name), BACKEND).replace(os.sep, "/")
+            if name.endswith(".py") and path != "core/secrets_register.py":
+                out[path] = _read(folder, name)
+    return out
 
 
 def test_every_setting_is_classified_once():
@@ -75,12 +79,23 @@ def test_every_sealed_cockpit_credential_is_registered():
     from notifications import settings
     sealed = {s for e in register.ENTRIES for s in e["sealed"]}
     assert {f"notifications:{p}" for p in settings.SECRET} <= sealed, "a notification provider's key is not registered." + HOW
-    # Any other credential the cockpit seals: a field named like one and ending _enc (as `api_key_enc`, `token_enc`).
-    found = set()
-    for source in _backend_sources():
-        found |= set(re.findall(r"""["']((?:[a-z_]+\.)?[a-z_]*(?:key|token|password|secret)[a-z_]*_enc)["']""", source))
-    fields = {s.split(":", 1)[1].split(".")[-1] for s in sealed if s.startswith("ai_settings:")}
-    assert sorted(f for f in found if f.split(".")[-1] not in fields) == [], "a sealed credential is not registered." + HOW
+    # Any other credential the cockpit seals: a field named like one and ending _enc (as `api_key_enc`, `token_enc`),
+    # compared by its full path, so a second provider with the same field name is not covered by the first.
+    assert register.unregistered_sealed(_backend_sources()) == [], "a sealed credential is not registered." + HOW
+    for field, (owner, files) in register.SEALED_BARE_FIELDS.items():
+        assert owner in sealed and owner.endswith("." + field) and files, field
+
+
+def test_a_new_provider_with_a_shared_field_name_is_caught():
+    known = {"services/anthropic_client.py": 'doc["anthropic"].get("api_key_enc")',
+             "core/key_rotation.py": 'CREDENTIALS = ("anthropic.api_key_enc", "chatgpt.token_enc")'}
+    assert register.unregistered_sealed(known) == []
+    # The same field name under another provider: by its full path, and by its bare name in a file of its own.
+    assert register.unregistered_sealed({**known, "core/key_rotation.py": '("anthropic.api_key_enc", "example_provider.api_key_enc")'}) \
+        == ["core/key_rotation.py: example_provider.api_key_enc"]
+    assert register.unregistered_sealed({**known, "services/example_provider.py": 'save({"example_provider": {"api_key_enc": enc}})'}) \
+        == ["services/example_provider.py: api_key_enc"]
+    assert register.unregistered_sealed({"routes/admin_ai.py": '{"webhook_secret_enc": enc}'}) == ["routes/admin_ai.py: webhook_secret_enc"]
 
 
 def test_every_workflow_secret_and_worker_binding_is_registered():
@@ -140,15 +155,26 @@ def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch)
         out["same"] = (await api.put(f"{path}/entries/jwt-signing", headers=adm, json={
             "revision": 1, "owner": "Sean", "last_changed": "2026-12-01", "kept_in": "Password manager > TradeAPP",
             "notes": "Rotate yearly."})).status_code
-        added = (await api.post(f"{path}/custom", headers=adm, json={
-            "revision": 1, "name": "Business bank account", "purpose": "Receives client payments.", "where": "The bank's own site"})).json()
+        # A new account and its details are one save: a bad detail (31 February) leaves no account and no new revision.
+        bank = {"name": "Business bank account", "purpose": "Receives client payments.", "where": "The bank's own site", "owner": "Sean"}
+        out["half"] = (await api.post(f"{path}/custom", headers=adm, json={"revision": 1, **bank, "last_changed": "2026-02-31"})).status_code
+        after_half = (await api.get(path, headers=adm)).json()
+        out["after_half"] = (after_half["revision"], [e["id"] for e in after_half["entries"] if e["custom"]])
+        added = (await api.post(f"{path}/custom", headers=adm, json={"revision": 1, **bank, "last_changed": "2026-02-28"})).json()
         cid = next(e["id"] for e in added["entries"] if e["custom"])
+        out["added"] = next(e for e in added["entries"] if e["id"] == cid)
         out["duplicate"] = (await api.post(f"{path}/custom", headers=adm, json={"revision": 2, "name": "business bank account"})).status_code
-        await api.put(f"{path}/entries/{cid}", headers=adm, json={"revision": 2, "owner": "Sean"})
+        other = (await api.post(f"{path}/custom", headers=adm, json={"revision": 2, "name": "Accountant portal"})).json()
+        oid = next(e["id"] for e in other["entries"] if e["custom"] and e["id"] != cid)
+        # A rename can't take another added entry's name or a catalogue name (ignoring case), and changes nothing.
+        out["rename"] = [(await api.put(f"{path}/custom/{oid}", headers=adm, json={"revision": 3, "name": name})).status_code
+                         for name in (" business BANK account ", "session signing key")]
+        out["after_rename"] = (await api.get(path, headers=adm)).json()["revision"]
         changed = (await api.put(f"{path}/custom/{cid}", headers=adm, json={
-            "revision": 3, "name": "Business bank account", "purpose": "Receives client payments.", "where": "Online banking"})).json()
+            "revision": 3, **bank, "where": "Online banking", "owner": "Dave", "last_changed": "2026-02-28"})).json()
         out["custom"] = next(e for e in changed["entries"] if e["id"] == cid)
-        removed = (await api.delete(f"{path}/custom/{cid}?revision=4", headers=adm)).json()
+        await api.delete(f"{path}/custom/{oid}?revision=4", headers=adm)
+        removed = (await api.delete(f"{path}/custom/{cid}?revision=5", headers=adm)).json()
         out["after_remove"] = [e["id"] for e in removed["entries"] if e["custom"]]
         out["row"] = await db.operations_settings.find_one({"id": "secrets_register"}, {"_id": 0})
         out["audit"] = [a for a in await db.audit_events.find({}, {"_id": 0}).to_list(None)
@@ -173,11 +199,13 @@ def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch)
         "Sean", "2026-12-01", "Password manager > TradeAPP", "Rotate yearly.")
     assert saved["updated_by"] == "admin@example.com"
     assert out["stale"] == 409 and out["same"] == 422 and out["duplicate"] == 422
-    assert out["custom"]["where"] == "Online banking" and out["custom"]["owner"] == "Sean" and out["custom"]["group"] == "added"
+    assert out["half"] == 422 and out["after_half"] == (1, []), "a refused save leaves no account behind"
+    assert (out["added"]["owner"], out["added"]["last_changed"], out["added"]["where"]) == ("Sean", "2026-02-28", "The bank's own site")
+    assert out["rename"] == [422, 422] and out["after_rename"] == 3
+    assert (out["custom"]["where"], out["custom"]["owner"], out["custom"]["group"]) == ("Online banking", "Dave", "added")
     assert out["after_remove"] == []
-    assert out["row"]["revision"] == 5 and not out["row"].get("custom") and list(out["row"]["details"]) == ["jwt-signing"]
+    assert out["row"]["revision"] == 6 and not out["row"].get("custom") and list(out["row"]["details"]) == ["jwt-signing"]
     assert marker not in json.dumps(out["row"]) and marker not in json.dumps(out["audit"], default=str)
     events = sorted(a.get("event") for a in out["audit"])
-    assert events == sorted(["secrets_register.details_changed"] * 2 + ["secrets_register.entry_added",
-                                                                        "secrets_register.entry_changed",
-                                                                        "secrets_register.entry_removed"])
+    assert events == sorted(["secrets_register.details_changed"] + ["secrets_register.entry_added"] * 2
+                            + ["secrets_register.entry_changed"] + ["secrets_register.entry_removed"] * 2)

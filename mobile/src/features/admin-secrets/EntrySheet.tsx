@@ -4,13 +4,17 @@
  * who owns it, when its value last changed and where the backup copy is kept.
  *
  * There is no field for the value itself, and the server refuses text that looks like one.
+ *
+ * A draft belongs to the register as it was when the panel opened: every save carries that revision. If another admin
+ * saved first (409), the panel stops saving and the admin reopens the entry, so a retry can never send this panel's
+ * older fields over their change. An added account and its details are one request: saved together or not at all.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions, type TextInputProps } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { Badge, Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import { MONO, Note } from "@/src/features/admin-notifications/parts";
-import { day, errorText, recordedDay, send, today, type Entry, type RegisterView } from "./api";
+import { day, errorText, realDay, recordedDay, send, today, type Entry, type RegisterView } from "./api";
 
 type Props = {
   /** The entry to show, or "new" to add one. */
@@ -18,8 +22,8 @@ type Props = {
   view: RegisterView;
   onClose: () => void;
   onSaved: (next: RegisterView, message: string) => void;
-  /** A save was refused as made from an old copy (409): read the register again. */
-  onStale: () => void;
+  /** A save was refused as made from an old copy (409): read the register again. True if the read worked. */
+  onStale: () => Promise<boolean>;
 };
 
 function Input({ label, hint, mono, testID, ...input }: TextInputProps & { label: string; hint?: string; mono?: boolean }) {
@@ -62,55 +66,60 @@ export function EntrySheet({ entry, view, onClose, onSaved, onStale }: Props) {
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The register's revision when this draft was started. Never moved: a refreshed list must not make an old draft
+  // look current.
+  const pinned = useRef(view.revision);
+  // Another admin saved first: this draft is out of date and can't be saved from this panel any more.
+  const [conflict, setConflict] = useState(false);
 
   const text = (s: string) => s.trim();
   const customChanged = custom && (adding || text(name) !== e!.name || text(purpose) !== e!.purpose || text(where) !== (e!.where || ""));
   const detailsChanged = text(owner) !== (e?.owner || "") || (text(changed) || null) !== (e?.last_changed || null)
     || text(keptIn) !== (e?.kept_in || "") || text(notes) !== (e?.notes || "");
 
-  const fail = (err: unknown) => {
-    setBusy(false);
+  const fail = async (err: unknown) => {
     if ((err as { status?: number })?.status === 409) {
-      setError("Another admin changed the register since this page read it. It has been read again: open the entry and try again.");
-      onStale();
+      setConflict(true);
+      setError("Another admin changed the register since you opened this entry. Reading it again…");
+      const ok = await onStale();
+      setBusy(false);
+      setError(ok
+        ? "Another admin changed the register since you opened this entry, so nothing was saved. Close this panel and open the entry again to see the current details, then make your change."
+        : "Another admin changed the register since you opened this entry, so nothing was saved, and the current register could not be read. Close this panel and reload the register before changing anything.");
       return;
     }
+    setBusy(false);
     setError(errorText(err));
   };
 
   const save = async () => {
+    if (conflict) return;
     setError(null);
     if (custom && text(name).length < 2) return setError("Give the entry a name.");
-    if (text(changed) && !/^\d{4}-\d{2}-\d{2}$/.test(text(changed))) return setError("Write the date as YYYY-MM-DD, for example 2026-12-15.");
+    if (text(changed) && !realDay(text(changed))) return setError("Write the date as a real day, YYYY-MM-DD, for example 2026-12-15.");
     if (!customChanged && !detailsChanged) return setError("Nothing has changed.");
     setBusy(true);
+    const details = { owner: text(owner), last_changed: text(changed) || null, kept_in: text(keptIn), notes: text(notes) };
     try {
-      let next = view;
-      let id = e?.id;
-      if (customChanged) {
-        const body = { revision: next.revision, name: text(name), purpose: text(purpose), where: text(where) };
-        const before = new Set(next.entries.map((x) => x.id));
-        next = await send(adding ? "/custom" : `/custom/${id}`, adding ? "POST" : "PUT", body);
-        if (adding) id = next.entries.find((x) => !before.has(x.id))?.id;
-      }
-      if (detailsChanged && id) {
-        next = await send(`/entries/${id}`, "PUT", { revision: next.revision, owner: text(owner),
-          last_changed: text(changed) || null, kept_in: text(keptIn), notes: text(notes) });
-      }
+      // One request each way: an added account goes with its details, so a refusal leaves nothing half saved.
+      const next = custom
+        ? await send(adding ? "/custom" : `/custom/${e!.id}`, adding ? "POST" : "PUT",
+          { revision: pinned.current, name: text(name), purpose: text(purpose), where: text(where), ...details })
+        : await send(`/entries/${e!.id}`, "PUT", { revision: pinned.current, ...details });
       onSaved(next, adding ? "Added to the register." : "Saved.");
     } catch (err) {
-      fail(err);
+      await fail(err);
     }
   };
 
   const remove = async () => {
-    if (!e) return;
+    if (!e || conflict) return;
     setError(null);
     setBusy(true);
     try {
-      onSaved(await send(`/custom/${e.id}?revision=${view.revision}`, "DELETE"), "Removed from the register.");
+      onSaved(await send(`/custom/${e.id}?revision=${pinned.current}`, "DELETE"), "Removed from the register.");
     } catch (err) {
-      fail(err);
+      await fail(err);
     }
   };
 
@@ -212,7 +221,11 @@ export function EntrySheet({ entry, view, onClose, onSaved, onStale }: Props) {
             {error ? (
               <Text testID="secrets-sheet-error" accessibilityRole="alert" style={{ color: c.danger, fontSize: 13, marginBottom: 12 }}>{error}</Text>
             ) : null}
-            {removing ? (
+            {conflict ? (
+              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                <Button testID="secrets-sheet-close" variant="primary" label="Close" disabled={busy} onPress={onClose} />
+              </View>
+            ) : removing ? (
               <View style={{ gap: 10 }}>
                 <Text style={{ color: c.text, fontSize: 14 }}>Remove this entry and its details from the register?</Text>
                 <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>

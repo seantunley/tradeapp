@@ -7,8 +7,9 @@
  * secret appears here when the code that needs it is deployed. An admin fills in the owner, the date and where the
  * backup copy is kept, and can add outside accounts the code does not know about.
  *
- * Speed and cost: one small read when the screen opens and the answer of each save; nothing is polled. Filtering and
- * searching happen on the device.
+ * Speed and cost: one small read when the screen opens and the answer of each save (one request per save); nothing is
+ * polled. Filtering and searching happen on the device. The register is read again only after a save was refused as
+ * made from an old copy; if that read fails, a banner says the list may be out of date and offers to read it again.
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
@@ -51,13 +52,18 @@ export default function SecretsRegisterScreen() {
   const [open, setOpen] = useState<string | null>(null); // an entry's id, or "new"
   const loads = useRef(0);
 
-  const load = useCallback(async () => {
+  /** Reads the register again. True only when this read's answer is now on screen. */
+  const load = useCallback(async (): Promise<boolean> => {
     const n = ++loads.current;
     try {
       const v = (await apiFetch(BASE)) as RegisterView;
-      if (n === loads.current) { setView(v); setLoadError(null); }
+      if (n !== loads.current) return false;
+      setView(v);
+      setLoadError(null);
+      return true;
     } catch (e) {
       if (n === loads.current) setLoadError(errorText(e));
+      return false;
     }
   }, []);
   const firstRead = useCallback(() => apiFetch(BASE) as Promise<RegisterView>, []);
@@ -124,6 +130,12 @@ export default function SecretsRegisterScreen() {
         This page never holds a password, key or token. Keep the values in your password manager, with its recovery
         sheet printed and stored offline, and record here only where each one is kept.
       </Note>
+      {loadError ? (
+        <Note tone="warn" testID="secrets-outdated" style={{ marginBottom: 16 }}
+          action={<Button testID="secrets-reload" label="Read it again" onPress={() => void load()} />}>
+          {`This list may be out of date: the register could not be read again (${loadError}). Read it again before changing anything.`}
+        </Note>
+      ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
         <Stat testID="secrets-stat-all" label="Secrets and accounts" value={view.entries.length} />
         <Stat testID="secrets-stat-owner" label="Without an owner" value={view.entries.filter((e) => !e.owner).length} tone="warn" />
@@ -159,8 +171,8 @@ export default function SecretsRegisterScreen() {
       })}
       {opened ? (
         <EntrySheet key={opened === "new" ? "new" : opened.id} entry={opened} view={view} onClose={() => setOpen(null)}
-          onStale={() => void load()}
-          onSaved={(next, message) => { loads.current += 1; setView(next); setOpen(null); toast.success(message); }} />
+          onStale={load}
+          onSaved={(next, message) => { loads.current += 1; setView(next); setLoadError(null); setOpen(null); toast.success(message); }} />
       ) : null}
     </AdminPage>
   );
