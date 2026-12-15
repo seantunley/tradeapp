@@ -32,6 +32,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Web export rule tests (a move out of mobile/ or a failed comparison must never skip the export)
+        run: node --test .github/scripts/web-export-needed.test.mjs
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
@@ -43,8 +45,9 @@ jobs:
             if ! printf '%s\n' "$files" | grep -qvE '^mobile/' && ! printf '%s\n' "$files" | grep -qE '^mobile/assets/'; then
               backend=false
             fi
-            # The web export (#1171) is needed only when a file under mobile/ changed. Fails closed like the above.
-            if ! printf '%s\n' "$files" | grep -qE '^mobile/'; then web=false; fi
+            # The web export (#1171) is skipped only on a proven empty diff under mobile/. A path-scoped diff, not
+            # the name list above: a file moved out of mobile/ is listed there under its new folder only.
+            web=$(sh .github/scripts/web-export-needed.sh "$BASE" "$HEAD")
           fi
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
@@ -229,7 +232,11 @@ jobs:
       # pull requests skip it and spend no build minutes.
       - name: Web export (Vercel's build command)
         if: ${{ needs.changes.outputs.web != 'false' }}
-        run: sh -ec "$(jq -er .buildCommand vercel.json)"
+        # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
+        # instead of running an empty command that passes.
+        run: |
+          command=$(jq -er '.buildCommand | select(type == "string" and test("\\S"))' vercel.json)
+          sh -ec "$command"
 
   secrets:
     runs-on: ubuntu-latest

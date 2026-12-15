@@ -393,7 +393,9 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 
 The required `mobile` job in [ci.yml](../../.github/workflows/ci.yml) ends with a web export step. It runs Vercel's own build command, read from [mobile/vercel.json](../../mobile/vercel.json), so CI and Vercel cannot drift apart: the Expo web export, the exported WASM check and the bundle measurement. It exists because Vercel no longer builds branch previews; without it a broken web bundle would first fail on `main`.
 
-The `changes` job decides whether it runs. A pull request with no changed file under `mobile/` skips the step and spends no build minutes; everything else runs it, including a push to `main`, a manual run, and a diff that cannot be worked out. The `mobile` job itself always runs, so the required check is never skipped, and it runs the export when the `changes` job failed.
+The `changes` job decides whether it runs, through [web-export-needed.sh](../../.github/scripts/web-export-needed.sh). A pull request whose diff under `mobile/` is proven empty skips the step and spends no build minutes; everything else runs it, including a push to `main`, a manual run, and a diff that cannot be worked out. The diff is scoped to the folder, so a file moved out of `mobile/` with its contents unchanged still counts. [web-export-needed.test.mjs](../../.github/scripts/web-export-needed.test.mjs) covers those cases and runs in the `changes` job before the rule is used.
+
+The step reads the build command on its own line before running it. A missing or blank command, or JSON that cannot be read, fails the step; it cannot pass by running nothing. The `mobile` job itself always runs, so the required check is never skipped, and it runs the export when the `changes` job failed.
 
 [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs Vercel's skip script against a real Git repository: a named branch is skipped, `main` is skipped only when `mobile/` is unchanged, and a blank branch name or a missing or unreachable previous commit builds. It runs with the other Jest tests in the same job.
 
@@ -412,3 +414,4 @@ The `changes` job decides whether it runs. A pull request with no changed file u
 | 2026-12-14 | 3.6 | Listed the recon photo submit test (#1029). Only that entry was checked. |
 | 2026-12-14 | 3.7 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-16 | 3.8 | Web export check in the mobile job and the Vercel skip script's test (#1171). Only this section was reviewed. |
+| 2026-12-16 | 3.9 | Web export check: folder-scoped diff with its tests; a blank or unreadable build command fails (second review of PR 1172). Only this section was reviewed. |

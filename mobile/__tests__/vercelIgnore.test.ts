@@ -1,4 +1,5 @@
 // Vercel's Ignored Build Step (#1171): exit 0 skips the build, exit 1 builds. Unknown always builds.
+import { afterAll, beforeAll, expect, test } from "@jest/globals";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,6 +65,5 @@ test("main with a missing or unreachable previous commit builds", () => {
   expect(run("main", "0123456789abcdef0123456789abcdef01234567", backendOnly)).toBe(BUILD);
 });
 test("vercel.json runs this script", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   expect(require("../vercel.json").ignoreCommand).toBe("sh scripts/vercel-ignore.sh");
 });

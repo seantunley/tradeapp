@@ -839,6 +839,8 @@
       "id": "testing-and-quality",
       "doc": "docs/architecture/testing-and-quality.md",
       "globs": [
+        ".github/scripts/web-export-needed.sh",
+        ".github/scripts/web-export-needed.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
