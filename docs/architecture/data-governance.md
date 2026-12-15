@@ -200,6 +200,10 @@ notices link to the new version and carry no other personal data than the condit
 
 `feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
 
+## Welcome set-up and applicant emails (#1130)
+
+An accepted dealer's account carries `password_setup` (a pending flag and a fingerprint of the unknown first password) until the dealer chooses a password, an admin resets it, or a reset link is used. Set-up grants sit in `password_resets` with the other grants and their retention. Using one records `auth.password_setup` in the same transaction as the password change. A decline note reads the address from the declined application only while that application is inside its 180-day retention. The delivery log keeps only the masked address, under its existing 180-day purge.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -215,4 +219,5 @@ notices link to the new version and carry no other personal data than the condit
 | 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |
 | 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
 | 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
-| 2026-12-15 | 3.10 | Documented the administrator wall projection and evidence lifetime (#1144). |
+| 2026-12-15 | 3.10 | Welcome set-up marker and applicant emails (#1130). Only this change was reviewed. |
+| 2026-12-15 | 3.11 | Documented the administrator wall projection and evidence lifetime (#1144). |

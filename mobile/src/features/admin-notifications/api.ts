@@ -77,7 +77,11 @@ export const PROVIDER_SHORT: Record<Provider, string> = { postmark: "Postmark", 
 export const providerFor = (s: SettingsView, channel: Channel): Provider =>
   s.channels[channel]?.provider || CHANNEL_PROVIDERS[channel][0];
 export const CHANNEL_NAME: Record<Channel, string> = { email: "Email", sms: "SMS" };
-export const EVENT_NAME: Record<string, string> = { admin_test: "Test message" };
+export const EVENT_NAME: Record<string, string> = {
+  admin_test: "Test message",
+  dealer_welcome: "Welcome (application accepted)",
+  application_declined: "Application declined",
+};
 
 export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }> = {
   queued: { label: "Queued", tone: "info" },
@@ -124,6 +128,8 @@ export const REASON: Record<string, string> = {
   settings_changed: "The settings changed after it was queued",
   destination_changed: "The address or number changed after it was queued",
   unknown_event: "Unknown message type",
+  no_app_url: "Waiting for the app address (APP_BASE_URL) to make its link",
+  setup_not_pending: "Not sent: the account no longer waits for its first password",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",

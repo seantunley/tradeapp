@@ -17,9 +17,10 @@ from typing import Optional
 import docstore
 from core import notify_outbox
 from core.db import db
-from notifications import catalogue, deliveries, dispatch, settings
+from notifications import catalogue, deliveries, dispatch, recipients, settings
 
 CHANNEL = dispatch.CHANNEL
+TABLES = (notify_outbox.COLL, deliveries.COLL)
 
 
 class NotSendable(ValueError):
@@ -30,18 +31,23 @@ def enabled() -> bool:
     return os.environ.get("NOTIFICATIONS_ENABLED", "").strip().lower() == "true"
 
 
-async def notify(event: str, *, user_id: str, channel: str, key: str, data: Optional[dict] = None,
+async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key: str, data: Optional[dict] = None,
                  actor_id: Optional[str] = None, pinned: Optional[str] = None,
-                 provider: Optional[str] = None) -> Optional[str]:
-    """Queue one message. Returns its delivery id (the same one again for a repeated key), or None while the layer
-    is switched off. The cockpit's test message is always allowed: it is how an admin proves the settings."""
+                 provider: Optional[str] = None, application_id: Optional[str] = None) -> Optional[str]:
+    """Queue one message to a user, or to an applicant without an account (`application_id`). Returns its delivery
+    id (the same one again for a repeated key), or None while the layer is switched off. The cockpit's test message
+    is always allowed: it is how an admin proves the settings. Inside a caller's transaction this joins it (as a
+    savepoint), so the message is queued only if the caller's change commits; prepare the outbox and delivery
+    tables before that transaction opens (TABLES)."""
     spec = catalogue.EVENTS[event]
     if channel not in spec["channels"]:
         raise ValueError(f"{event} is not sent by {channel}")
+    if bool(user_id) == bool(application_id):
+        raise ValueError("name one recipient: a user or an application")
     if event != "admin_test" and not enabled():
         return None
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "email": 1, "dealer_info": 1})
-    to = (user or {}).get("email") if channel == "email" else ((user or {}).get("dealer_info") or {}).get("phone")
+    target = {"application": application_id} if application_id else {"user": user_id}
+    to = await recipients.address(target, channel)
     if not to:
         raise NotSendable(channel)
     if provider is None:  # the channel's provider now; a pinned test names its own. Sending reads it again.
@@ -50,11 +56,27 @@ async def notify(event: str, *, user_id: str, channel: str, key: str, data: Opti
     elif settings.PROVIDERS.get(provider) != channel:
         raise ValueError(f"{provider} does not send {channel}")
     expires = (datetime.now(timezone.utc) + timedelta(seconds=spec["expires_s"])).isoformat()
-    await docstore.prepare(db, [notify_outbox.COLL, deliveries.COLL])  # tables before the transaction (#105)
+    await docstore.prepare(db, TABLES)  # tables before the transaction (#105)
     async with docstore.transaction(db):
-        if await notify_outbox.enqueue(key, CHANNEL, {"user": user_id},
+        if await notify_outbox.enqueue(key, CHANNEL, target,
                                        {"delivery_id": key, "event": event, "data": data or {}}):
             await deliveries.create(delivery_id=key, event=event, channel=channel,
-                                    provider=provider, recipient_ref=user_id, to=to,
+                                    provider=provider, recipient_ref=recipients.ref(target), to=to,
                                     expires_at=expires, actor_id=actor_id, pinned=pinned)
     return key
+
+
+async def ready(channel: str) -> bool:
+    """Whether a message queued now on this channel would go out: the layer is switched on, the channel is on, and
+    its provider has readable settings and is not suspended. A feature with a manual fallback (accepting an
+    application shows a one-time password instead) asks this first, so it never relies on a message that would only
+    wait. Sending still checks everything again."""
+    if not enabled():
+        return False
+    doc = await settings.load()
+    provider = settings.provider_for(channel, doc)  # the admin's choice now (#1127)
+    if doc.get("dispatch_paused") or not ((doc.get("channels") or {}).get(channel) or {}).get("enabled"):
+        return False
+    if settings.suspended(provider, doc):
+        return False
+    return settings.active(provider, doc)[0] is not None
