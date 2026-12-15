@@ -15,6 +15,19 @@ describe("TransUnion quote key", () => {
     expect(quoteKey({ vin: "WVWZZZ6RZEY000001", plate: "ca123-456", mileage: 120000, year: 2020 })).toBe(a);
   });
 
+  it("carries the car's M&M code when it has one, and sends it (#1120)", async () => {
+    forgetQuotes();
+    mockApiFetch.mockReset();
+    mockApiFetch.mockResolvedValue({ trade: 1, quote_id: "q", dealership_id: "DA" });
+    const car = { vin: "WVWZZZ6RZEY000001", plate: "CA1", mileage: 1, year: 2020 };
+    expect(quoteKey({ ...car, mm: " 29035470 " })).toBe("WVWZZZ6RZEY000001|CA1|1|2020|29035470");
+    expect(quoteKey({ ...car, mm: "Typed in" })).toBe(quoteKey(car)); // not a code: left out
+    await lookUp(quoteKey({ ...car, mm: "29035470" }), "DA");
+    await lookUp(quoteKey(car), "DA");
+    expect(JSON.parse(mockApiFetch.mock.calls[0][1].body).mm_code).toBe("29035470");
+    expect(JSON.parse(mockApiFetch.mock.calls[1][1].body)).not.toHaveProperty("mm_code");
+  });
+
   it("is null when TransUnion can't be asked: no VIN (or TBC), registration or mileage", () => {
     for (const q of [{ plate: "P1", mileage: "1" }, { vin: "TBC", plate: "P1", mileage: "1" }, { vin: "V1", mileage: "1" },
       { vin: "V1", plate: "P1" }, { vin: "V1", plate: "P1", mileage: "0" }, { vin: "V1", plate: " ", mileage: "5" }]) {

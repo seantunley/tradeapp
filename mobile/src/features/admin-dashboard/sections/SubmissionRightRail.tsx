@@ -4,6 +4,23 @@ import { TuValuesCard } from "@/src/components/vehicle/TuValuesCard";
 import { fmtZar, valuationSource } from "@/src/features/admin-dashboard/helpers";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import { sastLocaleString } from "@/src/utils/sast";
+import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+
+/** The admin TransUnion card's state and figures from the car's TransUnion fields (#1121). */
+export function adminTuCard(sub: any) {
+  const latest = latestNoPrice(sub);
+  if (latest) {
+    return { state: latest.kind, note: latest.note, previous: latest.previous, error: null,
+      snapshot: { mmCode: latest.mmCode ?? sub?.mm_code ?? null, newListPriceZar: null, tradeZar: null, retailZar: null,
+        fetchedAt: latest.at, resultCode: latest.resultCode } } as const;
+  }
+  const trade = num(sub?.tu_values_trade), retail = num(sub?.tu_values_retail), list = num(sub?.tu_values_list_price);
+  return { state: trade !== null || retail !== null || list !== null ? "ok" : "idle", note: null, previous: null,
+    error: null, snapshot: { mmCode: sub?.tu_values_mm_code ?? sub?.mm_code ?? null, newListPriceZar: list,
+      tradeZar: trade, retailZar: retail, fetchedAt: sub?.tu_values_fetched_at ?? null } } as const;
+}
 
 /** Right rail on wide screens: the valuation first, then market values and the offer history. */
 export function SubmissionRightRail({ screen, layout = "column" }: { screen: WebAdminDashboardVM; layout?: "column" | "row" }) {
@@ -25,33 +42,14 @@ export function SubmissionRightRail({ screen, layout = "column" }: { screen: Web
                   </Card>
 
                   <View style={layout === "row" ? { flexGrow: 1, flexBasis: 320 } : undefined}>
-                  {/* TU Values */}
+                  {/* TransUnion's own values (tu_values_*), as the dealer screens show them: never the market guide's
+                      (market_values), which once showed here under TransUnion's name (#1121). */}
                   <TuValuesCard
                     testIdPrefix="admin-market-values"
                     vin={selected.vin}
                     licenseNumber={(selected as any).license_number}
                     onRefresh={() => { /* read-only admin surface */ }}
-                    state={
-                      selected.market_values?.status === "ok"
-                        ? "ok"
-                        : selected.market_values?.status === "error"
-                          ? "error"
-                          : selected.market_values?.status === "loading"
-                            ? "loading"
-                            : "idle"
-                    }
-                    error={selected.market_values?.error ?? null}
-                    snapshot={{
-                      mmCode:
-                        selected.market_values?.mm_code ??
-                        selected?.tu_values_mm_code ??
-                        selected?.mm_code ??
-                        null,
-                      newListPriceZar: selected.market_values?.new_list_price_zar ?? null,
-                      tradeZar: selected.market_values?.trade_price_zar ?? null,
-                      retailZar: selected.market_values?.retail_price_zar ?? null,
-                      fetchedAt: selected.market_values?.fetched_at ?? null,
-                    }}
+                    {...adminTuCard(selected)}
                   />
                   </View>
 

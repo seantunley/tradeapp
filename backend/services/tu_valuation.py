@@ -11,6 +11,7 @@ A quote counts only when all of these hold (quote_for):
 - it is for this car: the same VIN and mileage; the same manufacture year when both are known; and, when the car's
   licence disc gives its numbers, one of them (plate or register number);
 - it is on the current guide in the standard condition ("G", no guide year or month override);
+- when it was asked by the car's M&M code (TransUnion found no car for the VIN, #1120), the car still has that code;
 - its trade value is a finite positive number.
 
 A submission that names a quote which fails any of these is refused (QuoteRefused, 409 at the route): the dealer was
@@ -49,6 +50,13 @@ SOURCE = "transunion"
 LOOKUPS_PER_HOUR = int(os.environ.get("TU_LOOKUPS_PER_HOUR", "40"))
 # ponytail: per-process hourly cap; a shared counter if the backend runs more than one replica.
 _lookups: dict[str, deque] = defaultdict(deque)
+
+
+def mm_code_of(raw) -> Optional[str]:
+    """A car's M&M code as TransUnion knows it, or None. TransUnion's codes are 8 digits; the catalogue stores some
+    without their leading zero (5020560 for 05020560), which TransUnion doesn't recognise (#1120, tested 15 Dec 2026)."""
+    s = str(raw or "").strip()
+    return s.zfill(8) if s.isdigit() and 4 <= len(s) <= 12 else None
 
 
 class QuoteRefused(Exception):
@@ -114,6 +122,8 @@ def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[date
     numbers = _disc_numbers(doc)
     if numbers and _plate(q.get("plate")) not in numbers:
         return "the registration changed"
+    if q.get("mm_used") and q["mm_used"] != mm_code_of(doc.get("mm_code")):
+        return "the vehicle changed"  # valued by an M&M code (#1120): only for a car with that code
     if (q.get("condition") or "G") != "G" or q.get("guide_year") or q.get("guide_month"):
         return "it wasn't on the current guide"
     if not _valid_trade(q.get("trade")):
@@ -200,7 +210,7 @@ async def lookup_lock(user_id, dealership_id, payload):
     key = (user_id, dealership_id, clean_vin(getattr(payload, "vin", "") or ""),
            (getattr(payload, "reg", "") or "").strip().upper(), int(getattr(payload, "mileage", 0) or 0),
            getattr(payload, "manufacture_year", None), (getattr(payload, "condition", "") or "G").strip().upper(),
-           getattr(payload, "guide_year", None), getattr(payload, "guide_month", None))
+           getattr(payload, "guide_year", None), getattr(payload, "guide_month", None), getattr(payload, "mm_code", None))
     entry = _locks.setdefault(key, [asyncio.Lock(), 0])
     entry[1] += 1
     try:

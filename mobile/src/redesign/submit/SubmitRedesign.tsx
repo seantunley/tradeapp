@@ -74,7 +74,8 @@ export function SubmitRedesign() {
   }
   const [forId, setForId] = useState(submitDealershipId);
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
-    mileage: vm.mileage, year: vm.yearOfProduction }, step === last, linked ?? forId ?? null); // a quote is per dealership
+    mileage: vm.mileage, year: vm.yearOfProduction, mm: vm.manualEntry ? null : cat.mmCode },
+    step === last, linked ?? forId ?? null); // a quote is per dealership
 
   const { setError } = vm;
   const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
