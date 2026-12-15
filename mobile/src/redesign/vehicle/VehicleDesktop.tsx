@@ -8,6 +8,7 @@ import Fuel from "lucide-react-native/icons/fuel";
 import Palette from "lucide-react-native/icons/palette";
 import Wrench from "lucide-react-native/icons/wrench";
 import { DealLogRow } from "./DealLog";
+import { ShareButton } from "./ShareCar";
 import { feedUntil } from "../carStatus";
 import Svg, { Path } from "react-native-svg";
 import { InfoTip } from "../InfoTip";
@@ -137,6 +138,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
         back={<Pressable onPress={backToDesk ?? (() => router.push("/(app)/submissions" as never))} accessibilityRole="link" testID="back" {...FOCUS_ROOM} style={ds.back}><ArrowLeft size={16} color={D.text} /><Text style={[ds.text, { fontSize: 13 }]}>{backToDesk ? "Back to Trading desk" : "Back to My Valuations"}</Text></Pressable>}
         report={null}
         actions={<View style={ds.headerActions}>
+          {live ? <ShareButton sub={x.sub} /> : null}
           <TrustReportButton simple preview waiting={x.historyArriving} onPress={x.openTrustReport} testID="download-pdf" />
         </View>}>
         <View style={ds.meta}>

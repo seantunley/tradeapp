@@ -22,7 +22,7 @@ import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
-import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
+import { counts, DEFAULT_FILTER, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
@@ -155,7 +155,7 @@ function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
           </Chips>
         </View>
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
-          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
+          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? DEFAULT_FILTER : "check")} testID="subs-f-check" /> : null}
       </View>
       {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in {desk ? "Valuation History" : "History"}.</Text> : null}
     </View>
@@ -195,7 +195,7 @@ function Phone({ board, f, setF }: BoardView) {
 
 export function SubmissionsRedesign() {
   const desk = useDesk();
-  const [f, setF] = useState<Filter>("all");
+  const [f, setF] = useState<Filter>(DEFAULT_FILTER);
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const b = useBoard(f, desk && (sort.key !== "submitted" || sort.dir !== -1));
   useScreenPerformance("submissions", b.hasData, !!b.error);
