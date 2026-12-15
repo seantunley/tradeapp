@@ -3,7 +3,6 @@ against the fake S3 server of test_r2_storage), who can add, remove and read one
 owner's choice, 15 Dec 2026: with the application, except an accepted one's, which stay on the dealership's file
 until an admin removes them)."""
 import io
-import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -86,9 +85,9 @@ def test_an_image_is_saved_again_as_a_plain_smaller_jpeg():
 
 
 @pytest.mark.parametrize("raw, message", [
-    (b"", "No file"), (b"GIF89a" + os.urandom(100), "PDF, JPEG or PNG"), (b"<html><script>", "PDF, JPEG or PNG"),
-    (b"MZ" + os.urandom(100), "PDF, JPEG or PNG"), (b"\xff\xd8\xff" + os.urandom(500), "couldn't be read"),
-    (b"%PDF-1.7\n" + os.urandom(200), "couldn't be read"),
+    (b"", "No file"), (b"GIF89a" + bytes(range(100)), "PDF, JPEG or PNG"), (b"<html><script>", "PDF, JPEG or PNG"),
+    (b"MZ" + bytes(range(100)), "PDF, JPEG or PNG"), (b"\xff\xd8\xff" + bytes(range(250)) * 2, "couldn't be read"),
+    (b"%PDF-1.7\n" + bytes(range(200)), "couldn't be read"),
 ])
 def test_anything_else_is_refused_by_its_own_bytes(raw, message):
     from core.onboarding_documents import Refused, inspect

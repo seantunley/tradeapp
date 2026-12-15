@@ -136,8 +136,8 @@ def _pdf(raw: bytes) -> bytes:
     for objid in sorted(ids):
         try:
             obj = doc.getobj(objid)
-        except Exception:
-            continue  # a free or broken entry: nothing a viewer can run
+        except Exception:  # silent-ok: a free or unreadable entry holds nothing a viewer can run
+            continue
         if _active(obj):
             raise active
     return raw
