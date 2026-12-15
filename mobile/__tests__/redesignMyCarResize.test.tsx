@@ -295,10 +295,27 @@ it("does not position a cover against a missing reference or a closed deal", asy
   await result.rerender(<VehicleRedesign view={view({ covers: [] })} />);
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("—");
   await result.rerender(<VehicleRedesign view={view({ deal: { done: false } })} />);
-  expect(screen.queryByTestId("cover-gauge")).toBeNull();
+  expect(screen.queryByTestId("cover-summary")).toBeNull();
   expect(screen.queryByTestId("record-sale")).toBeNull();
   expect(screen.queryByTestId("no-deal")).toBeNull();
   expect(screen.getByTestId("change-outcome")).toBeEnabled();
+});
+
+it("shows service history, identifiers and the timeline open, and mileage for its age in place of the trade dial (#1101)", async () => {
+  const v = view();
+  Object.assign(v.sub, { year_registered: 2017, mileage: 184213, vin: "AFAPXXMJ2PHC12345", service_history: "Partial Service History",
+    dealership_province: "Gauteng" });
+  await render(<VehicleRedesign view={v} />);
+  expect(screen.getByTestId("service-history")).toHaveTextContent("Service historyPartial");
+  const ids = within(screen.getByTestId("vehicle-additional-details"));
+  expect(ids.getByText("AFAPXXMJ2PHC12345")).toBeTruthy();
+  expect(ids.getByText("Gauteng")).toBeTruthy();
+  expect(within(screen.getByTestId("vehicle-details-block")).getByTestId("submission-timeline")).toBeTruthy();
+  expect(screen.queryByTestId("show-identifiers")).toBeNull();
+  expect(screen.getByTestId("cover-mileage-value")).toHaveTextContent("184 213");
+  expect(screen.getByTestId("cover-mileage-band")).toBeTruthy();
+  expect(within(screen.getByTestId("vehicle-header")).queryByTestId("deal-log-open")).toBeNull();
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
