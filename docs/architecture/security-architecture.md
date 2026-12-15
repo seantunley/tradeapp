@@ -341,6 +341,10 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 
 **Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
 
+## Dealer notification choices (#1130)
+
+A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -384,3 +388,4 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 | 2026-12-15 | 3.29 | Trading emails: the request's own reach check and a required binding (re-review of PR 1138). Only this paragraph was reviewed. |
 | 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
 | 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
+| 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |

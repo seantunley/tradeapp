@@ -730,9 +730,11 @@ The [application contract](../modules/dealer-onboarding.md) adds POST `/api/acce
 
 Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
 
-## Notification preferences: feed ending (#1130)
+## Notification preferences per channel (#1130)
 
-GET and PUT `/api/notifications/preferences` gain one key, `feed_ending` ("My car is leaving the live feed"), on unless the dealer switches it off. The shape and the save rule are unchanged: a save sets only the keys it sends, and unknown keys are ignored. The cover email switches reuse `cover_offer_received`, so a dealer who has switched new-cover pushes off gets no cover emails either. No cover route changes its request or response: the emails are queued beside the existing pushes.
+GET and PUT `/api/notifications/preferences` gain two keys, `feed_ending` ("My car is leaving the live feed", email) and `cover_outcome` (the covering dealer's accepted, declined or cancelled emails), both on unless switched off. GET also returns `email`: the separate email switch of each item sent by push and email (today `cover_offer_received`), which follows the push switch until the dealer sets it; each catalogue item names its `channels`, `always` and `linked`. PUT takes `email` beside `preferences`; the save rule is unchanged (only the keys sent, unknown keys and keys without their own email switch ignored), and an older app that sends only `preferences` still works. No cover route changes its request or response: the emails are queued beside the existing pushes.
+
+GET and PUT also return `email_follows` (review of PR 1140): for each email switch, whether the dealer has never set it, so it still moves with the push switch. The app mirrors such a switch when push changes and stops following once the dealer sets the email switch (back to following if that first change fails). From a save's reply it reads only what that save decided, never other switches, since a reply may be older than a save that landed after it. `cover_wanted` is one linked switch for every channel a saved search alerts by (push, email or WhatsApp, as each search is set).
 
 ## Notification templates (#1130)
 
@@ -796,3 +798,6 @@ Admin only, under `/api/admin/notifications/templates`. GET lists every editable
 | 2026-12-15 | 3.45 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
 | 2026-12-15 | 3.46 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
 | 2026-12-15 | 3.47 | Notification template routes (#1130). Only this section was checked. |
+| 2026-12-15 | 3.48 | Notification preferences per channel (#1130). Only this section was checked. |
+| 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |

@@ -209,7 +209,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | [(app)/index.tsx](../../mobile/app/(app)/index.tsx) | (app)/index |
 | [(app)/more.tsx](../../mobile/app/(app)/more.tsx) | (app)/more |
 | [(app)/partner-api.tsx](../../mobile/app/(app)/partner-api.tsx) | (app)/partner-api |
-| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile |
+| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile: Preferences holds the notification choices, a Push and an Email column per item from the server's catalogue (#1130), side by side from 620 px of card width and stacked under each item below it. An email switch the dealer never set follows the push switch (`email_follows`): `usePrefs` moves it with push and puts it back if the push save fails. A save's reply gives only what that save decided (a following email switch's new value after a push save), so an older reply can't roll back a switch whose newer save landed; a failed first email change returns the switch to following push |
 | [(app)/rewards.tsx](../../mobile/app/(app)/rewards.tsx) | (app)/rewards |
 | [(app)/scan.tsx](../../mobile/app/(app)/scan.tsx) | (app)/scan |
 | [(app)/since.tsx](../../mobile/app/(app)/since.tsx) | (app)/since |
@@ -626,3 +626,6 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.78 | My Valuations Edit and Submit in edit mode with the cover confirmation (#1117). Only this change was reviewed. |
 | 2026-12-15 | 3.79 | Delivery log names the cover and feed emails and the dealer-switched-off reason; Profile lists the new feed switch from the server (#1130). Only these rows were reviewed. |
 | 2026-12-15 | 3.80 | Notifications Templates tab (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.81 | Profile notification choices per channel (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
+| 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |

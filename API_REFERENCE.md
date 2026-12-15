@@ -428,7 +428,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/notifications/preferences` | signed in | Return the caller's per-type push notification preferences. |
+| GET | `/api/notifications/preferences` | signed in | The caller's notification choices. `preferences` has every catalogue key (its main switch: push, or email for an email-only item); `email` has the separate emai |
 | PUT | `/api/notifications/preferences` | signed in | Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so two saves at once can't undo each other and stored ke |
 
 ## operations
