@@ -45,16 +45,17 @@ function state(t: TemplateSummary): { label: string; tone: Tone } {
   return { label: "Standard", tone: "neutral" };
 }
 
-/** The message preview: the rendered email in a sandboxed frame on the web (the cockpit is web only). */
+/** The message preview: the rendered email in a sandboxed frame on the web (the cockpit is web only), as wide as the
+ * column (Desktop) or at most a phone's width, 375 (Phone). The email's own layout narrows as a mail app would. */
 function EmailFrame({ html, phone }: { html: string; phone: boolean }) {
   const { c } = useAdminUi();
   if (Platform.OS !== "web") return null;
   return (
-    <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, overflow: "hidden", alignSelf: phone ? "flex-start" : "stretch",
-      width: phone ? 390 : undefined, maxWidth: "100%" }}>
+    <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 10, overflow: "hidden", alignSelf: phone ? "center" : "stretch",
+      width: phone ? 375 : undefined, maxWidth: "100%" }}>
       {React.createElement("iframe", {
         title: "Email preview", srcDoc: html, sandbox: "", "data-testid": "templates-preview-frame",
-        style: { width: "100%", height: 560, border: 0, display: "block", background: "#E9E4DC" },
+        style: { width: "100%", height: phone ? 620 : 540, border: 0, display: "block", background: "#E9E4DC" },
       })}
     </View>
   );
@@ -76,7 +77,7 @@ function Field({ part, value, limit, onChange, onFocus, onSelect, multiline }: {
         onSelectionChange={(e) => onSelect(e.nativeEvent.selection.start, e.nativeEvent.selection.end)}
         autoCorrect={false} placeholderTextColor={c.textDisabled}
         style={{ borderWidth: 1, borderColor: c.border, backgroundColor: c.bg, borderRadius: 8, paddingHorizontal: 10,
-          paddingVertical: 8, minHeight: multiline ? 180 : 36, color: c.text, fontSize: 14, lineHeight: 20,
+          paddingVertical: 8, minHeight: multiline ? 150 : 36, color: c.text, fontSize: 14, lineHeight: 20,
           textAlignVertical: multiline ? "top" : "center" }} />
     </View>
   );
@@ -306,7 +307,7 @@ export function TemplatesTab({ ask }: { ask: (a: Ask) => void }) {
         ) : null}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20, marginTop: 14 }}>
-          <View style={{ flexGrow: 1, flexBasis: 320, minWidth: 280 }}>
+          <View style={{ flexGrow: 1, flexBasis: 280, minWidth: 260 }}>
             {editable.map((p) => (
               <Field key={p} part={p} value={parts[p] || ""} limit={detail.limits[p]} multiline={p === "text"}
                 onChange={(v) => setParts({ ...parts, [p]: v })}
@@ -316,7 +317,7 @@ export function TemplatesTab({ ask }: { ask: (a: Ask) => void }) {
             <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500", marginBottom: 6 }}>Variables</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
               {detail.variables.map((v) => (
-                <Chip key={v} label={`{${v}}`} on={false} onPress={() => insert(v)} testID={`templates-var-${v}`} />
+                <Chip key={v} label={v} on={false} onPress={() => insert(v)} testID={`templates-var-${v}`} />
               ))}
             </View>
             {problems.length ? (
@@ -330,7 +331,7 @@ export function TemplatesTab({ ask }: { ask: (a: Ask) => void }) {
               </Text>
             ) : null}
           </View>
-          <View style={{ flexGrow: 1, flexBasis: 360, minWidth: 300, gap: 8 }}>
+          <View style={{ flexGrow: 1, flexBasis: 300, minWidth: 280, gap: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Text style={{ color: c.textSecondary, fontSize: 12, fontWeight: "500", flex: 1 }}>Preview with sample values</Text>
               <Chip label="Desktop" on={!phone} onPress={() => setPhone(false)} testID="templates-preview-desktop" />
