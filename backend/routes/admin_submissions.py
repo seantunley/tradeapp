@@ -389,6 +389,12 @@ async def admin_submission_vin_history(
         "interior_condition": 1,
         "history_condition": 1,
         "unseen": 1,
+        # The car page's compare card (#1126): the overall word, accident damage, TransUnion's trade value.
+        "overall_condition": 1,
+        "accident_damage": 1,
+        "accident_damage_types": 1,
+        "tu_values_trade": 1,
+        "price_source": 1,
         "dealer_id": 1,
         "dealership_id": 1,
         "submitted_by_name": 1,
@@ -405,6 +411,7 @@ async def admin_submission_vin_history(
         projection,
     ).sort("created_at", -1)
     matches = await cursor.to_list(50)
+    await _enrich_submissions_with_covers(matches)  # highest_cover_zar for the compare card: one aggregation (#1126)
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
