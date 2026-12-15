@@ -806,6 +806,7 @@
       "globs": [
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
+        "backend/core/security_worker.py",
         "backend/routes/security_ops.py",
         "mobile/src/features/operations/securityWall/**"
       ]

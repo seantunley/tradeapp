@@ -412,6 +412,8 @@ The [send adapter](../../backend/notifications/channels/email/postmark.py) recor
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
+During development a [separate reader](../../backend/core/security_worker.py) can compare two 15-minute windows for the test Worker and show the latest screening decisions. It shares the Worker account configuration, uses a separate bounded cache and never alters readiness or paging. The wall distinguishes Worker execution errors, rate limits, early refusals, missing proxy credentials, missing visitor addresses and limiter failures. The last three conditions return 503. The two setup categories require the updated development Worker. It keeps application and firewall evidence separate. Production has no Worker fallback.
+
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 Select an individual footer control to inspect detector actions, MFA scope, rule results, queued notices, application coverage or zone configuration. The [investigation reference](../modules/security-noc.md#investigating-an-alert-1145) describes when to follow an account alias into the restricted findings register. The general coverage screen remains available from the wall summary.
@@ -449,3 +451,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.18 | Detailed incident investigation and billing register links (#1148). |
 | 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
 | 2026-12-15 | 3.20 | Documented Security NOC control and incident details (#1145). |
+| 2026-12-16 | 3.21 | Separated development gateway decisions from zone evidence (#1155). |

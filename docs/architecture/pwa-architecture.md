@@ -111,6 +111,8 @@ Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
 The CSP and permissions headers are in mobile/vercel.json. Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
 
+For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
+
 ## 5. Auth, startup and UI data loading
 ```mermaid
 sequenceDiagram
@@ -213,7 +215,7 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 
 ## Development web origin (#1174)
 
-An optional WEB_DEV binding on the [existing gateway](../../infrastructure/cloudflare/worker.mjs) changes the source of public files without changing the installed PWA origin. This preserves service worker scope and existing browser storage. A parallel origin URL has isolated storage and cannot prove that an installed app updates. Requests under /api stay on the API path. On the web origin a missing script or API route must return 404, never the app shell.
+On 16 December 2026 the WEB_DEV binding went live. The binding on the [existing gateway](../../infrastructure/cloudflare/worker.mjs) changes the source of public files without changing the installed PWA origin. This preserves service worker scope and existing browser storage. A parallel origin URL has isolated storage and cannot prove that an installed app updates. Requests under /api stay on the API path. On the web origin a missing script or API route must return 404, never the app shell.
 
 The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the shell for extensionless navigation. Revalidate HTML and sw.js, keep hashed Expo assets immutable, and verify the versioned introduction MP4 supports byte ranges in Safari. On the existing URL verify an old installation updates, opens offline and still runs the scanner after reconnecting. [Rollback](deployment-and-release.md#cloudflare-development-web-origin-1174) keeps the public URL stable.
 
@@ -239,3 +241,4 @@ The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the s
 | 2026-12-15 | 3.12 | Focus ring on framed fields (#1132). Only this section was reviewed. |
 | 2026-12-15 | 3.13 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-16 | 3.14 | Covered development origin changes and installed app checks (#1174). Review limited to this section. |
+| 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |

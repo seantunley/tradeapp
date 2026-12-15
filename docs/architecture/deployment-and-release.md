@@ -287,6 +287,16 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+### Production launch checklist — switch back to zone analytics (#1155)
+
+- [ ] Set the commercial API stage to `production`. Do not copy the development script selection or `TRADEAPP_DEV_SIGNALS` binding. Preserve the separate Operations Worker configuration for the intended environment.
+- [ ] Under #1055, confirm that normal traffic actually reaches the approved production hostname through the intended Cloudflare zone. Obtain separate approval for any routing or DNS change.
+- [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
+- [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
+- [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+
+The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
+
 ## Vehicle page pill wording (#1097)
 
 The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
@@ -365,6 +375,8 @@ From this change on, a pull request that adds a secret must add its entry to [co
 
 ## When Vercel builds the web app (#1171, in review)
 
+**Development update, 16 December 2026.** Vercel is disconnected from GitHub. The rules below describe the fallback if reconnected. [Current release path](#cloudflare-development-web-origin-1174).
+
 [mobile/vercel.json](../../mobile/vercel.json) carries an `ignoreCommand`, which Vercel runs before each build in the `mobile/` folder: [scripts/vercel-ignore.sh](../../mobile/scripts/vercel-ignore.sh). Exit 0 skips the build; exit 1 builds.
 
 - A push to a named branch other than `main` is skipped. Branch previews are not built; testing uses the test site and the local preview.
@@ -376,7 +388,7 @@ A skipped build leaves the current deployment serving. To force a build (for exa
 
 ## Cloudflare development web origin (#1174)
 
-Scope on 16 December 2026. This is the development-only candidate based on [2e28090c](https://github.com/seantunley/tradeapp/tree/2e28090cfe839489d084aa1050e244498b1d5f59) plus this change. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
+Development switched on 16 December 2026 (SAST). [GitHub Actions run 2843](https://github.com/seantunley/tradeapp/actions/runs/49668328073) published 188 assets from `d95678e` to the private web Worker. Gateway v14 sends all development web traffic through WEB_DEV and preserves v13 API routing and decision counts. [Gateway release and fallback](../../infrastructure/cloudflare/README.md#development-web-switch-16-december-2026) records the exact release boundary. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
 
 ```mermaid
 flowchart LR
@@ -390,6 +402,10 @@ flowchart LR
   W -->|Binding absent| V[Vercel fallback]
 ```
 
+The original address rendered sign-in and /why. The API reported alive and ready. A temporary service binding verified 19 asset, header, error and video range checks and was removed. Real-device sign-in, passkeys, scanner, offline updates, rollback rehearsal and regional timings remain open under #1174.
+
+Vercel's Git connection for tradeapp-dev was removed after the switch. Its last ready main build (2e28090c) contained the same mobile tree at cutover. It will age independently. Retain the project and access settings until at least 23 December 2026 SAST and verify compatibility before any rollback. A later incompatible backend or frontend change requires a new fallback build.
+
 ### Build and publish
 
 [CI](../../.github/workflows/ci.yml) uses the web export already produced in the mobile job. It validates the [dist directory](../../infrastructure/cloudflare/web/validate.mjs) and checks the public API address and Turnstile site key in the actual JS before retaining a deployable build. The development URL defaults to `https://tradeapp-test.infrastructure-040.workers.dev`. Only trusted main pushes or manual main runs with `CLOUDFLARE_WEB_DEV_ENABLED=true` upload `tradeapp-web-${{ github.sha }}`. It contains the public contents of `mobile/dist` for **one day**, with no source checkout, server environment or deployment token. Never promote this development bundle to production. PR builds receive no deployment credentials and publish nothing.
@@ -398,7 +414,7 @@ The dependent job uses the same run's artifact and the [direct upload client](..
 
 ### Activate and verify
 
-1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Its direct URL is for asset checks only. The public API remains on the existing gateway.
+1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Keep its direct public URL disabled and exercise the private service binding. The public API remains on the existing gateway.
 2. Verify the active gateway against the reviewed [gateway change](../../infrastructure/cloudflare/worker.mjs). Preserve telemetry, origin settings, API rate limits, secrets, routes and any intervening deployed changes. **Do not publish a stale gateway snapshot.** Run the [limiter preflight](../../infrastructure/cloudflare/README.md) and record previous gateway and web version IDs.
 3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
 4. Keep the existing Vercel deployment and its access settings usable for seven days after a successful switch. Verify its build contains the expected release before relying on it. Retirement requires a separate decision.
@@ -410,7 +426,7 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) emits the asset
 ```sh
 base=https://tradeapp-test.infrastructure-040.workers.dev
 curl -fsSI "$base/"
-curl -fsSI "$base/cars/17"
+curl -fsSI "$base/login"
 curl -fsSI "$base/sw.js"
 curl -fsSI "$base/manifest.webmanifest"
 curl -fsSI "$base/zxing_reader.wasm"
@@ -424,7 +440,7 @@ The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and l
 
 Disable further releases with the repository switch. Roll back the static Worker to its previous **Cloudflare version** in deployment history. Do not rely on the expired Actions artifact. For a gateway or binding failure restore the recorded previous gateway version with its original bindings, or remove WEB_DEV to return web traffic to Vercel. Confirm login, SW refresh and API health again. The gateway returns 502 on a broken binding instead of silently mixing two releases.
 
-The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The overlap still incurs existing Vercel builds. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
+The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The disconnected fallback receives no automatic Git builds. The Vercel build skip rules apply only if Git is reconnected. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
 
 ## Revision history
 
@@ -477,3 +493,4 @@ The export runs once in the GitHub mobile job. Uploading the result uses no Work
 | 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
 | 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |
+| 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |

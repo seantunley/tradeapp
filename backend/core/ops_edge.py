@@ -29,7 +29,10 @@ def _iso(ts):
 def _read(payload):
     if payload.get("errors"):
         return {"status": "unavailable"}
-    rows = payload["data"]["viewer"]["accounts"][0]["workersInvocationsAdaptive"]
+    return worker_totals(payload["data"]["viewer"]["accounts"][0]["workersInvocationsAdaptive"])
+
+
+def worker_totals(rows):
     if rows == []:
         return {"status": "no_data"}
     sums = rows[0]["sum"]

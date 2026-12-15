@@ -295,6 +295,10 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
 
+## Development Worker privacy and access (#1155)
+
+The [development Worker](../../infrastructure/cloudflare/worker.mjs) source sends a constant index and one of eight fixed decision labels to the optional test counter. This channel carries no URL, address, identifier, header, body or credential. A failed write cannot change the limiter decision. Restrict the API’s credential to account analytics reads. Its presence does not authorise any write to a Worker or a DNS record. The [administrator reader](../../backend/core/security_worker.py) accepts only expected categories, counts and timestamps from the two fixed aggregate queries. It never requests raw Worker logs. An incomplete zone setup remains visible. Production excludes this fallback even if the test variables are present.
+
 ## Operations controls and external reads (#1043)
 
 The aggregate Worker read is admin-only. The backend chooses the account, script, query and HTTPS address. It disallows redirects and environment proxies, imposes a deadline, returns only validated numeric aggregates and suppresses upstream error text. Missing credentials disable that read. The client never handles credentials. The account-wide view is independent of dealer permissions and cannot be filtered by dealer, VIN or IP.
@@ -357,7 +361,7 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 
 ## Development frontend boundary (#1174)
 
-The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The optional WEB_DEV binding is a service, not an access key. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
+The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The WEB_DEV service binding was enabled on development gateway v14 on 16 December 2026. A passed screening decision counts once even if the web service subsequently fails. The asset Worker records no second screening decision. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
 
 Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
 
@@ -409,3 +413,4 @@ Only the main deployment job may receive the scoped publishing token. Use the ma
 | 2026-12-15 | 3.35 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.36 | Test switch start time per account (#1129). Only that row was reviewed. |
 | 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
+| 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |

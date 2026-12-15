@@ -459,7 +459,11 @@ def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
 
 
 # Worker bindings (infrastructure/cloudflare/worker.mjs reads `env.<NAME>`) that are not secrets.
-WORKER_NOT_SECRET = frozenset(("WEB_DEV", "API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER"))
+WORKER_NOT_SECRET = frozenset((
+    "WEB_DEV",
+    "TRADEAPP_DEV_SIGNALS",  # Analytics Engine dataset binding for development screening counts.
+    "API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER",
+))
 
 # Settings whose name looks like a secret but which carry none. Each needs its reason.
 _PLAIN_ADDRESSES = {
