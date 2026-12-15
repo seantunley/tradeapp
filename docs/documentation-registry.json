@@ -171,6 +171,7 @@
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
+        ".github/workflows/schema-migration.yml",
         ".github/workflows/uptime.yml",
         ".gitignore",
         ".gitleaksignore",

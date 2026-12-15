@@ -113,6 +113,14 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | --- | --- | --- | --- |
 | `share_links` | One shared link to a car's valuation details: `submission_id`, `dealership_id`, `user_id`, `feed_end` (the car's feed end when shared), `shared_by` {name, company, phone}, `created_at`, `expires_at`, `purge_at` | `id`: SHA-256 of the link's secret | TTL on `purge_at`: at most 24 hours after sharing |
 
+## Owner job record in migrations (#1103)
+
+| Collection | Holds | Key | Removed |
+| --- | --- | --- | --- |
+| `migrations` | `owner_job`: the last owner job's `shape` (every table, unique and query index it prepared, by name), `commit`, `environment`, `prepared_at`, `result`, `items`, and the last passing check's `verified_at` and `verified_commit`. `owner_job:<time>`: one row per owner job with the same details, without the shape. | `_id` | Kept. A few rows per schema change; the current row is replaced in place. |
+
+Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes both rows; `check` (restricted login) only sets the verification fields. Nothing else reads them. They hold no personal data.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -141,3 +149,4 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | 2026-12-14 | 3.20 | Added feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.21 | Added share_links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.22 | Added feed_end to share_links (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.23 | Owner job record rows in migrations (#1103). Only this change was reviewed. |
