@@ -22,6 +22,9 @@ let mockStepUpNeeded = false;
 let mockRefuse: string | null = null;
 let mockDealerActive = true;
 let mockConfirm = true;
+/** How the one-person read answers (#1086): as the dealer, moved to another dealership, removed, from a server
+ *  without the route (an older API mid-rollout), or with a server error. */
+let mockSummary: "ok" | "moved" | "removed" | "no-route" | "error" = "ok";
 const mockCalls: { path: string; method: string; body?: any; generation?: number }[] = [];
 let mockGate: Promise<void> | null = null; // holds the person page's writes until a test lets them answer
 
@@ -53,10 +56,14 @@ jest.mock("@/src/api", () => ({
         { id: "d1", email: "d@example.com", name: "Dealer User", status: "active", office: false, base: "A Motors",
           dealership_id: "a", manager: false, cover: false, mode: "none", direct: [], provinces: [], scope_version: 0 }] };
     if (path.endsWith("/preview")) return { dealership_count: 1 };
-    if (path.startsWith("/api/admin/dealers?")) return { dealers: [{ id: "d1", email: "d@example.com", active: mockDealerActive,
-      is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z", dealership_id: "a",
+    if (path === "/api/admin/dealers/d1/summary" && mockSummary === "removed") throw mockError("Dealer not found", 404, { detail: "Dealer not found" });
+    if (path === "/api/admin/dealers/d1/summary" && mockSummary === "no-route") throw mockError("Not Found", 404, { detail: "Not Found" });
+    if (path === "/api/admin/dealers/d1/summary" && mockSummary === "error") throw mockError("Internal Server Error", 500);
+    if (path === "/api/admin/dealers/d1/summary") return { dealer: { id: "d1", email: "d@example.com", active: mockDealerActive,
+      is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z",
+      dealership_id: mockSummary === "moved" ? "elsewhere" : "a",
       dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
-      company_info: { company_name: "A Motors", company_address: "" } }] };
+      company_info: { company_name: "A Motors", company_address: "" } } };
     if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
     if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
     if (path === "/api/admin/users/d1/regional-scope") return { scope_version: 1 };
@@ -117,6 +124,7 @@ describe("cockpit Accounts", () => {
     mockRefuse = null;
     mockDealerActive = true;
     mockConfirm = true;
+    mockSummary = "ok";
     mockGate = null;
     mockCalls.length = 0;
   });
@@ -198,7 +206,7 @@ describe("cockpit Accounts", () => {
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));
     expect(await screen.findByText("Buyer")).toBeTruthy();
-    expect(mockCalls.some(c => c.path === "/api/admin/dealers?include_archived=true&dealership_id=a")).toBe(true);
+    expect(mockCalls.some(c => c.path === "/api/admin/dealers/d1/summary")).toBe(true);
     for (const id of ["person-edit", "person-photos", "person-reset-password", "person-reset-factors", "person-archive"])
       expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.getByText("Archive")).toBeTruthy();  // three submissions: archived, never deleted
@@ -241,11 +249,43 @@ describe("cockpit Accounts", () => {
     const asked = authGeneration();
     await fireEvent.press(screen.getByTestId("person-active"));
     await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.generation).toBe(asked));
-    const reads = mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length;
+    const reads = mockCalls.filter(c => c.path === "/api/admin/dealers/d1/summary").length;
+    expect(reads).toBeGreaterThan(0);  // the page's own read is the one counted
     await act(async () => { bumpAuthGeneration(); release(); });
     await new Promise((r) => setTimeout(r, 20));
-    expect(mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length).toBe(reads);
+    expect(mockCalls.filter(c => c.path === "/api/admin/dealers/d1/summary").length).toBe(reads);
     expect(screen.queryByText("Allow sign-in")).toBeNull();
+  });
+
+  const ACTIONS = ["person-edit", "person-photos", "person-reporting", "person-reset-password", "person-reset-factors",
+    "person-active", "person-archive", "person-is_manager", "person-is_cover_agent"];
+  const disabled = (id: string) => {
+    const node = screen.getByTestId(id);
+    return !!(node.props.disabled ?? node.props.accessibilityState?.disabled);
+  };
+
+  test.each<[string, typeof mockSummary, string]>([
+    ["moved to another dealership", "moved", "This person is no longer at this dealership."],
+    ["removed", "removed", "This person is no longer at this dealership."],
+    ["served by an older API without the read", "no-route", "Couldn't load this person. Go back and open them again."],
+    ["unreadable for a moment", "error", "Couldn't load this person. Go back and open them again."],
+  ])("a person %s can't be acted on from the page", async (_what, answer, message) => {
+    mockSummary = answer;
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    expect(await screen.findByText(message)).toBeTruthy();
+    for (const id of ACTIONS) expect([id, disabled(id)]).toEqual([id, true]);
+  });
+
+  test("a failed refresh after a change clears the person, so nothing acts on the old view", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    expect(disabled("person-reporting")).toBe(false);
+    mockSummary = "removed";
+    await fireEvent(screen.getByTestId("person-is_manager"), "valueChange", true);
+    expect(await screen.findByText("This person is no longer at this dealership.")).toBeTruthy();
+    for (const id of ACTIONS) expect([id, disabled(id)]).toEqual([id, true]);
   });
 
   test("a two-factor reset that needs a fresh code goes through under the renewed session", async () => {
