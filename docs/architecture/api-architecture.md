@@ -705,6 +705,18 @@ The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py
 
 The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
 
+## Shared valuation links (#1092)
+
+[routes/share_links.py](../../backend/routes/share_links.py) adds three endpoints. Only the first needs a session.
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /api/submissions/{id}/share` | The dealer whose dealership loaded the car | Makes a link while the car is in the live feed. Returns `{url, expires_at}`. 403 for other roles, 404 for another dealership's car, 409 off the feed, 429 past 200 live links per dealer. |
+| `GET /api/share?token=` | Anyone holding the link | The car's valuation details (`core/cover_view.for_share`), the sharer's name, dealership and phone, and when the link ends. 410 once the link has ended or the car has left the feed. |
+| `GET /api/share/photos/{digest}?token=` | Anyone holding the link | One of the car's six photos, never the licence disc. 404 for any other digest, 410 once the link has ended. |
+
+The token is 20 to 64 URL-safe characters. The access log prints it redacted, as it does download grants.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -756,3 +768,4 @@ The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged
 | 2026-12-15 | 3.38 | Admin permission changes for one person merge under a row lock (#1085). Only this sentence was checked. |
 | 2026-12-15 | 3.39 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |
 | 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |

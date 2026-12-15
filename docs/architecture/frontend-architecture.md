@@ -486,6 +486,14 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 
 The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only. A report that is not populated but lists title holders shows them with its status note, and only title holders: never an owner row, count or date. The admin reports card opens them from "View title holders".
 
+## Sharing a car (#1092)
+
+The vehicle page has a Share button while the car is in the live feed: in the desktop header beside the Trust Report button, and in the phone header beside the deal log. It opens [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx), which makes the link on the first action and offers WhatsApp, Email and Copy link. Its wording is "valuation details", never "Trust Report".
+
+The link opens [app/share/[token].tsx](../../mobile/app/share/[token].tsx), a public route (`PUBLIC_ROUTES`), which renders [SharedValuation](../../mobile/src/redesign/share/SharedValuation.tsx). It reuses the Give cover sections (photos, identity without the plate, condition, recon, TransUnion values, recalls and reports) and adds the expiry notice, the sharer's card with Call and WhatsApp, and a Give cover panel. On the phone Give cover also sits in a bottom bar.
+
+Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign in and Sign up. Sign in goes to `/cover/<id>`, which the root layout remembers ([returnTo](../../mobile/src/navigation/returnTo.ts)); the sign-in screen says "Sign in to give cover", and signing in lands on the car.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -564,3 +572,4 @@ The ownership timeline carries `role` (`owner` or `title_holder`) on each row. T
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
 | 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
+| 2026-12-15 | 3.68 | Share button, shared valuation page and the sign-in return to a car (#1092). Only this change was reviewed. |

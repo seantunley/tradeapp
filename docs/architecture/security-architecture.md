@@ -313,6 +313,14 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 Both aggregate and register requests require an administrator and return private no-store responses. Periodic reads omit names, invoice numbers and individual receipts. Closing the detail view drops the register. CSV export on the web quotes cells and guards formula prefixes. The display cannot change billing, inspect credentials or read payment references. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Shared link boundary (#1092)
+
+A shared link is a bearer secret: 24 random bytes, URL-safe. Only its SHA-256 is stored, and the access log redacts it. Only the dealership that loaded a car can share it, and only while the car is in the live feed. Each dealer may hold 200 live links.
+
+A link ends 24 hours after sharing or when the car leaves the live feed, whichever comes first. Every read checks both, so a sold or withdrawn car stops showing at once. An unknown, expired and ended link all answer the same 410.
+
+What a link shows is an allowlist, [`cover_view.for_share`](../../backend/core/cover_view.py): the covering dealer's view without any ownership detail (owner and title-holder names, dates, count or last change), the submitter's pictures, recon photos, or report contents. Covers, offers, the plate, the licence disc, ID numbers and supplier names are never in it. Photos come through the link's own route, which accepts only the car's six photos. `test_share_links.py` walks the public response for private fields.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -347,3 +355,4 @@ Both aggregate and register requests require an administrator and return private
 | 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |
 | 2026-12-14 | 3.21 | Security wall trust boundary (#1053). Review limited to this change. |
 | 2026-12-14 | 3.22 | Billing wall access boundary (#1066). Review limited to this change. |
+| 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
