@@ -222,7 +222,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | Variable | Where | Default or dependency |
 | --- | --- | --- |
 | APP_ENV / APP_STAGE | Railway | production default; hosted development distinct |
-| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
+| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused; each listed account keeps its own start time, so adding or removing another account ends no one else's test sessions, while turning the switch on or listing an account again starts from that restart (#1129) |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
 | WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
 | APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
@@ -366,3 +366,4 @@ Both public draft start and final submission use the existing web access-request
 | 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Test switch start time per account (#1129). Only that row was reviewed. |
