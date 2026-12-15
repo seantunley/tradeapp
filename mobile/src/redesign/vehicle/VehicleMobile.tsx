@@ -1,34 +1,135 @@
-/** All phones. Keep the owner-side data, tabs, quote history and outcome sheets on the same screen. */
+/** The owning dealer's phone page. Native apps, phone PWAs and narrow browser tabs share this layout. */
 import React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import FileCheck from "lucide-react-native/icons/file-check";
+import FileText from "lucide-react-native/icons/file-text";
+
+import { PHOTO_ORDER } from "@/src/types/vehicle";
+import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { EstimateTag } from "../InfoTip";
-import { rand } from "../format";
-import { TYPE } from "../fonts";
-import { PhoneHeader, phone } from "../Phone";
-import { C } from "../tokens";
+import { km, rand, reconRand } from "../format";
+import { body } from "../fonts";
+import { Disclosure, Figures, PhoneHeader, phone as p } from "../Phone";
+import { C, HOME } from "../tokens";
 import { useNow } from "../useNow";
-import { KV, Panel, TabsBar } from "../ui";
+import { KV, Panel } from "../ui";
 import { DealLogButton } from "./DealLog";
 import { Overlays } from "./Overlays";
 import { OutcomeSheets } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
-import { PhotosTab, TabBody, tabsFor } from "./Tabs";
+import { HistoryTab, PhotosTab, reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 export { CoverItem } from "./ReceivedApp";
 
-const sand = [TYPE.textSm, { color: C.sand }];
+function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
+  const { trade, retail, estimate, answered, note, previous } = tu;
+  return (
+    <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
+      {estimate ? <EstimateTag answered={answered} wrap /> : null}
+      {trade == null && retail == null ? (
+        <Text style={p.small}>Reference figures unavailable</Text>
+      ) : (
+        <Figures items={[
+          [estimate ? "Estimated trade" : "TransUnion trade", rand(trade)],
+          [estimate ? "Estimated retail" : "TransUnion retail", rand(retail)],
+        ]} />
+      )}
+      {!estimate && note ? <Text style={p.small} testID="covers-tu-latest">{note}</Text> : null}
+      {previous ? <Text style={p.meta}>{previous}</Text> : null}
+    </View>
+  );
+}
+
+function VinReports({ rows }: { rows: ReportRow[] }) {
+  const { width, fontScale } = useWindowDimensions();
+  const narrow = width < 360 || fontScale > 1.2;
+  // The Trust Report has its own button above the figures and is not a VIN order.
+  const reports = rows.filter(r => r.key !== "pdf");
+  const ready = reports.filter(r => r.ready && !r.disabled).length;
+  return (
+    <Disclosure title="VIN reports" testID="tab-reports" highlightOpen
+      summary={reports.length ? `${ready} of ${reports.length} ready` : "None available"}>
+      {!reports.length ? <Text style={p.small}>No VIN reports available for this vehicle.</Text> : (
+        <LinearGradient colors={HOME.surfaces.normal} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.reports}>
+          {reports.map((r, i) => {
+            const available = r.ready && !r.disabled;
+            const Icon = available ? FileCheck : FileText;
+            const datacard = r.key === "outvin_spec" && r.title.endsWith(" (OEM Datacard)");
+            return (
+              <View key={r.key} style={[p.row, styles.report, i > 0 && styles.rule]}>
+                {!narrow ? <Icon size={18} color={available ? mint : HOME.hint} aria-hidden /> : null}
+                <View style={p.grow}>
+                  <Text style={[p.label, { fontSize: 14, lineHeight: 19 }]}>
+                    {datacard ? r.title.replace(/ \(OEM Datacard\)$/, "") : r.title}
+                  </Text>
+                  <Text style={[p.meta, { fontSize: 12, lineHeight: 17 }]}>{datacard ? "OEM Datacard" : r.sub}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${r.cta}: ${r.title}`}
+                  accessibilityState={{ disabled: !!r.disabled }} disabled={r.disabled} testID={`report-${r.key}`}
+                  onPress={r.onPress} style={({ pressed }) => [styles.target, { opacity: r.disabled ? 0.6 : pressed ? 0.75 : 1 }]}>
+                  <LinearGradient colors={available ? HOME.actions.get.surface : HOME.surfaces.dark}
+                    style={[styles.button, available && { borderColor: HOME.actions.get.edge }]}>
+                    <Text style={[styles.action, available && { color: mint }]}>{r.cta}</Text>
+                  </LinearGradient>
+                </Pressable>
+              </View>
+            );
+          })}
+        </LinearGradient>
+      )}
+    </Disclosure>
+  );
+}
+
+function VehicleDetails({ x }: { x: VehicleScreen }) {
+  const photos = x.sub?.photos;
+  const photoCount = PHOTO_ORDER.filter(({ key, fallback }) => resolvePhoto(photos, key, fallback)).length;
+  const items = x.sub?.reconditioning_items;
+  const history = x.sub?.price_history ?? [];
+  return (
+    <View style={p.page}>
+      <ReferenceFigures tu={x.tu} />
+      <View>
+        <Text accessibilityRole="header" style={[p.sub, p.edge, { paddingBottom: 7 }]}>Vehicle details</Text>
+        <Disclosure title="Market & listings" summary="Compare" onExpand={x.requestMarket} testID="tab-market">
+          <SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />
+        </Disclosure>
+        <Disclosure title="Condition & recon" testID="tab-recon"
+          summary={[x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}>
+          <VehicleRecon x={x} />
+        </Disclosure>
+        <Disclosure title="Photos" testID="tab-photos" summary={`${photoCount} photo${photoCount === 1 ? "" : "s"}`}>
+          <PhotosTab photos={photos} onOpen={x.openPhoto} />
+        </Disclosure>
+        <VinReports rows={x.reportRows} />
+        <Disclosure title="Offer history" testID="tab-history"
+          summary={history.length ? `${history.length} ${history.length === 1 ? "entry" : "entries"}` : "No offers"}>
+          <HistoryTab history={history} />
+        </Disclosure>
+        <Disclosure title="Identity & mileage" summary={km(x.sub?.mileage)} testID="vehicle-identity">
+          <Panel>
+            <KV items={[
+              ...x.specs.map(sp => [sp.k, sp.v] as [string, string]),
+              ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : []),
+            ]} />
+          </Panel>
+        </Disclosure>
+      </View>
+    </View>
+  );
+}
 
 export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const now = useNow();
   const router = useRouter();
-  const { trade, retail } = x.tu;
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
+    <SafeAreaView edges={["top", "bottom"]} style={p.frame}>
       <PhoneHeader title="Covers received" back={back} right={<DealLogButton sub={x.sub} />} />
       <ScrollView
         automaticallyAdjustKeyboardInsets
@@ -36,49 +137,21 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         contentContainerStyle={{ paddingBottom: 28 }}
       >
         <ReceivedApp x={x} now={now} canClose={canClose} />
-        <View style={phone.page}>
-          <View style={{ gap: 6, zIndex: 2 }} testID="covers-reference-figures">
-            {x.tu.estimate ? <EstimateTag answered={x.tu.answered} /> : null}
-            <Text style={sand}>
-              {[
-                trade == null ? null : `${x.tu.estimate ? "Estimated trade" : "TransUnion trade"} ${rand(trade)}`,
-                retail == null
-                  ? null
-                  : `${x.tu.estimate ? "Estimated retail" : "TransUnion retail"} ${rand(retail)}`,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "Reference figures unavailable"}
-            </Text>
-            {!x.tu.estimate && x.tu.note ? (
-              <Text style={sand} testID="covers-tu-latest">
-                {[x.tu.note, x.tu.previous].filter(Boolean).join(" ")}
-              </Text>
-            ) : null}
-          </View>
-          <View>
-            <TabsBar
-              label="Car details"
-              tabs={tabsFor(false)}
-              value={x.tab}
-              onChange={(k) => x.setTab(k as never)}
-              testID="tab"
-            />
-            <View role="tabpanel" style={{ paddingTop: 8 }}>
-              {x.tab === "photos" ? <PhotosTab photos={x.sub?.photos} onOpen={x.openPhoto} /> : <TabBody x={x} />}
-            </View>
-          </View>
-          <Panel>
-            <KV
-              items={[
-                ...x.specs.map((sp) => [sp.k, sp.v] as [string, string]),
-                ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : []),
-              ]}
-            />
-          </Panel>
-        </View>
+        <VehicleDetails key={x.sub?.id} x={x} />
       </ScrollView>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </SafeAreaView>
   );
 }
+
+const mint = HOME.tiles.get.light;
+const styles = StyleSheet.create({
+  reports: { borderRadius: 14, borderWidth: 1, borderColor: HOME.edge },
+  report: { minHeight: 65, paddingVertical: 9, paddingHorizontal: 11, gap: 9 },
+  rule: { borderTopWidth: 1, borderTopColor: HOME.divider },
+  target: { minHeight: 44, justifyContent: "center", maxWidth: "45%" },
+  button: { minWidth: 68, minHeight: 36, paddingHorizontal: 6, borderRadius: 9, borderWidth: 1,
+    borderColor: HOME.light, alignItems: "center", justifyContent: "center" },
+  action: { ...body(600), fontSize: 13, lineHeight: 18, color: C.white, textAlign: "center" },
+});

@@ -426,7 +426,7 @@ it("shows only the highest open amount and gates the outcome workflow by editing
     tu: {},
     outcome: { draft: {}, options: [] },
     sheet: { record },
-    tab: "photos",
+    reportRows: [],
     covers: [
       { id: "a", agent_name: "Declined", price_zar: 300000, status: "declined" },
       { id: "b", agent_name: "Jamie", agent_phone: "1234", price_zar: 200000, status: "active" },
