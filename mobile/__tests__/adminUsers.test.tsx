@@ -264,12 +264,12 @@ describe("cockpit Accounts", () => {
     return !!(node.props.disabled ?? node.props.accessibilityState?.disabled);
   };
 
-  test.each([
+  test.each<[string, typeof mockSummary, string]>([
     ["moved to another dealership", "moved", "This person is no longer at this dealership."],
     ["removed", "removed", "This person is no longer at this dealership."],
     ["served by an older API without the read", "no-route", "Couldn't load this person. Go back and open them again."],
     ["unreadable for a moment", "error", "Couldn't load this person. Go back and open them again."],
-  ] as const)("a person %s can't be acted on from the page", async (_what, answer, message) => {
+  ])("a person %s can't be acted on from the page", async (_what, answer, message) => {
     mockSummary = answer;
     await open(false);
     await fireEvent.press(screen.getByTestId("access-d1"));
