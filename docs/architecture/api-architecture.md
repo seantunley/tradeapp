@@ -697,6 +697,10 @@ The [topology builder](../../backend/routes/operations_insights.py) can mark an 
 
 The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## One dealer for the Accounts person page (#1086)
+
+The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py](../../backend/routes/admin_dealers.py) returns one dealer in the shape of a `GET /api/admin/dealers` row: name, email, phone, job title, company details, dealership, created, active, archived, Manager and Give Cover flags, `has_photos` and the lifetime submission count across every dealership. It reads one user row with a projection trimmed in Postgres, one submission count, one dealership row and one photo-manifest row. It carries no photo payload, ID numbers, referrer or reward balance. A missing account or a non-dealer returns 404. Opening it records a `viewed.user_details` entry, at most one per admin and person per repeat window. The [person page](../../mobile/src/features/admin-users/PersonPage.tsx) uses it instead of reading the person's whole dealership roster, which was capped at 2,000 newest accounts.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -745,3 +749,4 @@ The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to
 | 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
 | 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
 | 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
+| 2026-12-15 | 3.38 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |

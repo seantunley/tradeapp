@@ -2,9 +2,9 @@
  * Cockpit > Accounts (#1081): one page for a dealer user, with every action an admin can take on them. Replaces the
  * old dealer management cards, so nothing about a person is three screens down or in two places.
  *
- * Reads: the person's dealership roster (`/api/admin/dealers?dealership_id=`, the same bounded list the old screen
- * read, with phone, job title and submission count) once when opened and after each change. Photos are read only
- * when the photo editor opens.
+ * Reads: this one person (`/api/admin/dealers/{id}/summary`, #1086: details, permissions, dealership and lifetime
+ * submission count, with no photos) once when opened and after each change. Photos are read only when the photo
+ * editor opens.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Switch, Text, View, useWindowDimensions } from "react-native";
@@ -62,12 +62,17 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   /** Reads under session `asked`; an answer that arrives after the session changed is dropped. */
   const load = useCallback((asked: number) => {
     if (!home) return Promise.resolve();
-    return apiFetch(`/api/admin/dealers?include_archived=true&dealership_id=${encodeURIComponent(home)}`, { generation: asked }).then((res) => {
+    return apiFetch(`/api/admin/dealers/${encodeURIComponent(person.id)}/summary`, { generation: asked }).then((res) => {
       if (asked !== authGeneration()) return;
-      const found = (res.dealers as Dealer[] | undefined)?.find((d) => d.id === person.id) ?? null;
+      const read = (res.dealer as Dealer | undefined) ?? null;
+      const found = read && read.dealership_id === home ? read : null;
       setDealer(found);
       setError(found ? "" : "This person is no longer at this dealership.");
-    }, (e: any) => { if (asked === authGeneration()) setError(e?.message || "Couldn't load this person."); });
+    }, (e: any) => {
+      if (asked !== authGeneration()) return;
+      if (e?.status === 404) { setDealer(null); setError("This person is no longer at this dealership."); }
+      else setError(e?.message || "Couldn't load this person.");
+    });
   }, [home, person.id]);
   useEffect(() => { void load(authGeneration()); }, [load]);
   const changed = () => { onChanged(); void load(authGeneration()); };
