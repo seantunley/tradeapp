@@ -59,6 +59,8 @@ The timeline shows the full recording with a 24-hour or one-hour scale. The log,
 
 ### Audit integrity (#1144)
 
+An incomplete local verification displays **Incomplete** even with independent storage off. Open Trail health to investigate. The attempt and upload lists belong to the live wall only. The regular governance health response omits both lists.
+
 Open **Audit integrity** in the live footer. The [panel](../../mobile/src/features/operations/securityWall/AuditPanel.tsx) uses only `current.audit` from the existing admin response. It shows the last check, R2 read or publication outcome, last verified upload, signed seal count, database guard, last confirmed match and next scheduled attempt. All times use SAST. The scheduler can change the next attempt on restart.
 
 ```mermaid

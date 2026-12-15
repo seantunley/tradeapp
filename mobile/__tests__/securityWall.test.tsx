@@ -82,6 +82,10 @@ test("audit health keeps failed, stale, local and partial evidence distinct from
   expect(auditSummary(live).label).toBe("Pending");
   a.configured = false;
   expect(auditSummary(live).label).toBe("Local only");
+  current.integrity = "incomplete";
+  expect(auditSummary(live)).toMatchObject({ label: "Incomplete", tone: "amber" });
+  current.integrity = "failed";
+  expect(auditSummary(live).tone).toBe("red");
   expect(estimatedDays(data.end + 12 * 86400, at)).toBe(78);
   expect(estimatedDays(data.end + 95 * 86400, at)).toBe(0);
   expect(estimatedDays(data.end - 1, at)).toBeNull();

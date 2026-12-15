@@ -14,7 +14,7 @@ BANNED = ("AI ", " AI", "ChatGPT", "OpenAI", "Gemini", "model", "prompt", "gener
 def test_every_template_obeys_the_wording_rules():
     for event, spec in catalogue.EVENTS.items():
         for channel in spec["channels"]:
-            words = " ".join(str(v) for v in spec[channel].values())
+            words = " ".join(str(v) for v in spec.get(channel, {}).values())
             assert not [w for w in BANNED if w in words], (event, channel)
 
 

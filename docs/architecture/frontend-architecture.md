@@ -209,7 +209,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | [(app)/index.tsx](../../mobile/app/(app)/index.tsx) | (app)/index |
 | [(app)/more.tsx](../../mobile/app/(app)/more.tsx) | (app)/more |
 | [(app)/partner-api.tsx](../../mobile/app/(app)/partner-api.tsx) | (app)/partner-api |
-| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile |
+| [(app)/profile.tsx](../../mobile/app/(app)/profile.tsx) | (app)/profile: Preferences holds the notification choices, a Push and an Email column per item from the server's catalogue (#1130), side by side from 620 px of card width and stacked under each item below it. An email switch the dealer never set follows the push switch (`email_follows`): `usePrefs` moves it with push and puts it back if the push save fails. A save's reply gives only what that save decided (a following email switch's new value after a push save), so an older reply can't roll back a switch whose newer save landed; a failed first email change returns the switch to following push |
 | [(app)/rewards.tsx](../../mobile/app/(app)/rewards.tsx) | (app)/rewards |
 | [(app)/scan.tsx](../../mobile/app/(app)/scan.tsx) | (app)/scan |
 | [(app)/since.tsx](../../mobile/app/(app)/since.tsx) | (app)/since |
@@ -237,7 +237,7 @@ This is an actual Git-tree navigation inventory, not a guarantee each feature is
 | admin-ai | [feature](../../mobile/src/features/admin-ai/) |
 | admin-dashboard | [feature](../../mobile/src/features/admin-dashboard/) |
 | admin-dealers | [feature](../../mobile/src/features/admin-dealers/) |
-| admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866); the delivery log names every catalogue event, including the cover and feed emails (#1130), and its reasons (`switched_off_by_user` when the dealer turned the email off). See [notifications-architecture](notifications-architecture.md) |
+| admin-notifications | [feature](../../mobile/src/features/admin-notifications/): Cockpit > Notifications (#866): channels and providers, Templates (#1130: the wording of each dealer email, previewed in a sandboxed frame at desktop or phone width, tested on yourself and published) and the delivery log, which names every catalogue event, including the cover and feed emails (#1130), and its reasons (`switched_off_by_user` when the dealer turned the email off). See [notifications-architecture](notifications-architecture.md) |
 | admin-overview | [feature](../../mobile/src/features/admin-overview/) |
 | admin-rating | [feature](../../mobile/src/features/admin-rating/) |
 | admin-shell | [feature](../../mobile/src/features/admin-shell/): the cockpit menu scrolls when the window is too short for it, open or collapsed; collapsed, the hovered icon's label is drawn at the sidebar root, outside the scroll area, so it is not clipped |
@@ -535,6 +535,8 @@ Give cover opens `/cover/<id>` when signed in. Signed out, a sheet offers Sign i
 
 The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the complete desktop width and a compact mobile header. It creates a draft only after Start. Five seconds of inactivity coalesce edits into one save. Step changes and Save and exit flush pending edits immediately. After a stale revision, automatic writes stop and Reload replaces local changes with the server copy. The normal retry control remains available for transient save failures. Review edits return directly to Review.
 
+The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx), #728) uploads each file on its own as a Blob with the draft capability in a header. Phones can choose a file or take a photo; images are shrunk to 2400 px JPEG on the device first. Navigation and Submit wait while a file uploads. Without server storage the step shows the preparation checklist only. In the cockpit, an application's review lists its documents with Open, and a dealership's Verification documents dialog lists what is on file with Open and Remove ([VerificationDocuments](../../mobile/src/features/admin-users/VerificationDocuments.tsx)). `openAuthedPdf` takes a MIME type so images open the same way.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -625,3 +627,7 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 | 2026-12-15 | 3.77 | Share link end taken from the server in WhatsApp and email; content-hashed, year-cached intro media; folded sections keep test IDs (#1109 review notes). Only this change was reviewed. |
 | 2026-12-15 | 3.78 | My Valuations Edit and Submit in edit mode with the cover confirmation (#1117). Only this change was reviewed. |
 | 2026-12-15 | 3.79 | Delivery log names the cover and feed emails and the dealer-switched-off reason; Profile lists the new feed switch from the server (#1130). Only these rows were reviewed. |
+| 2026-12-15 | 3.80 | Notifications Templates tab (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.81 | Profile notification choices per channel (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
+| 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |

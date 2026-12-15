@@ -10,7 +10,9 @@
  * Every change is confirmed and needs a recent passkey or authenticator sign-in; the server compares the settings
  * revision, so a change made from an old copy is refused (409) and the page reloads.
  *
- * Not built yet, so not shown: the overview figures, templates, limits and a retry for dead messages (later stages).
+ * - Templates (#1130): the wording of each message, previewed, tested on yourself and published (TemplatesTab).
+ *
+ * Not built yet, so not shown: the overview figures, limits and a retry for dead messages (later stages).
  *
  * Speed and cost: one settings read when the screen opens (a single small row) and a reload only after a change. The
  * delivery log is read only while its tab is open. Nothing is polled.
@@ -28,9 +30,10 @@ import {
 } from "./api";
 import { ChannelsTab, type ChannelActions } from "./ChannelsTab";
 import { DeliveryLogTab } from "./DeliveryLogTab";
+import { TemplatesTab } from "./TemplatesTab";
 import { ProviderSheet } from "./ProviderSheet";
 
-type Tab = "channels" | "log";
+type Tab = "channels" | "templates" | "log";
 type Ask = { title: string; message: string; confirmLabel: string; run: () => Promise<void> };
 
 const NOTE = "Changes need a passkey or authenticator code used in the last few minutes.";
@@ -206,6 +209,7 @@ export default function AdminNotificationsScreen() {
         </>} />
       <Tabs label="Notifications" value={tab} onChange={setTab} options={[
         { value: "channels", label: "Channels and providers", testID: "notifications-tab-channels" },
+        { value: "templates", label: "Templates", testID: "notifications-tab-templates" },
         { value: "log", label: "Delivery log", testID: "notifications-tab-log" },
       ]} />
       {settings.dispatch_paused ? (
@@ -225,7 +229,8 @@ export default function AdminNotificationsScreen() {
             onPress={() => { setReloading(true); void load().then((ok) => { if (!ok) toast.error("Couldn't load the current settings. Try again."); }).finally(() => setReloading(false)); }} />
         </View>
       ) : null}
-      {tab === "channels" ? <ChannelsTab settings={settings} actions={actions} /> : <DeliveryLogTab />}
+      {tab === "channels" ? <ChannelsTab settings={settings} actions={actions} />
+        : tab === "templates" ? <TemplatesTab ask={setAsk} /> : <DeliveryLogTab />}
       <ProviderSheet provider={sheet} settings={settings} onClose={() => setSheet(null)} onRemove={remove} outdated={outdated}
         onStale={markStale}
         onSaved={(next, message) => { setSettings(next); setSheet(null); toast.success(message); }} />

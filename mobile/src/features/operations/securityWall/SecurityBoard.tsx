@@ -69,7 +69,8 @@ function Controls({ d, open, paused, stale }: { d: Dataset; open: () => void; pa
   return (
     <footer>
       {flags.map(([glyph, title, value, colour]) => (
-        <button className={"flag " + colour} key={title} onClick={glyph === "FileSearch" ? () => showAudit(true) : open}>
+        <button className={"flag " + colour} key={title} aria-haspopup="dialog"
+          onClick={title === "Audit integrity" ? () => showAudit(true) : open}>
           <Icon name={glyph} />
           <span>
             <small>{title}</small>
