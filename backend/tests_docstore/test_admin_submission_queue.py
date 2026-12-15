@@ -169,3 +169,16 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
                  "sipho@example.com", "sha256", "OTHERVIN", "sub-b"):
         assert leak not in text, leak
     assert len(capped["shares"]) == 100 and len(capped["documents"]) == 1 and capped["charges"][0]["item"] == "TradeAPP Trust Report"
+
+
+def test_a_car_valued_before_answers_were_kept_still_lists_its_lookup(monkeypatch):
+    """The TransUnion card says when the car was looked up; the lookups list must not say there was none (#1126)."""
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({"id": "older", "dealership_id": "DA", "dealer_id": "ua", "created_at": RECENT,
+                                         "vin": "AHTKB3CD702600001", "tu_values_trade": 493510, "tu_values_retail": 509654,
+                                         "tu_values_fetched_at": "2026-12-03T18:45:00+00:00"})
+        return (await api.get("/api/admin/submissions/older/records", headers=auth(tokens["admin"]))).json()
+
+    lookups = run(monkeypatch, scenario)["tu_lookups"]
+    assert [(x["at"], x["result"], x["trade_zar"], x["by"]) for x in lookups] == [
+        ("2026-12-03T18:45:00+00:00", "found", 493510, "vin")]
