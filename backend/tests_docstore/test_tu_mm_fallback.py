@@ -121,3 +121,115 @@ def test_a_quote_by_code_values_only_a_car_with_that_code(monkeypatch):
     assert row["mm_used"] == MM
     assert tu_valuation.quote_problem(row, doc, row["user_id"]) is None
     assert tu_valuation.quote_problem(row, {**doc, "mm_code": "11112222"}, row["user_id"]) == "the vehicle changed"
+    assert tu_valuation.quote_problem(row, {**doc, "mm_code": None}, row["user_id"]) == "the vehicle changed"
+
+
+# Review of fa66c2d9 (#1122): an answer by a code never stands for a car without it; only a confirmed MSG039 with no
+# price goes on to the code; a code changed while a lookup waits or runs is caught; and the lock is by the VIN only.
+BODY = {"vin": VIN, "reg": "CA123456", "mileage": 1000, "manufacture_year": 2020}
+
+
+def test_removing_the_code_never_reuses_the_codes_price(monkeypatch):
+    asked = supplier(monkeypatch, MSG039)
+
+    async def scenario(api, tokens, db):
+        post = lambda **kw: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={**BODY, **kw})  # noqa: E731
+        by_code = (await post(mm_code=MM)).json()
+        manual = (await post()).json()                        # switched to manual entry: no code
+        await car(db, "mm6", mm_code=MM)
+        tu = lookup(api, tokens, "mm6")
+        await tu(auto=True)
+        await db.submissions.update_one({"id": "mm6"}, {"$unset": {"mm_code": ""}})
+        stored = (await tu(auto=True)).json()
+        return by_code, manual, stored, await db.submissions.find_one({"id": "mm6"})
+
+    by_code, manual, stored, doc = run(monkeypatch, scenario)
+    assert by_code["trade"] == 658200
+    # Direct: the VIN's own "no car", kept from the coded request, is reused (not paid again), never the code's price.
+    assert manual["trade"] is None and manual["result_code"] == "MSG039" and manual["quote_id"] != by_code["quote_id"]
+    # The car: asked by the VIN again once its code is gone, and the answer stored as the VIN's.
+    assert stored["trade"] is None and stored["result_code"] == "MSG039" and doc["tu_values_attempt"]["mm_used"] is None
+    assert asked == [None, MM, None, MM, None]
+
+
+VV_MSG039 = {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+    "ResultCode": "MSG039", "TradePrice": "0", "RetailPrice": "0", "VehicleCode": []}}}}
+NO_CODE_PRICED = {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+    "ResultCode": "MSG000", "TradePrice": "250000", "RetailPrice": "290000"}}}}
+EMPTY = {"code": 0, "data": {}}
+
+
+def test_only_a_confirmed_no_car_answer_goes_on_to_the_code(monkeypatch):
+    replies = {}
+    for name, vin_reply in (("vcd", MSG039), ("vv", VV_MSG039), ("priced", NO_CODE_PRICED), ("empty", EMPTY)):
+        asked = supplier(monkeypatch, vin_reply)
+
+        async def scenario(api, tokens, db, name=name):
+            await car(db, f"rc-{name}", mm_code=MM)
+            return (await lookup(api, tokens, f"rc-{name}")(auto=True)).json()
+
+        replies[name] = (run(monkeypatch, scenario), asked)
+    for name in ("vcd", "vv"):  # both MSG039 shapes
+        assert replies[name][1] == [None, MM] and replies[name][0]["trade"] == 658200
+    assert replies["priced"][1] == [None] and replies["priced"][0]["trade"] == 250000  # the VIN's price stands
+    assert replies["empty"][1] == [None] and replies["empty"][0]["trade"] is None
+
+
+def test_a_code_changed_while_a_lookup_waits_is_not_answered_or_paid_for(monkeypatch):
+    import asyncio
+    asked = supplier(monkeypatch, MSG039)
+
+    async def scenario(api, tokens, db):
+        from datetime import datetime, timezone
+        await car(db, "mm7", mm_code=MM, tu_values_claim={"by": "other", "at": datetime.now(timezone.utc).isoformat()})
+        waiting = asyncio.create_task(lookup(api, tokens, "mm7")())
+        await asyncio.sleep(1.2)  # the request is waiting on the other lookup's claim
+        await db.submissions.update_one({"id": "mm7"}, {"$set": {"mm_code": "11112222"},
+                                                       "$unset": {"tu_values_claim": ""}})
+        return await waiting
+
+    reply = run(monkeypatch, scenario)
+    assert reply.status_code == 409 and asked == []
+
+
+def test_a_code_changed_during_the_supplier_call_is_not_saved_or_shown(monkeypatch):
+    from routes import market_values
+    from services import tu_valuation
+    monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
+    seen = {}
+
+    class EditedMidCall:
+        async def tu_values(self, **kw):
+            await seen["db"].submissions.update_one({"id": "mm8"}, {"$set": {"mm_code": "11112222"}})
+            return BY_CODE if kw.get("mm_code") else MSG039
+
+    monkeypatch.setattr(market_values, "get_kredo_client", EditedMidCall)
+
+    async def scenario(api, tokens, db):
+        seen["db"] = db
+        await car(db, "mm8", mm_code=MM)
+        reply = await lookup(api, tokens, "mm8")()
+        return reply, await db.submissions.find_one({"id": "mm8"})
+
+    reply, doc = run(monkeypatch, scenario)
+    assert reply.status_code == 409
+    assert "tu_values_attempt" not in doc and "tu_values_trade" not in doc and "tu_values_claim" not in doc
+
+
+def test_requests_at_once_for_one_vin_share_the_vin_lookup_whatever_code_they_name(monkeypatch):
+    import asyncio
+    asked = supplier(monkeypatch, MSG039)
+
+    async def scenario(api, tokens, db):
+        post = lambda **kw: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={**BODY, **kw})  # noqa: E731
+        same = await asyncio.gather(post(mm_code="5020560"), post(mm_code="05020560"))
+        await db.tu_lookup_log.delete_many({})
+        mixed = await asyncio.gather(post(), post(mm_code=MM))
+        return [r.json() for r in same], [r.json() for r in mixed]
+
+    same, mixed = run(monkeypatch, scenario)
+    # Equivalent codes: one VIN call and one code call between them; the second request reuses the first's quote.
+    assert asked[:2] == [None, "05020560"] and same[0]["trade"] == same[1]["trade"] == 658200
+    assert sorted(r["reused"] for r in same if "reused" in r) == [True]
+    # A manual request beside a coded one: still one VIN call and one code call, in either order.
+    assert asked[2:] == [None, MM] and mixed[0]["trade"] is None and mixed[1]["trade"] == 658200

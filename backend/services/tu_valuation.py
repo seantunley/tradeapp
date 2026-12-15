@@ -20,7 +20,7 @@ couldn't be reached, the car had no VIN, registration or mileage, or an older ap
 valuation, as the screen said (owner's decision on #331). Legacy `pending` cars stay open for cover as before.
 
 Paid lookups: the same car asked again by the same person and dealership within the quote's life gets the lookup
-already paid for (recent_quote), and each person has an hourly cap on fresh lookups (charge_lookup).
+already paid for (recent_quotes), and each person has an hourly cap on fresh lookups (charge_lookup).
 
 The rewards point for a valued car is queued in the same transaction as the car (notify_outbox channel
 "reward_award"), so a crash can't lose it, and awarding is idempotent per car (the ledger's `sub_id`).
@@ -189,13 +189,14 @@ def _answered(row: dict) -> bool:
     return code == "MSG039" or (bool(row.get("mm_code")) and code in ("", "MSG000"))
 
 
-async def recent_quote(canonical: dict) -> Optional[dict]:
-    """Reuse fresh answers for the same user, dealership and lookup inputs, including definite misses."""
+async def recent_quotes(canonical: dict) -> list[dict]:
+    """Fresh answers for the same user, dealership and lookup inputs, including definite misses, newest first: the
+    caller reuses the newest that fits the car's M&M code (#1120)."""
     rows = await db.tu_lookup_log.find(
         canonical, {"_id": 0}).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
-    same = [r for r in rows if _fresh(r, now) and _answered(r)]
-    return max(same, key=lambda r: _at(r.get("timestamp"))) if same else None
+    return sorted((r for r in rows if _fresh(r, now) and _answered(r)),
+                  key=lambda r: _at(r.get("timestamp")), reverse=True)
 
 
 _locks: dict[tuple, list] = {}  # key -> [lock, users]
@@ -204,13 +205,15 @@ _locks: dict[tuple, list] = {}  # key -> [lock, users]
 @contextlib.asynccontextmanager
 async def lookup_lock(user_id, dealership_id, payload):
     """One pre-submit lookup at a time per person, dealership and car (the request's own inputs, normalised as the
-    lookup does), so a second identical request waits and then finds the first's quote (recent_quote) instead of
-    paying again. Per process; the reuse in recent_quote still covers other servers.
+    lookup does), so a second identical request waits and then finds the first's quote (recent_quotes) instead of
+    paying again. Per process; the reuse in recent_quotes still covers other servers. The M&M code is left out
+    (#1120): every request for the VIN starts with the same paid VIN lookup, so requests naming any code, or none, wait
+    their turn and then take the stored answer that fits their code.
     ponytail: per-process lock; a shared lock (advisory lock) if the backend runs more than one replica."""
     key = (user_id, dealership_id, clean_vin(getattr(payload, "vin", "") or ""),
            (getattr(payload, "reg", "") or "").strip().upper(), int(getattr(payload, "mileage", 0) or 0),
            getattr(payload, "manufacture_year", None), (getattr(payload, "condition", "") or "G").strip().upper(),
-           getattr(payload, "guide_year", None), getattr(payload, "guide_month", None), getattr(payload, "mm_code", None))
+           getattr(payload, "guide_year", None), getattr(payload, "guide_month", None))
     entry = _locks.setdefault(key, [asyncio.Lock(), 0])
     entry[1] += 1
     try:
