@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
+import notifications
 from core import business_events, notify_outbox
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
@@ -65,7 +66,7 @@ async def update_submission_deal(
 
     # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
     # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
-    await docstore.prepare(db, ["submissions", "cover_offers", notify_outbox.COLL])
+    await docstore.prepare(db, ["submissions", "cover_offers", *notifications.TABLES])  # the winner's push and email (#1130)
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(sub_id))
         result = await _save_deal(sub_id, payload, current)
@@ -326,6 +327,10 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                    f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
         "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
     })
+    await notifications.email("cover_won", user_id=winner["agent_user_id"],
+                              key=f"cover-accepted:{now}:{deal.get('updated_at')}", data={
+        "car": title or sub.get("reference") or "A vehicle you covered",
+        "amount": f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}", "path": f"/cover/{sub_id}"})
 
 
 # ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──

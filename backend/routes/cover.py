@@ -49,6 +49,7 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_activity, cover_view, live_changes
 import docstore
+import notifications
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
 from core.dealerships import ALL_REFUSED
 from core.notifications import send_push_gated
@@ -754,6 +755,20 @@ async def place_cover_offer(
                     "action_url": f"/vehicle/{sub_id}"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
+        if isinstance(was, int) and price != was and sub.get("dealer_id"):
+            # Every price change, up or down, also by email (#1130 part C); a raise gets the push it never had.
+            if price > was and existing.get("status") not in ("declined", "cancelled"):
+                try:
+                    await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
+                        "title": "Cover raised",
+                        "message": f"A cover on {sub.get('reference') or 'your vehicle'} was raised from R{was:,} to R{price:,}",
+                        "action_url": f"/vehicle/{sub_id}"})
+                except Exception:
+                    logger.warning("Cover raise push failed (non-blocking)", exc_info=True)
+            await notifications.email("cover_changed", user_id=sub["dealer_id"], key=f"cover-changed:{cover_id}:{now_iso}",
+                                      data={"who": _agent_label(current), "was": f"R{was:,}", "amount": f"R{price:,}",
+                                            "car": _car_title(sub), "direction": "raised" if price > was else "reduced",
+                                            "path": f"/vehicle/{sub_id}"})
         owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the changed cover, once committed (#332)
         docstore.after_commit(lambda: live_changes.bump(owner))
         fresh = await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})
@@ -784,7 +799,17 @@ async def place_cover_offer(
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning(f"Cover push failed (non-blocking): {e}")
+    await notifications.email("cover_offer_received", user_id=sub.get("dealer_id"), key=f"cover-new:{cover_id}",
+                              data={"who": _agent_label(current), "amount": f"R{price:,}", "car": _car_title(sub),
+                                    "path": f"/vehicle/{sub_id}"})
     return {"ok": True, "cover": fresh}
+
+
+def _agent_label(agent: dict) -> str:
+    """"Thabo · Sandton Motors": the covering dealer, as the car's owner sees them (covers are not blind to the owner)."""
+    first = (agent.get("dealer_info") or {}).get("first_name") or "A dealer"
+    company = (agent.get("company_info") or {}).get("company_name") or ""
+    return first + (f" · {company}" if company else "")
 
 
 # Home and Recent activity display identity, plate, mileage, amount and date. Keep the same agent allowlist.
@@ -942,6 +967,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
         raise HTTPException(404, "Valuation not found")
     if not await owns(current, sub):
         raise HTTPException(403, "Only the vehicle's dealership can decline its covers.")
+    await docstore.prepare(db, notifications.TABLES)  # the declined dealer's email joins the transaction (#1130)
     async with write_guard(sub.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
         now = datetime.now(timezone.utc)
@@ -975,6 +1001,12 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                               else "It has left the live feed, so its price can't change now."),
                 "action_url": f"/cover/{sub_id}",
             })
+            await notifications.email("cover_declined", user_id=cover["agent_user_id"],
+                                      key=f"cover-declined:{cover_id}:{version}", data={
+                "amount": f"R{cover.get('price_zar') or 0:,}", "car": _car_title(sub),
+                "next": ("You can give another price while it's in the live feed." if open_for_cover(sub)
+                         else "It has left the live feed, so its price can't change now."),
+                "path": f"/cover/{sub_id}"})
     scopes = {f"d:{sub.get('dealership_id')}", f"d:{cover.get('agent_dealership_id')}"}
     docstore.after_commit(lambda: live_changes.bump(scopes))
     return {"ok": True, "cover": await db.cover_offers.find_one({"id": cover_id}, {"_id": 0})}

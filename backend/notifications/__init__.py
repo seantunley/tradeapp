@@ -61,6 +61,33 @@ async def notify(event: str, *, user_id: Optional[str] = None, channel: str, key
     return key
 
 
+async def wants(event: str, user_id: str) -> bool:
+    """The dealer's own switch for this event (users.notification_preferences): only an explicit off stops it, as
+    for push (core/notifications.filter_recipients_by_pref). Events without a switch always go."""
+    pref = catalogue.EVENTS[event].get("pref")
+    if not pref:
+        return True
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "notification_preferences": 1})
+    return ((user or {}).get("notification_preferences") or {}).get(pref) is not False
+
+
+async def email(event: str, *, user_id: Optional[str], key: str, data: dict) -> Optional[str]:
+    """Queue a dealer email beside an existing push, in the caller's transaction (#1130 part C). Nothing while the
+    layer is switched off, when the dealer switched the event off, or when they have no address: the push still
+    goes. The tables must be prepared before the caller's transaction opens (TABLES)."""
+    if not user_id or not enabled():
+        return None
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "notification_preferences": 1, "dealer_info": 1})
+    pref = catalogue.EVENTS[event].get("pref")
+    if not user or (pref and (user.get("notification_preferences") or {}).get(pref) is False):
+        return None
+    data = {"name": ((user.get("dealer_info") or {}).get("first_name") or "there"), **data}
+    try:
+        return await notify(event, user_id=user_id, channel="email", key=key, data=data)
+    except NotSendable:
+        return None
+
+
 async def ready(channel: str) -> bool:
     """Whether a message queued now on this channel would go out: the layer is switched on, the channel is on, and
     its provider has readable settings and is not suspended. A feature with a manual fallback (accepting an

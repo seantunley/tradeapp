@@ -120,6 +120,7 @@ export const REASON: Record<string, string> = {
   unknown_event: "Unknown message type",
   no_app_url: "Waiting for the app address (APP_BASE_URL) to make its link",
   setup_not_pending: "Not sent: the account no longer waits for its first password",
+  switched_off_by_user: "Not sent: the dealer switched these off",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",
