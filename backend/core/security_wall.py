@@ -11,7 +11,7 @@ import secrets
 from datetime import datetime, timezone
 
 import docstore
-from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, threat
+from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat
 from docstore.query import string_key
 
 _log = logging.getLogger(__name__)
@@ -277,6 +277,15 @@ async def _edge(replay, end):
         return {"status": "unavailable"}
 
 
+async def _worker(replay, end):
+    try:
+        async with asyncio.timeout(3):
+            return await security_worker.for_wall(replay, end)
+    except Exception:
+        _log.warning("Development Worker reading interrupted")
+        return None
+
+
 def _scan_reading():
     coverage = log_scans.COUNTS.get("coverage") or {}
     job = ops_jobs.reading("log_scan")
@@ -293,8 +302,11 @@ def _scan_reading():
 async def snapshot(db, replay: bool, operator: bool):
     end = int(datetime.now(timezone.utc).timestamp())
     start = end - (86400 if replay else 900)
-    (sources, records), edge = await asyncio.gather(_local(db, start, end, replay, operator), _edge(replay, end))
+    (sources, records), edge, worker = await asyncio.gather(
+        _local(db, start, end, replay, operator), _edge(replay, end), _worker(replay, end))
     data = {"start": start, "end": end, "replay": replay, "sources": sources, "records": records, "edge": edge}
+    if worker and not replay and edge["status"] == "not_configured":
+        data["worker"] = worker
     if not replay:
         verified = audit_integrity.STATE.get("last_verify") or {}
         status = verified.get("status") or ("ok" if verified.get("ok") else "unknown")

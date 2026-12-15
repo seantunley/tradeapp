@@ -187,6 +187,97 @@ def test_scopes_privacy_masks_and_replay(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_worker_only_in_development_and_live_admin_view(monkeypatch):
+    from core import config, security_worker as worker
+    calls = []
+    for key in ("SECURITY_TOKEN", "SECURITY_HOST", "ZONE_ID"):
+        monkeypatch.delenv("OPS_CF_" + key, raising=False)
+    monkeypatch.setenv("OPS_CF_ACCOUNT_ID", "a" * 32)
+    monkeypatch.setenv("OPS_CF_WORKER", "tradeapp-test")
+    monkeypatch.setenv("OPS_CF_ANALYTICS_TOKEN", "fixture-only")
+    monkeypatch.setattr(worker, "_cache", None)
+    monkeypatch.setattr(config, "APP_STAGE", "development")
+
+    async def read(client, path, decode, end, **kwargs):
+        calls.append(path)
+        await asyncio.sleep(0)
+        if path == "graphql":
+            args = kwargs["json"]["variables"]
+            assert args["name"] == "tradeapp-test" and args["middle"] == worker._iso(end - 900)
+            return decode({"data": {"viewer": {"accounts": [{
+                "window": [{"sum": {"requests": 4, "errors": 0, "subrequests": 3}, "quantiles": {"cpuTimeP99": 1840}}],
+                "workersInvocationsAdaptive": [{"dimensions": {"datetimeMinute": worker._iso(end - 60)},
+                                               "sum": {"requests": 4, "errors": 0}, "extra": "private-note"}]
+            }]}}}, end)
+        assert "tradeapp_test_decisions_v1" in kwargs["content"]
+        return decode({"rows": 1, "data": [{"minute_key": end - 60, "decision": "auth", "total": "4",
+                                              "weight": 2, "ignored": "private-note"}]}, end)
+
+    monkeypatch.setattr(worker, "_read", read)
+
+    async def scenario(api, tokens, db):
+        assert (await api.get(PATH, headers=as_dealer(tokens))).status_code == 403
+        assert (await api.get(PATH)).status_code in (401, 403)
+        assert "worker" not in (await api.get(PATH + "?replay=true", headers=strong())).json()
+        assert not calls
+        live = await api.get(PATH, headers=strong())
+        assert live.status_code == 200 and "no-store" in live.headers["cache-control"]
+        assert all(value not in live.text for value in ("fixture-only", "private-note", "a" * 32))
+        data = live.json()
+        assert data["edge"]["status"] == "not_configured"
+        result = data["worker"]
+        assert result["traffic"]["cpu_p99_ms"] == 1.84
+        assert result["decisions"]["sampled"]
+        assert result["decisions"]["points"] == [[result["end"] - 60, "auth", 4]]
+        await asyncio.gather(worker.for_wall(False, data["end"]), worker.for_wall(False, data["end"]))
+        assert len(calls) == 2
+        monkeypatch.setattr(config, "APP_STAGE", "production")
+        assert "worker" not in (await api.get(PATH, headers=strong())).json()
+        monkeypatch.setattr(config, "APP_STAGE", "development")
+        monkeypatch.setenv("OPS_CF_SECURITY_HOST", "partial.example.test")
+        assert await worker.for_wall(False, data["end"]) is None
+        monkeypatch.delenv("OPS_CF_SECURITY_HOST")
+        monkeypatch.setenv("OPS_CF_WORKER", "other")
+        assert await worker.for_wall(False, data["end"]) is None
+        assert len(calls) == 2
+
+    with_governance(monkeypatch, scenario)
+
+
+def test_worker_failure_isolation_and_unknown_readings(monkeypatch):
+    import httpx
+    from core import security_worker as worker
+    hi = 3600
+    row = {"minute_key": hi - 60, "decision": "api", "total": "3", "weight": 1}
+    assert worker._decisions({"data": [], "rows": 0}, hi)["status"] == "no_data"
+    for bad in ({"decision": "untrusted"}, {"minute_key": hi}, {"minute_key": hi - 901},
+                {"total": "nan"}, {"weight": 0}, {"total": -1}, {"minute_key": hi - 2}):
+        with pytest.raises(ValueError):
+            worker._decisions({"data": [{**row, **bad}], "rows": 1}, hi)
+    with pytest.raises(ValueError):
+        worker._decisions({"data": [row, row], "rows": 2}, hi)
+    with pytest.raises(ValueError):
+        worker._traffic({"errors": [{"message": "private"}]}, hi)
+    monkeypatch.setattr(worker.config, "APP_STAGE", "development")
+    monkeypatch.setattr(worker.security_edge, "missing_inputs", lambda: ["zone", "host", "token"])
+    monkeypatch.setenv("OPS_CF_ACCOUNT_ID", "a" * 32)
+    monkeypatch.setenv("OPS_CF_WORKER", "tradeapp-test")
+    monkeypatch.setattr(worker, "_cache", None)
+    monkeypatch.delenv("OPS_CF_ANALYTICS_TOKEN", raising=False)
+    assert asyncio.run(worker.for_wall(False, hi))["traffic"]["status"] == "not_configured"
+    monkeypatch.setenv("OPS_CF_ANALYTICS_TOKEN", "fixture-only")
+
+    async def post(self, url, **kwargs):
+        if url.endswith("graphql"):
+            raise httpx.TimeoutException("private")
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"data": [row], "rows": 1})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    reading = asyncio.run(worker.for_wall(False, hi))
+    assert reading["traffic"] == {"status": "unavailable"}
+    assert reading["decisions"]["points"] == [[hi - 60, "api", 3]]
+
+
 def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch, caplog):
     from core import security_wall
     monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)

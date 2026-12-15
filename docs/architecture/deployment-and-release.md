@@ -287,6 +287,16 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+### Production launch checklist — switch back to zone analytics (#1155)
+
+- [ ] Set the commercial API stage to `production`. Do not copy the development script selection or `TRADEAPP_DEV_SIGNALS` binding. Preserve the separate Operations Worker configuration for the intended environment.
+- [ ] Under #1055, confirm that normal traffic actually reaches the approved production hostname through the intended Cloudflare zone. Obtain separate approval for any routing or DNS change.
+- [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
+- [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
+- [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+
+The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
+
 ## Vehicle page pill wording (#1097)
 
 The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
@@ -392,3 +402,4 @@ Rollback: an older build has no Postmark adapter and sends email through the mai
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.35 | #1155. Added the production switch back to zone evidence. |

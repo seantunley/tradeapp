@@ -1,6 +1,7 @@
 import { auditTime } from "./audit";
 import { clock, dateLabel, edgeNote, edgeTotal, events, number, sourceName, type Dataset, type Reading } from "./model";
 import type { Detail } from "./panels";
+import { development, workerDetail } from "./worker";
 
 export type Control = "App protection" | "MFA exception" | "Last scan" | "Notice failures" | "App sources" | "Cloudflare";
 export type Fact = [string, string];
@@ -30,6 +31,8 @@ export function incidentFacts(r: Reading): Fact[] {
 }
 
 export function investigation(title: Control, d: Dataset): Detail {
+  const worker = development(d);
+  if (title === "Cloudflare" && worker) return workerDetail(worker, d);
   const c = d.current, scan = c?.scan;
   const all = events(d);
   const facts: Fact[] = [];

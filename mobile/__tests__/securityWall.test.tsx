@@ -1,4 +1,6 @@
 import React from "react";
+import { development, readWorker, workerDetail } from "@/src/features/operations/securityWall/worker";
+import type { WorkerSample } from "@/src/features/operations/securityWall/model";
 import { auditSummary, estimatedDays } from "@/src/features/operations/securityWall/audit";
 import { eventFacts, response, sequence } from "@/src/features/operations/securityWall/response";
 import { incidentFacts, investigation } from "@/src/features/operations/securityWall/investigation";
@@ -66,6 +68,57 @@ const data: Dataset = {
   records: [finding],
 };
 const original = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
+
+test("Worker mode never supplies zone evidence and keeps the two 15-minute windows separate", () => {
+  const worker: WorkerSample = {
+    start: 900, end: 1800,
+    traffic: { status: "available", requests: 40, errors: 0,
+      minutes: [[0, 20, 2], [900, 12, 0], [1740, 28, 0]] },
+    decisions: { status: "available", points: [[900, "passed", 12], [1740, "passed", 28]] },
+  };
+  const d = { ...data, worker, end: 1820 };
+  expect(development(d)).toBe(worker);
+  expect(development({ ...d, replay: true })).toBeUndefined();
+  for (const status of ["connected", "unavailable", "invalid_configuration"])
+    expect(development({ ...d, edge: { status } })).toBeUndefined();
+  expect(edgeTotal(d, "firewall")).toBeNull();
+  const view = readWorker(worker, d.end);
+  expect(view.surge).toBe(true);
+  expect(view.peak).toEqual([1740, 28, 0]);
+  expect(view.previousErrors).toBe(2);
+  expect(view.traffic[1]).toBeNull();
+  expect(view.limited[0]).toBe(0);
+  expect(view.limited[1]).toBeNull();
+  expect(investigation("Cloudflare", d).worker).toBe(true);
+  expect(readWorker(worker, 1950).status).toBe("Delayed");
+  expect(readWorker(worker, 1950).surge).toBe(false);
+  worker.traffic.minutes![0][1] = 3;
+  expect(readWorker(worker, d.end).surge).toBe(false);
+});
+
+test("counter gaps, sampled estimates, limiter failures and execution errors are distinct", () => {
+  const worker: WorkerSample = {
+    start: 0, end: 900, traffic: { status: "available", requests: 100, errors: 0 },
+    decisions: { status: "unavailable" },
+  };
+  expect(readWorker(worker, 900).throttled).toBeNull();
+  expect(readWorker(worker, 900).status).toBe("Traffic only");
+  worker.decisions = { status: "available", points: [[60, "passed", 10]] };
+  const partial = readWorker(worker, 900);
+  expect(partial.partial).toBe(true);
+  expect(partial.outcome(partial.throttled)).toBe("0 seen");
+  worker.decisions = { status: "available", sampled: true, points: [
+    [60, "api", 3], [120, "auth", 4], [120, "sensitive", 1], [120, "unavailable", 1], [180, "screened", 2],
+  ] };
+  const measured = readWorker(worker, 900);
+  expect(measured.failed).toBe(1);
+  expect(measured.errors).toBe(0);
+  expect(measured.throttled).toBe(8);
+  expect(measured.limited[2]).toBe(5);
+  expect(measured.outcome(measured.throttled)).toBe("≈8");
+  expect(workerDetail(worker, data, "Rate limited").checks?.[0][0]).toContain("429");
+  expect(workerDetail(worker, data).checks?.[0][0]).toContain("503");
+});
 
 test("security controls isolate action evidence, MFA scope, scan gaps, delivery and missing edge inputs", () => {
   const ds: Dataset = { ...data, current: {

@@ -194,6 +194,38 @@ const photo = '/api/submissions/car-1/photos/' + digest;
 const photoHeaders = { 'Cache-Control': 'private, no-cache', ETag: '"' + digest + '"', 'Content-Type': 'image/jpeg' };
 const ip = { 'CF-Connecting-IP': '192.0.2.1' };
 
+test('development decisions record only a fixed label and never override the response', async t => {
+  const { env, request, calls } = setup(t);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  const points = [];
+  env.TRADEAPP_DEV_SIGNALS = { writeDataPoint: point => points.push(point) };
+  const options = { method: 'POST', headers: { ...ip, 'X-Test': 'private' } };
+  for (const [name, path, reason] of [
+    ['API_RATE_LIMITER', '/api/stock', 'api'], ['AUTH_RATE_LIMITER', '/api/auth/login', 'auth'],
+    ['SENSITIVE_RATE_LIMITER', '/api/auth/forgot-password', 'sensitive'],
+  ]) {
+    const saved = env[name];
+    env[name] = { limit: async () => ({ success: false }) };
+    const result = await request(path + '?test=private', options);
+    assert.equal(result.status, 429);
+    assert.equal(result.headers.get('Retry-After'), '60');
+    assert.deepEqual(points.splice(0), [{ indexes: ['dev-v1'], blobs: [reason] }]);
+    env[name] = saved;
+  }
+  env.API_RATE_LIMITER = { limit: async () => { throw Error('private'); } };
+  assert.equal((await request('/api/stock', options)).status, 503);
+  assert.equal((await request('/wp-admin/', { headers: ip })).status, 403);
+  assert.equal(calls.fetch.length, 0);
+  assert.equal((await request('/', { headers: ip })).status, 200);
+  assert.deepEqual(points, ['unavailable', 'screened', 'passed'].map(d => ({ indexes: ['dev-v1'], blobs: [d] })));
+  env.TRADEAPP_DEV_SIGNALS.writeDataPoint = () => { throw Error('offline'); };
+  assert.equal((await request('/api/stock', options)).status, 503);
+  env.API_RATE_LIMITER = { limit: async () => ({ success: false }) };
+  assert.equal((await request('/api/stock', options)).status, 429);
+  assert.equal((await request('/', { headers: ip })).status, 200);
+});
+
 test('a partial limiter configuration blocks any API work before using another allowance', async t => {
   const { env, request, calls } = setup(t);
   const messages = [];

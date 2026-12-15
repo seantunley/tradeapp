@@ -366,6 +366,8 @@ With ten synthetic web templates per minute added to the earlier eight-key workl
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
+During development a [separate reader](../../backend/core/security_worker.py) can compare two 15-minute windows for the test Worker and show the latest screening decisions. It shares the Worker account configuration, uses a separate bounded cache and never alters readiness or paging. The wall distinguishes Worker execution errors, rate limits, early refusals and limiter failures. It keeps application and firewall evidence separate. Production has no Worker fallback.
+
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 Select an individual footer control to inspect detector actions, MFA scope, rule results, queued notices, application coverage or zone configuration. The [investigation reference](../modules/security-noc.md#investigating-an-alert-1145) describes when to follow an account alias into the restricted findings register. The general coverage screen remains available from the wall summary.
@@ -398,3 +400,4 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |
 | 2026-12-15 | 3.14 | Added independent audit investigation steps (#1144). |
 | 2026-12-15 | 3.15 | Documented Security NOC control and incident details (#1145). |
+| 2026-12-15 | 3.16 | #1155. Separated the development Worker reading from zone evidence. |

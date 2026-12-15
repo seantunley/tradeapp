@@ -109,6 +109,8 @@ Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
 The CSP and permissions headers are in mobile/vercel.json. Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
 
+For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
+
 ## 5. Auth, startup and UI data loading
 ```mermaid
 sequenceDiagram
@@ -224,3 +226,4 @@ The shared page works in any browser with no sign-in, at `/share#<token>`: the t
 | 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.12 | #1155. Described development counter effects on the browser and cache. |

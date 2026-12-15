@@ -128,7 +128,19 @@ function inspectRequest(request, url) {
   return null;
 }
 
-function rateLimited(category) {
+// Development only. Emit one fixed decision per screened request. No URL, user,
+// address or request data reaches the dataset. Observability cannot change access.
+function recordDecision(env, decision) {
+  try {
+    env.TRADEAPP_DEV_SIGNALS?.writeDataPoint({ indexes: ["dev-v1"], blobs: [decision] });
+  } catch {
+    // A missing or unavailable dataset must not affect the original response.
+  }
+}
+
+function rateLimited(category, env) {
+  recordDecision(env, category === "authentication" ? "auth" :
+    category === "sensitive_operations" ? "sensitive" : "api");
   console.warn(JSON.stringify({
     event: "rate_limit_exceeded",
     category,
@@ -208,7 +220,7 @@ async function enforceRateLimits(request, env, url, visitorIp) {
       if (typeof result?.success !== "boolean") {
         return limiterFailure("rate_limiter_invalid_response", category);
       }
-      if (!result.success) return rateLimited(category);
+      if (!result.success) return rateLimited(category, env);
     } catch {
       return limiterFailure("rate_limiter_unavailable", category);
     }
@@ -285,7 +297,10 @@ export default {
     // Screen frontend and API requests before contacting either origin.
     const rejected = inspectRequest(request, publicUrl);
 
-    if (rejected) return rejected;
+    if (rejected) {
+      recordDecision(env, "screened");
+      return rejected;
+    }
 
     const isApi =
       publicUrl.pathname === "/api" ||
@@ -316,8 +331,13 @@ export default {
         visitorIp
       );
 
-      if (blocked) return blocked;
+      if (blocked) {
+        // rateLimited already recorded the category for this 429.
+        if (blocked.status === 503) recordDecision(env, "unavailable");
+        return blocked;
+      }
     }
+    recordDecision(env, "passed");
 
     // Versioned internal cache namespace prevents reuse of older cache entries.
     const edgeCached = !isApi && allowEdgeCache(publicUrl, request);

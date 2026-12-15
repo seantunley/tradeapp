@@ -2,7 +2,15 @@
 
 This directory contains the development Worker source captured for v12 (`tradeapp-test`) on 9 December 2026. Verify the active Cloudflare version against the deployment record before release.
 
-## Verified live configuration
+## Development counter release (#1155, 15 December 2026)
+
+Development version 13 applies only the decision counter changes to the previously running v12. The separate cache, session and limiter changes in the repository are outside this release. The active deployment was checked at full development traffic with the existing compatibility date, the three distinct limiter namespaces and ceilings, the two inherited secret bindings, log redaction, trace sampling and preview settings unchanged. The API reported live and ready. Account metrics and the new decision dataset both returned readings. The administrator screen still needs its own API and client release.
+
+The additional `TRADEAPP_DEV_SIGNALS` binding writes to the test dataset `tradeapp_test_decisions_v1` with index `dev-v1`. A screened request produces at most one point. The labels are `passed` (continued past screening), `screened` (early refusal), `api`, `auth` or `sensitive` (Worker rate limits), and `unavailable` (limiter failure). No client data is included. Writes are asynchronous and optional. Count estimates use the sample weight. A passed decision cannot certify a successful origin response.
+
+Check the Worker deployment history before changing it. To revert **this release only**, restore v12 if v13 is still active and no later changes need preserving. Check the two API health responses and compare new Worker readings after a complete minute. Do not deploy the test binding to production. [Switch to production zone analytics](../../docs/architecture/deployment-and-release.md) before launch.
+
+## Previous verified configuration (v12)
 
 - Version: `59b3c574-e9db-495b-bf90-f23cf7ab42de` (100% development traffic).
 - Deployment: `efb84d1a-8c93-40db-bbea-3e6b87b4ef6e`.
@@ -58,7 +66,7 @@ normal traffic as well as health. An account or plan change needs owner approval
 
 1. Review source and run regression tests.
 2. Verify active deployment ID and existing binding names, settings and rate limits.
-3. Upload a version without deploying; inherit all five bindings strictly from the current latest version only when that version matches the expected deployed version. Preserve compatibility date and flags. Never include secret values in source.
+3. Upload a version without deploying; inherit the five required bindings and the optional development counter when present, strictly from the current latest version only when that version matches the expected deployed version. Preserve compatibility date and flags. Never include secret values in source.
 4. Check version metadata and bindings. Test authenticated and anonymous traffic, hashed assets, PWA updates, range/conditional requests, origin bypass and privacy.
 5. Deploy to development, then verify deployment and monitoring. Use a controlled rollout for production. If any unexpected errors occur, redeploy the last known-good version through Cloudflare Deployments. A code rollback does not revert account-level observability changes.
 6. Confirm query-string redaction and trace sampling after every deployment.

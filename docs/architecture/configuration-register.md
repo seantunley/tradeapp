@@ -276,7 +276,7 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 
 ## Operations Worker analytics (#1043)
 
-The server reads these settings only for the administrator's Worker panel. All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
+The server reads these settings for administrator Worker metrics and, in development, the [Security NOC](../modules/security-noc.md). All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
 
 | Backend name | Accepted value | Handling |
 |---|---|---|
@@ -289,6 +289,12 @@ Leaving a field blank produces `not_configured` without an outbound request. Inv
 ## Days in the live feed (#1063)
 
 `COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
+## Test Worker counters (#1155)
+
+`TRADEAPP_DEV_SIGNALS` is an Analytics Engine binding on the development Worker only. It writes fixed decision categories to `tradeapp_test_decisions_v1`. The API reuses the read-only Worker account analytics credential above. Check GraphQL and Analytics Engine access independently. Do not grant deploy privileges. There is no new Railway secret.
+
+The fallback requires `APP_STAGE=development`, `OPS_CF_WORKER=tradeapp-test` and all three zone settings absent. Production defaults to the hostname feed. Omit the development binding and test script from production. Follow the [production checklist](deployment-and-release.md).
+
 ## Optional Cloudflare security analytics (#1053, in review)
 
 These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
@@ -333,3 +339,4 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | #1155. Registered the development counter binding and scope. |
