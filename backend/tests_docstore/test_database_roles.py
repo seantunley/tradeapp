@@ -53,9 +53,12 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             monkeypatch.setattr(database_roles, "shape", lambda: needs_more[:-1])
             from query_indexes import index_specs
             index_name = index_specs("users", ["created_at"])[0][0]
+            verified = (await owner.migrations.find_one({"_id": "owner_job"}))["verified_at"]
             async with pool.acquire() as conn:
                 await conn.execute(f'DROP INDEX "{db._schema}"."{index_name}"')
-            assert (await database_roles.check(db))["missing_query_indexes"] == [index_name]
+            with pytest.raises(runtime.MigrationNeeded, match=index_name):
+                await database_roles.check(db)  # required, so a missing query index stops the deploy
+            assert (await owner.migrations.find_one({"_id": "owner_job"}))["verified_at"] == verified  # no pass stamped
             assert not audit_integrity.STATE["app_role_can_change_rows"]
             with pytest.raises(RuntimeError, match="Unknown runtime"):
                 await db.unregistered.find_one({})
@@ -99,6 +102,65 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
     run(monkeypatch, scenario)
 
 
+def test_owner_job_records_incomplete_when_indexes_are_not_built_and_rebuilds_changed_definitions(monkeypatch):
+    from docstore import runtime
+    from query_indexes import index_specs
+    from scripts import database_roles
+
+    async def scenario(owner, governance):
+        role = "rt_" + uuid.uuid4().hex
+        pool = await owner.client._pool.get()
+        await owner.migrations.insert_one({"_id": "billing_removed_v1"})
+        async with pool.acquire() as conn:
+            await conn.execute(f'CREATE ROLE "{role}" LOGIN')
+        monkeypatch.setenv("AUDIT_APP_ROLE", role)
+        monkeypatch.setenv("AUDIT_SEAL_KEY", "fixture" * 7)
+        try:
+            await database_roles.prepare(owner)
+            assert (await owner.migrations.find_one({"_id": "owner_job"}))["result"] == "complete"
+            name = index_specs("users", ["created_at"])[0][0]
+            oid = f"to_regclass('\"{owner._schema}\".\"{name}\"')::oid"
+            async with pool.acquire() as conn:
+                first = await conn.fetchval(f"SELECT {oid}")
+                await conn.execute(f'DROP INDEX "{owner._schema}"."{name}"')
+            async with pool.acquire() as other:  # another build holds the lock: this job builds nothing
+                await other.execute("SELECT pg_advisory_lock(hashtext($1))", f"query_indexes:{owner._schema}")
+                try:
+                    with pytest.raises(runtime.MigrationNeeded, match=f"incomplete.*{name}"):
+                        await database_roles.prepare(owner)
+                finally:
+                    await other.execute("SELECT pg_advisory_unlock(hashtext($1))", f"query_indexes:{owner._schema}")
+            last = await owner.migrations.find_one({"_id": "owner_job"})
+            assert last["result"] == "incomplete" and last["missing"] == [name]
+            assert not any(i.startswith(f"query:{name}:") for i in last["shape"])  # never recorded as prepared
+            await database_roles.prepare(owner)  # the lock is free: complete again
+            assert (await owner.migrations.find_one({"_id": "owner_job"}))["result"] == "complete"
+            async with pool.acquire() as conn:
+                rebuilt = await conn.fetchval(f"SELECT {oid}")
+            assert rebuilt and rebuilt != first
+            # A changed definition under the same name: the last record holds another hash, so the job rebuilds it
+            shape = [i if not i.startswith(f"query:{name}:") else f"query:{name}:00000000"
+                     for i in (await owner.migrations.find_one({"_id": "owner_job"}))["shape"]]
+            await owner.migrations.update_one({"_id": "owner_job"}, {"$set": {"shape": shape}})
+            await database_roles.prepare(owner)
+            async with pool.acquire() as conn:
+                assert await conn.fetchval(f"SELECT {oid}") not in (None, rebuilt)
+        finally:
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP OWNED BY "{role}"')
+                await conn.execute(f'DROP ROLE "{role}"')
+
+    run(monkeypatch, scenario)
+
+
+def test_record_values_are_validated_before_they_are_printed():
+    from scripts import database_roles
+
+    shown = database_roles._shown({"commit": "abc1234", "environment": "development\x1b[2J", "prepared_at": "x",
+                                   "result": "complete"})
+    assert shown == {"commit": "abc1234", "environment": "invalid", "prepared_at": "invalid", "result": "complete"}
+
+
 def test_shape_names_every_table_and_index_the_owner_job_prepares():
     from docstore import runtime
     from scripts import database_roles
@@ -106,9 +168,11 @@ def test_shape_names_every_table_and_index_the_owner_job_prepares():
     items = database_roles.shape()
     assert items == sorted(set(items))  # stable, so CI can compare a branch with its base line by line
     assert {f"table:{t}" for t in runtime.COLLECTIONS | runtime.AUDIT} <= set(items)
-    assert "table:share_links" in items and "unique:users.email" in items and "unique:passkeys.credential_id" in items
+    assert "table:share_links" in items and "unique:users.email" in items
+    assert any(i.startswith("unique:passkeys.credential_id:") for i in items)  # options hashed
     assert any(i.startswith("unique:cover_offers:uniq_cover_per_agent:") for i in items)
     assert any(i.startswith("query:") and "created_at" in i for i in items)
+    assert all(len(i.split(":")) == 3 for i in items if i.startswith("query:"))  # name and definition hash
 
 
 def test_scheduled_comparison_catches_an_old_mismatch_after_restart_and_skips_publication(monkeypatch):

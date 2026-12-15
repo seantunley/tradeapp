@@ -17,9 +17,10 @@
 
 ## Database migration
 
-<!-- Does this PR add a table or an index? The "schema-migration" check lists them. If it does, before merging run
-the owner job in development, then the restricted check (docs/architecture/deployment-and-release.md, Schema changes),
-and change the line below to "Owner job: done in development" with the check's time. -->
+<!-- Does this PR add or change a table or an index? The "schema-migration" check lists them. If it does, before
+merging run the owner job in development from this head, then the restricted check (docs/architecture/
+deployment-and-release.md, Schema changes), and replace the line below with the one the check prints:
+"Owner job: done in development for shape <hash>". A later commit that changes the shape needs a new line. -->
 Owner job: none
 
 ## Release notes

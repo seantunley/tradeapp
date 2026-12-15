@@ -3,9 +3,10 @@ name: Schema migration
 # A PR that adds a table or an index needs the owner job (backend/scripts/database_roles.py prepare, owner login) in
 # development before it merges: the restricted runtime login can't create them, and Railway's pre-deploy check then
 # refuses the deploy (#1103; share_links in #1096). CI's own database has full rights, so the tests can't see this.
-# This check lists what the PR adds against its base and, when something is added, requires the PR body to say
-# "Owner job: done in development". The reviewer confirms it from the restricted check's output. Re-runs when the
-# body is edited; cheap (no database, packages only).
+# This check lists what the PR adds or changes against its base and, when there is something, requires the body's
+# "## Database migration" section to hold exactly "Owner job: done in development for shape <this head's hash>"
+# (backend/scripts/schema_gate.py, tested). It is a declaration, not evidence: CI holds no database credentials, and
+# the reviewer confirms it against the restricted check's output. Re-runs when the body is edited; cheap (no database).
 
 on:
   pull_request:
@@ -32,26 +33,27 @@ jobs:
         run: |
           uv venv .venv --python 3.11
           uv pip install --python .venv -r requirements.txt
-      - name: New tables and indexes are declared
+      - name: New or changed tables and indexes are declared
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           BODY: ${{ github.event.pull_request.body }}
           DATABASE_URL: postgresql://ci@127.0.0.1/none  # never connected: the shape is read from the code
         run: |
+          set -euo pipefail
           py="$GITHUB_WORKSPACE/backend/.venv/bin/python"
           shape() { (cd "$1/backend" && "$py" -m scripts.database_roles shape); }
-          shape "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/head.txt"
+          shape "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/head.txt"   # fails the check if the head can't produce its shape
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
-          if ! shape "$RUNNER_TEMP/base" > "$RUNNER_TEMP/base.txt" 2>/dev/null; then
-            echo "The base branch predates the schema shape (#1103): nothing to compare."; exit 0
+          base=()
+          # Fails closed: only a base without shape support at all (before #1103) is the bootstrap. A base that has it
+          # but can't run it (import, dependency or syntax error) fails this check.
+          if grep -q '"shape"' "$RUNNER_TEMP/base/backend/scripts/database_roles.py" 2>/dev/null; then
+            shape "$RUNNER_TEMP/base" > "$RUNNER_TEMP/base.txt"
+            base=(--base "$RUNNER_TEMP/base.txt")
           fi
-          comm -13 "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/head.txt" > "$RUNNER_TEMP/added.txt"
-          if [ ! -s "$RUNNER_TEMP/added.txt" ]; then echo "No new tables or indexes: no owner job needed."; exit 0; fi
-          echo "This PR adds schema items that the restricted runtime login cannot create:"
-          cat "$RUNNER_TEMP/added.txt"
-          if printf '%s\n' "$BODY" | grep -qiE '^owner job: *done in development'; then
-            echo "Declared in the PR body: owner job done in development. The reviewer confirms it from the check output."
-            exit 0
-          fi
-          echo "::error::Run the owner job in development before merging (docs/architecture/deployment-and-release.md, Schema changes), then add the line 'Owner job: done in development' to the PR body."
-          exit 1
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.txt"   # the body is data: never interpolated into the script
+          cd backend
+          "$py" -m scripts.schema_gate --head "$RUNNER_TEMP/head.txt" --body "$RUNNER_TEMP/body.txt" "${base[@]}" || {
+            echo "::error::Schema change not declared: see the message above and docs/architecture/deployment-and-release.md (Schema changes)."
+            exit 1
+          }

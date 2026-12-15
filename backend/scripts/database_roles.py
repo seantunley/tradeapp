@@ -42,28 +42,70 @@ async def indexes(db) -> None:
         await db[coll].create_index(field, unique=True, **options)
 
 
+def _h(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:8]
+
+
+def _query_specs() -> dict[str, str]:
+    """Every required query index and statistics object: name -> definition (CREATE statement)."""
+    return {name: sql for coll, fields in QUERY_INDEXES.items() for name, sql in index_specs(coll, fields)}
+
+
 def shape() -> list[str]:
-    """What the owner job must have prepared for this build, by name: tables, unique and query indexes.
-    An entry that is new against the base branch means the owner job runs before the deploy (#1103)."""
+    """What the owner job must have prepared for this build: every table, unique index and query index, by name and a
+    hash of its definition, so a changed definition under the same name is a new entry. An entry that is new against
+    the base branch means the owner job runs before the merge (#1103)."""
     items = {f"table:{t}" for t in runtime.COLLECTIONS | runtime.AUDIT}
-    items |= {f"unique:{c}.{f}" for c, f in UNIQUE_FIELDS} | {f"unique:{c}.{f}" for c, f, _ in EXTRA_UNIQUE}
-    for coll, keys, name, rule in UNIQUE_RULES:  # a changed definition under the same name is a new entry
-        items.add(f"unique:{coll}:{name}:" + hashlib.sha256(json.dumps([keys, rule], sort_keys=True).encode()).hexdigest()[:8])
-    for coll, fields in QUERY_INDEXES.items():
-        items |= {f"query:{name}" for name, _ in index_specs(coll, fields)}
+    items |= {f"unique:{c}.{f}" for c, f in UNIQUE_FIELDS}
+    items |= {f"unique:{c}.{f}:{_h(options)}" for c, f, options in EXTRA_UNIQUE}
+    items |= {f"unique:{coll}:{name}:{_h([keys, rule])}" for coll, keys, name, rule in UNIQUE_RULES}
+    items |= {f"query:{name}:{_h(sql)}" for name, sql in _query_specs().items()}
     return sorted(items)
+
+
+def shape_hash(items: list[str]) -> str:
+    """The short fingerprint a PR declares for the shape it prepared (schema-migration check)."""
+    return hashlib.sha256("\n".join(items).encode()).hexdigest()[:16]
 
 
 def _stamp() -> dict:
     return {"commit": os.environ.get("RAILWAY_GIT_COMMIT_SHA") or os.environ.get("GIT_COMMIT") or "unknown",
-            "environment": os.environ.get("RAILWAY_ENVIRONMENT_NAME") or os.environ.get("APP_ENV") or "unknown"}
+            "environment": os.environ.get("APP_ENV") or "unknown"}
 
 
-async def record(db, items: list[str]) -> None:
-    """The owner job's record: one current row (its shape is what `check` compares) and one small history row."""
-    entry = {**_stamp(), "prepared_at": datetime.now(timezone.utc).isoformat(), "result": "complete", "items": len(items)}
-    await db.migrations.replace_one({"_id": RECORD}, {"_id": RECORD, **entry, "shape": items}, upsert=True)
+# The record is operational metadata in a table the runtime login can write, not tamper-proof evidence: the catalogue
+# checks are what stop a deploy. Anything read back from it is validated before it is printed.
+_SAFE = {"commit": r"[0-9a-f]{7,40}|unknown", "environment": r"[a-z0-9_-]{1,32}",
+         "prepared_at": r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?\+00:00", "result": r"complete|incomplete"}
+
+
+def _shown(last: dict) -> dict:
+    return {k: (v if isinstance(v := last.get(k), str) and re.fullmatch(p, v) else "invalid") for k, p in _SAFE.items()}
+
+
+async def record(db, items: list[str], missing: list[str]) -> None:
+    """The owner job's record: one current row (`check` compares its shape) and one small history row. Items the
+    job could not build are left out of the shape, and the result says incomplete."""
+    entry = {**_stamp(), "prepared_at": datetime.now(timezone.utc).isoformat(),
+             "result": "incomplete" if missing else "complete", "missing": missing, "shape_hash": shape_hash(items)}
+    gone = set(missing)
+    prepared = [i for i in items if not (i.startswith("query:") and i.split(":")[1] in gone)]
+    await db.migrations.replace_one({"_id": RECORD}, {"_id": RECORD, **entry, "shape": prepared}, upsert=True)
     await db.migrations.insert_one({"_id": f"{RECORD}:{entry['prepared_at']}", **entry})
+
+
+async def _drop_changed_query_indexes(db, conn) -> list[str]:
+    """A query index or statistics object whose definition changed under the same name since the last recorded owner
+    job is dropped, so the build below recreates it (CREATE ... IF NOT EXISTS would keep the old one)."""
+    last = await db.migrations.find_one({"_id": RECORD}, {"shape": 1})
+    before = {i.split(":")[1]: i for i in (last or {}).get("shape") or [] if i.startswith("query:")}
+    dropped = []
+    for name, sql in _query_specs().items():
+        if name in before and before[name] != f"query:{name}:{_h(sql)}":
+            kind = "STATISTICS" if sql.startswith("CREATE STATISTICS") else "INDEX CONCURRENTLY"
+            await conn.execute(f"DROP {kind} IF EXISTS {docstore._ident(db._schema)}.{docstore._ident(name)}")
+            dropped.append(name)
+    return dropped
 
 
 async def prepare(db) -> None:
@@ -85,7 +127,9 @@ async def prepare(db) -> None:
     await docstore.prepare(db, sorted(runtime.COLLECTIONS))
     await docstore.index_builds_done()
     await indexes(db)
-    await ensure_query_indexes(db)
+    async with docstore._pooled(pool) as conn:  # DROP ... CONCURRENTLY: outside a transaction
+        await _drop_changed_query_indexes(db, conn)
+    await ensure_query_indexes(db)  # skips everything if another build holds its lock: the check below catches that
     if not await audit_integrity.install_guard(db):
         raise RuntimeError("The owner could not establish the audit guard")
     async with docstore._pooled(pool) as conn, conn.transaction():
@@ -103,29 +147,38 @@ async def prepare(db) -> None:
                 if not seq:
                     raise RuntimeError("Missing sequence on " + name)
                 await conn.execute(f"GRANT USAGE ON SEQUENCE {seq} TO {role}")
-    await record(db, shape())
+    # Complete only when every required object is in the catalogue and valid: a contended lock or a failed build
+    # leaves query indexes out, and then the record says incomplete and the job fails.
+    missing = await missing_query_indexes(db)
+    await record(db, shape(), missing)
+    if missing:
+        raise runtime.MigrationNeeded("Owner job incomplete, query indexes not built: " + ", ".join(missing[:12])
+                                      + ". Another build may hold the lock, or a build failed (see the log). Run prepare again.")
 
 
 async def check(db) -> dict:
     """Verification through the runtime login. No owner impersonation or data returned. Its only write is the
-    verification time on the owner job's record."""
+    verification time on the owner job's record, after everything required is present and valid."""
     if not db._runtime_only:
         raise RuntimeError("check requires DB_SCHEMA_MODE=runtime")
     await db._ensure_schema(await db.client._pool.get())
     await indexes(db)
     await audit_integrity.install_guard(db)  # runtime path only inspects catalogues
+    if missing_query := await missing_query_indexes(db):  # required, not optional: they are in the shape
+        raise runtime.MigrationNeeded("Required query indexes are missing or invalid: " + ", ".join(missing_query[:12])
+                                      + ". Run the owner job (database_roles.py prepare) before this deploy.")
     now = datetime.now(timezone.utc).isoformat()
     last = await db.migrations.find_one({"_id": RECORD}, {"_id": 0})
+    shown = _shown(last) if last else None
     if last:  # no record yet: a database prepared before #1103, checked by the catalogue checks above
         if missing := sorted(set(shape()) - set(last.get("shape") or [])):
             raise runtime.MigrationNeeded(
-                f"This build needs {len(missing)} schema item(s) that the last owner job (commit {last.get('commit', 'unknown')[:8]}, "
-                f"{last.get('environment')}, {last.get('prepared_at')}) did not prepare: " + ", ".join(missing[:12])
-                + ". Run the owner job (database_roles.py prepare) before this deploy.")
+                f"This build needs {len(missing)} schema item(s) that the last owner job (commit {shown['commit'][:8]}, "
+                f"{shown['environment']}, {shown['prepared_at']}, {shown['result']}) did not prepare: "
+                + ", ".join(missing[:12]) + ". Run the owner job (database_roles.py prepare) before this deploy.")
         await db.migrations.update_one({"_id": RECORD}, {"$set": {"verified_at": now, "verified_commit": _stamp()["commit"]}})
-    return {"checked_at": now, "runtime_login": "verified",
-            "owner_job": {k: last.get(k) for k in ("commit", "environment", "prepared_at", "result")} if last else "not recorded",
-            "missing_query_indexes": await missing_query_indexes(db),
+    return {"checked_at": now, "runtime_login": "verified", "owner_job": shown or "not recorded",
+            "missing_query_indexes": [],
             "tables": len(runtime.COLLECTIONS | runtime.AUDIT), "audit_guard": audit_integrity.STATE["guard"],
             "audit_privilege_problems": audit_integrity.STATE["privilege_problems"]}
 
@@ -133,6 +186,9 @@ async def check(db) -> dict:
 async def main(action: str) -> None:
     if action == "shape":  # no database: CI compares this build with its base (#1103)
         print("\n".join(shape()))
+        return
+    if action == "shape-hash":  # what a PR declares once the owner job has prepared this shape
+        print(shape_hash(shape()))
         return
     url, name = os.environ["DATABASE_URL"], os.environ["DB_NAME"]
     parsed = urlsplit(url)
@@ -146,7 +202,8 @@ async def main(action: str) -> None:
     try:
         if action == "prepare":
             await prepare(client[name])
-            print(f"Owner preparation complete ({len(shape())} schema items recorded). Verify with the restricted login.")
+            print(f"Owner preparation complete: {len(shape())} schema items, shape {shape_hash(shape())}. "
+                  "Verify with the restricted login, then declare the shape in the PR body.")
         else:
             print(json.dumps(await check(client[name])))
     finally:
@@ -155,7 +212,7 @@ async def main(action: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "check", "shape"))
+    parser.add_argument("action", choices=("prepare", "check", "shape", "shape-hash"))
     try:
         asyncio.run(main(parser.parse_args().action))
     except runtime.MigrationNeeded as exc:  # names only schema objects: safe to print, and says what to do (#1103)
