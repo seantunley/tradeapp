@@ -276,6 +276,10 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+## Vehicle page pill wording (#1097)
+
+The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -310,3 +314,4 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
