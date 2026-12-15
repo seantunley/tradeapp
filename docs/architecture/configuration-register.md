@@ -311,7 +311,9 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 
 The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
 
-See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+The proposed format 2 stack in #1162 adds a third scheduled task. The non-secret CloudFormation string `Reclaim` defaults to `report`. The template applies it to the collector role tag and the collector's `RECLAIM` variable. Only the exact value `apply` permits conditional deletion of unreachable content. No application setting can enable it. The collector receives neither source nor field credentials. `ScheduleState` defaults to `DISABLED` for all three tasks. Review stack changes and a restore drill before changing either control.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
 
 ## Revision history
 
@@ -340,3 +342,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | Documented the collector gate in #1162. No provider values inspected. |

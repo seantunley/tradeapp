@@ -1,6 +1,6 @@
 import React from "react";
 import { Text, View } from "react-native";
-import { formatDateTime, parseTime, type Level } from "../model";
+import { formatBytes, formatDateTime, formatNumber, formatPercent, parseTime, type Level } from "../model";
 import { useThresholds } from "../noc/shared";
 import { levelFor } from "../noc/thresholds";
 import type { Encryption, EncryptionCheck, Topology } from "../noc/types";
@@ -21,6 +21,8 @@ export function ProtectionView() {
   const topo = useInsight<Topology>("/api/operations/topology", 60000);
   const backups = topo.data?.nodes.find((n) => n.id === "backups");
   const evidence = backups?.recovery;
+  const transfer = evidence?.transfer;
+  const totals = evidence?.efficiency;
   const when = (time?: number | null) => time ? formatDateTime(time * 1000) + " SAST" : "No evidence";
 
   return (
@@ -66,6 +68,24 @@ export function ProtectionView() {
             {evidence.restored ? <Text style={s.meta}>
               {evidence.tables} tables · {evidence.rows?.toLocaleString()} rows · {evidence.objects} files · {evidence.mirrored} mirrored
             </Text> : null}
+            {transfer ? <View style={{ gap: 5 }} testID="recovery-transfer">
+              <Text style={s.body}>Latest verified copy · {formatBytes(transfer.uploaded_bytes + transfer.manifest_bytes)} uploaded</Text>
+              <Text style={s.meta}>{formatBytes(transfer.logical_bytes - transfer.new_bytes)} reused before compression</Text>
+              <Text style={s.meta}>{transfer.reused_blocks} of {transfer.db_blocks} database blocks reused · {transfer.fetched} of {evidence.objects} source files downloaded</Text>
+            </View> : null}
+            {totals && totals.unique_bytes > 0 && totals.logical_bytes >= totals.unique_bytes ?
+              <View style={{ gap: 5 }} testID="recovery-efficiency">
+                <Text style={s.body}>Storage efficiency · {totals.points} recovery points</Text>
+                <Text style={s.meta}>{formatBytes(totals.logical_bytes)} logical · {formatBytes(totals.unique_bytes)} unique · {formatBytes(totals.physical_bytes)} stored</Text>
+                <Text style={s.body}>{formatNumber(totals.logical_bytes / totals.unique_bytes, 2)}× deduplication · {formatPercent(100 * (1 - totals.unique_bytes / totals.logical_bytes))} less data</Text>
+                <Text style={s.meta}>Estimated savings · {formatBytes(totals.logical_bytes - totals.unique_bytes)} before compression</Text>
+                <Text style={s.meta}>Mirror pool · {formatBytes(totals.mirror_bytes)} separate from backup storage</Text>
+                <Text style={s.meta}>{totals.applied ? formatBytes(totals.marked_bytes) + " marked for expiry" : "Preview only · " + totals.candidates + " unreferenced objects eligible for cleanup"}</Text>
+                <Text style={s.meta}>Measured {when(totals.at)} · excludes older formats and object versions</Text>
+              </View> : evidence.storage_check ? (
+                <Text style={s.meta}>{evidence.storage_check === "pending" ? "Waiting for the storage scan." :
+                  "Storage scan overdue or unavailable. Check the retention task before allowing cleanup."}</Text>
+              ) : null}
             <Text style={s.body}>Media fallback · {evidence.enabled ? "Enabled" : "Off"}</Text>
             <Text style={s.meta}>Since this server started · {evidence.served} served · {evidence.errors} failed</Text>
             {evidence.last_served ? <Text style={s.meta}>Last fallback · {when(evidence.last_served)}</Text> : null}

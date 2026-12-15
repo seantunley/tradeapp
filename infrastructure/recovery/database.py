@@ -110,7 +110,9 @@ def dump(params, folder):
         snapshot = conn.execute("SELECT pg_export_snapshot()").fetchone()[0]
         before = fingerprint(conn)
         env = {"PG" + ("DATABASE" if k == "dbname" else k.upper()): v for k, v in params.items()}
-        execute(["pg_dump", "--no-password", "--format=custom", "--no-owner", "--no-privileges",
+        # Separate table streams let unchanged tables retain block boundaries.
+        # Compress individual new blocks only after hashing the canonical dump bytes.
+        execute(["pg_dump", "--no-password", "--format=directory", "--compress=0", "--no-owner", "--no-privileges",
                  "--no-publications", "--no-subscriptions", "--no-comments", "--no-security-labels",
                  "--schema=tradeapp", "--schema=docstore_internal", "--snapshot=" + snapshot,
                  "--file=" + str(folder / "database.dump")], env)

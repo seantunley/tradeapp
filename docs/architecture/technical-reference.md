@@ -54,6 +54,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 ## Dedicated module references
 
 - [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
@@ -144,3 +145,4 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
 | 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
 | 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
+| 2026-12-15 | 3.8 | Added the storage and retention reference for #1162. Scoped review. |

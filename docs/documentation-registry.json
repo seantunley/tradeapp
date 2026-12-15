@@ -2,6 +2,15 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "backup-deduplication",
+      "doc": "docs/modules/backup-deduplication.md",
+      "globs": [
+        "infrastructure/recovery/incremental.py",
+        "infrastructure/recovery/maintenance.py",
+        "infrastructure/recovery/vault.py"
+      ]
+    },
+    {
       "id": "development-recovery",
       "doc": "docs/modules/development-recovery.md",
       "globs": [

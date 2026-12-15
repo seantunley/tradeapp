@@ -23,6 +23,9 @@ REMEDIES = {
     "configuration": ("Task setup", "Verify the task role, development settings, region and secret bindings."),
     "database_snapshot": ("Database capture", "Check the direct TLS connection and SELECT grants. Retry in a quiet interval."),
     "media_snapshot": ("Media capture", "Check R2 list and read access, file limits and concurrent uploads."),
+    "capture_blocks": ("Database blocks", "Check dump size, versioning, encryption and block upload rights."),
+    "commit_manifest": ("Recovery manifest", "Check the encrypted index write and KMS data key grant."),
+    "restore_blocks": ("Shared data", "Preserve all points and suspend cleanup. Check missing blocks, checksums and key access."),
     "encryption": ("Archive encryption", "Check the archive size and the writer’s KMS data key grant."),
     "upload": ("Archive upload", "Check bucket versioning, conditional write access and the S3 checksum."),
     "read_archive": ("Archive read", "Check the latest copy time and the verifier’s read permission."),
@@ -33,6 +36,7 @@ REMEDIES = {
 }
 _meter = {"served": 0, "errors": 0, "last_served": None}
 _lock = threading.Lock()
+_pointer_lock = threading.Lock()
 _pointer = None
 _reports = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recovery-status")
 _cache = None
@@ -88,22 +92,36 @@ def record(kind, now):
         raise ValueError()
     if not doc["tables"] or not doc["objects"] or doc["mirrored"] > doc["objects"]:
         raise ValueError()
+    if type(doc.get("layout", 1)) is not int or doc.get("layout", 1) not in (1, 2):
+        raise ValueError()
+    if doc.get("layout") == 2 and kind != "copy" and not re.fullmatch("[0-9a-f]{64}", doc["mirror_index"]):
+        raise ValueError()
     return doc
 
 
 def current(now):
     global _pointer
     # Only a successful restore can be used. Never block healthy R2 reads on S3.
-    with _lock:
+    with _pointer_lock:
         if not _pointer or _pointer[0] <= time.monotonic():
             doc = record("verified", now)
             if not doc["ok"]:
                 raise ValueError()
-            _pointer = time.monotonic() + 60, doc["run"]
-        run = _pointer[1]
+            members = None
+            if doc.get("layout") == 2:
+                raw = read("standby-sets/" + doc["run"], 4 * 1024 * 1024)[0]
+                if hashlib.sha256(raw).hexdigest() != doc["mirror_index"]:
+                    raise ValueError("Mirror index mismatch")
+                index = json.loads(raw)
+                members = index["files"]
+                if (index["version"] != 2 or index["run"] != doc["run"] or not isinstance(members, dict)
+                        or not 0 < len(members) == doc["mirrored"] <= 20000):
+                    raise ValueError("Invalid mirror membership")
+            _pointer = time.monotonic() + 60, doc["run"], members
+        _, run, members = _pointer
     if now - int(run[:10]) > FRESH:
         raise ValueError("Expired mirror")
-    return run
+    return run, members
 
 
 def eligible(name):
@@ -126,7 +144,16 @@ def mirror(name, keys):
     try:
         if not eligible(name):
             raise ValueError()
-        sealed, mime = read("mirror/" + current(time.time()) + "/" + name, recovery_check.MAX_FILE)
+        run, members = current(time.time())
+        if members is None:
+            sealed, mime = read("mirror/" + run + "/" + name, recovery_check.MAX_FILE)
+        else:
+            address = members[hashlib.sha256(name.encode()).hexdigest()]
+            if not re.fullmatch("[0-9a-f]{64}", address):
+                raise ValueError()
+            sealed, mime = read("standby-objects/" + address, recovery_check.MAX_FILE)
+            if hashlib.sha256(sealed).hexdigest() != address:
+                raise ValueError()
         data = media_refs.open_file(sealed, name, keys)
         digest = name.rsplit("/", 1)[1]
         if not data or not hashlib.sha256(data).hexdigest().startswith(digest):
@@ -142,6 +169,36 @@ def mirror(name, keys):
         with _lock:
             _meter["errors"] += 1
         raise RuntimeError("Verified media copy unavailable") from None
+
+
+def _numbers(data, names):
+    if not isinstance(data, dict) or any(type(data.get(k)) is not int or not 0 <= data[k] < 10**15 for k in names):
+        raise ValueError()
+    return {k: data[k] for k in names}
+
+
+def _efficiency(verified, now, details):
+    """Only bounded numbers leave this process. A delayed maintenance run is separate from restore health."""
+    latest = _numbers(verified["transfer"], ("logical_bytes", "new_bytes", "uploaded_bytes", "manifest_bytes",
+                                             "db_blocks", "reused_blocks", "fetched"))
+    if (not latest["logical_bytes"] or not latest["manifest_bytes"] or not latest["db_blocks"] or
+            latest["new_bytes"] > latest["logical_bytes"] or
+            latest["fetched"] > verified["objects"] or latest["reused_blocks"] > latest["db_blocks"]):
+        raise ValueError()
+    details["transfer"] = latest
+    data = json.loads(read("state/efficiency.json", 4096)[0])
+    if data["kind"] != "efficiency" or data["version"] != 1 or data["ok"] is not True:
+        raise ValueError()
+    if data["run"] != verified["run"]:
+        return
+    totals = _numbers(data, ("points", "logical_bytes", "unique_bytes", "physical_bytes", "mirror_bytes",
+                             "marked_bytes", "candidates", "at"))
+    if (not totals["points"] or not 0 < totals["unique_bytes"] <= totals["logical_bytes"]
+            or totals["logical_bytes"] < latest["logical_bytes"] or not totals["physical_bytes"]
+            or not totals["mirror_bytes"] or (not data["applied"] and totals["marked_bytes"])
+            or not verified["at"] <= totals["at"] <= now + 60 or type(data["applied"]) is not bool):
+        raise ValueError()
+    details["efficiency"] = {**totals, "applied": data["applied"]}
 
 
 def report(now):
@@ -170,6 +227,14 @@ def report(now):
     if verified and verified["ok"]:
         details.update(restored=verified["at"], point=int(verified["run"][:10]),
                        **{k: verified[k] for k in ("rows", "objects", "tables", "mirrored")})
+        if verified.get("layout") == 2:
+            try:
+                _efficiency(verified, now, details)
+            except (BotoCoreError, ClientError, KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+                # A missing scan during the grace period is normal on the first run.
+                details.pop("efficiency", None)
+            details["storage_check"] = ("reported" if "efficiency" in details else
+                                        "pending" if now - verified["at"] < GRACE else "unavailable")
     if copy and copy["ok"]:
         details["copied"] = copy["at"]
     if not copy:
@@ -184,7 +249,9 @@ def report(now):
     if not restore or not verified or not verified["ok"] or not restore["ok"] or \
             restore.get("run") != copy["run"] or verified["run"] != copy["run"] or \
             not copy["at"] <= verified["at"] <= restore["at"] or not verified["mirrored"] or \
-            any(copy[k] != verified[k] or restore[k] != verified[k] for k in ("tables", "rows", "objects")):
+            any(copy.get(k) != verified.get(k) or restore.get(k) != verified.get(k)
+                for k in ("tables", "rows", "objects", "layout", "transfer")) or \
+            restore.get("mirror_index") != verified.get("mirror_index"):
         waiting = now - copy["at"] < GRACE and (not verified or now - details.get("point", 0) <= FRESH)
         return result("degraded" if waiting else "failed", "Awaiting restore" if waiting else "Restore proof missing or late",
                       "Check the verifier schedule and run it on the latest archive. Keep the prior verified point.")

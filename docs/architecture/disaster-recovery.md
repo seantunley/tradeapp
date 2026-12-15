@@ -218,7 +218,9 @@ Check the responding instance and wait for its next authorised send. The local E
 
 The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
 
-See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+The second storage format in #1162 keeps a complete encrypted manifest for every logical dump. Verification needs that manifest, its referenced data and the relevant keys. Earlier manifests and the source inventory cache are unnecessary. Losing a shared block can affect multiple points. Suspend cleanup on an integrity error, preserve version history and identify affected points before recovery. Rehearse an older point with the same verifier. Only the current successful restore may select a media generation. The old single-archive reader stays available during the transition.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
 
 ## Revision history
 
@@ -252,3 +254,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
+| 2026-12-15 | 3.21 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |

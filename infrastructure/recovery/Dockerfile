@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca
 WORKDIR /app
 COPY backend/core/media_refs.py backend/core/recovery_check.py ./core/
 COPY infrastructure/recovery/archive.py infrastructure/recovery/database.py infrastructure/recovery/run.py ./
+COPY infrastructure/recovery/vault.py infrastructure/recovery/incremental.py infrastructure/recovery/maintenance.py ./
 USER postgres
 ENV PYTHONDONTWRITEBYTECODE=1
 

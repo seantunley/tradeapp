@@ -424,7 +424,9 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 
 The private recovery reader replaces the generic backups probe when configured. The wall uses the resulting state and short reason. Encryption & backups distinguishes copy completion from the last verified snapshot and restore time, shows row and file totals, and provides the next action. A failed restore retains the earlier verified time. A partial or malformed response cannot clear an incident. Fallback counters cover the current API process. Confirm delivery independently if the external operations store is paused.
 
-See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+Under Encryption & backups, the last verified transfer shows source downloads, database blocks reused and bytes uploaded for new content and the manifest. The separate storage scan covers retained format 2 points. Logical size counts every reference. Unique size counts each address once before compression. Stored size counts encrypted blocks reachable from current points and their manifests. The standby pool is separate. Deduplication savings equal logical minus unique size. They exclude compression, retained versions, old archives and request charges.
+
+A delayed scan leaves recovery health intact. A missing reading after 90 minutes calls for checking the collector's exit status, versioning and listing rights. Preserve both pools if any manifest is missing or unreadable. The readout distinguishes a preview from objects marked for expiry. It cannot start a cleanup. See [backup deduplication](../modules/backup-deduplication.md) and [development recovery](../modules/development-recovery.md) for verification and rollback.
 
 ## Revision history
 
@@ -453,3 +455,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.18 | Detailed incident investigation and billing register links (#1148). |
 | 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
 | 2026-12-15 | 3.20 | Recovery on the wall and in Protection for development (#1158). |
+| 2026-12-15 | 3.21 | Defined storage readings separately from verified recovery health (#1162, in review). |

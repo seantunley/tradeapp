@@ -65,6 +65,15 @@ export type TopologyNode = {
     action: string; copied?: number; point?: number; restored?: number;
     tables?: number; rows?: number; objects?: number; mirrored?: number;
     enabled: boolean; served: number; errors: number; last_served: number | null;
+    storage_check?: "reported" | "unavailable" | "pending";
+    transfer?: {
+      logical_bytes: number; new_bytes: number; uploaded_bytes: number; manifest_bytes: number;
+      db_blocks: number; reused_blocks: number; fetched: number;
+    };
+    efficiency?: {
+      points: number; logical_bytes: number; unique_bytes: number; physical_bytes: number;
+      mirror_bytes: number; candidates: number; marked_bytes: number; applied: boolean; at: number;
+    };
   };
   needs?: string;
   providers?: string[];
