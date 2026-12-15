@@ -32,8 +32,10 @@ function Choice({ name, active, disabled, pick, radio }: {
 
 /** A group-office account, or a dealer's regional reporting. A dealer's own permissions, sign-in and status are on
  *  their person page (Accounts, #1081), so they are changed in one place only. */
-export function RegionalManagersPanel({ org, sites, initial, onClose }: {
+export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }: {
   org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void;
+  /** The account as confirmed by the save (new scope version), so the page behind this one shows it (#1084 review). */
+  onSaved?: (person: Person) => void;
 }) {
   const { c } = useAdminUi();
   const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
@@ -122,7 +124,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose }: {
         run: async () => {
           const result = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope",
             { method: "PUT", body: JSON.stringify({ ...request, home: update }) });
-          setUser({ ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version });
+          const saved = { ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version };
+          setUser(saved);
+          onSaved?.(saved);
           setMessage("Access saved. This user must sign in again.");
         } });
     } catch (e: any) { setError(e.message || "Could not preview access"); }

@@ -4,7 +4,7 @@
  * (with the passkey/code step-up on a 403 step_up), and the server's refusal shown in the dialog. Backend mocked.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 const ADMINS = () => ({
   usable_operators: 1,
@@ -22,7 +22,8 @@ let mockStepUpNeeded = false;
 let mockRefuse: string | null = null;
 let mockDealerActive = true;
 let mockConfirm = true;
-const mockCalls: { path: string; method: string; body?: any }[] = [];
+const mockCalls: { path: string; method: string; body?: any; generation?: number }[] = [];
+let mockGate: Promise<void> | null = null; // holds the person page's writes until a test lets them answer
 
 function mockError(message: string, status: number, data?: object) {
   const e = new Error(message) as Error & { status?: number; data?: object };
@@ -33,10 +34,10 @@ function mockError(message: string, status: number, data?: object) {
 
 jest.mock("expo-router", () => ({ useFocusEffect: jest.fn(), useRouter: jest.fn() }));
 jest.mock("@/src/api", () => ({
-  apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string } = {}) => {
+  apiFetch: jest.fn(async (path: string, opts: { method?: string; body?: string; generation?: number } = {}) => {
     const method = opts.method || "GET";
     const body = opts.body ? JSON.parse(opts.body) : undefined;
-    mockCalls.push({ path, method, body });
+    mockCalls.push({ path, method, body, generation: opts.generation });
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "group", name: "A Group", kind: "group", size: 1 }] };
     if (path.startsWith("/api/admin/people?role=network")) return {
       total: 2, people: [
@@ -53,8 +54,9 @@ jest.mock("@/src/api", () => ({
       is_manager: false, is_cover_agent: true, submission_count: 3, created_at: "2026-11-01T08:00:00Z", dealership_id: "a",
       dealer_info: { first_name: "Dealer", last_name: "User", phone: "0821234567", job_title: "Buyer" },
       company_info: { company_name: "A Motors", company_address: "" } }] };
-    if (path === "/api/admin/users/d1/permissions") return { ok: true, ...body };
-    if (path === "/api/admin/dealers/d1/active") { mockDealerActive = body.active; return { active: body.active }; }
+    if (path === "/api/admin/users/d1/permissions") { if (mockGate) await mockGate; return { ok: true, ...body }; }
+    if (path === "/api/admin/dealers/d1/active") { if (mockGate) await mockGate; mockDealerActive = body.active; return { active: body.active }; }
+    if (path === "/api/admin/users/d1/regional-scope") return { scope_version: 1 };
     if ("generation" in opts) throw mockError("Unexpected session generation", 409);
     if (path === "/api/auth/mfa") return { totp: true, passkeys: 0 };
     if (method !== "GET" && mockStepUpNeeded) {
@@ -110,6 +112,7 @@ describe("cockpit Accounts", () => {
     mockRefuse = null;
     mockDealerActive = true;
     mockConfirm = true;
+    mockGate = null;
     mockCalls.length = 0;
   });
 
@@ -205,6 +208,63 @@ describe("cockpit Accounts", () => {
     await fireEvent.press(screen.getByTestId("person-active"));
     await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.body).toEqual({ active: false }));
     expect(await screen.findByText("Allow sign-in")).toBeTruthy();
+  });
+
+  test("one permission change at a time: a second switch waits until the first has answered", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    let release = () => {};
+    mockGate = new Promise<void>((r) => { release = r; });
+    await fireEvent(screen.getByTestId("person-is_manager"), "valueChange", true);
+    await fireEvent(screen.getByTestId("person-is_cover_agent"), "valueChange", false);
+    expect(screen.getByTestId("person-is_cover_agent").props.disabled ?? screen.getByTestId("person-is_cover_agent").props.accessibilityState?.disabled).toBe(true);
+    const writes = () => mockCalls.filter(c => c.path === "/api/admin/users/d1/permissions");
+    expect(writes()).toHaveLength(1);
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.getByTestId("person-is_cover_agent").props.accessibilityState?.disabled ?? false).toBe(false));
+    expect(writes().map(c => c.body)).toEqual([{ is_manager: true }]);
+  });
+
+  test("a change answered after the session changed shows nothing and reloads nothing", async () => {
+    const { bumpAuthGeneration, authGeneration } = require("@/src/context/authGeneration");
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    let release = () => {};
+    mockGate = new Promise<void>((r) => { release = r; });
+    const asked = authGeneration();
+    await fireEvent.press(screen.getByTestId("person-active"));
+    await waitFor(() => expect(mockCalls.find(c => c.path === "/api/admin/dealers/d1/active")?.generation).toBe(asked));
+    const reads = mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length;
+    await act(async () => { bumpAuthGeneration(); release(); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).length).toBe(reads);
+    expect(screen.queryByText("Allow sign-in")).toBeNull();
+  });
+
+  test("saved regional reporting is what the person page shows, and a second change starts from it", async () => {
+    await open(false);
+    await fireEvent.press(screen.getByTestId("access-d1"));
+    await screen.findByText("Buyer");
+    await fireEvent(screen.getByTestId("person-is_manager"), "valueChange", true);  // changed before reporting opens
+    await waitFor(() => expect(screen.getByTestId("person-reporting").props.accessibilityState?.disabled ?? false).toBe(false));
+    await fireEvent.press(screen.getByTestId("person-reporting"));
+    await fireEvent.press(screen.getByText("Entire group"));
+    await fireEvent.press(screen.getByText("Review changes"));
+    await fireEvent.press(await screen.findByTestId("regional-confirm-confirm"));
+    expect(await screen.findByText(/Access saved/)).toBeTruthy();
+    const save = mockCalls.find(c => c.path === "/api/admin/users/d1/regional-scope");
+    expect(save?.body).toMatchObject({ mode: "group", scope_version: 0 });
+    expect(save?.body.home).toBeUndefined();  // the manager change made on the person page is not written again
+    await fireEvent.press(screen.getByText(/Back to/));
+    expect(await screen.findByText("Read-only, entire group.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("person-reporting"));
+    await fireEvent.press(screen.getByText("By province"));
+    await fireEvent.press(screen.getByText("Gauteng"));
+    await fireEvent.press(screen.getByText("Review changes"));
+    await screen.findByTestId("regional-confirm-confirm");
+    expect(mockCalls.filter(c => c.path.endsWith("/preview")).pop()?.body).toMatchObject({ mode: "province", scope_version: 1 });
   });
 
   test("leaving an unsaved assignment requires confirmation", async () => {

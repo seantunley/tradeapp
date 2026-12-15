@@ -6,10 +6,11 @@
  * read, with phone, job title and submission count) once when opened and after each change. Photos are read only
  * when the photo editor opens.
  */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Switch, Text, View, useWindowDimensions } from "react-native";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import DealerPhotosModal from "@/src/components/DealerPhotosModal";
@@ -40,8 +41,8 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   site?: Site;
   /** Label and action of the way back, e.g. "Back to A Motors". */
   back: { label: string; go: () => void };
-  /** Opens the regional reporting editor for this person. */
-  onReporting: () => void;
+  /** Opens the regional reporting editor with this person as they are now (permissions read on this page). */
+  onReporting: (current: Person) => void;
   /** Called after any change, so the list behind this page is fresh when the admin goes back. */
   onChanged: () => void;
 }) {
@@ -54,30 +55,42 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [photos, setPhotos] = useState(false);
-  const [factors, setFactors] = useState(false);
+  const [factors, setFactors] = useState<number | null>(null); // the session the reset was asked under
   const [gone, setGone] = useState(false);
   const home = person.dealership_id;
 
-  const load = useCallback(() => {
+  /** Reads under session `asked`; an answer that arrives after the session changed is dropped. */
+  const load = useCallback((asked: number) => {
     if (!home) return Promise.resolve();
-    return apiFetch(`/api/admin/dealers?include_archived=true&dealership_id=${encodeURIComponent(home)}`).then((res) => {
+    return apiFetch(`/api/admin/dealers?include_archived=true&dealership_id=${encodeURIComponent(home)}`, { generation: asked }).then((res) => {
+      if (asked !== authGeneration()) return;
       const found = (res.dealers as Dealer[] | undefined)?.find((d) => d.id === person.id) ?? null;
       setDealer(found);
       setError(found ? "" : "This person is no longer at this dealership.");
-    }, (e: any) => setError(e?.message || "Couldn't load this person."));
+    }, (e: any) => { if (asked === authGeneration()) setError(e?.message || "Couldn't load this person."); });
   }, [home, person.id]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(authGeneration()); }, [load]);
+  const changed = () => { onChanged(); void load(authGeneration()); };
 
-  const changed = async () => { onChanged(); await load(); };
-  const run = async (key: string, work: () => Promise<unknown>, done: string) => {
+  // One change at a time (#1084 review): the server merges both permission flags on each write, so two overlapping
+  // writes could undo each other. `flight` blocks a second start at once; `busy` greys every action while one runs.
+  const flight = useRef(false);
+  /** Runs one change decided under session `asked` (taken before any confirmation): the request is refused if the
+   *  session changed meanwhile, and a late answer under another session shows nothing and reloads nothing. */
+  const run = async (key: string, asked: number, work: (generation: number) => Promise<unknown>, done: string, after?: () => void) => {
+    if (flight.current || asked !== authGeneration()) return;
+    flight.current = true;
     setBusy(key);
     try {
-      await work();
+      await work(asked);
+      if (asked !== authGeneration()) return;
       toast.success(done);
-      await changed();
+      onChanged();
+      if (after) after(); else await load(asked);
     } catch (e: any) {
-      toast.error("Couldn't make that change", e?.message || "Please try again.");
+      if (asked === authGeneration()) toast.error("Couldn't make that change", e?.message || "Please try again.");
     } finally {
+      flight.current = false;
       setBusy(null);
     }
   };
@@ -91,44 +104,39 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const subs = dealer?.submission_count ?? 0;
 
   const permission = (key: "is_manager" | "is_cover_agent", next: boolean) =>
-    run(key, () => apiFetch(`/api/admin/users/${person.id}/permissions`, { method: "PATCH", body: JSON.stringify({ [key]: next }) }),
+    run(key, authGeneration(), (generation) => apiFetch(`/api/admin/users/${person.id}/permissions`,
+      { method: "PATCH", body: JSON.stringify({ [key]: next }), generation }),
       (key === "is_manager" ? "Manager" : "Give Cover") + (next ? " switched on" : " switched off"));
 
   const signIn = async () => {
+    const asked = authGeneration();
     const next = !active;
     if (!next && !(await dlg.confirm({ title: "Stop " + name + " signing in?", message: "They are signed out everywhere now. Their cars and covers stay as they are.", confirmLabel: "Suspend", destructive: true }))) return;
-    await run("active", () => apiFetch(`/api/admin/dealers/${person.id}/active`, { method: "POST", body: JSON.stringify({ active: next }) }),
+    await run("active", asked, (generation) => apiFetch(`/api/admin/dealers/${person.id}/active`,
+      { method: "POST", body: JSON.stringify({ active: next }), generation }),
       next ? name + " can sign in again" : name + " is suspended");
   };
 
   const archive = async () => {
     if (!dealer) return;
+    const asked = authGeneration();
+    const post = (path: string) => (generation: number) => apiFetch(`/api/admin/dealers/${person.id}/${path}`, { method: "POST", generation });
     if (archived) {
       if (!(await dlg.confirm({ title: "Restore " + name + "?", message: "They go back on the dealership's list and can sign in again.", confirmLabel: "Restore" }))) return;
-      await run("archive", () => apiFetch(`/api/admin/dealers/${person.id}/restore`, { method: "POST" }), name + " is restored");
+      await run("archive", asked, post("restore"), name + " is restored");
       return;
     }
     if (subs > 0) {
       if (!(await dlg.confirm({ title: "Archive " + name + "?",
         message: `They have ${label(subs, "submission")}, which are kept. They can't sign in and leave the dealership's list. You can restore them later.`,
         confirmLabel: "Archive", destructive: true }))) return;
-      await run("archive", () => apiFetch(`/api/admin/dealers/${person.id}/archive`, { method: "POST" }), name + " is archived");
+      await run("archive", asked, post("archive"), name + " is archived");
       return;
     }
     if (!(await dlg.confirm({ title: "Remove " + name + "?", message: "They have no submissions, so nothing is lost. The account moves to the trash.",
       confirmLabel: "Remove", destructive: true }))) return;
-    setBusy("archive");
-    try {
-      await apiFetch(`/api/admin/dealers/${person.id}`, { method: "DELETE" });
-      toast.success(name + " is removed");
-      setGone(true);
-      onChanged();
-      back.go();
-    } catch (e: any) {
-      toast.error("Couldn't remove them", e?.message || "Please try again.");
-    } finally {
-      setBusy(null);
-    }
+    await run("archive", asked, (generation) => apiFetch(`/api/admin/dealers/${person.id}`, { method: "DELETE", generation }),
+      name + " is removed", () => { setGone(true); back.go(); });
   };
 
   const muted = { color: c.textSecondary, fontSize: 13, lineHeight: 19 };
@@ -142,7 +150,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const toggle = (title: string, hint: string, value: boolean, key: "is_manager" | "is_cover_agent") => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderTopWidth: 1, borderColor: c.border }}>
       <View style={{ flex: 1, gap: 3 }}><Text style={strong}>{title}</Text><Text style={muted}>{hint}</Text></View>
-      <Switch accessibilityLabel={title} testID={"person-" + key} value={value} disabled={!dealer || archived || busy === key}
+      <Switch accessibilityLabel={title} testID={"person-" + key} value={value} disabled={!dealer || archived || busy !== null}
         onValueChange={(v) => void permission(key, v)} />
     </View>
   );
@@ -167,7 +175,8 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
         {person.group_name ? <Text style={[muted, { paddingTop: 8 }]}>Also group manager for {person.group_name}. Change that under Dealer groups.</Text> : null}
       </Card>
       <Card title="Regional reporting" description="Read-only reports across other dealerships in their group."
-        actions={<Button size="small" label="Change" testID="person-reporting" onPress={onReporting} />}>
+        actions={<Button size="small" label="Change" testID="person-reporting" disabled={busy !== null}
+          onPress={() => onReporting({ ...person, manager, cover })} />}>
         <Text style={muted}>{reporting(person)}</Text>
       </Card>
     </View>
@@ -177,20 +186,20 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
     <View style={{ flex: wide ? 1 : undefined, gap: 16, minWidth: 0 }}>
       <Card title="Sign-in" description="Each of these signs them out everywhere.">
         <View style={{ gap: 10, alignItems: "flex-start" }}>
-          <Button label="Reset password" testID="person-reset-password" disabled={!dealer || archived}
+          <Button label="Reset password" testID="person-reset-password" disabled={!dealer || archived || busy !== null}
             onPress={() => dealer && void openResetPassword(dealer, user?.id, (id) => setBusy(id ? "password" : null), dlg)} />
           <Text style={muted}>Set a new password or have one made, to give them privately.</Text>
-          <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived} onPress={() => setFactors(true)} />
+          <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived || busy !== null} onPress={() => setFactors(authGeneration())} />
           <Text style={muted}>For a lost phone or passkey. They set it up again at their next sign-in.</Text>
           <Button label={active ? "Suspend sign-in" : "Allow sign-in"} variant={active ? "danger" : "secondary"} testID="person-active"
-            loading={busy === "active"} disabled={!dealer || archived} onPress={() => void signIn()} />
+            loading={busy === "active"} disabled={!dealer || archived || (busy !== null && busy !== "active")} onPress={() => void signIn()} />
         </View>
       </Card>
       <Card title={archived ? "Archived" : "Remove"} description={archived ? "Archived people keep their history and can't sign in."
         : subs > 0 ? "They have submissions, so they are archived, not deleted." : "They have no submissions, so they can be removed."}>
         <View style={{ alignItems: "flex-start" }}>
           <Button label={archived ? "Restore" : subs > 0 ? "Archive" : "Remove"} variant={archived ? "secondary" : "danger"} testID="person-archive"
-            loading={busy === "archive"} disabled={!dealer || gone} onPress={() => void archive()} />
+            loading={busy === "archive"} disabled={!dealer || gone || (busy !== null && busy !== "archive")} onPress={() => void archive()} />
         </View>
       </Card>
     </View>
@@ -206,14 +215,18 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
       {!home ? <Card title="No dealership" description="This person's dealership was deleted. Find them under another dealership, or ask support." /> :
         <View style={{ alignSelf: "stretch", flexDirection: wide ? "row" : "column", gap: 16, alignItems: wide ? "flex-start" : "stretch" }}>{left}{right}</View>}
       <EditDealerModal dealer={editing ? dealer : null} onClose={() => setEditing(false)}
-        onSaved={() => { setEditing(false); void changed(); }} />
+        onSaved={() => { setEditing(false); changed(); }} />
       <DealerPhotosModal dealer={photos && dealer ? { id: dealer.id, name, profile_pic: dealer.profile_pic, cover_photo: dealer.cover_photo } : null}
-        onClose={() => setPhotos(false)} onSaved={() => { setPhotos(false); void changed(); }} />
-      <ActionDialog visible={factors} testPrefix="person-factors" title={"Reset two-factor for " + name + "?"} confirmLabel="Reset two-factor"
+        onClose={() => setPhotos(false)} onSaved={() => { setPhotos(false); changed(); }} />
+      <ActionDialog visible={factors !== null} testPrefix="person-factors" title={"Reset two-factor for " + name + "?"} confirmLabel="Reset two-factor"
         message="Their passkeys and authenticator app are removed and they are signed out. They set up a new one straight after their next password sign-in."
         note="Needs your passkey or authenticator code from the last 10 minutes."
-        run={async () => { await apiFetch(`/api/admin/users/${person.id}/mfa`, { method: "DELETE" }); toast.success("Two-factor reset for " + name); onChanged(); }}
-        onClose={() => setFactors(false)} />
+        run={async () => {
+          const asked = factors ?? -1;
+          await apiFetch(`/api/admin/users/${person.id}/mfa`, { method: "DELETE", generation: asked });
+          if (asked === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
+        }}
+        onClose={() => setFactors(null)} />
     </AdminPage>
   );
 }

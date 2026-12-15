@@ -17,6 +17,7 @@ import Plus from "lucide-react-native/icons/plus";
 import UserPlus from "lucide-react-native/icons/user-plus";
 import Eye from "lucide-react-native/icons/eye";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import EditDealershipDetailsModal from "@/src/components/EditDealershipDetailsModal";
@@ -148,17 +149,20 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   };
   const open = (p: Person) => setPage(p.office ? { kind: "reporting", person: p } : { kind: "person", person: p });
   const switchSite = async (site: Site) => {
+    const asked = authGeneration(); // the session the switch was decided under, before the confirmation
     const on = !live(site);
     if (!on && !(await dlg.confirm({ title: "Switch off " + site.name + "?", destructive: true, confirmLabel: "Switch off",
       message: "None of its people can sign in until it is switched on again. Its cars and covers stay as they are." }))) return;
+    if (asked !== authGeneration()) return;
     setSwitching(true);
     try {
-      await apiFetch(`/api/admin/dealerships/${site.id}`, { method: "PATCH", body: JSON.stringify({ active: on }) });
+      await apiFetch(`/api/admin/dealerships/${site.id}`, { method: "PATCH", body: JSON.stringify({ active: on }), generation: asked });
+      if (asked !== authGeneration()) return;
       toast.success(on ? site.name + " is switched on" : site.name + " is switched off",
         on ? "Its people can sign in again." : "None of its people can sign in.");
       changed();
     } catch (e: any) {
-      toast.error("Couldn't change the dealership", e?.message || "Please try again.");
+      if (asked === authGeneration()) toast.error("Couldn't change the dealership", e?.message || "Please try again.");
     } finally {
       setSwitching(false);
     }
@@ -181,9 +185,12 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     const home = sites.find(s => s.id === page.person.dealership_id);
     return <>{modals}<PersonPage key={page.person.id} person={page.person} site={home} onChanged={changed}
       back={{ label: "Back to " + (current?.name || org?.name || "accounts"), go: close }}
-      onReporting={() => org && setPage({ kind: "reporting", person: page.person })} /></>;
+      onReporting={(now) => org && setPage({ kind: "reporting", person: now })} /></>;
   }
+  // The saved account replaces the one this page opened with, so the person page and a second Change show what was
+  // saved, with its new scope version (#1084 review).
   if (page?.kind === "reporting" && org) return <RegionalManagersPanel org={org} sites={sites} initial={page.person}
+    onSaved={(saved) => setPage({ kind: "reporting", person: saved })}
     onClose={() => page.person !== "new" && !page.person.office ? setPage({ kind: "person", person: page.person }) : close()} />;
   if (page?.kind === "add" && org) return <>{modals}<AdminPage scroll><PageHeader title="Add a person" description={"Where will this person work in " + org.name + "?"}
     actions={<Button label="Cancel" onPress={close} />} />
