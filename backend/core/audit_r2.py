@@ -11,6 +11,7 @@ giving concurrent writers the same conditional PUT target. No mutable pointer.
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+from datetime import datetime
 import hashlib
 import logging
 import os
@@ -68,6 +69,7 @@ def _key(index: int, previous: str) -> str:
 class R2History:
     def __init__(self):
         self._next = None
+        self.uploads = []
 
     @contextmanager
     def _open(self):
@@ -105,7 +107,7 @@ class R2History:
                 else:
                     match = GENERATION.fullmatch(name)
                     _require(match and int(match[1]) not in generations and 0 < item["Size"] <= MAX_BYTES)
-                    generations[int(match[1])] = key
+                    generations[int(match[1])] = (key, item.get("LastModified"))
             if result.get("IsTruncated") is False:
                 _require(not result.get("NextContinuationToken"))
                 break
@@ -142,6 +144,7 @@ class R2History:
 
     def read_retained(self):
         self._next = None
+        self.uploads = []
         deadline = time.monotonic() + 45
         with self._open() as (client, bucket, pin):
             seeds, generations = self._list(client, bucket, deadline)
@@ -153,7 +156,7 @@ class R2History:
                 root.extend(data)
             _require(hashlib.sha256(root).hexdigest() == pin)
             latest = len(generations)
-            history = self._read(client, bucket, generations[latest], MAX_BYTES, True, deadline) if latest else bytes(root)
+            history = self._read(client, bucket, generations[latest][0], MAX_BYTES, True, deadline) if latest else bytes(root)
             _require(history.startswith(root))
             lines = history.splitlines(keepends=True)
             _require(len(lines) == len(seeds) + latest)
@@ -164,9 +167,15 @@ class R2History:
                 _require(match and (not anchors or int(match[1]) > anchors[-1][0]))
                 if i >= len(seeds):
                     index = i - len(seeds) + 1
-                    _require(generations[index] == _key(index, fingerprint.hexdigest()))
+                    _require(generations[index][0] == _key(index, fingerprint.hexdigest()))
                 fingerprint.update(line)
                 anchors.append((int(match[1]), match[2].decode("ascii")))
+            # Optional display metadata from the existing listing. It never proves
+            # retention or changes the comparison. Seed files are not automatic uploads.
+            for index in range(latest, max(0, latest - 5), -1):
+                stamp = generations[index][1]
+                at = stamp.isoformat() if isinstance(stamp, datetime) and stamp.tzinfo is not None else None
+                self.uploads.append({"seal": anchors[len(seeds) + index - 1][0], "at": at})
             self._next = (bucket, pin, _key(latest + 1, fingerprint.hexdigest()), history, anchors[-1][0], len(lines))
             return anchors
 

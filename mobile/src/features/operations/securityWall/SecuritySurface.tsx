@@ -10,7 +10,9 @@ import { Replay } from "./Replay";
 import { SecurityBoard } from "./SecurityBoard";
 import { securityStyles } from "./securityStyles";
 
+export type Destination = "security" | "audit" | "findings" | "health";
 export type Actions = {
+  onInspect: (target: Destination, scan?: { rule: string; at: number }) => Promise<void>;
   onExit: () => Promise<void>;
   onSwitch: (target?: string) => Promise<void>;
   onToggle: () => Promise<void>;
