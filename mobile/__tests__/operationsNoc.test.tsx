@@ -22,6 +22,19 @@ jest.mock("@/src/features/operations/wall/WallSurface", () => ({
     return <Pressable testID="wall-exit-action" onPress={() => props.onExit()} />;
   },
 }));
+jest.mock("@/src/features/operations/securityWall/SecurityHost", () => ({
+  SecurityHost: ({ onExit }: { onExit: () => void }) => {
+    const { Pressable } = require("react-native");
+    return <Pressable testID="security-exit-action" onPress={onExit} />;
+  },
+}));
+jest.mock("@/src/features/operations/billingWall/BillingHost", () => ({
+  __esModule: true,
+  default: ({ onExit }: { onExit: () => void }) => {
+    const { Pressable } = require("react-native");
+    return <Pressable testID="billing-exit-action" onPress={onExit} />;
+  },
+}));
 const { buildWall, nodeLabel, providerLabel, snapshotView } = require("@/src/features/operations/wall/readings");
 
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
@@ -229,6 +242,41 @@ describe("operations NOC views", () => {
     expect(mockWall.input).toBe(previous);
     await rerender(<OperationsScreen ops={{...state, receivedAt:state.receivedAt + 10000}} onBack={jest.fn()} />);
     expect(mockWall.input.at).toBe(state.receivedAt + 10000);
+  });
+
+  test("each header shortcut opens its own wall and returns to the previous tab", async () => {
+    const setScope = jest.fn();
+    await render(<OperationsScreen ops={{ ...ops(), setScope }} onBack={jest.fn()} />);
+    expect(screen.getByTestId("ops-nav-security")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
+    for (const [label, exit, scope] of [
+      ["Operations NOC", "wall-exit-action", { view: "wall", minutes: 5, paused: false }],
+      ["Security NOC", "security-exit-action", { view: "securityWall", minutes: 15, paused: true }],
+      ["Billing NOC", "billing-exit-action", { view: "billing", minutes: 5, paused: true }],
+    ] as const) {
+      await fireEvent.press(screen.getByRole("button", { name: label }));
+      const close = await screen.findByTestId(exit);
+      expect(screen.queryByTestId("ops-noc-shortcuts")).toBeNull();
+      expect(setScope).toHaveBeenLastCalledWith(scope);
+      await fireEvent.press(close);
+      expect(screen.getByTestId("ops-nav-runbooks").props.accessibilityState.selected).toBe(true);
+      expect(setScope).toHaveBeenLastCalledWith({ view: "runbooks", minutes: 5 });
+    }
+  });
+
+  test("a server without Security hides both entry points and closes an active security wall", async () => {
+    const state = ops();
+    const { rerender } = await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-security-wall"));
+    const disabled = { ...state, data: { ...state.data, features: { security: false } } };
+    await rerender(<OperationsScreen ops={disabled} onBack={jest.fn()} />);
+    expect(screen.queryByTestId("security-exit-action")).toBeNull();
+    expect(screen.queryByTestId("ops-security-wall")).toBeNull();
+    expect(screen.queryByTestId("ops-nav-security")).toBeNull();
+    expect(screen.getByTestId("ops-wall")).toBeTruthy();
+    expect(screen.getByTestId("ops-nav-billing")).toBeTruthy();
+    await rerender(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    expect(screen.getByTestId("ops-security-wall")).toBeTruthy();
   });
 
   test("the wall display opens full screen and closes again", async () => {
