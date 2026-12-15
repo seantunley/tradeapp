@@ -20,6 +20,7 @@ from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for
 from core.notifications import send_push
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
+from core.value_estimate import latest_no_price
 from core.vin import VIN_RE, clean_vin, typed_vin
 
 router = APIRouter()
@@ -189,7 +190,14 @@ ADMIN_QUEUE_CAP = 4000
 
 QUEUE_STATES = ("live", "no_outcome", "done", "nodeal", "archived", "attention")
 # What queue_state reads beyond what compute_bucket and the feed rule read (core.car_fields.DEAL).
-_STATE_EXTRA = {"deal.done": 1, "tu_values_trade": 1, "resubmit_in_progress": 1}
+_STATE_EXTRA = {"deal.done": 1, "tu_values_trade": 1, "resubmit_in_progress": 1, "tu_values_fetched_at": 1,
+                **dict.fromkeys(("tu_values_attempt.at", "tu_values_attempt.trade", "tu_values_attempt.retail",
+                                 "tu_values_attempt.list_price"), 1)}  # latest_no_price's fields
+
+
+def _with_state(fields: dict) -> dict:
+    """A list projection plus what queue_state reads, for the counts snapshot and every page read alike."""
+    return {**{k: v for k, v in _STATE_EXTRA.items() if k.split(".")[0] not in fields}, **fields}
 
 
 def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
@@ -197,14 +205,17 @@ def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
     model (mobile/src/redesign/carStatus.ts): `archived` (the bucket), `done` / `nodeal` (the recorded outcome), `live`
     (no outcome and still taking covers: the server's own rule, core.deals.open_for_cover) or `no_outcome`. A car
     withdrawn for an edit (`retracted`) has none. `attention` overlaps live and no_outcome: a car not archived, with no
-    outcome recorded, that has no TransUnion trade value or was declined ("Check valuation"). A finished car is past
-    acting on, so it never needs attention."""
+    outcome recorded, that has no current TransUnion trade value or was declined ("Check valuation"). No current value
+    includes a newer answer without a price over an older valuation (core.value_estimate.latest_no_price, the app's
+    rule): the older figure is kept by design but no longer stands. A finished car is past acting on, so it never needs
+    attention."""
     if bucket == "retracted":
         return None, False
     if bucket == "archived":
         return "archived", False
     done = (sub.get("deal") or {}).get("done")
-    attention = done is None and (sub.get("tu_values_trade") is None or sub.get("status") == "declined")
+    no_value = sub.get("tu_values_trade") is None or latest_no_price(sub)
+    attention = done is None and (no_value or sub.get("status") == "declined")
     if done is True:
         return "done", attention
     if done is False:
@@ -223,7 +234,7 @@ def _in_state(sub: dict, state: Optional[str]) -> bool:
 
 async def _admin_bucket_snapshot(fields):
     """Classify the bounded queue in page order. Counts-only callers request just the date fields."""
-    fields = {**{k: v for k, v in _STATE_EXTRA.items() if k.split(".")[0] not in fields}, **fields}
+    fields = _with_state(fields)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
     state_counts = dict.fromkeys(QUEUE_STATES, 0)
     rows = await db.submissions.find({}, fields).sort(
@@ -256,7 +267,7 @@ async def admin_list_submissions(
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
     is_filtered = (bucket is not None and bucket != "all") or state is not None
     use_full_snapshot = limit is None and (offset == 0 or is_filtered) and not omit_images
-    fields = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS
+    fields = _with_state({k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS)
     counts, rows, counts_truncated, state_counts = await _admin_bucket_snapshot(
         _LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
     if is_filtered:
@@ -544,10 +555,29 @@ async def _record_shares(sub: dict) -> list:
     """Shared links (#1092) for the car: when made, when they end, and whether they still work. A link's id is its
     secret's hash: never returned. Expired rows are deleted by the TTL, so older ones are gone; links aren't revoked or
     counted when opened."""
-    rows = await db.share_links.find({"submission_id": sub["id"]}, {"_id": 0, "created_at": 1, "expires_at": 1}).to_list(300)
+    rows = await db.share_links.find({"submission_id": sub["id"]}, {"_id": 0, "created_at": 1, "expires_at": 1}).sort(
+        "created_at", -1).limit(RECORDS_CAP).to_list(RECORDS_CAP)  # the newest, chosen in the query before the cap
     now = datetime.now(timezone.utc)
     return _newest([{"created_at": r.get("created_at"), "expires_at": r.get("expires_at"),
                      "status": "active" if (parse_iso(r.get("expires_at")) or now) > now else "expired"} for r in rows], "created_at")
+
+
+_CONTACT = re.compile(r"@|\+?\d[\d\s()-]{6,}")
+
+
+def _display_name(name) -> Optional[str]:
+    """A person's name for the records, or None. The lookup log falls back to the account's email when the name is blank
+    (routes/market_values.py), and the records carry no contact details: such a name is dropped, old rows included."""
+    name = name.strip() if isinstance(name, str) else ""
+    return name if name and not _CONTACT.search(name) else None
+
+
+def _lookup_result(r: dict) -> str:
+    """found: a trade or retail value. no_match: TransUnion confirmed it found no car (MSG039). no_price: anything else
+    without a value, such as a recognised car (a code, perhaps a list price) with no trade or retail value yet."""
+    if r.get("trade") is not None or r.get("retail") is not None:
+        return "found"
+    return "no_match" if str(r.get("result_code") or "").upper() == "MSG039" else "no_price"
 
 
 async def _record_tu_lookups(sub: dict) -> list:
@@ -560,25 +590,36 @@ async def _record_tu_lookups(sub: dict) -> list:
     if sub.get("tu_quote_id"):
         match.append({"id": str(sub["tu_quote_id"])[:64]})
     logged = await db.tu_lookup_log.find(
-        {"$or": match}, {"_id": 0, "timestamp": 1, "fetched_at": 1, "mm_used": 1, "trade": 1, "retail": 1, "user_name": 1},
+        {"$or": match}, {"_id": 0, "id": 1, "timestamp": 1, "fetched_at": 1, "mm_used": 1, "trade": 1, "retail": 1,
+                         "mm_code": 1, "result_code": 1, "user_name": 1},
     ).sort("timestamp", -1).limit(RECORDS_CAP).to_list(RECORDS_CAP) if match else []
-    seen = {_text(r.get("fetched_at")) for r in logged}
+    # A logged lookup's two times, as moments: the car copies a quote's `timestamp` to tu_values_fetched_at
+    # (services/tu_valuation.py) a few ms after its `fetched_at`, so both forms identify it.
+    seen = {parse_iso(_text(r.get(k))) for r in logged for k in ("fetched_at", "timestamp")} - {None}
     attempt = sub.get("tu_values_attempt") or {}
     rows = [{"at": _text(r.get("timestamp") or r.get("fetched_at")), "mm_used": r.get("mm_used"), "trade": r.get("trade"),
-             "retail": r.get("retail"), "who": r.get("user_name")} for r in logged]
-    if attempt.get("at") and attempt["at"] not in seen:
+             "retail": r.get("retail"), "mm_code": r.get("mm_code"), "result_code": r.get("result_code"),
+             "who": _display_name(r.get("user_name"))} for r in logged]
+    quote_listed = bool(sub.get("tu_quote_id")) and str(sub["tu_quote_id"])[:64] in {r.get("id") for r in logged}
+    if attempt.get("at") and parse_iso(attempt["at"]) not in seen:
         rows.append({"at": attempt["at"], "mm_used": attempt.get("mm_used"), "trade": attempt.get("trade"),
-                     "retail": attempt.get("retail"), "who": None})
-    elif not attempt.get("at") and sub.get("tu_values_fetched_at") and _text(sub["tu_values_fetched_at"]) not in seen:
-        # A car valued before answers were kept (`tu_values_attempt`, #553) still has its valuation's lookup on record.
+                     "retail": attempt.get("retail"), "mm_code": attempt.get("mm_code"),
+                     "result_code": attempt.get("result_code"), "who": None})
+    elif (not attempt.get("at") and sub.get("tu_values_fetched_at") and not quote_listed
+          and parse_iso(_text(sub["tu_values_fetched_at"])) not in seen):
+        # A car valued before answers were kept (`tu_values_attempt`, #553), whose lookup isn't in the log, still has
+        # its valuation's lookup on record.
         rows.append({"at": _text(sub["tu_values_fetched_at"]), "mm_used": None, "trade": sub.get("tu_values_trade"),
-                     "retail": sub.get("tu_values_retail"), "who": None})
+                     "retail": sub.get("tu_values_retail"), "mm_code": sub.get("tu_values_mm_code"),
+                     "result_code": None, "who": None})
     out = [{"at": r["at"], "by": "mm_code" if r["mm_used"] else "vin", "mm_used": r["mm_used"] or None,
-            "result": "found" if r["trade"] is not None or r["retail"] is not None else "no_match",
-            "trade_zar": r["trade"], "retail_zar": r["retail"], "who": r["who"]} for r in rows]
+            "result": _lookup_result(r), "mm_code": r["mm_code"], "trade_zar": r["trade"], "retail_zar": r["retail"],
+            "who": r["who"]}
+           for r in rows]
     failed = (sub.get("tu_values_failure") or {}).get("at")
     if failed:
-        out.append({"at": failed, "by": "vin", "mm_used": None, "result": "error", "trade_zar": None, "retail_zar": None,
+        out.append({"at": failed, "by": "vin", "mm_used": None, "result": "error", "mm_code": None, "trade_zar": None,
+                    "retail_zar": None,
                     "who": None})
     return _newest(out, "at")
 
@@ -591,7 +632,8 @@ async def admin_submission_records(sub_id: str, current: dict = Depends(require_
     and one small read of each source; nothing is fetched from a supplier."""
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
-        "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "reports.kredo_cartrust.ack.client_guid": 1})
+        "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "tu_values_mm_code": 1,
+        "reports.kredo_cartrust.ack.client_guid": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
     return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),
