@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-315 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+316 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -138,6 +138,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/notifications/deliveries` | admin |  |
 | GET | `/api/admin/notifications/deliveries/{delivery_id}` | admin |  |
 | PUT | `/api/admin/notifications/providers/bulksms/credentials` | admin |  |
+| PUT | `/api/admin/notifications/providers/postmark/credentials` | admin |  |
 | PUT | `/api/admin/notifications/providers/smtp/credentials` | admin |  |
 | POST | `/api/admin/notifications/providers/{provider}/check` | admin |  |
 | DELETE | `/api/admin/notifications/providers/{provider}/credentials` | admin |  |
