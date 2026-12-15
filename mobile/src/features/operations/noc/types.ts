@@ -7,6 +7,7 @@ export type MeterRow = {
   client_errors: number;
   server_errors: number;
   failures?: number;
+  message_refusals?: number; // Postmark only, separate from failures and accepted messages
   status?: string;
   error_rate: number;
   p50_ms: number | null;
