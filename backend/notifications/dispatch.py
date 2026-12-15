@@ -15,13 +15,14 @@ Order (design section 9, "The 30 s worker deadline"):
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 from datetime import datetime, timezone
 
 from core import notify_outbox
 from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
-from notifications import catalogue, deliveries, settings
+from notifications import catalogue, deliveries, recipients, settings
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
 from notifications.channels.email import postmark, smtp
 from notifications.channels.sms import bulksms
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 CHANNEL = "notify.v1"
 WAIT_S = 900  # how long a waiting message sleeps before it is looked at again (a fixed setting wakes it sooner)
 ADAPTERS = {"postmark": postmark, "smtp": smtp, "bulksms": bulksms}
+_SAFE_PATH = re.compile(r"/[A-Za-z0-9/_?=&.-]{0,200}")  # an app screen: no scheme, host or quotes
 
 
 def _expired(row: dict) -> bool:
@@ -43,14 +45,36 @@ async def _wait(row: dict, reason: str) -> None:
 
 
 async def _destination(row: dict, to: dict):
-    user = await db.users.find_one({"id": (to or {}).get("user")},
-                                   {"_id": 0, "email": 1, "dealer_info": 1, "active": 1, "deleted_at": 1})
-    if not user or user.get("deleted_at") or user.get("active") is False:
-        return None
-    dest = user.get("email") if row["channel"] == "email" else (user.get("dealer_info") or {}).get("phone")
+    dest = await recipients.address(to, row["channel"])
     if not dest or deliveries.fingerprint(row["channel"], dest) != row.get("destination_fp"):
         return None  # changed since it was queued: the new address does not inherit the message
     return dest
+
+
+async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
+    """The button's address, made now so the queue never holds a live link.
+    "password_setup": a single-use set-up grant for the recipient's account (routes/auth.issue_setup_link), valid as
+    long as the welcome email (catalogue.WELCOME_LINK_S). Issuing it revokes any earlier unused one, so a retry
+    before the provider took the message leaves only the newest link working. An account that no longer waits for
+    set-up (password already set or reset, email changed, switched off) gets no email at all."""
+    from routes import auth
+    base = auth.setup_origin()
+    if not base.startswith("https://"):
+        await _wait(row, "no_app_url")  # waits until APP_BASE_URL is set; expires with the message
+    if kind == "app":  # a screen in the app; the path came from the server, never from a request
+        path = str(data.get("path") or "")
+        if not _SAFE_PATH.fullmatch(path):
+            await deliveries.move(row, "skipped", reason="unknown_event")
+            raise Failed("bad_path")
+        return base + path
+    if kind != "password_setup" or not to.get("user"):
+        await deliveries.move(row, "skipped", reason="unknown_event")
+        raise Failed("unknown_event")
+    token = await auth.issue_setup_link(to["user"], dest, catalogue.WELCOME_LINK_S)
+    if not token:
+        await deliveries.move(row, "skipped", reason="setup_not_pending")
+        raise Failed("skipped: setup_not_pending")
+    return f"{base}/reset-password?token={token}"
 
 
 async def alert(provider: str, code: str) -> None:
@@ -102,11 +126,34 @@ async def handle(to, payload: dict) -> bool:
         await deliveries.move(row, "skipped", reason="settings_changed")  # a test proves only the settings it was for
         raise Failed("skipped: settings_changed")
 
+    if spec.get("pref") and (to or {}).get("user"):
+        from notifications import wants  # the package imports this module: read at send time, not import time
+        if not await wants(row["event"], to["user"]):
+            await deliveries.move(row, "skipped", reason="switched_off_by_user")
+            raise Failed("skipped: switched_off_by_user")
+    # Trading news is about one dealership: the recipient must still reach it now (review of PR 1138). A trading event
+    # queued without that binding (an older row, a bug) is never sent.
+    if spec.get("scoped") and not (to or {}).get("dealership"):
+        await deliveries.move(row, "skipped", reason="no_scope")
+        raise Failed("skipped: no_scope")
+    if (to or {}).get("dealership") and not await recipients.reaches(to.get("user"), to["dealership"]):
+        await deliveries.move(row, "skipped", reason="recipient_moved")
+        raise Failed("skipped: recipient_moved")
+    fresh = {}
+    if spec.get("recheck") == "feed_ending":  # still true now? sold, relisted or already out of the feed: not sent
+        from notifications import feed_ending
+        fresh = await feed_ending.still_due(payload.get("data") or {}, to or {})
+        if fresh is None:
+            await deliveries.move(row, "skipped", reason="no_longer_needed")
+            raise Failed("skipped: no_longer_needed")
     dest = await _destination(row, to)
     if dest is None:
         await deliveries.move(row, "skipped", reason="destination_changed")
         raise Failed("skipped: destination_changed")
-    content = catalogue.render(row["event"], row["channel"], payload.get("data") or {})
+    data = {**(payload.get("data") or {}), **fresh}  # values read again at send time win over the queued ones
+    if spec.get("link"):
+        data["link"] = await _link(row, spec["link"], to or {}, dest, data)
+    content = catalogue.render(row["event"], row["channel"], data)
     message = Message(delivery_id=row["id"], to=dest, text=content["text"], subject=content.get("subject", ""),
                       html=content.get("html"))
 
