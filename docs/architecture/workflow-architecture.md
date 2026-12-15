@@ -226,6 +226,20 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible: owner, deal still open (#1117), reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
+### Admin queue states (#1126, in review)
+
+The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, from the dealer app's model and the rules above; a car withdrawn for an edit has none.
+
+| State | A car is in it when |
+| --- | --- |
+| `archived` | `compute_bucket` is archived |
+| `done` / `nodeal` | not archived, and `deal.done` is true / false |
+| `live` | not archived, no outcome, and `open_for_cover` (inside its days in the live feed) |
+| `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
+| `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
+
+Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
+
 ### Last cover activity on the owner's list
 
 Get cover on a computer shows what last happened to each of the dealer's open cars. [deals.py](../../backend/core/deals.py) `_cover_activity` describes only the latest cover event:
@@ -549,3 +563,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.32 | Edit and re-submit: one final transaction, the claim held against deal writes, stale claims released (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Stock transfer, untransfer, sale and edit take the dealership and car locks and refuse a car being replaced; the edit trashes only its car's unsold, locked stock row (#1117 second review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |
+| 2026-12-15 | 3.35 | Admin queue states (#1126, in review). Only this section was checked. |
