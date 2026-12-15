@@ -458,7 +458,7 @@ flowchart TD
 
 ## Notification layer (#866, stage 1)
 
-No trading workflow changes. Cover, deal and report notices still use their current senders. Stage 1 only adds the cockpit's test message. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
+No trading workflow changes its steps or outcomes. Stage 1 added the cockpit's test message. #1130 adds emails beside the existing pushes: a new or re-priced cover to the car's dealer, a decline, a win or a condition cancellation to the covering dealer, and a day-before email when a car leaves the live feed. Each is queued with the change that causes it (or straight after it, where the push is), and sent later by the outbox, so a provider failure never undoes a cover, a decline or an outcome. Deal and report notices still use their current senders. Each workflow moves to the layer one family at a time in stage 4, as [notifications](notifications-architecture.md) section 5 lists.
 
 A message has one attempt count, the outbox's, which its delivery copies (#1038). When the outbox gives up on a message, the delivery closes with it, so no workflow ever waits on a message that will not be sent.
 
@@ -548,3 +548,4 @@ The page never shows ownership details, covers or offers. A cover given after si
 | 2026-12-15 | 3.31 | Editing a car loaded for cover: who may, the cover confirmation and the new version (#1117). Only this change was reviewed. |
 | 2026-12-15 | 3.32 | Edit and re-submit: one final transaction, the claim held against deal writes, stale claims released (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Stock transfer, untransfer, sale and edit take the dealership and car locks and refuse a car being replaced; the edit trashes only its car's unsold, locked stock row (#1117 second review). Only this change was reviewed. |
+| 2026-12-15 | 3.34 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |

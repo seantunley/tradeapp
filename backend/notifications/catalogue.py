@@ -58,6 +58,70 @@ EVENTS = {
     },
 }
 
+# Cars and covers (#1130 part C). Sent beside the existing app push, by email, to dealers. `pref` names the dealer's
+# existing on/off switch (Profile, Notifications): an explicit off stops the email too. The button opens the car in
+# the app ("app" link: the configured https app address plus `path`, which is never a secret).
+_COVER_FOOTER = "You can switch these emails off in TradeAPP under Profile, Notifications."
+_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP."
+EVENTS.update({
+    "cover_offer_received": {
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
+        "variables": ("name", "who", "amount", "car"),
+        "email": {"subject": "New cover on {car}", "heading": "New cover on your car",
+                  "text": "Hello {name},\n\n{who} gave a cover of {amount} on {car}.",
+                  "button": "Open the car", "footer": _COVER_FOOTER},
+    },
+    "cover_changed": {
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
+        "variables": ("name", "who", "was", "amount", "car", "direction"),
+        "email": {"subject": "Cover {direction} on {car}", "heading": "A cover changed",
+                  "text": "Hello {name},\n\n{who} changed their cover on {car} from {was} to {amount}.",
+                  "button": "Open the car", "footer": _COVER_FOOTER},
+    },
+    "cover_won": {
+        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "variables": ("name", "amount", "car"),
+        "email": {"subject": "Your cover was accepted: {car}", "heading": "Your cover was accepted",
+                  "text": "Hello {name},\n\n{car} is yours at {amount}. Call the dealer to arrange it.",
+                  "button": "Open the car", "footer": _AGENT_FOOTER},
+    },
+    "cover_declined": {
+        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "variables": ("name", "amount", "car", "next"),
+        "email": {"subject": "Your cover was declined: {car}", "heading": "Your cover was declined",
+                  "text": "Hello {name},\n\nYour cover of {amount} on {car} was declined. {next}",
+                  "button": "Open the car", "footer": _AGENT_FOOTER},
+    },
+    "cover_cancelled_condition": {
+        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "variables": ("name", "amount", "car", "change"),
+        # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
+        "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",
+                  "text": "Hello {name},\n\n{car} changed after you covered it. Your cover of {amount} has been "
+                          "cancelled. Check the vehicle again before giving a new cover.",
+                  "button": "Review the car", "footer": _AGENT_FOOTER},
+    },
+    # The day before a car leaves the live feed (notifications/feed_ending.py). Covers have no timer (#454), so
+    # this speaks of the car's place in the feed, never of covers expiring.
+    "feed_ending": {
+        "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app", "recheck": "feed_ending",
+        "variables": ("name", "car", "until", "covers"),
+        "email": {"subject": "{car} leaves the live feed soon", "heading": "Your car leaves the live feed soon",
+                  "text": "Hello {name},\n\n{car} is in the live feed until {until}. {covers}\n\nAfter that it "
+                          "takes no new covers. The covers it already has stay valid, and you can still sell to any "
+                          "of them or record the outcome.",
+                  "button": "Open the car", "footer": _COVER_FOOTER},
+    },
+})
+
+# Trading news: the car, the amounts and the other dealer. Every one names the dealership it is about, and its
+# recipient must still reach that dealership when it is queued and when it is sent (recipients.reaches). One
+# without that binding is never queued, and never sent (re-review of PR 1138).
+TRADING = ("cover_offer_received", "cover_changed", "cover_declined", "cover_won", "cover_cancelled_condition",
+           "feed_ending")
+for _event in TRADING:
+    EVENTS[_event]["scoped"] = True
+
 # Template parts that are not wording to fill in.
 _FIXED = ("button", "footer")
 
