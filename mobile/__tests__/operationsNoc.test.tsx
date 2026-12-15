@@ -37,7 +37,15 @@ jest.mock("@/src/features/operations/billingWall/BillingHost", () => ({
 }));
 const { buildWall, nodeLabel, providerLabel, snapshotView } = require("@/src/features/operations/wall/readings");
 
+// Jest's CommonJS runner cannot execute Metro's import(). Supply the mocked
+// billing module to the real lazy/Suspense boundary while loading this screen.
+const react = require("react");
+const realLazy = react.lazy;
+const lazyLoader = jest.spyOn(react, "lazy").mockImplementation(() =>
+  realLazy(async () => require("@/src/features/operations/billingWall/BillingHost")),
+);
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
+lazyLoader.mockRestore();
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
 let mockStored: any;
 
