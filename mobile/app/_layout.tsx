@@ -25,6 +25,7 @@ import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
 import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
+import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
 /** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
@@ -36,6 +37,7 @@ async function restartApp() {
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
+if (Platform.OS === "web") installFocusFrames();  // framed fields carry the focus ring, not the input inside (#1132)
 
 SplashScreen.preventAutoHideAsync();
 

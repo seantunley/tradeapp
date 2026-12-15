@@ -508,6 +508,7 @@
         "mobile/src/utils/coverFeed.ts",
         "mobile/src/utils/dataSources.ts",
         "mobile/src/utils/features.ts",
+        "mobile/src/utils/focusFrame.ts",
         "mobile/src/utils/format.ts",
         "mobile/src/utils/haptic_codemod.py",
         "mobile/src/utils/haptics.ts",
