@@ -331,7 +331,7 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 **Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
 
-**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: about a hundred empty-table builds, rolled back, a few seconds. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: one statement per table builds its empty copy and expected definitions, all in one rolled-back transaction, and each side is read once. The job's time is set by round trips, because it may run far from the database. Measured on 15 Dec from South Africa to the EU development database (250 to 680 ms a round trip): one definition and its table at a time took 232 seconds; batched like this, 10 seconds. The unique-index step still takes about two minutes from there (a few round trips per index), and well under that when run near the database. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
 
 ## Dealer application rollout (#968, in review)
 
@@ -350,6 +350,18 @@ Scope: only the notification layer (`notify.v1`) uses Postmark. The legacy `send
 Pausing and draining: switching email off holds optional messages only; required ones (today the cockpit test) still go. To stop every send, use "Pause all sending" (`dispatch_paused`). Test messages queued by an older build carry the old pin format (without the provider name) and are skipped as `settings_changed` after the deploy; send a new test.
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
+
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Secrets register rollout (#1163, in review)
+
+No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
+
+After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
+
+From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
 
 ## Revision history
 
@@ -394,3 +406,7 @@ Rollback: an older build has no Postmark adapter and sends email through the mai
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.35 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |

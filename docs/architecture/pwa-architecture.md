@@ -207,6 +207,10 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 
 The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -226,3 +230,5 @@ The shared page works in any browser with no sign-in, at `/share#<token>`: the t
 | 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |
 | 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.12 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.13 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |

@@ -307,6 +307,52 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
 
+## Secrets register (#1163)
+
+Today, on this branch: a catalogue of every secret, credential and outside account the deployment depends on lives in
+[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under Set-up,
+Secrets register ([admin-secrets](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx)). It records what
+each one is for, where its value lives (a Railway variable, a key installed in the cockpit, a Cloudflare Worker
+secret, a GitHub Actions secret, or the provider's own account) and how to change it. It never holds a value. The
+values stay in the hosting provider's variables, the sealed cockpit settings and the owner's password manager.
+
+```mermaid
+flowchart LR
+  Code[Catalogue in the code] --> View[Admin API view]
+  Row[One settings row: owner, date, where the copy is kept, notes, added accounts] --> View
+  Env[Is each setting set on this server: yes or no] --> View
+  Installed[Install dates of cockpit keys] --> View
+  View --> Screen[Cockpit: Secrets register]
+  Screen -->|text checked, value-like text refused| Row
+```
+
+| Part | Where | Behaviour |
+| --- | --- | --- |
+| Catalogue | `ENTRIES` in the module | 70 entries at this change, backfilled from `.env.example`, the sealed cockpit credentials, the workflow and Worker secrets and these documents. Six outside accounts the repository does not fully name are marked "To confirm". |
+| Not secret | `NOT_SECRET` | Every other setting in `.env.example`. The two lists are an exact partition of that file. |
+| Admin details | `operations_settings` row `secrets_register` | Owner, the day the value last changed, where the backup copy is kept, notes, and accounts an admin added. Unrecorded details stay blank. No new table or index. |
+| API | [routes/admin_secrets.py](../../backend/routes/admin_secrets.py) | `GET /api/admin/secrets-register` and four writes, admin only, revision compared (409), audited in the same transaction. No step-up: nothing here is a credential. |
+| Refusal | `looks_secret` | Text shaped like a key, a token, a connection string with a password, or "password: ..." is answered 422. Best effort: it cannot recognise every password, and the screen says never to type one. |
+
+**Kept current: what CI checks and what the reviewer checks.** A pull request that introduces a secret, a credential
+or an outside account registers it in the same pull request.
+
+| Checked automatically by [test_secrets_register.py](../../backend/tests_docstore/test_secrets_register.py) | Checked by the reviewer |
+| --- | --- |
+| Every setting in `.env.example` is in exactly one entry or in `NOT_SECRET`. | A new outside account that has no setting in the code (a registrar, a store account, a supplier portal) has an entry. Nothing in the source can reveal it. |
+| A setting named like a secret is registered as one, or has its reason in `LOOKS_SECRET_BUT_IS_NOT`. | The entry's purpose, where the value lives and the rotation notes are true for the change. |
+| Every notification provider's sealed key has an entry. | A credential kept somewhere the checks do not read (a new host, a build machine) is registered. |
+| Every sealed credential field (`..._enc` named like a key, token, password or secret) is registered by its full path, such as `anthropic.api_key_enc`. A literal nested write, such as `{"anthropic": {"api_key_enc": ...}}`, is read from the Python syntax tree and checked as provider and field together, in whichever file it is, so a new provider saved through a route that already saves another one fails. A bare reference whose provider can't be read from the source is mapped to one credential and to the files that handle it (`SEALED_BARE_FIELDS`). | |
+| Every workflow secret and Worker binding is registered. | |
+
+**Speed and cost.** The catalogue costs no database read. Opening the screen reads three small settings rows once
+(the two that also hold sealed keys through a projection of their install dates only). Nothing is polled and no
+supplier is called.
+
+**What the server discloses about a value:** whether a setting is set on this server, and when a cockpit key was
+installed. Never the value, its length or any part of it. No environment was inspected or changed for this
+document; whether each hosted variable is set shows on the screen of that environment.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -333,3 +379,6 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |
+| 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
+| 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
