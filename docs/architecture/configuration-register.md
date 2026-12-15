@@ -353,6 +353,17 @@ supplier is called.
 installed. Never the value, its length or any part of it. No environment was inspected or changed for this
 document; whether each hosted variable is set shows on the screen of that environment.
 
+## Vercel build skip (#1171, in review)
+
+`mobile/vercel.json` sets `ignoreCommand`. It reads two variables Vercel supplies to every build; neither is set by hand and neither is a secret.
+
+| Variable | Set by | Used for |
+| --- | --- | --- |
+| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. Any branch other than `main` is skipped. |
+| `VERCEL_GIT_PREVIOUS_SHA` | Vercel | The last commit deployed for the branch. On `main` the build is skipped when `mobile/` is unchanged since it. Blank or unreachable: Vercel builds. |
+
+See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -382,3 +393,4 @@ document; whether each hosted variable is set shows on the screen of that enviro
 | 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |
 | 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
 | 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
+| 2026-12-16 | 2.22 | Vercel build skip: the two Vercel-supplied variables `ignoreCommand` reads (#1171). Only this section was reviewed. |
