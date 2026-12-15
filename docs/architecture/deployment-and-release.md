@@ -337,6 +337,10 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
 
+## Postmark email rollout (#1127, in review)
+
+No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row, and a row without the choice reads as Postmark. Deploy the API, then in Cockpit, Notifications install the Postmark server token with "Check connection and save" (it reads the Postmark server and sends nothing), send a test email to prove the verified sender domain, and only then switch email on. `NOTIFICATIONS_ENABLED` stays false until producers move over, so only the test message is sent. The `POSTMARK_*` Railway variables in [`.env.example`](../../backend/.env.example) are optional and used only when an admin switches to them. Rollback: an older build ignores the choice and the Postmark fields and goes back to the mail server, which cannot connect on Railway below Pro, so switch email off before rolling back.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -378,3 +382,4 @@ Deploy the API supporting draft commands before exposing the new registration li
 | 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.33 | Postmark email rollout: no migration, check and test before switching email on, rollback note (#1127). Only this change was reviewed. |
