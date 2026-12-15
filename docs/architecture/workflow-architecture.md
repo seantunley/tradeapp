@@ -481,6 +481,10 @@ flowchart TD
 
 [core/deals.py](../../backend/core/deals.py) works every date out from the car's own days: the feed's end, whether a cover can be given, and the archive date of a relisted car. A condition change that cancels covers restarts the same number of days. Sending a car again may change the number; an app that does not send one keeps the original car's. The choice cannot be changed in any other way. Cars loaded before this have 14 days. Home lists today's price changes on a car for as long as it is in the feed, including one put back in it.
 
+## Title holders beside owners (#1087)
+
+When an ownership report completes, its owners and title holders are stored as one timeline, newest first; rows of the same date keep the report's order. Reports stored before this change are derived again once by the start-up worker (derivation version 5), without ordering anything.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -517,3 +521,4 @@ flowchart TD
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-14 | 3.25 | Changing the overall word and the four areas (#1037). Only this section was checked. |
 | 2026-12-14 | 3.26 | Added the dealer's choice of days in the live feed (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Ownership timeline includes title holders (#1087). Only this change was reviewed. |

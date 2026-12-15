@@ -190,6 +190,10 @@ Operations counts requests for `GET /api/cover/submissions/{sub_id}/trust-report
 
 No PDF, image, report identifier, ownership field or dealer information is sent to the Worker analytics query. This diagnostic path neither generates another report nor relaxes the normal report permissions, original-photo checks or delivery rules.
 
+## Title holders beside owners (#1087)
+
+The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -210,3 +214,4 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 | 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |
+| 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |

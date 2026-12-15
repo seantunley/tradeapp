@@ -482,6 +482,10 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 Operations loads BillingHost on demand and suspends its parent poll. The authenticated host delivers a user-scoped aggregate or a deliberately requested register to BillingSurface. On phones the six panels stack. Web users can make the wall full screen and export a filtered register. The disabled view has no automatic refresh or sample records. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Title holders beside owners (#1087)
+
+The ownership timeline carries `role` (`owner` or `title_holder`) on each row. The VIN report view labels rows "Current title holder" or "Previous title holder" beside the owners, newest first. The owner timeline modal marks title holders and counts owners only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -559,3 +563,4 @@ Operations loads BillingHost on demand and suspends its parent poll. The authent
 | 2026-12-15 | 3.64 | Recon part photos offer Take photo and Choose photo tiles on touch screens (#1076). Review limited to this change. |
 | 2026-12-15 | 3.65 | Recon part photos: the photo library moved to a round button in the Add photo tile's corner on touch screens, replacing the second tile (#1076). Review limited to this change. |
 | 2026-12-15 | 3.66 | Phone Covers received now pairs trade and retail, expands details in place and defers marketplace reads until requested (#1078). Review limited to this change. |
+| 2026-12-15 | 3.67 | Title holders shown in the ownership timeline (#1087). Review limited to this change. |
