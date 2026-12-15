@@ -14,6 +14,7 @@ import {
   edgeNote,
   events,
   eventTitle,
+  findingFilter,
   mfaLabel,
   number,
   priority,
@@ -247,7 +248,8 @@ function Inspector({ detail, close, props, snapshot }: { detail: Detail; close: 
           <p><b>Respond</b>{advice.action}</p>
           <p><b>Verify</b>{advice.verify}</p>
         </section>}
-        {target && <button className="primary quiet" disabled={busy} onClick={() => void props.onInspect(target, selected?.case)}>
+        {target && <button className="primary quiet" disabled={busy}
+          onClick={() => void props.onInspect(target, target === "findings" ? findingFilter(snapshot, selected) : undefined)}>
           <Icon name="FileSearch" />{destinations[target]}
         </button>}
         {selected && (selected.account || selected.source) && (

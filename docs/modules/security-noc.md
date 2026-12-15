@@ -59,6 +59,8 @@ The timeline shows the full recording with a 24-hour or one-hour scale. The log,
 
 ### Audit integrity (#1144)
 
+An incomplete local verification displays **Incomplete** even with independent storage off. Open Trail health to investigate. The attempt and upload lists belong to the live wall only. The regular governance health response omits both lists.
+
 Open **Audit integrity** in the live footer. The [panel](../../mobile/src/features/operations/securityWall/AuditPanel.tsx) uses only `current.audit` from the existing admin response. It shows the last check, R2 read or publication outcome, last verified upload, signed seal count, database guard, last confirmed match and next scheduled attempt. All times use SAST. The scheduler can change the next attempt on restart.
 
 ```mermaid
@@ -86,7 +88,9 @@ The footer opens a [separate reading per control](../../mobile/src/features/oper
 | App sources | Event counts and coverage by source, including closure and acknowledgement records. |
 | Cloudflare | Missing setting names only, status per zone dataset and sample window. Missing zone data says nothing about Worker or storage health. |
 
-After-hours alerts show an account alias, recorded times, working window, request and renewal counts, sampled areas and methods when available. Only a batch entirely made up of confirmed session renewals earns the renewal label. Older findings have fewer fields. Use **Audit and logs → Findings** to match an authorised operator and review the original paths. The detector still records each eligible request. The same daily finding can receive another batch. Replay omits the overwritten details rather than attributing later activity to the opening event.
+After-hours alerts show the daily total for the account, first and last times, work window, sampled areas and methods when available. The scanner excludes session renewals, sign-ins and sign-outs under #1149. Older findings can have fewer fields. A renewal count is shown only for a legacy batch that explicitly recorded one.
+
+**Open findings** follows the rule and opening second in the pinned drawer, even after the live window moves on. Match the operator and check the original paths in the protected register. Clearing the rule restores the open status filter. Acknowledgement still requires a matching live reading. An invalid optional time leaves the alert visible. An unreadable revision time withholds the identity, evidence and acknowledgement action. Replay omits details from later revisions.
 
 The live projection reads selected evidence fields in the existing capped query. Path samples map to a closed list of areas. No new status endpoint or external request is made. Untrusted rule names, addresses, raw target identifiers and message text stay off the shared screen.
 

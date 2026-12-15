@@ -10,7 +10,9 @@ when the message goes out (see dispatch), so the queue never holds a live link.
 """
 from __future__ import annotations
 
+import re
 from string import Formatter
+from typing import Optional
 
 from notifications import layout
 
@@ -38,8 +40,7 @@ EVENTS = {
         "email": {"subject": "Welcome to TradeAPP",
                   "heading": "Welcome to TradeAPP",
                   "text": "Hello {name},\n\nYour application for {dealership} has been accepted and your TradeAPP "
-                          "account is ready.\n\nChoose your password to sign in. The link works once and lasts 3 days. "
-                          "If it has run out, use Forgot password on the sign-in page.",
+                          "account is ready.\n\nChoose your password to sign in.",
                   "button": "Choose your password",
                   "footer": "You are receiving this because you applied to join TradeAPP."},
     },
@@ -62,7 +63,7 @@ EVENTS = {
 # existing on/off switch (Profile, Notifications): an explicit off stops the email too. The button opens the car in
 # the app ("app" link: the configured https app address plus `path`, which is never a secret).
 _COVER_FOOTER = "You can switch these emails off in TradeAPP under Profile, Notifications."
-_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP."
+_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP. You can switch these emails off under Profile, Notifications."
 EVENTS.update({
     "cover_offer_received": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
@@ -79,21 +80,21 @@ EVENTS.update({
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
     "cover_won": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car"),
         "email": {"subject": "Your cover was accepted: {car}", "heading": "Your cover was accepted",
                   "text": "Hello {name},\n\n{car} is yours at {amount}. Call the dealer to arrange it.",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_declined": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car", "next"),
         "email": {"subject": "Your cover was declined: {car}", "heading": "Your cover was declined",
                   "text": "Hello {name},\n\nYour cover of {amount} on {car} was declined. {next}",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_cancelled_condition": {
-        "channels": ("email",), "expires_s": 2 * DAY, "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
         "variables": ("name", "amount", "car", "change"),
         # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
         "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",
@@ -122,27 +123,145 @@ TRADING = ("cover_offer_received", "cover_changed", "cover_declined", "cover_won
 for _event in TRADING:
     EVENTS[_event]["scoped"] = True
 
-# Template parts that are not wording to fill in.
-_FIXED = ("button", "footer")
+# A test of a template's draft (#1130 part D): one message to the admin who asked, in the wording of the event it
+# copies (`data["_event"]`, `data["_parts"]`), sent even with the channel off, as admin_test is. Its button goes to the
+# app's home page, never to a set-up link or a car.
+EVENTS["template_test"] = {"channels": ("email", "sms"), "required": True, "expires_s": 3600, "link": "app",
+                           "variables": ()}
+
+# Editing (#1130 part D, owner 15 Dec 2026: wording inside one fixed layout). An admin may change these parts of an
+# event's wording in Cockpit > Notifications > Templates; the layout, the footer and the variables an event offers stay
+# in code. `label`, `group` and `when` describe the event to the admin; `sample` fills a preview and a test.
+EDITABLE = {"email": ("subject", "heading", "text", "button"), "sms": ("text",)}
+LIMITS = {"subject": 150, "heading": 150, "text": 3000, "button": 40}
+SMS_LIMIT = 300
+_COVER_SAMPLE = {"name": "Ann", "who": "Thabo · Sandton Motors", "amount": "R185,000", "car": "2020 VW Polo"}
+META = {
+    "dealer_welcome": {"group": "Accounts", "label": "Welcome to a new dealer",
+                       "when": "An admin accepts an application. The button opens the set-password page.",
+                       "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "application_declined": {"group": "Accounts", "label": "Application declined",
+                             "when": "An admin declines an application. The admin's reason is never sent.",
+                             "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "cover_offer_received": {"group": "Covers", "label": "New cover on a dealer's car",
+                             "when": "Another dealer gives a cover on the car. Goes to the car's dealer.",
+                             "sample": _COVER_SAMPLE},
+    "cover_changed": {"group": "Covers", "label": "A cover was raised or reduced",
+                      "when": "A covering dealer changes their price. Goes to the car's dealer.",
+                      "sample": {**_COVER_SAMPLE, "was": "R180,000", "direction": "raised"}},
+    "cover_declined": {"group": "Covers", "label": "Cover declined",
+                       "when": "The car's dealer declines a cover. Goes to the covering dealer.",
+                       "sample": {**_COVER_SAMPLE, "next": "You can give another price while it's in the live feed."}},
+    "cover_won": {"group": "Covers", "label": "Cover accepted",
+                  "when": "The car's dealer sells to this cover. Goes to the covering dealer.",
+                  "sample": _COVER_SAMPLE},
+    "cover_cancelled_condition": {"group": "Covers", "label": "Cover cancelled after a condition change",
+                                  "when": "The car's dealer confirms a material condition change. Goes to the "
+                                          "covering dealer.",
+                                  "sample": {**_COVER_SAMPLE, "change": "condition"}},
+    "feed_ending": {"group": "Cars", "label": "Car leaving the live feed",
+                    "when": "The day before a car leaves the live feed. Goes to the car's dealer.",
+                    "sample": {"name": "Ann", "car": "2020 VW Polo", "until": "Wednesday 16 December at 14:00",
+                               "covers": "It has 2 active covers."}},
+}
+
+# The wording rules (CLAUDE.md): nothing a dealer reads mentions AI or names a data supplier. Matched as whole words,
+# ignoring case. TransUnion and NaTIS may be named; "TU" may not.
+BANNED = ("AI", "ChatGPT", "OpenAI", "Gemini", "prompt", "generated", "OutVIN", "Kredo", "CarTrust", "Bimmervin",
+          "mbtools", "JLR OSH", "OSH", "TU", "LLM", "GPT")
+_BANNED_RE = re.compile(r"\b(" + "|".join(re.escape(w) for w in BANNED) + r")\b", re.IGNORECASE)
 
 
 class TemplateError(ValueError):
     pass
 
 
-def render(event: str, channel: str, data: dict) -> dict:
-    """{"subject", "text", "html"} for email, {"text"} for SMS. Unknown variables are refused, missing ones blank.
-    `data["link"]` is the button's address, added by the sender at send time for an event with a `link`."""
+def editable(event: str) -> bool:
+    return event in META
+
+
+def parts_for(event: str, channel: str) -> tuple:
+    """The parts an admin may change for this event and channel. No button on an email without one; and a set-up
+    link's button stays the code's (PR 1139 review): it opens a password page, so its label is not wording to vary."""
+    link = EVENTS[event].get("link")
+    return tuple(p for p in EDITABLE.get(channel, ()) if p != "button" or (link and link != "password_setup"))
+
+
+def notice(event: str) -> str:
+    """Fixed wording added after the message, which no admin can edit or remove: the set-up link's real lifetime and
+    what to do when it has run out (PR 1139 review). Empty for other events."""
+    if EVENTS[event].get("link") != "password_setup":
+        return ""
+    days = EVENTS[event]["expires_s"] // DAY
+    return (f"This link works once and lasts {days} day{'s' if days != 1 else ''}. If it has run out, use Forgot "
+            "password on the sign-in page. If you did not apply to join TradeAPP, you can ignore this email.")
+
+
+def wording(event: str, channel: str, parts: Optional[dict] = None) -> dict:
+    """The event's wording for this channel: the code's, with an admin's published (or draft) parts over it."""
+    base = dict(EVENTS[event][channel])
+    for part in parts_for(event, channel):
+        if parts and isinstance(parts.get(part), str):
+            base[part] = parts[part]
+    return base
+
+
+def lint(event: str, channel: str, parts: dict) -> list:
+    """What stops these parts being saved or published, as plain sentences for the admin. Empty means fine."""
     spec = EVENTS[event]
-    template = spec[channel]
+    allowed = set(spec.get("variables", ()))
+    problems = []
+    for part in EDITABLE.get(channel, ()):
+        text = parts.get(part)
+        label = "Message" if part == "text" else part.capitalize()
+        if part not in parts_for(event, channel):
+            if part == "button" and text and not spec.get("link"):
+                problems.append("This email has no button.")
+            elif text and text != EVENTS[event][channel].get(part, ""):
+                problems.append(f"{label} of this email can't be changed.")
+            continue
+        if not isinstance(text, str) or not text.strip():
+            problems.append(f"{label} is empty.")
+            continue
+        limit = SMS_LIMIT if channel == "sms" else LIMITS[part]
+        if len(text) > limit:
+            problems.append(f"{label} is longer than {limit} characters.")
+        if part in ("subject", "heading", "button") and ("\n" in text or "\r" in text):
+            problems.append(f"{label} must be one line.")
+        try:
+            fields = list(Formatter().parse(text))
+        except ValueError:
+            problems.append(f"{label} has a brace without its pair. Use {{name}} for a value, as shown.")
+            continue
+        for _, name, spec_, conv in fields:
+            if name is None:
+                continue
+            if part == "button":  # the label is shown as written, never filled in (render keeps it fixed)
+                problems.append("Button can't use values such as {" + name + "}. Write the label as it should read.")
+                continue
+            if name not in allowed or spec_ or conv:
+                shown = "{" + name + "}" if name else "{}"
+                problems.append(f"{label} uses {shown}, which this message doesn't have. It can use: "
+                                + (", ".join("{" + v + "}" for v in spec.get("variables", ())) or "no values") + ".")
+        for word in sorted({m.group(1) for m in _BANNED_RE.finditer(text)}):
+            problems.append(f"{label} says \"{word}\". Dealers never see AI wording or data-supplier names.")
+    return problems
+
+
+def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -> dict:
+    """{"subject", "text", "html"} for email, {"text"} for SMS, in the event's wording (`parts`: an admin's published
+    or draft wording over the code's). Unknown variables, format specs and conversions are refused, missing values
+    blank. `data["link"]` is the button's address, added by the sender at send time for an event with a `link`."""
+    spec = EVENTS[event]
+    template = wording(event, channel, parts)
     allowed = set(spec.get("variables", ()))
     values = {k: str(data.get(k, ""))[:200] for k in allowed}
     out = {}
     for part, text in template.items():
         if part in _FIXED:
             continue
-        for _, name, _, _ in Formatter().parse(text):
-            if name is not None and name not in allowed:
+        for _, name, fmt, conv in Formatter().parse(text):
+            if name is not None and (name not in allowed or fmt or conv):
                 raise TemplateError(f"{event}/{channel}: unknown variable {name!r}")
         out[part] = text.format_map(values)
     if channel == "email":
@@ -151,7 +270,11 @@ def render(event: str, channel: str, data: dict) -> dict:
         link = str(data.get("link") or "")
         button = (template["button"], link) if spec.get("link") and template.get("button") and link else None
         footer = template.get("footer", "")
-        body = out["text"]
+        body = "\n\n".join(filter(None, (out["text"], notice(event))))
         out["html"] = layout.wrap(heading=heading, body_html=layout.paragraphs(body), button=button, footer=footer)
         out["text"] = "\n\n".join(filter(None, (body, f"{button[0]}: {link}" if button else "", footer)))
     return out
+
+
+# Template parts that are not wording to fill in.
+_FIXED = ("button", "footer")

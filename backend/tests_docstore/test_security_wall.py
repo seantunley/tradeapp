@@ -89,6 +89,32 @@ def test_investigation_evidence_is_bounded_and_does_not_rewrite_replay(monkeypat
     with_governance(monkeypatch, scenario)
 
 
+def test_bad_optional_times_keep_alerts_but_do_not_expose_unverified_revisions(monkeypatch):
+    from core import log_scans, security_wall
+
+    async def scenario(api, tokens, db):
+        opened = datetime.now(timezone.utc) - timedelta(minutes=5)
+        first = opened.isoformat()
+        naive = opened.replace(tzinfo=None).isoformat()
+        for n, seen in enumerate([first, "unknown", naive]):
+            await db[log_scans.FINDINGS].insert_one({
+                "id": str(n) * 24, "rule": "admin_outside_hours", "category": "security", "severity": "low",
+                "status": "open", "first_seen": first, "last_seen": seen,
+                "evidence": {"actor_id": "private-user", "actions": [{"summary": "private-summary"}],
+                             "methods": ["POST"], "changes": 2, "first_at": naive, "last_at": "unknown"}})
+        for replay in (False, True):
+            data = await security_wall.snapshot(db, replay, True)
+            assert data["sources"]["findings"] == "available" and "private-" not in json.dumps(data)
+            rows = [r for r in data["records"] if r["kind"] == "admin_outside_hours"]
+            assert len(rows) == 3
+            assert all("first_at" not in r and "last_at" not in r for r in rows)
+            checked = [r for r in rows if "account" in r]
+            assert len(checked) == 1 and checked[0]["daily"] and checked[0]["affected"] == 2
+            assert checked[0]["methods"] == ["POST"]
+            assert all("affected" not in r and "finding_id" not in r for r in rows if "account" not in r)
+    with_governance(monkeypatch, scenario)
+
+
 def test_response_context_is_allowlisted_and_counts_omissions(monkeypatch):
     from core import security_wall, threat, log_scans
 

@@ -166,6 +166,7 @@
       "doc": "docs/modules/dealer-onboarding.md",
       "globs": [
         "backend/core/onboarding.py",
+        "backend/core/onboarding_documents.py",
         "backend/models/onboarding.py",
         "backend/routes/access_requests.py",
         "backend/routes/onboarding.py",
@@ -787,6 +788,7 @@
         "mobile/src/features/auth/**",
         "mobile/src/pwa/**",
         "mobile/src/redesign/auth/**",
+        "mobile/src/utils/authedDownload.ts",
         "mobile/src/utils/authedPdf.ts",
         "mobile/src/utils/storage/**",
         "mobile/src/utils/webauthn.ts"

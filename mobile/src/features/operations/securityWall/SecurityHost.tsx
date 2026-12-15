@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "../economy";
 import { useInsight } from "../noc/useInsight";
-import { type Dataset, ackId, publicView } from "./model";
+import { type Dataset, ackId, labels, publicView } from "./model";
 import SecuritySurface from "./SecuritySurface";
 
 type HostProps = { onExit: (target?: "security") => void };
@@ -51,14 +51,15 @@ function Reader({
         }}
         input={{ data: display, receivedAt, manual, paused, pending, replay, failing, focus }}
         onExit={async () => onExit()}
-        onInspect={async (target, selectedCase) => {
+        onInspect={async (target, scan) => {
           if (sending.current || replay) return;
           if (target === "security") onExit("security");
           else if (target === "audit" || target === "findings" || target === "health") {
-            const row = selectedCase && target === "findings" && display?.records.find(r =>
-              r.feed === "findings" && r.case === selectedCase && r.kind !== "ack" && r.kind !== "finding");
-            // Send only the rule and time. A batch may contain several findings for the same rule.
-            const params = row ? { tab: target, rule: row.kind, seen: String(Math.floor(row.at)) } : { tab: target };
+            // Validate the two fields crossing the WebView boundary. Never forward an identifier.
+            const params = target === "findings" && scan && typeof scan.rule === "string" &&
+              /^[a-z_]{1,48}$/.test(scan.rule) && Object.prototype.hasOwnProperty.call(labels, scan.rule) &&
+              Number.isInteger(scan.at) && /^[0-9]{10}$/.test(String(scan.at))
+              ? { tab: target, rule: scan.rule, seen: String(scan.at) } : { tab: target };
             router.push({ pathname: "/(app)/governance", params });
           }
         }}

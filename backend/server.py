@@ -339,8 +339,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
+    # X-Draft-Token: a dealer application draft's capability on a document upload (#728), kept out of the URL.
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform",
+                   "X-Draft-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
