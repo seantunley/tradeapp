@@ -320,16 +320,17 @@ async def _cancel_replaced_covers(held: dict, covers: list[dict], new_id: str, c
     from core import condition_covers
     from routes.submission_edits import cover_state_lock
     import docstore
-    await docstore.lock(cover_state_lock(held["id"]))
-    await condition_covers.cancel_covers(held, covers, (held.get("condition_revision") or 0) + 1, now_utc(),
-                                         what="details", link_id=new_id)
-    for cover in covers:
-        await business_events.emit(
-            "cover.cancelled", "Cover cancelled because the vehicle details changed",
-            "cover_offers", cover["id"], dealership_id=cover.get("agent_dealership_id"),
-            submission_id=held["id"], price_zar=cover.get("price_zar"), reason="vehicle details changed",
-            replaced_by=new_id, changed_by=current["id"],
-        )
+    async with business_events.change():  # a savepoint in the caller's transaction: the writes and their events together
+        await docstore.lock(cover_state_lock(held["id"]))
+        await condition_covers.cancel_covers(held, covers, (held.get("condition_revision") or 0) + 1, now_utc(),
+                                             what="details", link_id=new_id)
+        for cover in covers:
+            await business_events.emit(
+                "cover.cancelled", "Cover cancelled because the vehicle details changed",
+                "cover_offers", cover["id"], dealership_id=cover.get("agent_dealership_id"),
+                submission_id=held["id"], price_zar=cover.get("price_zar"), reason="vehicle details changed",
+                replaced_by=new_id, changed_by=current["id"],
+            )
 
 
 async def _complete_resubmit(original: dict, payload: "VehicleSubmission", current: dict, new_id: str, base_ref: str,
