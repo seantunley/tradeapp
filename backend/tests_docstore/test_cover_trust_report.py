@@ -73,3 +73,26 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         assert (await api.get(path, headers=agent)).status_code == 200  # their previous cover remains viewable
 
     run(monkeypatch, scenario)
+
+
+def test_cover_trust_report_shows_the_ownership_history(monkeypatch):
+    """#1124: the covering dealer's copy carries the ownership history the loading dealer's copy prints: names,
+    status and dates, never an ID number typed into a name."""
+    async def scenario(api, tokens, db):
+        agent = auth(tokens["a"])
+        await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
+            "status": "completed", "ordered_at": "2026-12-01T08:00:00+00:00", "ownership_status": "populated",
+            "ownership_summary": {"count": 2, "last_change": "2024-03-01", "timeline": [
+                {"name": "JANE OWNER 8001015009087", "kind": "current", "role": "owner", "date_iso": "2024-03-01"},
+                {"name": "JOHN EARLIER", "kind": "previous", "role": "owner", "date_iso": "2020-06-15"}]}}}})
+        response = await api.get("/api/cover/submissions/sub-b/trust-report.pdf", headers=agent)
+        assert response.status_code == 200, response.text
+        with pdfplumber.open(BytesIO(response.content)) as pdf:
+            report = "\n".join(page.extract_text() or "" for page in pdf.pages)
+        assert "OWNERSHIP HISTORY" in report and "JANE OWNER" in report and "JOHN EARLIER" in report
+        assert "8001015009087" not in report
+        detail = (await api.get("/api/cover/submissions/sub-b", headers=agent)).json()["submission"]
+        assert "JANE" not in str(detail)  # the screen's view is unchanged: ownership reaches it only in the report
+
+    run(monkeypatch, scenario)

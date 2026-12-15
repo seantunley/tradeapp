@@ -398,6 +398,24 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
+async def _highest_covers(matches: list) -> None:
+    """`highest_cover_zar` for the compare card (#1126): the highest standing cover (not declined or cancelled, the
+    lists' rule in core.deals) of each earlier valuation, from one read of two fields trimmed in Postgres (docstore's
+    aggregate would read whole rows). Not the lists' enrichment, which reads seven fields of every cover and looks up
+    the agents' names (#1126 review: bounded for a VIN with many matches; at most 50 cars)."""
+    ids = [m["id"] for m in matches if m.get("id")]
+    if not ids:
+        return
+    high: dict = {}
+    async for c in db.cover_offers.find({"submission_id": {"$in": ids}, "status": {"$nin": ["declined", "cancelled"]}},
+                                        {"_id": 0, "submission_id": 1, "price_zar": 1}):
+        price = c.get("price_zar")
+        if isinstance(price, (int, float)) and price > (high.get(c["submission_id"]) or 0):
+            high[c["submission_id"]] = price
+    for m in matches:
+        m["highest_cover_zar"] = high.get(m.get("id"))
+
+
 @router.get("/admin/submissions/{sub_id}/vin-history")
 async def admin_submission_vin_history(
     sub_id: str,
@@ -450,6 +468,12 @@ async def admin_submission_vin_history(
         "interior_condition": 1,
         "history_condition": 1,
         "unseen": 1,
+        # The car page's compare card (#1126): the overall word, accident damage, TransUnion's trade value.
+        "overall_condition": 1,
+        "accident_damage": 1,
+        "accident_damage_types": 1,
+        "tu_values_trade": 1,
+        "price_source": 1,
         "dealer_id": 1,
         "dealership_id": 1,
         "submitted_by_name": 1,
@@ -466,6 +490,7 @@ async def admin_submission_vin_history(
         projection,
     ).sort("created_at", -1)
     matches = await cursor.to_list(50)
+    await _highest_covers(matches)
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
