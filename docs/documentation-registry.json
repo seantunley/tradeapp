@@ -248,6 +248,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
         "mobile/vercel.json",
         "mobile/yarn.lock",
