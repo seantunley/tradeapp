@@ -144,7 +144,7 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
-| Password reset | 30 min; max 3 requests/hour/email. A new dealer's welcome email (#1130) carries a set-password grant of 3 days instead, made by the notification sender when it sends (never stored in the queue), single-use like a reset |
+| Password reset | 30 min; max 3 requests/hour/email. A new dealer's welcome email (#1130) carries a separate set-up grant (token type `pwsetup`, purpose `dealer_setup`) of 3 days, made by the notification sender when it sends and never stored in the queue. It is issued and used under the account's row lock, only while the account is live, has the same email and still has the unknown password it was accepted with (`password_setup.credential_fp`); issuing revokes older set-up grants, use revokes all of them, and any reset or admin reset ends it. Reset and set-up grants are never interchangeable |
 | MFA | TOTP step 30 s; 10 recovery codes; sign-in challenge 300 s, forced enrollment 900 s, setup 600 s |
 | Passkey | 180 s challenge, 120000 ms prompt, max 20 credentials/user |
 

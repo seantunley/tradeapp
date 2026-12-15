@@ -20,6 +20,7 @@ from core.util import now_utc
 from models.onboarding import AcceptApplication, DeclineApplication, DraftCommand, DraftFields
 from models.registration import PROVINCES
 from routes.admin_dealers import canonical_dealership_name, claim_dealership_name
+from routes.auth import credential_fp, setup_origin
 from services.referral import allocate_unique_code
 
 router = APIRouter()
@@ -159,12 +160,14 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
     """Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's
     dealer account from what they entered, then mark it accepted, all in one transaction.
 
-    When notification email can go out (notifications.ready), the applicant gets a welcome email whose link lets
-    them choose their own password (#1130), queued in the same transaction, and no password is returned: nobody
-    else ever knows it. Otherwise, as before, a generated password is returned once for the admin to give the
+    When notification email can go out (notifications.ready) and the app has an https address for the link, the
+    applicant gets a welcome email whose single-use set-up link lets them choose their own password (#1130), queued
+    in the same transaction, and no password is returned: nobody else ever knows it. `welcome_email` then means
+    queued, not delivered: the delivery log shows what happened, and Reset password on the person's page is the
+    admin's recovery. Otherwise, as before, a generated password is returned once for the admin to give the
     applicant privately."""
     response.headers["Cache-Control"] = "no-store"
-    welcome = await notifications.ready("email")
+    welcome = await notifications.ready("email") and setup_origin().startswith("https://")
     password = secrets.token_urlsafe(12)  # 16 characters, 96 random bits, as an admin password reset makes
     hashed = await asyncio.to_thread(hash_password, password)  # before the transaction: slow on purpose
     await docstore.prepare(db, ("access_requests", "users", "dealerships", *notifications.TABLES))
@@ -239,6 +242,10 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             "is_manager": manager, "is_cover_agent": cover, "is_pricing_agent": manager or cover,  # older app builds
             "onboarding_application_id": row["id"],
             "created_at": now_utc(), "created_by_admin_id": current["id"],
+            # Waiting for the dealer to choose a password with the welcome email's link. The link works only while
+            # the account still has this unknown password (routes/auth.issue_setup_link, #1130).
+            **({"password_setup": {"pending": True, "credential_fp": credential_fp(hashed), "since": now_utc()}}
+               if welcome else {}),
         }
         try:
             await db.users.insert_one(user)
@@ -254,6 +261,8 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             welcome = bool(await notifications.notify(
                 "dealer_welcome", user_id=user_id, channel="email", key=f"welcome:{user_id}", actor_id=current["id"],
                 data={"name": row.get("first_name") or "", "dealership": site.get("name") or ""}))
+            if not welcome:  # switched off in between: the admin gets the password instead
+                await db.users.update_one({"id": user_id}, {"$unset": {"password_setup": ""}})
     full_name = " ".join(filter(None, (row.get("first_name"), row.get("surname"))))
     return {"dealership": {"id": site["id"], "name": site.get("name") or ""},
             "user": {"id": user_id, "email": email, "name": full_name},

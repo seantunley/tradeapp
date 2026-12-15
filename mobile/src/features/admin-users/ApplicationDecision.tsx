@@ -94,7 +94,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
         toast.success("Application accepted", res.password
           ? `${name} was added to ${res.dealership.name}. The password couldn't be shown because ` +
             "the form was closed: use Reset password on their page to make a new one."
-          : `${name} was added to ${res.dealership.name} and emailed a link to choose their password.`);
+          : `${name} was added to ${res.dealership.name}. A welcome email with a set-up link is queued.`);
         return;
       }
       toast.success("Application accepted", `${name} was added to ${res.dealership.name}.`);
@@ -122,9 +122,9 @@ function AcceptForm({ applicant, close, hold, onDone }:
   if (done && !done.password) {
     return (
       <DialogFrame title="Application accepted"
-        message={`${name} is now a dealer at ${done.dealership.name}. We've emailed ${done.user.email} a welcome with a link ` +
-          "to choose their password. The link works once and lasts 3 days; after that they can use Forgot password. " +
-          "You can follow the email in Notifications, Delivery log."}
+        message={`${name} is now a dealer at ${done.dealership.name}. A welcome email to ${done.user.email} is queued, ` +
+          "with a link to choose their password that works once and lasts 3 days. Follow it in Notifications, " +
+          "Delivery log. If it doesn't arrive, use Reset password on their page to give them a password yourself."}
         actions={<DialogButton label="Done" kind="primary" onPress={close} testID="accept-done" />} />
     );
   }
@@ -194,7 +194,7 @@ function DeclineForm({ applicant, close, hold, onDone }:
       if (asked !== authGeneration()) return;
       onDone();
       toast.success("Application declined", res?.applicant_emailed
-        ? `${applicant.dealership} was declined. ${fullName(applicant)} was emailed a short note, without your reason.`
+        ? `${applicant.dealership} was declined. A short note to ${fullName(applicant)}, without your reason, is queued.`
         : `${applicant.dealership} was declined. Email isn't set up, so let them know yourself.`);
       close();
     } catch (e: any) {

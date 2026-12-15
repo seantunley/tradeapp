@@ -1,7 +1,7 @@
 """#1130 part B: the branded email layout, the welcome email when an application is accepted and the short note when
 one is declined. Pure rendering first, then accept and decline through the app and the outbox with a faked mail
 server (from test_notifications_stage1)."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -103,9 +103,121 @@ def test_accepting_emails_a_set_password_link_instead_of_a_password(monkeypatch)
     msg = cap.messages[0]
     assert msg.subject == "Welcome to TradeAPP" and "Platinum Wheels" in msg.text
     assert "https://app.tradeapp.example/reset-password?token=" in msg.html
-    assert len(grants) == 1 and grants[0]["invitation"] is False and grants[0]["consumed_at"] is None
+    assert len(grants) == 1 and grants[0]["purpose"] == "dealer_setup" and grants[0]["consumed_at"] is None
     lasts = datetime.fromisoformat(grants[0]["expires_at"]) - datetime.fromisoformat(grants[0]["created_at"])
     assert lasts == timedelta(seconds=catalogue.WELCOME_LINK_S)
+
+
+# ---------------------------------------------------------------- the set-up grant through /api/auth/reset-password
+
+RESET = "/api/auth/reset-password"
+
+
+async def _pending_dealer(db, uid="new1", email="new1@example.com"):
+    """An account as acceptance makes it for a welcome email: a password nobody knows, waiting for set-up."""
+    from core.auth import hash_password
+    from routes.auth import credential_fp
+    hashed = hash_password("Unknown-Random-Password-1")
+    await db.users.insert_one({"id": uid, "email": email, "password_hash": hashed, "role": "dealer", "active": True,
+                               "archived_at": None, "dealer_info": {"first_name": "New"},
+                               "password_setup": {"pending": True, "credential_fp": credential_fp(hashed)}})
+    return uid, email
+
+
+def _no_breach_check(monkeypatch):
+    from routes import auth
+
+    async def ok(password):
+        return None
+    monkeypatch.setattr(auth, "validate_new_password", ok)
+
+
+
+
+@db_only
+def test_a_setup_link_works_once_and_sets_the_password(monkeypatch):
+    _no_breach_check(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from routes.auth import issue_setup_link
+        uid, email = await _pending_dealer(db)
+        token = await issue_setup_link(uid, email, 3600)
+        first = await api.post(RESET, json={"token": token, "new_password": "Chosen-Password-77"})
+        again = await api.post(RESET, json={"token": token, "new_password": "Other-Password-77"})
+        login = await api.post("/api/auth/login", json={"email": email, "password": "Chosen-Password-77"})
+        user = await db.users.find_one({"id": uid}, {"_id": 0, "password_setup": 1})
+        after = await issue_setup_link(uid, email, 3600)  # set-up is over: no new link either
+        return first.status_code, again.status_code, login.status_code, user, after
+
+    first, again, login, user, after = with_governance(monkeypatch, scenario)
+    assert (first, again, login) == (200, 400, 200)
+    assert "password_setup" not in user and after is None
+
+
+@db_only
+def test_a_newer_setup_link_replaces_the_older_and_a_reset_grant_is_not_a_setup_grant(monkeypatch):
+    _no_breach_check(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from routes.auth import issue_password_link, issue_setup_link
+        uid, email = await _pending_dealer(db)
+        old = await issue_setup_link(uid, email, 3600)
+        new = await issue_setup_link(uid, email, 3600)
+        stale = await api.post(RESET, json={"token": old, "new_password": "Chosen-Password-77"})
+        # A setup grant's record presented with a reset token's type (and the other way) is refused.
+        _, reset_token = await issue_password_link({"id": uid, "email": email}, None)
+        import jwt as pyjwt
+        from core import jwt_keys
+        claims = pyjwt.decode(new, options={"verify_signature": False})
+        as_reset = jwt_keys.encode({**claims, "type": "pwreset"})
+        crossed = await api.post(RESET, json={"token": as_reset, "new_password": "Chosen-Password-77"})
+        fresh = await api.post(RESET, json={"token": new, "new_password": "Chosen-Password-77"})
+        return stale.status_code, crossed.status_code, fresh.status_code
+
+    assert with_governance(monkeypatch, scenario) == (400, 400, 200)
+
+
+@db_only
+@pytest.mark.parametrize("change", ["email", "admin_reset", "switched_off", "expired"])
+def test_a_setup_link_stops_working_when_the_account_changes(monkeypatch, change):
+    _no_breach_check(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from routes.auth import issue_setup_link
+        uid, email = await _pending_dealer(db)
+        token = await issue_setup_link(uid, email, -5 if change == "expired" else 3600)
+        if change == "email":
+            await db.users.update_one({"id": uid}, {"$set": {"email": "moved@example.com"}})
+        elif change == "admin_reset":  # any new password ends set-up: the grant names the old one
+            await db.users.update_one({"id": uid}, {"$set": {"password_hash": "$2b$12$another"}})
+        elif change == "switched_off":
+            await db.users.update_one({"id": uid}, {"$set": {"active": False}})
+        res = await api.post(RESET, json={"token": token, "new_password": "Chosen-Password-77"})
+        user = await db.users.find_one({"id": uid}, {"_id": 0, "password_hash": 1})
+        return res.status_code, user
+
+    status, user = with_governance(monkeypatch, scenario)
+    assert status == 400 and user["password_hash"] != "Chosen-Password-77"
+
+
+@db_only
+def test_two_uses_of_one_setup_link_at_once_set_one_password(monkeypatch):
+    import asyncio
+    _no_breach_check(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from routes.auth import issue_setup_link
+        uid, email = await _pending_dealer(db)
+        token = await issue_setup_link(uid, email, 3600)
+        a, b = await asyncio.gather(
+            api.post(RESET, json={"token": token, "new_password": "Chosen-Password-77"}),
+            api.post(RESET, json={"token": token, "new_password": "Other-Password-88"}))
+        ok_a = (await api.post("/api/auth/login", json={"email": email, "password": "Chosen-Password-77"})).status_code
+        ok_b = (await api.post("/api/auth/login", json={"email": email, "password": "Other-Password-88"})).status_code
+        return sorted([a.status_code, b.status_code]), sorted([ok_a, ok_b])
+
+    codes, logins = with_governance(monkeypatch, scenario)
+    assert codes == [200, 400] and logins[0] == 200 and logins[1] != 200
 
 
 @db_only
@@ -150,7 +262,7 @@ def test_declining_sends_a_short_note_without_the_reason(monkeypatch):
 
 
 @db_only
-def test_a_welcome_waits_while_the_app_address_is_missing(monkeypatch):
+def test_without_an_https_app_address_accept_returns_a_password(monkeypatch):
     mail, _ = _email_on(monkeypatch)
     monkeypatch.delenv("APP_BASE_URL")
 
@@ -161,11 +273,62 @@ def test_a_welcome_waits_while_the_app_address_is_missing(monkeypatch):
         await _switch_email_on(db)
         ref = await _application(db)
         body = (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=strong(), json={})).json()
+        user = await db.users.find_one({"id": body["user"]["id"]}, {"_id": 0, "password_setup": 1})
+        return body, user
+
+    body, user = with_governance(monkeypatch, scenario)
+    assert body["welcome_email"] is False and len(body["password"]) == 16 and "password_setup" not in user
+    assert mail.sent == []
+
+
+@db_only
+def test_a_queued_welcome_waits_if_the_address_goes_and_is_skipped_once_set_up_ends(monkeypatch):
+    mail, _ = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from test_threat import strong
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        ref = await _application(db)
+        body = (await api.post(f"/api/admin/onboarding/{ref}/accept", headers=strong(), json={})).json()
+        uid = body["user"]["id"]
+        monkeypatch.delenv("APP_BASE_URL")
         await _drain()
-        return await db.notification_deliveries.find_one({"id": f"welcome:{body['user']['id']}"}, {"_id": 0})
+        waiting = await db.notification_deliveries.find_one({"id": f"welcome:{uid}"}, {"_id": 0})
+        # The admin's recovery: Reset password on the person's page. The queued welcome then never goes.
+        monkeypatch.setenv("APP_BASE_URL", "https://app.tradeapp.example")
+        await db.users.update_one({"id": uid}, {"$set": {"password_hash": "$2b$12$adminreset"},
+                                                "$unset": {"password_setup": ""}})
+        await db.notify_outbox.update_one({"id": f"welcome:{uid}"}, {"$set": {"next_at": "2000-01-01T00:00:00+00:00"}})
+        await _drain()
+        skipped = await db.notification_deliveries.find_one({"id": f"welcome:{uid}"}, {"_id": 0})
+        grants = await db.password_resets.count_documents({"user_id": uid})
+        return waiting, skipped, grants
+
+    waiting, skipped, grants = with_governance(monkeypatch, scenario)
+    assert waiting["status"] == "deferred" and waiting["reason"] == "no_app_url"
+    assert skipped["status"] == "skipped" and skipped["reason"] == "setup_not_pending" and grants == 0
+    assert mail.sent == []
+
+
+@db_only
+def test_a_decline_note_is_not_sent_for_an_application_past_its_retention(monkeypatch):
+    mail, _ = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from test_threat import strong
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        ref = await _application(db)
+        await api.post(f"/api/admin/onboarding/{ref}/decline", headers=strong(), json={"reason": "x"})
+        await db.access_requests.update_one({"id": ref}, {"$set": {"purge_at": "2000-01-01T00:00:00+00:00"}})
+        await _drain()
+        return await db.notification_deliveries.find_one({"id": f"declined:{ref}"}, {"_id": 0})
 
     delivery = with_governance(monkeypatch, scenario)
-    assert delivery["status"] == "deferred" and delivery["reason"] == "no_app_url" and mail.sent == []
+    assert delivery["status"] == "skipped" and delivery["reason"] == "destination_changed" and mail.sent == []
 
 
 @pytest.mark.parametrize("event", ["dealer_welcome", "application_declined"])
