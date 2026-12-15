@@ -41,6 +41,11 @@ NOTIFICATION_PREF_KEYS = {
         "description": "When valuation checks are complete for a vehicle you sent for cover.",
         "roles": ["dealer"],
     },
+    "feed_ending": {
+        "label": "My car is leaving the live feed",
+        "description": "By email, the day before one of your cars leaves the live feed.",
+        "roles": ["dealer"],
+    },
     "weekly_summary": {
         "label": "Weekly trading summary",
         "description": "Every Monday, by email and push: last week's cars, covers and deals (your dealership's for managers, your own otherwise).",
