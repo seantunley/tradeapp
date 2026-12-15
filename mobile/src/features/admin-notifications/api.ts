@@ -7,7 +7,10 @@ import type { Tone } from "@/src/features/admin-shell/ui";
 
 export const BASE = "/api/admin/notifications";
 
-export type Provider = "smtp" | "bulksms";
+export type Provider = "postmark" | "smtp" | "bulksms";
+/** The providers that can send each channel; an admin picks one (no automatic failover). */
+export const CHANNEL_PROVIDERS: Record<"email" | "sms", Provider[]> = { email: ["postmark", "smtp"], sms: ["bulksms"] };
+export const isEmail = (p: Provider) => p !== "bulksms";
 export type Channel = "email" | "sms";
 export type Source = "cockpit" | "environment" | "removed" | "none";
 export type HealthState = "ok" | "needs_attention" | "unreachable" | "unknown";
@@ -30,6 +33,8 @@ export type ProviderView = {
   from_name?: string | null;
   reply_to?: string | null;
   bounce_address?: string | null;
+  /** Postmark's message stream ("outbound" unless changed). */
+  message_stream?: string | null;
   /** Masked by the server: "•••• 3B1C". */
   token_id?: string | null;
 };
@@ -37,7 +42,8 @@ export type ProviderView = {
 export type SettingsView = {
   revision: number;
   dispatch_paused: boolean;
-  channels: Record<Channel, { enabled: boolean }>;
+  /** `provider` is the one the channel sends through now (email: Postmark unless an admin chose the mail server). */
+  channels: Record<Channel, { enabled: boolean; provider?: Provider }>;
   providers: Record<Provider, ProviderView>;
   updated_at?: string | null;
 };
@@ -64,8 +70,12 @@ export type Delivery = {
 
 export type DeliveryPage = { deliveries: Delivery[]; next_cursor: string | null };
 
-export const PROVIDER_NAME: Record<Provider, string> = { smtp: "Outgoing mail server", bulksms: "BulkSMS" };
-export const PROVIDER_SHORT: Record<Provider, string> = { smtp: "Mail server", bulksms: "BulkSMS" };
+export const PROVIDER_NAME: Record<Provider, string> = { postmark: "Postmark", smtp: "Outgoing mail server", bulksms: "BulkSMS" };
+export const PROVIDER_SHORT: Record<Provider, string> = { postmark: "Postmark", smtp: "Mail server", bulksms: "BulkSMS" };
+
+/** The provider a channel sends through now. Email defaults to Postmark, as the server does. */
+export const providerFor = (s: SettingsView, channel: Channel): Provider =>
+  s.channels[channel]?.provider || CHANNEL_PROVIDERS[channel][0];
 export const CHANNEL_NAME: Record<Channel, string> = { email: "Email", sms: "SMS" };
 export const EVENT_NAME: Record<string, string> = { admin_test: "Test message" };
 
@@ -126,6 +136,10 @@ export const REASON: Record<string, string> = {
   from_name_invalid: "The from name can't contain line breaks or angle brackets",
   reply_to_invalid: "Enter a valid reply-to address",
   bounce_invalid: "The bounce mailbox must be on the from address domain",
+  server_token_invalid: "Enter the server token",
+  message_stream_invalid: "The message stream is not valid on this Postmark server",
+  account_pending: "The Postmark account is still pending approval",
+  recipient_inactive: "The recipient bounced or complained before, so Postmark won't send to it",
 };
 
 export const reasonText = (code?: string | null) => (code ? REASON[code] || code.replace(/_/g, " ") : "");

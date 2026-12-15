@@ -98,6 +98,25 @@ async def _submission_tallies(key, ids):
     return await _counts(db.submissions, key, ids)
 
 
+def canonical_dealership_name(name: str) -> str:
+    """The stored form of a dealership name: outer spaces trimmed, inner runs of spaces made one."""
+    return " ".join((name or "").split())
+
+
+async def claim_dealership_name(name: str, exclude_id: Optional[str] = None) -> Optional[dict]:
+    """Inside a transaction: take the canonical name's lock and return a dealership already using that name, or None.
+    Names compare ignoring case and spacing, so "Race  Motors" and "race motors" are one name, including names stored
+    with odd spacing before names were made canonical. Admin creation, rename and application acceptance call this, so
+    none of them can take a name another holds: the second waits for the first to commit and then sees it (#724
+    review). Legacy per-user dealerships made by core.dealerships._ensure_dealership_for_user are outside it."""
+    words = canonical_dealership_name(name).split(" ")
+    await docstore.lock("dealership-name:" + " ".join(words).lower())
+    query = {"name": {"$regex": "^\\s*" + "\\s+".join(re.escape(w) for w in words) + "\\s*$", "$options": "i"}}
+    if exclude_id:
+        query["id"] = {"$ne": exclude_id}
+    return await db.dealerships.find_one(query, {"_id": 0, "id": 1, "name": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
+
+
 @router.post("/admin/dealerships")
 async def admin_create_dealership(
     payload: DealershipCreate,
@@ -106,14 +125,9 @@ async def admin_create_dealership(
     """Create a brand-new empty dealership. The admin can then attach users
     to it via POST /api/admin/dealerships/{id}/users. Name must be unique
     (case-insensitive) to avoid accidental duplicates from the UI."""
-    name = (payload.name or "").strip()
+    name = canonical_dealership_name(payload.name)  # stored canonical, as acceptance stores it (#724 review)
     if not name:
         raise HTTPException(400, "Dealership name is required.")
-    # Case-insensitive duplicate check
-    dup = await db.dealerships.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}})
-    if dup:
-        raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
-
     dealership_id = str(uuid.uuid4())
     doc = {
         "id": dealership_id,
@@ -133,6 +147,9 @@ async def admin_create_dealership(
         "created_by_admin_id": current["id"],
     }
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+        # The name check under its lock, in the insert's transaction: no other create or rename can take it meanwhile.
+        if dup := await claim_dealership_name(name):
+            raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
         await db.dealerships.insert_one(doc)
         await business_events.emit("dealership.created", f"Dealership {doc.get('name')} created", "dealerships", doc.get("id"),
                                    dealership_id=doc.get("id"))
@@ -202,6 +219,12 @@ async def admin_update_dealership(
     async with business_events.change():  # waits for, and is seen by, a dealer's write in flight (tenancy.write_guard)
         await docstore.lock("dealership-write:" + dealership_id)
         await recheck_admin(current)  # the dealership lock, then the admin row: the order write_guard takes
+        if "name" in updates:  # a rename takes the new name's lock too, after the dealership's (#724 review)
+            updates["name"] = canonical_dealership_name(updates["name"])
+            if not updates["name"]:
+                raise HTTPException(400, "Dealership name is required.")
+            if dup := await claim_dealership_name(updates["name"], exclude_id=dealership_id):
+                raise HTTPException(409, f"A dealership named '{dup['name']}' already exists.")
         changed = await db.dealerships.update_one(match, {"$set": updates, **({"$unset": unset} if unset else {})})
         if not changed.matched_count:
             raise HTTPException(409, "The dealership changed. Reload it and try again.")

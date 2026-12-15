@@ -89,6 +89,8 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 ## Notification records (#866, stage 1)
 
+`stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
+
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
 ## Condition and cover fields (#873)
@@ -112,6 +114,26 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | Collection | Holds | Key | Removed |
 | --- | --- | --- | --- |
 | `share_links` | One shared link to a car's valuation details: `submission_id`, `dealership_id`, `user_id`, `feed_end` (the car's feed end when shared), `shared_by` {name, company, phone}, `created_at`, `expires_at`, `purge_at` | `id`: SHA-256 of the link's secret | TTL on `purge_at`: at most 24 hours after sharing |
+
+## Owner job record in migrations (#1103)
+
+| Collection | Holds | Key | Removed |
+| --- | --- | --- | --- |
+| `migrations` | `owner_job`: the `shape` prepared so far (every table, unique and query index the owner jobs prepared, by name and definition hash; earlier items are kept, because nothing is dropped), the last job's `shape_hash`, `commit`, `environment`, `prepared_at`, `result` (`complete` or `incomplete`), `missing` (query indexes it could not build, or found built differently from the code), and the last passing check's `verified_at` and `verified_commit`. `owner_job:<time>`: one row per owner job with the same details, without the shape. | `_id` | Kept. A few rows per schema change; the current row is replaced in place. |
+
+Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes both rows; `check` (restricted login) only sets the verification fields, after every required object passes. Nothing else reads them. They hold no personal data. The runtime login can write this table, so the rows are operational metadata, not tamper-proof evidence; values read back are validated before they are printed.
+
+## Dealer application records (#968, in review)
+
+| access_requests state | Stored data and removal |
+| --- | --- |
+| draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
+| discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
+| new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
+| accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
+| declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
+
+The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
 
 ## Revision history
 
@@ -141,3 +163,7 @@ In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the 
 | 2026-12-14 | 3.20 | Added feed_days (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.21 | Added share_links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.22 | Added feed_end to share_links (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.23 | Owner job record rows in migrations (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.24 | Owner job record fields: result, missing, verified commit; operational metadata (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.25 | The owner job shape keeps earlier items; missing includes definitions that differ (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |

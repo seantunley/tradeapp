@@ -114,6 +114,44 @@ async def missing_query_indexes(db) -> list[str]:
     return sorted(name for _, name, _ in expected - present)
 
 
+async def _definition(conn, schema: str, name: str, stats: bool) -> str | None:
+    """What an index or statistics object is built on, without its name or table, as Postgres writes it."""
+    if stats:
+        d = await conn.fetchval("SELECT pg_get_statisticsobjdef(s.oid) FROM pg_statistic_ext s JOIN pg_namespace n "
+                                "ON n.oid = s.stxnamespace WHERE n.nspname = $1 AND s.stxname = $2", schema, name)
+        return d and d.split(" ON ", 1)[1].rsplit(" FROM ", 1)[0]
+    d = await conn.fetchval("SELECT pg_get_indexdef(c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                            "WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'i'", schema, name)
+    return d and d.split(" USING ", 1)[1]
+
+
+async def changed_query_indexes(db) -> list[str]:
+    """Owner job only: required objects present under their name but built differently from the code (#1103), so an
+    old definition is never recorded as prepared. Postgres writes both sides: the expected one is built on an empty
+    copy of its table in a transaction that is rolled back, so its rewriting (keywords, casts, NOT IN) can't differ."""
+    schema = _ident(db._schema)
+    changed = []
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        for coll, fields in QUERY_INDEXES.items():
+            for name, sql in index_specs(coll, fields):
+                stats = sql.startswith("CREATE STATISTICS")
+                if (found := await _definition(conn, db._schema, name, stats)) is None:
+                    continue  # missing: missing_query_indexes names it
+                tx = conn.transaction()
+                await tx.start()
+                try:
+                    await conn.execute(f"CREATE TABLE {schema}._expected (LIKE {db[coll]._tbl})")
+                    await conn.execute(sql.replace(" CONCURRENTLY", "").format(
+                        name="_expected_obj", qname=f"{schema}._expected_obj", tbl=f"{schema}._expected"))
+                    want = await _definition(conn, db._schema, "_expected_obj", stats)
+                finally:
+                    await tx.rollback()
+                if found != want:
+                    changed.append(name)
+    return changed
+
+
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
     if db._runtime_only:

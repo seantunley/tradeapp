@@ -41,11 +41,24 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             report = await database_roles.check(db)
             assert report["audit_guard"] == "installed" and not report["audit_privilege_problems"]
             assert not report["missing_query_indexes"]
+            # #1103: the owner job recorded what it prepared; the runtime check verified against it and said when
+            assert report["owner_job"]["result"] == "complete"
+            last = await owner.migrations.find_one({"_id": "owner_job"})
+            assert last["shape"] == database_roles.shape() and last["verified_at"]
+            assert await owner.migrations.find_one({"_id": "owner_job:" + last["prepared_at"]})
+            needs_more = database_roles.shape() + ["table:not_prepared_yet"]
+            monkeypatch.setattr(database_roles, "shape", lambda: needs_more)
+            with pytest.raises(runtime.MigrationNeeded, match="table:not_prepared_yet.*Run the owner job"):
+                await database_roles.check(db)  # a build that needs something new names it, before any deploy
+            monkeypatch.setattr(database_roles, "shape", lambda: needs_more[:-1])
             from query_indexes import index_specs
             index_name = index_specs("users", ["created_at"])[0][0]
+            verified = (await owner.migrations.find_one({"_id": "owner_job"}))["verified_at"]
             async with pool.acquire() as conn:
                 await conn.execute(f'DROP INDEX "{db._schema}"."{index_name}"')
-            assert (await database_roles.check(db))["missing_query_indexes"] == [index_name]
+            with pytest.raises(runtime.MigrationNeeded, match=index_name):
+                await database_roles.check(db)  # required, so a missing query index stops the deploy
+            assert (await owner.migrations.find_one({"_id": "owner_job"}))["verified_at"] == verified  # no pass stamped
             assert not audit_integrity.STATE["app_role_can_change_rows"]
             with pytest.raises(RuntimeError, match="Unknown runtime"):
                 await db.unregistered.find_one({})
@@ -87,6 +100,119 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
                 await conn.execute(f'DROP ROLE "{role}"')
 
     run(monkeypatch, scenario)
+
+
+def test_owner_job_is_serial_never_drops_and_refuses_definitions_that_differ_from_the_code(monkeypatch):
+    from docstore import runtime
+    from query_indexes import changed_query_indexes, index_specs
+    from scripts import database_roles
+
+    async def scenario(owner, governance):
+        role = "rt_" + uuid.uuid4().hex
+        pool = await owner.client._pool.get()
+        await owner.migrations.insert_one({"_id": "billing_removed_v1"})
+        async with pool.acquire() as conn:
+            await conn.execute(f'CREATE ROLE "{role}" LOGIN')
+        monkeypatch.setenv("AUDIT_APP_ROLE", role)
+        monkeypatch.setenv("AUDIT_SEAL_KEY", "fixture" * 7)
+        schema = f'"{owner._schema}"'
+
+        async def last():
+            return await owner.migrations.find_one({"_id": "owner_job"})
+
+        try:
+            # An older build's shape, then this one: the record keeps both, so rolling back still passes the check
+            current = database_roles.shape()
+            older = [i for i in current if not i.startswith("query:users__")] + ["query:legacy_v1:0000aaaa"]
+            monkeypatch.setattr(database_roles, "shape", lambda: older)
+            await database_roles.prepare(owner)
+            monkeypatch.setattr(database_roles, "shape", lambda: current)
+            await database_roles.prepare(owner)
+            assert (await last())["result"] == "complete" and await changed_query_indexes(owner) == []
+            assert not set(older) - set((await last())["shape"]) and not set(current) - set((await last())["shape"])
+
+            # One owner job at a time: a second one changes nothing and says why
+            before = (await last())["prepared_at"]
+            async with pool.acquire() as other:
+                await other.execute("SELECT pg_advisory_lock(hashtext($1))", f"owner_job:{owner._schema}")
+                try:
+                    with pytest.raises(runtime.MigrationNeeded, match="Another owner job.*Nothing was changed"):
+                        await database_roles.prepare(owner)
+                finally:
+                    await other.execute("SELECT pg_advisory_unlock(hashtext($1))", f"owner_job:{owner._schema}")
+            assert (await last())["prepared_at"] == before
+
+            # Another build holds the index lock: nothing is built, so the record says incomplete and names it
+            name = index_specs("users", ["created_at"])[0][0]
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP INDEX {schema}."{name}"')
+            async with pool.acquire() as other:
+                await other.execute("SELECT pg_advisory_lock(hashtext($1))", f"query_indexes:{owner._schema}")
+                try:
+                    with pytest.raises(runtime.MigrationNeeded, match=f"incomplete.*not built: {name}"):
+                        await database_roles.prepare(owner)
+                finally:
+                    await other.execute("SELECT pg_advisory_unlock(hashtext($1))", f"query_indexes:{owner._schema}")
+            assert (await last())["result"] == "incomplete" and (await last())["missing"] == [name]
+            assert not any(i.startswith(f"query:{name}:") for i in (await last())["shape"])
+            await database_roles.prepare(owner)  # the lock is free: complete again
+            assert (await last())["result"] == "complete"
+
+            # A real changed definition under the same name is refused, and the job does not drop it
+            oid = f"to_regclass('{schema}.\"{name}\"')::oid"
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP INDEX {schema}."{name}"')
+                await conn.execute(f'CREATE INDEX "{name}" ON {owner.users._tbl} (seq)')
+                wrong = await conn.fetchval(f"SELECT {oid}")
+            with pytest.raises(runtime.MigrationNeeded, match=f"Built differently from the code: {name}"):
+                await database_roles.prepare(owner)
+            assert (await last())["result"] == "incomplete" and (await last())["missing"] == [name]
+            assert not any(i.startswith(f"query:{name}:") for i in (await last())["shape"])
+            async with pool.acquire() as conn:
+                assert await conn.fetchval(f"SELECT {oid}") == wrong  # left for a person to fix
+                await conn.execute(f'DROP INDEX {schema}."{name}"')
+
+            # A unique index with the same name but no filter is refused too, before anything is recorded
+            unique = "users__uniq_email"
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP INDEX {schema}."{unique}"')
+                await conn.execute(f"CREATE UNIQUE INDEX \"{unique}\" ON {owner.users._tbl} ((doc #>> '{{email}}'))")
+            before = (await last())["prepared_at"]
+            with pytest.raises(runtime.MigrationNeeded, match="built differently from the code: users.uniq_email"):
+                await database_roles.prepare(owner)
+            assert (await last())["prepared_at"] == before
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP INDEX {schema}."{unique}"')
+            await database_roles.prepare(owner)
+            assert (await last())["result"] == "complete" and await changed_query_indexes(owner) == []
+        finally:
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP OWNED BY "{role}"')
+                await conn.execute(f'DROP ROLE "{role}"')
+
+    run(monkeypatch, scenario)
+
+
+def test_record_values_are_validated_before_they_are_printed():
+    from scripts import database_roles
+
+    shown = database_roles._shown({"commit": "abc1234", "environment": "development\x1b[2J", "prepared_at": "x",
+                                   "result": "complete"})
+    assert shown == {"commit": "abc1234", "environment": "invalid", "prepared_at": "invalid", "result": "complete"}
+
+
+def test_shape_names_every_table_and_index_the_owner_job_prepares():
+    from docstore import runtime
+    from scripts import database_roles
+
+    items = database_roles.shape()
+    assert items == sorted(set(items))  # stable, so CI can compare a branch with its base line by line
+    assert {f"table:{t}" for t in runtime.COLLECTIONS | runtime.AUDIT} <= set(items)
+    assert "table:share_links" in items and "unique:users.email" in items
+    assert any(i.startswith("unique:passkeys:credential_id_1:") for i in items)  # index name, options hashed
+    assert any(i.startswith("unique:cover_offers:uniq_cover_per_agent:") for i in items)
+    assert any(i.startswith("query:") and "created_at" in i for i in items)
+    assert all(len(i.split(":")) == 3 for i in items if i.startswith("query:"))  # name and definition hash
 
 
 def test_scheduled_comparison_catches_an_old_mismatch_after_restart_and_skips_publication(monkeypatch):

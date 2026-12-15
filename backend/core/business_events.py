@@ -68,6 +68,8 @@ EVENTS: dict[str, tuple[str, str]] = {
     "dealership.created": ("Users and dealers", "A dealership was created"),
     "dealership.changed": ("Users and dealers", "A dealership's details changed"),
     "account.deleted": ("Users and dealers", "A user deleted their own account"),
+    "application.accepted": ("Users and dealers", "An admin accepted a dealer application and created its accounts"),
+    "application.declined": ("Users and dealers", "An admin declined a dealer application"),
     "partner.client_created": ("Partner API", "A partner API client was created"),
     "partner.key_rotated": ("Partner API", "A partner API key was replaced"),
     "partner.client_revoked": ("Partner API", "A partner API client was switched off"),
@@ -111,6 +113,7 @@ SAME_TRANSACTION = frozenset({
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
     "account.deleted", "auth.password_reset", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
+    "application.accepted", "application.declined",
 })
 
 

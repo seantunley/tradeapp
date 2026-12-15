@@ -216,6 +216,10 @@ Use the source configuration and [PWA](pwa-architecture.md) for build-time versu
 
 The web build command runs the export followed by `node scripts/measure-web-build.mjs dist --summary`. No new variable, credential, external service or end-user request is needed for measurement. The summary links to the build revision when one is available and lists totals without per-file names. Compression figures are estimates.
 
+### Public media cache header (#1109)
+
+`mobile/vercel.json` adds one header route: `/media/<name>.<8 hex>.(mp4|vtt|jpg)` gets `Cache-Control: public, max-age=31536000, immutable`. The eight hex characters are the start of the file's SHA-256, so the rule is safe only while every file under `mobile/public/media/` is renamed when its content changes; `mobile/__tests__/pwa.test.tsx` enforces that. Files that don't match the pattern keep Vercel's default revalidating cache. It adds no variable, secret or provider setting, and the CSP's `media-src 'self'` already allows these same-origin files.
+
 ## Restore and change procedure
 
 1. Export a redacted inventory of names, scopes, source provider, environment, non-sensitive values and last verification date to the private operating record.
@@ -261,8 +265,10 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` | No | Private | Blank | The owner's outgoing mail server, used only as a complete set, when no cockpit settings were ever installed or an admin switched to them. Port 587 with `starttls` or 465 with `tls`. |
 | `SMTP_PASSWORD` | Yes / protect | Private | Secret / withheld | Its password. Normally installed in the cockpit instead (sealed in the database). |
 | `SMTP_REPLY_TO`, `SMTP_BOUNCE_ADDRESS` | No | Private | Blank | Optional. The bounce address must be on the from address's domain. |
+| `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
+| `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
 
 ## Recon photo uploads (#1029)
 
@@ -324,5 +330,6 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-14 | 2.13 | Optional Cloudflare security analytics (#1053). Review limited to this change. |
 | 2026-12-14 | 2.14 | Default and longest days in the live feed (#1063). Only this change was reviewed. |
 | 2026-12-15 | 2.15 | Ownership derivation version 5 and row limit for title holders (#1087). Only this change was reviewed. |
-| 2026-12-15 | 2.16 | Registered development evidence settings (#641). Review limited to this change. |
-| 2026-12-15 | 2.17 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
+| 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
+| 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |

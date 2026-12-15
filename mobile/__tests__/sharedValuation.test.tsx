@@ -3,8 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
-import { Platform } from "react-native";
+import { Linking, Platform, Text } from "react-native";
 
+import { apiFetch } from "@/src/api";
+import { FoldDetails, Section } from "@/src/redesign/give/DetailSections";
+import { ShareCar } from "@/src/redesign/vehicle/ShareCar";
+import { linkEnds, whatsAppInvite } from "@/src/redesign/share/invitation";
 import { ASK_TIMEOUT_MS, leftOf, RECHECK_MS, SharedValuation, waNumber } from "@/src/redesign/share/SharedValuation";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) };
@@ -13,15 +17,10 @@ let mockFocused = true;
 
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useIsFocused: () => mockFocused }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
-jest.mock("@/src/api", () => ({ buildAssetUrl: (p: string) => `https://api.test${p}` }));
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn(), buildAssetUrl: (p: string) => `https://api.test${p}` }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock("@/src/redesign/support/PublicBar", () => ({ PublicBar: () => null }));
-jest.mock("@/src/redesign/give/CarDetailView", () => ({ Photos: () => null }));
-jest.mock("@/src/redesign/give/DetailSections", () => {
-  const none = () => null;
-  return { ConditionService: none, Identity: none, MileageIndicator: none, Recalls: none, Recon: none, Reports: none,
-    TuValues: none, facts: () => [] };
-});
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({ countText: () => "" }));
 
 const shared = {
   car: { id: "c0ffee00-0000-4000-8000-000000000001", year: 2021, make_name: "Toyota", model_name: "Hilux", reference: "TA-1" },
@@ -204,8 +203,99 @@ describe("the shared valuation page", () => {
     });
   });
 
+  it("uses only available photos, clears an open viewer on expiry and never renders the plate", async () => {
+    jest.useFakeTimers();
+    try {
+      const car = { ...shared.car, photos: { front: "/api/share/photos/a", rear: "/api/share/photos/b" },
+        overall_condition: "Good", reconditioning_items: [{ amount_zar: 6500 }], license_number: "PRIVATE-PLATE" };
+      await open(answer(true, { ...shared, car, expires_at: new Date(Date.now() + 30_000).toISOString() }));
+      expect(screen.getByTestId("share-summary")).toBeTruthy();
+      expect(screen.getByText("R 6 500")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Identity & licence"));
+      expect(screen.queryByText("PRIVATE-PLATE")).toBeNull();
+      expect(screen.getByText("1 / 2")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("share-photo-1"));
+      expect(screen.getByText("2 / 2")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("share-enlarge"));
+      expect(screen.getByTestId("share-viewer")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(31_000); await Promise.resolve(); });
+      expect(screen.queryByTestId("share-viewer")).toBeNull();
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it("handles a car without photos or a dealer number and still offers registration", async () => {
+    await open(answer(true, { ...shared, shared_by: {} }));
+    expect(screen.getByText("No photos supplied")).toBeTruthy();
+    expect(screen.queryByTestId("share-wa")).toBeNull();
+    expect(screen.queryByTestId("share-call")).toBeNull();
+    await fireEvent.press(screen.getByTestId("share-give-cover"));
+    await fireEvent.press(screen.getByTestId("share-gate-signup"));
+    expect(mockRouter.push).toHaveBeenCalledWith("/(auth)/register");
+  });
+
+  it("asks for cover with one private link, public facts only, and no repeated catalogue name", () => {
+    const url = "https://tradeapp.example/share#example_123";
+    const sub = { ...shared.car, model_name: "Hilux 2016 ON", derivative_name: "Hilux 2.8 GD-6",
+      mileage: 98400, dealership_province: "Western Cape", company_name: "Bay & Co",
+      vin: "SECRET", license_number: "SECRET", deal: { dealer_offer_zar: 547821 } };
+    const message = whatsAppInvite(sub, "Thandi", url, "2026-12-16T12:30:00Z");
+    expect(message).toContain("*2021 Toyota Hilux*\n2.8 GD-6\n98 400 km · Western Cape");
+    expect(message).toContain("Thandi · Bay & Co");
+    expect(message).toContain("*Give cover*");
+    // The link's own end from the server, in SAST, never a hard-coded length.
+    expect(message).toContain("Private link · Valid until 16 Dec, 14:30 SAST");
+    expect(message).not.toMatch(/24 hours/);
+    expect(whatsAppInvite(sub, "Thandi", url, "not a date")).toMatch(/Private link$/);
+    expect(message.split(url)).toHaveLength(2);
+    expect(message).not.toMatch(/SECRET|547821|Trust Report/);
+    expect(whatsAppInvite({}, "", url)).not.toMatch(/undefined|null|— km/);
+  });
+
+  it("opens the WhatsApp composer with the invitation and preserves the token after #", async () => {
+    const url = "https://tradeapp.example/share#fixture_token";
+    jest.mocked(apiFetch).mockResolvedValueOnce({ url, expires_at: shared.expires_at });
+    const launch = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+    try {
+      await render(<ShareCar open sharer="Thandi" sub={shared.car} onClose={() => {}} />);
+      await fireEvent.press(screen.getByTestId("share-whatsapp"));
+      expect(apiFetch).toHaveBeenCalledWith(`/api/submissions/${shared.car.id}/share`, { method: "POST" });
+      expect(launch).toHaveBeenCalledWith(`https://wa.me/?text=${encodeURIComponent(whatsAppInvite(shared.car, "Thandi", url, shared.expires_at))}`);
+      await fireEvent.press(screen.getByTestId("share-email"));
+      expect(launch.mock.calls[1][0]).toMatch(/^mailto:/);
+      expect(decodeURIComponent(launch.mock.calls[1][0] as string)).toContain(`works until ${linkEnds(shared.expires_at)}`);
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    } finally { launch.mockRestore(); }
+  });
+
+  it("only mounts the web player on demand and removes it when the share ends", async () => {
+    const os = jest.replaceProperty(Platform, "OS", "web" as never);
+    jest.useFakeTimers();
+    try {
+      await open(answer(true, { ...shared, expires_at: new Date(Date.now() + 30_000).toISOString() }));
+      expect(screen.queryByTestId("share-player")).toBeNull();
+      await fireEvent.press(screen.getByTestId("share-intro"));
+      expect(screen.getByTestId("share-player")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(31_000); await Promise.resolve(); });
+      expect(screen.queryByTestId("share-player")).toBeNull();
+      expect(screen.getByTestId("share-expired")).toBeTruthy();
+    } finally { os.restore(); jest.useRealTimers(); }
+  });
+
   it("formats the time left and a WhatsApp number", () => {
     expect(leftOf(new Date(Date.now() + 90 * 60_000 + 5_000).toISOString())).toBe("1h 30m");
     expect(waNumber("082 123 4567")).toBe("27821234567");
+  });
+
+  it("keeps a folded section's test ID and opens only sections marked to start open", async () => {
+    await render(<FoldDetails.Provider value>
+      <Section title="Mileage" testID="fold-a"><Text>hidden fact</Text></Section>
+      <Section title="Renamed condition" defaultOpen testID="fold-b"><Text>open fact</Text></Section>
+    </FoldDetails.Provider>);
+    expect(screen.getByTestId("fold-a")).toBeTruthy();
+    expect(screen.queryByText("hidden fact")).toBeNull();
+    expect(screen.getByText("open fact")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("fold-a-toggle"));
+    expect(screen.getByText("hidden fact")).toBeTruthy();
   });
 });

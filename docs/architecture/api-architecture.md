@@ -258,6 +258,10 @@ without refusing it. `GET /api/operations/security` adds `request_budgets` to
 its admin response with aggregate peaks and limits in account, dealership order.
 The existing `summary` and event pagination contracts stay unchanged.
 
+### Deal log reads (#829, #1101)
+
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+
 ### Pricing agent cover history
 
 Scope and pagination reviewed on 14 December 2026 for #856.
@@ -347,7 +351,7 @@ sequenceDiagram
  end
 ```
 
-POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, priced status, unretracted, 14-day window, chained version; do not infer generic idempotency support.
+POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, the deal still open (pending or priced, no outcome, not archived or retracted; #1117 replaced the 14-day window), the acting dealership is the one that loaded the car, chained version; do not infer generic idempotency support. A car with active covers returns 409 `{code: confirm_cover_cancellation, count, token}` until the request repeats with the query parameter `confirm_covers=<token>`; the token binds those exact covers and the car's revision. The confirmed covers are cancelled in the new version's transaction, and the response lists them in `cancelled_covers`.
 
 | Route | Inputs/output and scope |
 | --- | --- |
@@ -718,6 +722,14 @@ The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged
 
 Every read answers 410 for no token, an unknown or expired one, or a link whose car has ended: sold, withdrawn, out of the feed, moved to another dealership, or relisted since (a new stay in the feed). The page tells 410 (ended) apart from any other failure (try again). The access log prints the token redacted, and answers are no-store.
 
+## Dealer onboarding commands (#968, in review)
+
+The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
+
+### Accepting and declining applications (#724, in review)
+
+Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user and the password once. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -771,3 +783,5 @@ Every read answers 410 for no token, an unknown or expired one, or a link whose 
 | 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Re-submit edits any open car and confirms its covers first (`confirm_covers`, #1117). Only this change was reviewed. |

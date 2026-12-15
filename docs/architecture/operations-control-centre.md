@@ -298,7 +298,7 @@ Infrastructure shows configuration checks for operators. Verify actual alert rec
 
 ## NOC wall (#1050)
 
-The [Operations screen](../../mobile/src/features/operations/OperationsScreen.tsx) opens a single board with persistent panels. [NocWall](../../mobile/src/features/operations/NocWall.tsx) owns authenticated calls. It passes selected readings and bounded actions to the [display](../../mobile/src/features/operations/wall/WallSurface.tsx). The display runs as part of the web app or as a bundled local view on native platforms. It holds no session credentials.
+The [Operations screen](../../mobile/src/features/operations/OperationsScreen.tsx) groups Operations NOC, Security NOC and Billing NOC in the header. Selecting Operations NOC opens the board with persistent panels. Closing any wall returns to the previous tab unless the operator chooses a specific destination. [NocWall](../../mobile/src/features/operations/NocWall.tsx) owns authenticated calls. It passes selected readings and bounded actions to the [display](../../mobile/src/features/operations/wall/WallSurface.tsx). The display runs as part of the web app or as a bundled local view on native platforms. It holds no session credentials.
 
 ```mermaid
 flowchart TD
@@ -364,13 +364,13 @@ With ten synthetic web templates per minute added to the earlier eight-key workl
 
 ## Security wall workflow (#1053, in review)
 
-Open Security → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Returning to Security restores the existing response tools. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
+Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
 
 ## Billing NOC investigation (#1066)
 
-From Operate, open Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+Open Operations → Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
 ## Revision history
 
@@ -391,3 +391,4 @@ From Operate, open Billing NOC to inspect invoice cycles, collections, overdue a
 | 2026-12-14 | 3.10 | Security wall workflow (#1053). Review limited to this change. |
 | 2026-12-14 | 3.11 | Web peaks, product diagnostics and gateway alert grouping (#1060). Review limited to this change. |
 | 2026-12-14 | 3.12 | Billing NOC investigation (#1066). Review limited to this change. |
+| 2026-12-15 | 3.13 | Grouped the three wall shortcuts in Operations and documented return behaviour (#1082). Review limited to this change. |

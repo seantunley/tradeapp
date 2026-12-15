@@ -385,6 +385,10 @@ In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, val
 
 For visual checks, compare a phone and a desktop with passkeys available. Check the waiting state and then the ready state. With reduced motion enabled, the delayed status text should remain readable without the spinner. These checks do not exercise a real authenticator or a hosted challenge.
 
+## Dealer onboarding verification (#968, in review)
+
+Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_api.py) in the isolated PostgreSQL harness. Cover rejected browser starts before persistence, reserved capacity, revision conflicts, draft expiry and replay. Submit one application and leave another in draft, then assert the administrator receives only the submitted ID and dealers receive 403. The [mobile model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover conditional fields and contact normalization. In the [wizard](../modules/dealer-onboarding.md), simulate a stale autosave and check that further writes stop until Reload. Verify a separate web check at final submission.
+
 ## Revision history
 
 | Date | Version | Change |

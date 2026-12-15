@@ -26,7 +26,14 @@ import { TrendsView } from "./views/TrendsView";
 const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
-  | "billing" | "scans" | "security" | "protection" | "runbooks" | "thresholds";
+  | "scans" | "security" | "protection" | "runbooks" | "thresholds";
+
+type Wall = "wall" | "securityWall" | "billing";
+const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
+  { id: "wall", label: "Operations NOC", icon: "tv-outline", testID: "ops-wall" },
+  { id: "securityWall", label: "Security NOC", icon: "shield-checkmark-outline", testID: "ops-security-wall" },
+  { id: "billing", label: "Billing NOC", icon: "receipt-outline", testID: "ops-nav-billing" },
+];
 
 const NAV: { group: string; items: [View_, string, IconName][] }[] = [
   { group: "Monitor", items: [["overview", "Overview", "grid-outline"], ["incidents", "Incidents", "alert-circle-outline"],
@@ -35,7 +42,7 @@ const NAV: { group: string; items: [View_, string, IconName][] }[] = [
     ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"],
     ["scans", "Disc scans", "scan-outline"]] },
   { group: "Protect", items: [["security", "Security", "shield-outline"], ["protection", "Encryption & backups", "lock-closed-outline"]] },
-  { group: "Operate", items: [["billing", "Billing NOC", "receipt-outline"], ["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
+  { group: "Operate", items: [["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
 ];
 
 /** "Live, updated 3 s ago". Ticks on its own timer so the rest of the screen does not re-render every second. */
@@ -59,13 +66,12 @@ function Freshness({ ops }: { ops: OperationsData }) {
   );
 }
 
-function HeaderButton({ icon, label, onPress, testID, text }: { icon: IconName; label: string; onPress: () => void; testID: string; text?: string }) {
+function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID: string }) {
   const { s, c } = useOpsStyles();
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8}
       style={({ pressed }) => [s.button, { paddingHorizontal: 10 }, pressed && s.pressed]}>
       <Ionicons name={icon} size={16} color={c.text} />
-      {text ? <Text style={s.buttonText}>{text}</Text> : null}
     </Pressable>
   );
 }
@@ -80,11 +86,17 @@ export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack:
 
 function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
   const { s, c } = useOpsStyles();
-  const { wide, compact } = useLayout();
+  const { width, wide, compact } = useLayout();
   const theme = useTheme();
-  const [view, setView] = useState<View_>("overview");
-  const [wall, setWall] = useState(false);
-  const [secure, setSecure] = useState(false);
+  const securityAvailable = ops.data?.features?.security !== false;
+  const [tab, setView] = useState<View_>("overview");
+  const [selectedWall, setWall] = useState<Wall | null>(null);
+  const view = tab === "security" && !securityAvailable ? "overview" : tab;
+  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall;
+  // A security view closed because Security went away stays closed when it returns. Adjusted during render
+  // (React's "adjust state when a prop changes"), not in an effect, so there is no extra render pass.
+  if (selectedWall !== wall) setWall(null);
+  if (tab !== view) setView(view);
   const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
   const origin = React.useRef<View>(null);
@@ -94,29 +106,29 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   }, []);
   const [minutes, setMinutes] = useState(5);
   const [evidence, setEvidence] = useState<Investigation | null>(null);
-  const measurement = useMemo(() => ops.meter ? {meter:ops.meter, view:secure ? "securityWall" : wall ? "wall" : view} : undefined, [ops.meter,view,wall,secure]);
+  const measurement = useMemo(() => ops.meter ? { meter: ops.meter, view: wall ?? view } : undefined, [ops.meter, view, wall]);
   const [workflow, setWorkflow] = useState<string | null>(null);
   useEffect(() => {
-    ops.setScope?.(view === "billing" ? { view: "billing", minutes: 5, paused: true } :
-      secure ? { view: "securityWall", minutes: 15, paused: true } :
-      wall ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
-  }, [ops.setScope, view, minutes, wall, hold, secure]);
+    ops.setScope?.(wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
+      wall === "securityWall" ? { view: "securityWall", minutes: 15, paused: true } :
+      wall === "wall" ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
+  }, [ops.setScope, view, minutes, wall, hold]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
-  if (view === "billing") return <ReadScope.Provider value={measurement}>
-    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setView("overview")} />}>
-      <BillingHost onExit={() => setView("overview")} />
+  if (wall === "billing") return <ReadScope.Provider value={measurement}>
+    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
+      <BillingHost onExit={() => setWall(null)} />
     </React.Suspense>
   </ReadScope.Provider>;
-  if (secure) return <ReadScope.Provider value={measurement}>
-    <SecurityHost onExit={() => setSecure(false)} />
+  if (wall === "securityWall") return <ReadScope.Provider value={measurement}>
+    <SecurityHost onExit={() => setWall(null)} />
   </ReadScope.Provider>;
-  if (wall) return <ReadScope.Provider value={measurement}>
+  if (wall === "wall") return <ReadScope.Provider value={measurement}>
     <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {
       setHold(false);
-      setWall(false);
+      setWall(null);
       if (destination) { setEvidence(null); setView(destination); }
     }} />
   </ReadScope.Provider>;
@@ -170,10 +182,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       {view === "trends" ? <TrendsView /> : null}
       {view === "infrastructure" ? <SystemView ops={ops} /> : null}
       {view === "scans" ? <ScanView /> : null}
-      {view === "security" ? <>
-        <Button testID="ops-security-wall" label="Security NOC" icon="shield-checkmark-outline" primary onPress={() => setSecure(true)} />
-        <SecurityView />
-      </> : null}
+      {view === "security" ? <SecurityView /> : null}
       {view === "protection" ? <ProtectionView /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
       {view === "thresholds" ? <ThresholdsView /> : null}
@@ -182,27 +191,45 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   );
 
   // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
-  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || ops.data?.features?.security !== false) }))
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || securityAvailable) }))
     .filter((g) => g.items.length);
+  const inline = width >= 1200;
+  const shortcuts = (
+    <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6 }}>
+      {WALLS.map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
+        <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
+          style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },
+            !inline && { flex: 1, minHeight: 44 }, pressed && s.pressed]}>
+          {!compact && <Ionicons name={icon} size={16} color={c.primary} />}
+          <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>
+            {width < 440 && securityAvailable ? label.replace(" ", "\n") : label}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ backgroundColor: c.paper, borderBottomWidth: 1, borderColor: c.border, paddingHorizontal: wide ? 20 : 12, paddingVertical: 10,
-        flexDirection: "row", alignItems: "center", gap: wide ? 16 : 10, borderTopWidth: 3, borderTopColor:
+        gap: 10, borderTopWidth: 3, borderTopColor:
           head.level === "down" ? c.danger : head.level === "warn" ? c.warning : head.level === "ok" ? c.success : c.border }}>
-        <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard" onPress={onBack} hitSlop={8}
-          style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 }, pressed && s.pressed]}>
-          <Ionicons name="arrow-back" size={18} color={c.text} />
-          {!compact ? <Text style={[s.meta, { fontWeight: "600" }]}>Admin</Text> : null}
-        </Pressable>
-        <Text accessibilityRole="header" style={[typeScale.h1, { color: c.text }]}>Operations</Text>
-        {!compact && view !== "overview" ? (
-          <Text style={[s.meta, { flex: 1 }]} numberOfLines={1}>{head.title}</Text> // the overview shows it large
-        ) : <View style={{ flex: 1 }} />}
-        {!compact ? <Freshness ops={ops} /> : null}
-        <HeaderButton testID="ops-theme" icon={theme.mode === "dark" ? "sunny-outline" : "moon-outline"}
-          label={theme.mode === "dark" ? "Light theme" : "Dark theme"} onPress={theme.toggle} />
-        <HeaderButton testID="ops-wall" icon="tv-outline" label="NOC wall display" text={compact ? undefined : "NOC wall"} onPress={() => setWall(true)} />
-        <HeaderButton testID="ops-refresh" icon="refresh" label="Refresh now" onPress={ops.refresh} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: wide ? 16 : 10 }}>
+          <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard" onPress={onBack} hitSlop={8}
+            style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 }, pressed && s.pressed]}>
+            <Ionicons name="arrow-back" size={18} color={c.text} />
+            {!compact ? <Text style={[s.meta, { fontWeight: "600" }]}>Admin</Text> : null}
+          </Pressable>
+          <Text accessibilityRole="header" style={[typeScale.h1, { color: c.text }]}>Operations</Text>
+          {!compact && view !== "overview" ? (
+            <Text style={[s.meta, { flex: 1 }]} numberOfLines={1}>{head.title}</Text> // the overview shows it large
+          ) : <View style={{ flex: 1 }} />}
+          {!compact ? <Freshness ops={ops} /> : null}
+          {inline && shortcuts}
+          <HeaderButton testID="ops-theme" icon={theme.mode === "dark" ? "sunny-outline" : "moon-outline"}
+            label={theme.mode === "dark" ? "Light theme" : "Dark theme"} onPress={theme.toggle} />
+          <HeaderButton testID="ops-refresh" icon="refresh" label="Refresh now" onPress={ops.refresh} />
+        </View>
+        {!inline && shortcuts}
       </View>
       {manualMonitoring() || ops.data?.economy?.enabled ? <Text style={[s.meta, { paddingHorizontal: 16, paddingVertical: 8, color: c.warning }]}>Development economy mode: {manualMonitoring() ? "monitoring on demand; use Refresh." : "automatic UI polling is still on."} {ops.data?.economy?.enabled ? "Backend economy enabled." : "Backend economy not confirmed."} Primary database background probes are {ops.data?.economy?.background_database_probes === false ? "off; database health is measured on demand." : "not confirmed off."} Disable before commercial launch.</Text> : null}
       {wide ? (

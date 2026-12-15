@@ -132,7 +132,7 @@ flowchart TD
 
 Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Its rules include one that refuses `onPress` on a `<Link asChild>`, which makes a browser reload the page (#949). Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
 
-Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
+Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1101 it also checks the three columns (photo, open details block, covers, with covers the widest), the service history tile, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
 [Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
@@ -224,6 +224,17 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
 bytes. To roll back, redeploy the previous web build.
 
+## Content-hashed public media (#1109)
+
+`mobile/public/media/` holds the shared page's introduction video, captions and poster. Each name ends in the first
+eight hex characters of the file's SHA-256 (for example `tradeapp-intro.4c71da0f.mp4`), and `mobile/vercel.json` sends
+`Cache-Control: public, max-age=31536000, immutable` for `/media/` names of exactly that shape (mp4, vtt, jpg). A browser
+therefore keeps them for a year without revalidating. To replace a file, add it under its new hash name, point
+`IntroVideo.tsx` at it and remove the old one in the same web deploy; `mobile/__tests__/pwa.test.tsx` fails if a name
+does not match its content or the route. The service worker does not intercept `/media/`. No backend release, variable
+or migration is involved. Rolling back the web build restores the previous names and files together; a browser that
+cached a removed name simply never asks for it again.
+
 ## Role and audit rollout
 
 Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). For development only, install the five audit settings together after the [R2 commissioning checks](audit-and-logging.md#daily-fingerprints-in-development-641). Confirm publication and independent read-back before recording success. Remove the entire group to disable automatic transfer. Rolling back the application must preserve the keys required to verify signed history.
@@ -276,13 +287,67 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+## Vehicle page pill wording (#1097)
+
+The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
+
 ## Shared links release (#1092)
 
-Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). The `share_links` table is created with the other collections at start-up, and its TTL index is registered on first use.
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). Its TTL index is registered in the process on first use, with no database work. The `share_links` table is new: a server in `DB_SCHEMA_MODE=manage` creates it at start-up, but a restricted (`runtime`) server cannot, so the owner job must run first (see Schema changes below). Development was missed: its first deploy of #1096 stopped at the pre-deploy check until the owner job ran on 15 December 2026 (#1103).
 
 Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
 
 Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
+## Schema changes and the owner job (#1103)
+
+A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+
+**The shape.** `database_roles.py shape` lists every table, unique index and query index the owner job prepares, each index by name with a short hash of its definition. `shape-hash` prints its 16-character fingerprint.
+
+**A changed index gets a new name.** The owner job never drops or rebuilds an index. A rebuild would race other jobs and the app's own index builds, and an older build rolled back to would lose its index, or a uniqueness rule, without warning. So a changed definition is additive: give it a new name, release it, and remove the old index in a later PR once no build in use needs it. The `schema-migration` check fails any PR that changes a definition under the same name, whatever its body says.
+
+**Before merging a PR that adds or changes a table or an index:**
+
+1. The `schema-migration` check runs `shape` on the PR head and on its base and lists the difference. Nothing listed means nothing to do. The check fails closed. If the head can't produce its shape, it fails. If the base has shape support but can't run it, it fails. Only a base from before #1103, with no shape support at all, is skipped as the one-time bootstrap.
+2. If it lists anything, run the owner job in development from a checkout of the PR head: `DATABASE_URL` set to the owner connection (`sslmode=verify-full`), `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`, then `PYTHONPATH=backend python backend/scripts/database_roles.py prepare`. The owner credentials stay with the person running the job, never in the API, a file in the repo or a log. Creating tables and indexes ahead of the merge is safe: the running build ignores tables it doesn't use. The job prints the shape fingerprint.
+3. Run `check` with the restricted login (`DB_SCHEMA_MODE=runtime`). It must pass. Keep its output for the reviewer.
+4. Put the line the `schema-migration` check prints, `Owner job: done in development for shape <fingerprint>`, alone in the PR body's "## Database migration" section. Only that exact line, for this head's fingerprint, passes. A line outside the section, with extra text, inside a comment, or for an older shape does not. A later commit that changes the shape changes the fingerprint, so the line must be renewed.
+5. The reviewer confirms the declaration against the `check` output. Merge. The deploy's pre-deploy check passes.
+
+**A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The proof is the restricted `check`: the reviewer reads its output before merging, and Railway runs it again before every deploy. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
+
+**Owner job results.**
+- **One at a time.** `prepare` holds a lock on the schema (`owner_job:<schema>`) from its first change to its record. A second job finds the lock taken and stops before changing anything.
+- **Complete means checked.** `prepare` is complete only when every required object is in the catalogue, valid, and built as the code says.
+  - If another build holds the query-index lock, or a build fails, the missing indexes are left out of the record. The record says `incomplete` and lists them, and the job exits with an error naming them, so it is run again.
+  - Query indexes and statistics objects are compared with the code. Postgres builds each expected definition on an empty copy of its table, inside a transaction that is rolled back, then compares the two as it wrote them. One built differently under the same name is treated like a missing one, and left in place for a person to fix.
+  - Unique indexes are compared by key and filter, in both modes. One built differently fails the job, naming it, before anything is recorded.
+- This also holds for the first record, so an old definition already in the database is never recorded as prepared.
+
+**The record.** `prepare` writes to the `migrations` table one current row, `owner_job`: the shape prepared so far, this build's fingerprint, the commit, environment, time, result and any missing items. The shape keeps what earlier jobs prepared, because nothing drops it. It also writes one small history row per run. `check` (restricted login) treats query indexes as required: any missing or invalid one stops the deploy. It then compares the build's shape with the record, and anything missing stops the deploy, naming the items and the last owner job's commit, environment, time and result. Only after all of that passes does `check` add its verification time and commit to the row. Owner preparation and runtime verification are separate fields. The record sits in a table the runtime login can write, so it is operational metadata, not tamper-proof evidence. The catalogue checks are what stop a bad deploy, and values read back from the record are validated before they are printed. A database prepared before #1103 has no record. The catalogue checks still apply, and the next owner job writes one.
+
+**Messages.** The pre-deploy log prints a missing-migration reason in full, because it names only tables, indexes and validated record values. Every other failure still prints only its type, because connection errors can contain credentials.
+
+**Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
+
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: about a hundred empty-table builds, rolled back, a few seconds. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
+
+## Dealer application rollout (#968, in review)
+
+Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
+
+## Postmark email rollout (#1127, in review)
+
+No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
+
+Steps: deploy the API, then in Cockpit, Notifications install the Postmark server token with "Check connection and save" (it reads the Postmark server and proves only the token), send a test email through Postmark (the only proof of the sender domain and stream), then switch to Postmark with "Use for email" if the mail server was in use, and switch email on. `NOTIFICATIONS_ENABLED` stays false until producers move over, so only test messages are sent. The `POSTMARK_*` Railway variables in [`.env.example`](../../backend/.env.example) are optional and used only when an admin switches to them.
+
+Scope: only the notification layer (`notify.v1`) uses Postmark. The legacy `send_email` path (outbox email, password resets, support and other producers) still sends through Resend until stage 4 of #866 moves them, so keep the Resend key until then.
+
+Pausing and draining: switching email off holds optional messages only; required ones (today the cockpit test) still go. To stop every send, use "Pause all sending" (`dispatch_paused`). Test messages queued by an older build carry the old pin format (without the provider name) and are skipped as `settings_changed` after the deploy; send a new test.
+
+Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
 ## Revision history
 
@@ -319,4 +384,11 @@ Opening the car in the installed app from a link needs the app's associated doma
 | 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
 | 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
-| 2026-12-15 | 3.27 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
+| 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Review round: the check fails closed and needs an exact hashed declaration; the declaration is not evidence; owner job results, rebuilt changed indexes and the validated record (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
+| 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
+| 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |

@@ -103,6 +103,7 @@ Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3
 | /sw.js | no-cache, max-age=0, must-revalidate; text/javascript |
 | /manifest.webmanifest | application/manifest+json; public max-age=3600 |
 | /_expo/static/* | public max-age=31536000 immutable |
+| /media/<name>.<8 hex SHA-256>.(mp4\|vtt\|jpg) | public max-age=31536000 immutable; not intercepted by the service worker (#1109) |
 | filesystem | serve real file |
 | eligible navigation without extension | rewrite to /index.html, excludes _expo, assets and api |
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
@@ -222,3 +223,4 @@ The shared page works in any browser with no sign-in, at `/share#<token>`: the t
 | 2026-12-14 | 3.8 | Added the shared phone web layout, upload entry and desktop boundary (#1070). |
 | 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |

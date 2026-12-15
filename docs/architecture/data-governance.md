@@ -36,6 +36,8 @@ TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant
 | Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal/profit details | Restricted role/scope; no complete SaaS billing currently |
 | Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
+Dealer applications (#724, in review): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
+
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
 ## 2. Governance capture and accountability
@@ -188,6 +190,10 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
+"vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
+notices link to the new version and carry no other personal data than the condition notices.
+
 ## Days in the live feed (#1063)
 
 `feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
@@ -204,5 +210,6 @@ accounts that have moved from the recorded dealership.
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
 | 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
-| 2026-12-15 | 3.7 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
-| 2026-12-15 | 3.8 | Clarified the verification badge and manual check result (#641). |
+| 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |
+| 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
+| 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
