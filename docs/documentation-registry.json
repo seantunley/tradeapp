@@ -2,6 +2,15 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "running-costs",
+      "doc": "docs/modules/running-costs.md",
+      "globs": [
+        "backend/core/running_costs/**",
+        "backend/routes/running_costs.py",
+        "mobile/src/features/operations/costs/**"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
@@ -14,6 +23,8 @@
       "id": "ai-processing-architecture",
       "doc": "docs/architecture/ai-processing-architecture.md",
       "globs": [
+        "backend/llm_compat.py",
+        "backend/services/anthropic_client.py",
         "backend/routes/admin_ai.py",
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",

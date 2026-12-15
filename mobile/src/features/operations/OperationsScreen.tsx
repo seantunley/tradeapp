@@ -23,15 +23,17 @@ import { ThresholdsView } from "./views/ThresholdsView";
 import { TopologyView } from "./views/TopologyView";
 import { TrendsView } from "./views/TrendsView";
 
+const CostsHost = React.lazy(() => import("./costs/CostsHost"));
 const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
   | "scans" | "security" | "protection" | "runbooks" | "thresholds";
 
-type Wall = "wall" | "securityWall" | "billing";
+type Wall = "wall" | "securityWall" | "billing" | "costs";
 const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
   { id: "wall", label: "Operations NOC", icon: "tv-outline", testID: "ops-wall" },
   { id: "securityWall", label: "Security NOC", icon: "shield-checkmark-outline", testID: "ops-security-wall" },
+  { id: "costs", label: "Running costs", icon: "wallet-outline", testID: "ops-nav-costs" },
   { id: "billing", label: "Billing NOC", icon: "receipt-outline", testID: "ops-nav-billing" },
 ];
 
@@ -92,7 +94,9 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const [tab, setView] = useState<View_>("overview");
   const [selectedWall, setWall] = useState<Wall | null>(null);
   const view = tab === "security" && !securityAvailable ? "overview" : tab;
-  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall;
+  const costsAvailable = ops.data?.features?.running_costs === true;
+  const wall = (selectedWall === "securityWall" && !securityAvailable) || (selectedWall === "costs" && !costsAvailable)
+    ? null : selectedWall;
   // A security view closed because Security went away stays closed when it returns. Adjusted during render
   // (React's "adjust state when a prop changes"), not in an effect, so there is no extra render pass.
   if (selectedWall !== wall) setWall(null);
@@ -109,7 +113,8 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const measurement = useMemo(() => ops.meter ? { meter: ops.meter, view: wall ?? view } : undefined, [ops.meter, view, wall]);
   const [workflow, setWorkflow] = useState<string | null>(null);
   useEffect(() => {
-    ops.setScope?.(wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
+    ops.setScope?.(wall === "costs" ? { view: "costs", minutes: 5, paused: true } :
+      wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
       wall === "securityWall" ? { view: "securityWall", minutes: 15, paused: true } :
       wall === "wall" ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
   }, [ops.setScope, view, minutes, wall, hold]);
@@ -117,6 +122,11 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
+  if (wall === "costs") return <ReadScope.Provider value={measurement}>
+    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
+      <CostsHost onExit={() => setWall(null)} />
+    </React.Suspense>
+  </ReadScope.Provider>;
   if (wall === "billing") return <ReadScope.Provider value={measurement}>
     <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
       <BillingHost onExit={() => setWall(null)} />
@@ -196,13 +206,14 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
   const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || securityAvailable) }))
     .filter((g) => g.items.length);
-  const inline = width >= 1200;
+  const inline = width >= (costsAvailable ? 1430 : 1200);
+  const split = costsAvailable && width < 440;
   const shortcuts = (
-    <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6 }}>
-      {WALLS.map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
+    <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6, flexWrap: split ? "wrap" : "nowrap" }}>
+      {WALLS.filter(({ id }) => id !== "costs" || costsAvailable).map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
         <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
           style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },
-            !inline && { flex: 1, minHeight: 44 }, pressed && s.pressed]}>
+            !inline && { flex: 1, minHeight: 44 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
           {!compact && <Ionicons name={icon} size={16} color={c.primary} />}
           <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>
             {width < 440 && securityAvailable ? label.replace(" ", "\n") : label}

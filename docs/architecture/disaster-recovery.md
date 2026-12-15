@@ -245,3 +245,7 @@ Check the responding instance and wait for its next authorised send. The local E
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

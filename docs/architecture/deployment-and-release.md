@@ -410,3 +410,7 @@ From this change on, a pull request that adds a secret must add its entry to [co
 | 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
+
+## Private cost dashboard · #1169
+
+Deploy with the owner ID unset, then set it consistently across replicas once the operator role and field keys have been confirmed. Test a denied account, a verified settings write and a provider failure in development. Enable AWS separately only after confirming Cost Explorer access and the allocation tag. Unset the owner and restart to disable new collection and access. Preserve the sealed records and keys on rollback. There is no schema migration. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

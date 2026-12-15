@@ -157,3 +157,7 @@ The Email tile reflects the worst active send provider or failed connection chec
 | 2026-12-14 | Billing reading health (#1066). Review limited to this change. |
 | 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |
 | 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
+
+## Private cost dashboard · #1169
+
+[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token recording has its own lock and a short time budget. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

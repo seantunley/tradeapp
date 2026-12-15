@@ -296,6 +296,8 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from routes import running_costs  # noqa: E402
+api_router.include_router(running_costs.router)
 from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
@@ -599,6 +601,7 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 

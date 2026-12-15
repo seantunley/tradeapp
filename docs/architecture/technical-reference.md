@@ -142,3 +142,7 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
 | 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
 | 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
+
+## Private running costs
+
+[Running costs](../modules/running-costs.md) covers the owner dashboard, daily collection, project allocation, API token measurements, the production forecast and credential setup. Customer invoices remain in Billing.
