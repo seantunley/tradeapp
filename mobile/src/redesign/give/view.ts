@@ -43,7 +43,7 @@ export const reconTotal = (sub: { reconditioning_total_zar?: number | null; reco
 export function rowTag(c: GiveCar, tab: Tab): { label: string; tone: "white" | "green" | "dim" } | null {
   const my = c.my_cover;
   // The owner declined it: another price while the car takes covers (#442, #454; can_place_cover).
-  if (my?.status === "cancelled") return { label: "Cancelled · vehicle condition changed", tone: "dim" };
+  if (my?.status === "cancelled") return { label: "Cancelled · vehicle changed", tone: "dim" };
   if (my?.status === "declined") return { label: `Declined ${rand(my.price_zar)}${takesCovers(c) ? " · give another price" : ""}`, tone: "white" };
   if (my) return { label: `Your cover ${rand(my.price_zar)}`, tone: "green" };
   if (tab === "declined") return { label: "Declined by you", tone: "dim" };

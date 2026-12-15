@@ -89,6 +89,8 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 ## Notification records (#866, stage 1)
 
+`stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
+
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
 ## Condition and cover fields (#873)
@@ -164,3 +166,4 @@ The daily retention job removes expired rows. See the [draft and submission life
 | 2026-12-15 | 3.23 | Owner job record rows in migrations (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Owner job record fields: result, missing, verified commit; operational metadata (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | The owner job shape keeps earlier items; missing includes definitions that differ (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |

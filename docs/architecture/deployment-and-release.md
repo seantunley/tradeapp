@@ -237,7 +237,7 @@ cached a removed name simply never asks for it again.
 
 ## Role and audit rollout
 
-Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). For development only, install the five audit settings together after the [R2 commissioning checks](audit-and-logging.md#daily-fingerprints-in-development-641). Confirm publication and independent read-back before recording success. Remove the entire group to disable automatic transfer. Rolling back the application must preserve the keys required to verify signed history.
 
 ## Notification layer release (#866, stage 1)
 
@@ -391,3 +391,4 @@ Rollback: an older build has no Postmark adapter and sends email through the mai
 | 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
+| 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |

@@ -337,7 +337,7 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect stock and resubmit multi-step paths rather than implying universal atomicity. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
 
 ### Separating schema ownership from runtime access
 
@@ -571,3 +571,4 @@ Accepting or declining an application (#724, in review) takes `access-requests:a
 | 2026-12-15 | 2.26 | Owner job record, schema shape and named missing-migration failures (#1103). Only this change was reviewed. |
 | 2026-12-15 | 2.27 | Owner job record: complete only after a catalogue check, hashed index definitions, validated values (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 2.29 | stock_items moved into TX_COLLECTIONS: stock routes and the vehicle edit write it under the car lock (#1117 review). Only this change was reviewed. |
