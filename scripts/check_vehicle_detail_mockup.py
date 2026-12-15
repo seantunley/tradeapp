@@ -54,7 +54,8 @@ def install(context, data):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(value))
     context.route("**/api/**", api)
     context.route("**/__mock_photos/*.png", lambda r: r.fulfill(path=str(FIXTURES / urlparse(r.request.url).path.split("/")[-1]), content_type="image/png"))
-    context.add_init_script("if (location.protocol.startsWith('http')) { localStorage.setItem('app.auth.token', JSON.stringify('visual-fixture-only')); localStorage.setItem('app.theme', JSON.stringify('dark')); }")
+    # A cookie-session build keeps only a session reference (web:<32 hex>:<32 hex>); any other value is discarded as stale.
+    context.add_init_script("if (location.protocol.startsWith('http')) { localStorage.setItem('app.auth.token', JSON.stringify('web:' + 'a'.repeat(32) + ':' + 'b'.repeat(32))); localStorage.setItem('app.theme', JSON.stringify('dark')); }")
 def launch(p):
     args = ["--no-sandbox"] if sys.platform == "win32" else ["--no-sandbox", "--disable-dev-shm-usage"]
     return p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"), headless=True, args=args)
@@ -109,6 +110,7 @@ def main():
             capture(page, f"rendered-{width}x{height}")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
         page.set_viewport_size({"width": 1536, "height": 900})
+        page.wait_for_timeout(500)  # leaving the stacked layout remounts the columns; let them settle before measuring
         header = page.get_by_test_id("vehicle-header")
         title = header.get_by_role("heading")
         pdf = header.get_by_role("button", name="Open Trust Report PDF")
@@ -116,10 +118,29 @@ def main():
         assert pdf.bounding_box()["x"] > title.bounding_box()["x"]
         assert title.bounding_box()["y"] + title.bounding_box()["height"] < header.get_by_text("Open for covers", exact=True).bounding_box()["y"]
         expect(page.get_by_role("tablist", name="Car details")).to_have_count(0)
+        # Header actions (#1096, #1101): Share while live, then the Trust Report; the deal log is no longer here.
+        share = header.get_by_test_id("share-open")
+        expect(share).to_be_visible()
+        assert share.bounding_box()["x"] < pdf.bounding_box()["x"]
+        expect(header.get_by_test_id("deal-log-open")).to_have_count(0)
         facts = page.get_by_test_id("vehicle-facts")
-        facts.get_by_test_id("show-identifiers").click()
-        expect(page.get_by_test_id("vehicle-additional-details").get_by_text("Year")).to_be_visible()
-        expect(page.get_by_test_id("submission-timeline")).to_be_visible()
+        # The details block (#1101): open, between the photo and the covers, nothing behind a toggle.
+        details = page.get_by_test_id("vehicle-details-block")
+        expect(page.get_by_test_id("show-identifiers")).to_have_count(0)
+        expect(details.get_by_test_id("service-history")).to_contain_text("Full, with agents")
+        expect(details.get_by_test_id("vehicle-additional-details").get_by_text("VIN", exact=True)).to_be_visible()
+        expect(details.get_by_text("WBA00000000000001", exact=True)).to_be_visible()
+        expect(details.get_by_test_id("submission-timeline")).to_be_visible()
+        expect(details.get_by_test_id("deal-log-row")).to_be_visible()
+        gallery_box, details_box = page.get_by_test_id("vehicle-gallery").bounding_box(), details.bounding_box()
+        covers_box = page.get_by_test_id("covers").bounding_box()
+        assert gallery_box["x"] + gallery_box["width"] < details_box["x"] < details_box["x"] + details_box["width"] < covers_box["x"]
+        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - covers_box["y"]) <= 1
+        assert covers_box["width"] > details_box["width"], (covers_box, details_box)
+        expect(page.get_by_test_id("cover-mileage")).to_be_visible()
+        expect(page.get_by_test_id("cover-mileage-band")).to_be_visible()
+        details.get_by_test_id("deal-log-open").click()
+        expect(page.get_by_test_id("deal-log-sheet")).to_be_visible()
         page.keyboard.press("Escape")
         expect(facts.get_by_text("My offer to customer", exact=True)).to_be_visible()
         facts.get_by_test_id("edit-my-offer").click()
@@ -148,9 +169,9 @@ def main():
             assert max(size[axis] for size in sizes) - min(size[axis] for size in sizes) < 1, sizes
         covers_box = cover_table.bounding_box()
         assert sizes[0]["x"] + sizes[0]["width"] <= covers_box["x"] + covers_box["width"]
-        facts_box = facts.bounding_box()
+        details_box = details.bounding_box()
         assert cover_table.bounding_box()["y"] < market.bounding_box()["y"]
-        assert abs(covers_box["y"] + covers_box["height"] - facts_box["y"] - facts_box["height"]) <= 1
+        assert abs(covers_box["y"] + covers_box["height"] - details_box["y"] - details_box["height"]) <= 1
         equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
         expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
@@ -180,7 +201,6 @@ def main():
         expect(page.get_by_test_id("listings-sheet")).to_be_visible()
         page.keyboard.press("Escape")
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
-        page.get_by_test_id("record-outcome").click()
         page.get_by_test_id("record-sale").click()
         expect(page.get_by_test_id("save-outcome")).to_be_disabled()
         page.get_by_test_id("buyer-ocean").click()
@@ -189,7 +209,6 @@ def main():
         expect(page.get_by_test_id("change-outcome")).to_be_visible()
         assert data["writes"][-1]["buyer"]["cover_id"] == "ocean"
         page.get_by_test_id("change-outcome").click()
-        page.get_by_test_id("record-outcome").click()
         page.get_by_test_id("no-deal").click()
         page.get_by_test_id("reason-Covers too low").click()
         page.get_by_test_id("save-nodeal").click()
@@ -224,7 +243,7 @@ def main():
         )
         context, page, errors = opened(browser, many)
         table = page.get_by_test_id("covers").bounding_box()
-        details = page.get_by_test_id("vehicle-facts").bounding_box()
+        details = page.get_by_test_id("vehicle-details-block").bounding_box()
         assert abs(table["y"] + table["height"] - details["y"] - details["height"]) <= 1
         last_cover = page.get_by_test_id("covers-row-cover-11")
         expect(last_cover).not_to_be_in_viewport()
@@ -248,6 +267,9 @@ def main():
         expect(page.get_by_test_id("record-outcome")).to_have_count(0)
         expect(page.get_by_test_id("record-sale")).to_have_count(0)
         expect(page.get_by_test_id("no-deal")).to_have_count(0)
+        expect(page.get_by_test_id("vehicle-details-block")).to_be_visible()
+        expect(page.get_by_test_id("deal-log-row")).to_have_count(0)  # managers only (#1101)
+        expect(page.get_by_test_id("share-open")).to_have_count(0)  # not live
         capture(page, "empty-readonly")
         assert not errors, errors
         context.close()
@@ -255,8 +277,10 @@ def main():
         browser = launch(p)
         context, page, errors = opened(browser, state(), 390, 844)
         expect(page.get_by_test_id("dealer-sidebar")).to_have_count(0)
-        expect(page.get_by_role("tablist", name="Car details")).to_be_visible()
-        expect(page.get_by_role("tab", name="Offer history")).to_be_visible()
+        # The phone layout keeps its own page (#1101 is desktop only): no details block, the deal log stays in its header.
+        expect(page.get_by_test_id("vehicle-details-block")).to_have_count(0)
+        expect(page.get_by_test_id("deal-log-open")).to_be_visible()
+        expect(page.get_by_test_id("covers-reference-figures")).to_be_visible()
         capture(page, "mobile-390x844")
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         assert not errors, errors
