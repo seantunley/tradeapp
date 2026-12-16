@@ -186,3 +186,4 @@ After individual access checks, [photo_store](../../backend/core/photo_store.py)
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
 | 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
+| 2026-12-16 | 3.12 | The stored kind profit is retired (#833). Only this row was checked. |

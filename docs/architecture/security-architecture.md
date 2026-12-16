@@ -462,3 +462,4 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.47 | No route serves a profit figure or a stored profit PDF (#833). Only this paragraph was checked. |

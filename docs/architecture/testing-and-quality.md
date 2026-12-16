@@ -163,6 +163,7 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 - [test_my_submissions_cap.py](../../backend/tests_docstore/test_my_submissions_cap.py)
 - [test_no_ai_wording.py](../../backend/tests_docstore/test_no_ai_wording.py)
 - [test_no_data_source_names.py](../../backend/tests_docstore/test_no_data_source_names.py)
+- [test_no_profit.py](../../backend/tests_docstore/test_no_profit.py)
 - [test_no_silent_handlers.py](../../backend/tests_docstore/test_no_silent_handlers.py)
 - [test_nothing_silent.py](../../backend/tests_docstore/test_nothing_silent.py)
 - [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py)
@@ -461,3 +462,4 @@ The CI web export (the build that is published to the Cloudflare development web
 | 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |
 | 2026-12-16 | 3.16 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
+| 2026-12-16 | 3.17 | test_no_profit added to the inventory (#833). Only this change was checked. |

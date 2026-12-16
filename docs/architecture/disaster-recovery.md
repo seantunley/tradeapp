@@ -300,6 +300,7 @@ For the database portion of a rehearsal, verify the restored schema using the sa
 | 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
 | 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
 | 2026-12-16 | 3.28 | Aligned development recovery with the active frontend (#1174). |
+| 2026-12-16 | 3.29 | Stored profit PDF rows stay and nothing serves them (#833). Only this sentence was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -947,6 +947,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 | 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 | 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-16 | 3.79 | The profit analysis route removed; deal outcome stats carry no profit total (#833). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

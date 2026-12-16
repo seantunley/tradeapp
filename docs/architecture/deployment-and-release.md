@@ -574,6 +574,7 @@ After review, deploy the backend support for the separate recovery credential on
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.53 | The container PDF check no longer builds the profit analysis PDF (#833). Only this sentence was checked. |
 
 
 ## Private cost dashboard · #1169

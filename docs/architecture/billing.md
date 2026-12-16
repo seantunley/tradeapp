@@ -192,3 +192,4 @@ Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/625
 | 2026-12-16 | #1188 | Balances review round 4: one ending per subscription lifecycle (section 4); each ending needs its own final invoice, also after a restart; legacy coverage noted (section 11). |
 | 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
+| 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |
