@@ -30,7 +30,11 @@ Before writing any receipt or release, the archive job resolves the current main
 | web-recovery-dev | WEB_KVS_ARN | WebKvsArn output |
 | Repository | WEB_RECOVERY_ENABLED | Set to `true` for automatic archive and weekly checks. Manual recovery remains separately available. |
 
-The optional Backup NOC reader uses `BACKUP_WEB_BUCKET` and the WebReportsPolicy grant. It can read only the three fixed status objects and list their prefix. Keep monitoring permissions separate from restore and publication.
+The optional Backup NOC reader uses `BACKUP_WEB_BUCKET` and the WebReportsPolicy grant. By default it can read the three fixed frontend status objects and list their prefix. Keep monitoring permissions separate from restore and publication.
+
+When the same development reader monitors the [recovery vault](development-recovery.md), pass both `RecoveryBucket` and `RecoveryJobLogGroup` to the identity stack. Use the physical bucket and log group names from the development recovery stack. Preserve both values on updates. Leaving both empty removes this access. Review every attachment before opting in because WebReportsPolicy can also act as a permissions boundary. A boundary alone cannot grant access.
+
+This option permits reading five status files, listing the points and archives prefixes and filtering one log group. The metrics grant covers every metric in Cape Town, including unrelated services in that region. Test the reader with a status read and a listing. Confirm by policy simulation that reading a recovery block and starting a restore remain denied.
 
 ## Deployment and recovery
 
@@ -59,5 +63,7 @@ The jobs replace `reports/archive.json`, `reports/verify.json` or `reports/deplo
 Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline test coverage. Tests use fake AWS clients. A real S3 round trip and offline extraction are separate acceptance checks. The system incurs storage, request, build, transfer and edge usage charges without an always-running recovery server.
 
 ## Revision history
+
+16 December 2026. Documented optional development evidence access and its rollback for #1158.
 
 16 December 2026. Added the main tip check, non-blocking archive and operator failure procedure. Initial development implementation for #1176. Evidence from an S3 restore covers one development export. No production readiness or completed live failover is claimed.

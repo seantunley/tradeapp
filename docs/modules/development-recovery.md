@@ -13,6 +13,8 @@ This is the implementation for #1158 and the [deduplicated backup format](backup
 
 ## Copy and verification
 
+Build from PostgreSQL 18 Alpine with upgraded system packages. The rehearsal stage tests the disposable cluster before the final image can build. Record the source revision, image digest and package scan privately for each run. A future rebuild can resolve different packages. Rehearse and scan that new digest before replacing an approved image. Keep the previous digest available for rollback.
+
 ```mermaid
 flowchart TD
   N["Neon read role"] --> C["Snapshot task"]
@@ -77,6 +79,8 @@ Each task writes structured start and outcome events with an attempt identifier.
 [Backup NOC implementation and activation](backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
 ## Revision history
+
+16 December 2026. Recorded the PostgreSQL 18 Alpine build and repeatable image checks for #1158.
 
 | Date | Version | Change |
 | --- | --- | --- |
