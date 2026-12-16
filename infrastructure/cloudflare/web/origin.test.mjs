@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
-import { config, workerModule, previousChunks, startUpload } from "./publish.mjs";
+import { config, workerModule, previousChunks, startUpload, releaseTag } from "./publish.mjs";
+
+test("the release tag changes with the web sign-in setting alone and repeats for the same inputs (#71)", () => {
+  const trees = "a\nb\nc\n";
+  const base = { PUBLIC_KEY: "k", PUBLIC_API: "https://api.example", ECONOMY: "" };
+  const bearer = releaseTag(trees, { ...base, SESSION_COOKIE: "" });
+  const cookie = releaseTag(trees, { ...base, SESSION_COOKIE: "true" });
+  assert.notEqual(cookie, bearer); // toggling it with identical source trees publishes
+  assert.equal(releaseTag(trees, { ...base, SESSION_COOKIE: "true" }), cookie); // the same setting again skips
+  assert.equal(releaseTag(trees, { ...base }), bearer); // unset is the bearer build, as the app reads it
+  assert.match(cookie, /^web-[a-f0-9]{32}$/);
+});
 const video = "/media/tradeapp-intro.12345678.mp4";
 const vercel = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
 const {policy,assets} = config(vercel,{[video]:{size:10}});
