@@ -312,6 +312,13 @@ async def main(action: str, backup: bool = False) -> None:
     if not re.fullmatch("[a-z_][a-z_0-9]{0,62}", name) or name in ("public", "docstore_internal", "information_schema") or name.startswith("pg_"):
         raise RuntimeError("Specify the exact dedicated database schema")
     client = docstore.AsyncIOMotorClient(url)
+    # Its only data writes are its own record in the migrations table (operational metadata, see "The record" in
+    # deployment-and-release.md). It never loads the server, so no audit hook is installed: say so by name (#324).
+    with docstore.unaudited("owner job: its own record in the migrations table"):
+        await _run(client, name, action)
+
+
+async def _run(client, name: str, action: str) -> None:
     try:
         if action == "prepare":
             await prepare(client[name])

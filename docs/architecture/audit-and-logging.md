@@ -251,6 +251,7 @@ Reading is recorded for a short list only (owner's decision, 5 December 2026): a
 - **App error reports.** The app sends its crashes, unhandled rejections and failed requests to `POST /api/client-errors` (`mobile/src/utils/reportError.ts`): the window's error events and React Native's global handler (`ErrorUtils`). On the web, the global handler skips "Requiring unknown module": Metro's on-demand import reports that miss before it loads a screen's chunk, so it is not a crash (#1238). A chunk that really fails still rejects the import, and a miss nothing catches still reaches the window's error event.
 - **Outside the middleware.** The origin gate, the size limit and the session-cookie check refuse requests before the middleware. They are counted in `core/edge_refusals.py`.
 - **Scripts and jobs.** A maintenance script runs through `governance.run_script` and writes as `script:<name>`. A background job runs through `core/job_loop.py` and writes under its own name.
+- **No hook, no write (#324).** With no audit hook installed, the data layer refuses every insert, update, replace, delete and drop that would change something (`docstore.UnauditedWrite`), inside the write's transaction, so nothing lands. A script that forgets `run_script` fails instead of writing silently. The only way past is an opt-out named in the call: `docstore.allow_unaudited(reason)` for a whole process (the test suites, in `tests_docstore/conftest.py`) or `with docstore.unaudited(reason):` for one step (the owner job's own record in `migrations`, and the local benchmark's throwaway schema). A test fails if anything else uses either.
 
 ## Background jobs and economy mode
 
@@ -331,6 +332,7 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 | A log line arrives before the system log has started | Buffered (200) and written at start |
 | A background job stops or fails a pass | The operations cockpit shows it failed or overdue |
 | A catch-all error handler hides an error | CI fails unless it re-raises or logs on every path, or carries `# silent-ok: <reason>` with a real reason |
+| A script writes with no audit hook installed | The write is refused and rolls back, unless the opt-out is named in the call (#324) |
 
 `GET /api/admin/governance/health` shows every counter. The log scans raise a finding when one grows.
 
@@ -406,3 +408,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |
 | 2026-12-16 | 3.8 | App error reports, and no false crash before an on-demand web screen loads (#1238). Only that paragraph was checked. |
 | 2026-12-16 | 3.9 | The quick seal pass counts entries waiting to age only above its lookback floor (#926). Only the sealing paragraph was checked. |
+| 2026-12-16 | 3.10 | A write with no audit hook is refused unless the opt-out is named (#324). Only the scripts paragraph and the failure table were checked. |
