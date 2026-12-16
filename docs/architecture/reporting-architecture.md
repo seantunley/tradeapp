@@ -204,6 +204,10 @@ A stored PDF is eligible for mirror reads only under its complete content hash. 
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## No price on ordered reports (#848, in part)
+
+A report a dealer ordered never prints what it cost, as the billing rule says (reports show no prices). The car report's footer (`pdf_documents/report.py`) reads "Delivered via TradeAPP · Order ID: …" with no "Report Cost", and the VIN reports page PDF (`pdf_documents/vin_report.py`) has no COST row. `REPORT_PDF_VERSION` in `routes/vehicle_reports.py` moved to 2026-12-16, so stored car reports are rebuilt when next opened; VIN report PDFs are built on each download. Moving these builders onto the Trust Report design is the rest of #848, still open. Test: `tests_docstore/test_report_pdf_no_price.py`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -227,3 +231,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
+| 2026-12-16 | 3.16 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |

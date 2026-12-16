@@ -818,6 +818,10 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 
 In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
 
+### Report PDFs carry no price (#848, in part)
+
+`GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -900,6 +904,7 @@ In the Operations snapshot, `services` continues to report overall `background_j
 | 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
 | 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
 | 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
+| 2026-12-16 | 3.72 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

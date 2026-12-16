@@ -600,6 +600,14 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 
 [Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
 
+### Plain wording and a not-found page (16 Dec 2026, #407, #415, #417)
+
+- **Home worklist error (#407).** `LoadError` in `home/HomeRedesign.tsx` says what the dashboard says: "Couldn’t load Home." or "Couldn’t refresh Home. Showing earlier data.", with Retry. It never shows the raw error text.
+- **Not found (#415).** `mobile/app/+not-found.tsx` is a branded page ("Page not found", Go to Home, Help & support), left-aligned at the page padding, in place of Expo's "Unmatched Route" page and its Sitemap link. The sitemap route is switched off in `app.json`.
+- **Scan camera note (#417).** On the web, refused camera access says "Camera access is off for this site. Turn it on in your browser's settings, or Capture takes a photo of the disc instead."; a page with no camera (plain http, no device) says "Your camera isn't available here. Capture takes a photo of the disc instead."
+
+Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -710,3 +718,4 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 | 2026-12-16 | 3.98 | Desktop admin navigation, queue, month data and read-only rating filters (#1193). |
 | 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
 | 2026-12-16 | 4.00 | Phone car page and shared phone pieces: opening sections animate (Reveal), the reference names the page, no Offer history on the phone, status on the photo with four vehicle facts, the TransUnion mark on figures, Home shortcut colours, and WhatsApp contacts (#1214 to #1221), the browser call choice, and the desktop car page columns (#1228); the TransUnion value lookup scans the disc (#1231); the reference is no longer repeated under the photo (#1241), nor mileage and condition in the meta line (#1242). Only those paragraphs were checked. |
+| 2026-12-16 | 4.01 | Home worklist error in plain words (#407), not-found page (#415), Scan camera wording (#417). Only that section was checked. |

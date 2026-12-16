@@ -476,6 +476,10 @@ Apply the web archive and identity stacks, attach WebReportsPolicy only to the d
 
 Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
 
+### Web build: no route list, branded not-found page (#415)
+
+From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -534,6 +538,7 @@ Archive failures no longer block CI. Check the archive job summary and the S3 re
 | 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
 | 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
 | 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
+| 2026-12-16 | 3.49 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169
