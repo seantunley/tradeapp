@@ -306,6 +306,9 @@ from routes.operations_thresholds import router as operations_thresholds_router 
 api_router.include_router(operations_thresholds_router)
 from routes.operations_status import router as operations_status_router  # noqa: E402
 api_router.include_router(operations_status_router)
+from core import backup_monitor  # noqa: E402
+from routes.backup_noc import router as backup_router  # noqa: E402
+api_router.include_router(backup_router)
 ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -617,6 +620,8 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    if backup_monitor.enabled():
+        _BACKGROUND_TASKS.add(asyncio.create_task(backup_monitor.loop(), name="backup-collector"))
     running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 

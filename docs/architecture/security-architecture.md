@@ -371,6 +371,12 @@ The archive writer can request a data key and create an archive without decrypti
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Recovery permissions and audit · #1168
+
+Admin reads use the ordinary server session. State-changing commands require the security operator grant and a recent strong sign-in, with a locked account recheck. Only validated point IDs or configured volume labels reach a fixed command. The journal records attempts, reasons and results. Its restricted role and recent hash-link checks help expose changes. They cannot protect against a privileged owner rewriting history without an independent anchor.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -421,3 +427,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
 | 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |
 | 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
+| 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |

@@ -158,6 +158,12 @@ Record source capture, confirmed upload and successful restore independently. A 
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Backup alert interpretation · #1168
+
+Backup point age and task duration have separate thresholds from web service health. Two distinct observations feed the existing incident mechanism. A stale collector is surfaced separately from a missed snapshot. The isolated restore timer is evidence for one job and excludes client cutover, data reconciliation by staff and rollback decisions. It does not establish an end-to-end recovery time commitment.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Change |
@@ -175,6 +181,7 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |
 | 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
 | 2026-12-15 | Added development Worker traffic interpretation (#1155). |
+| 2026-12-15 | Backup alert interpretation (#1168, scoped review). |
 
 
 ## Private cost dashboard · #1169

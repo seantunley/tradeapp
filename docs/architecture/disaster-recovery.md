@@ -236,6 +236,12 @@ The second storage format in #1162 keeps a complete encrypted manifest for every
 
 See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
 
+## Historical restore control · #1168
+
+The Backup NOC offers only currently listed points from a fresh scan. An operator can request historical verification through a fixed launcher. It cannot inject a command or change the active standby pointer. Check task logs and the isolated comparison before considering recovery. A failed attempt stays visible after a retry. An earlier web deployment is separate evidence and carries no database or file recovery assurance.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -271,6 +277,7 @@ See [development recovery](../modules/development-recovery.md) and [backup dedup
 | 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
 | 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
 | 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+| 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
 
 
 ## Private cost dashboard · #1169

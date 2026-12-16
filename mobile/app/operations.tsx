@@ -14,5 +14,5 @@ export default function Operations() {
 function Console() {
   const router = useRouter();
   const ops = useOperationsData(true);
-  return <OperationsScreen ops={ops} onBack={() => router.replace("/(app)")} />;
+  return <OperationsScreen ops={ops} onBackups={() => router.push("/backups" as never)} onBack={() => router.replace("/(app)")} />;
 }

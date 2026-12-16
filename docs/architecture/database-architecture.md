@@ -538,6 +538,12 @@ The [dealer application](../modules/dealer-onboarding.md) uses the existing acce
 
 Accepting or declining an application (#724, in review) takes `access-requests:all` (so the daily purge and submissions wait), then `onboarding-decision:<id>`, and reads the row locked (`FOR UPDATE`) only while it is still new, pending or under review and before its `purge_at`. Adding the person to an existing dealership takes `dealership-write:<id>` before the admin recheck, the order `admin_update_dealership` and `tenancy.write_guard` use, and reads the dealership locked, so a suspension or archive is either seen or waits. A new dealership takes `dealership-name:<canonical lower-case name>` through `claim_dealership_name`, which admin creation and admin rename take too, so none of those three can claim a name another holds. Names are stored canonical (outer spaces trimmed, inner runs made one) and compared ignoring case and spacing, so older names stored with odd spacing still count; they are not rewritten or merged. Legacy per-user dealerships made by `core.dealerships._ensure_dealership_for_user` (startup and lazy repair) are outside this check and are never linked by name. The email is checked against users (the unique email index is the final guard). The status change is conditional on the row still being open; if it matches nothing, the whole decision rolls back. The dealership, the user, the status change and the named events commit in one transaction. No table or index is added.
 
+## Independent backup monitoring store · #1168
+
+Apply the owner migration only to the separate operations database. The application role can upsert the backup state and append immutable-by-role journal records. The role must lack journal update, truncate and delete rights. No application startup DDL runs. Loss of the monitoring database is a visibility failure, so preserve an independent snapshot strategy for it.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -574,3 +580,4 @@ Accepting or declining an application (#724, in review) takes `access-requests:a
 | 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
 | 2026-12-15 | 2.29 | stock_items moved into TX_COLLECTIONS: stock routes and the vehicle edit write it under the car lock (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 2.30 | Definition comparison batched per table (#1103). Only this change was reviewed. |
+| 2026-12-15 | 2.31 | Independent backup monitoring store (#1168, scoped review). |

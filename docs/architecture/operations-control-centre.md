@@ -456,6 +456,12 @@ Under Encryption & backups, the last verified transfer shows source downloads, d
 
 A delayed scan leaves recovery health intact. A missing reading after 90 minutes calls for checking the collector's exit status, versioning and listing rights. Preserve both pools if any manifest is missing or unreadable. The readout distinguishes a preview from objects marked for expiry. It cannot start a cleanup. See [backup deduplication](../modules/backup-deduplication.md) and [development recovery](../modules/development-recovery.md) for verification and rollback.
 
+## Dedicated Backup NOC boundary · #1168
+
+The existing recovery probe remains in Operations for continuity. The separate backup console owns the provider breakdown, history, thresholds and journal. The independent status endpoint adds only aggregate status, issue count and check time. Backup findings reuse the existing outbox without exposing bucket names or changing the readiness gate. Acknowledging the backup finding records responsibility and does not clear recovery evidence.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -487,6 +493,7 @@ A delayed scan leaves recovery health intact. A missing reading after 90 minutes
 | 2026-12-15 | 3.22 | Desktop workflow inspection, diagnostic thresholds, inheritance and history (#1166). Scoped to this change. |
 | 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
 | 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
+| 2026-12-15 | 3.25 | Dedicated Backup NOC boundary (#1168, scoped review). |
 
 
 ## Private cost dashboard · #1169

@@ -1,4 +1,5 @@
 import Activity from "lucide-react-native/icons/activity";
+import Archive from "lucide-react-native/icons/archive";
 import BellRing from "lucide-react-native/icons/bell-ring";
 import Bot from "lucide-react-native/icons/bot";
 import Building2 from "lucide-react-native/icons/building-2";
@@ -16,7 +17,7 @@ import type { LucideIcon } from "lucide-react-native";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 
 /** Every place the admin sidebar can go. "governance" and "operations" are their own routes; the rest are cockpit views. */
-export type AdminDestination = CockpitView | "governance" | "operations";
+export type AdminDestination = CockpitView | "governance" | "operations" | "backups";
 
 export type NavItem = { key: AdminDestination; label: string; icon: LucideIcon; testID: string };
 
@@ -64,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { key: "secrets", label: "Secrets register", icon: KeyRound, testID: "cockpit-view-secrets" },
       { key: "governance", label: "Audit and logs", icon: ShieldCheck, testID: "web-admin-governance-link" },
       { key: "operations", label: "Operations", icon: Activity, testID: "web-admin-operations-link" },
+      { key: "backups", label: "Backup NOC", icon: Archive, testID: "web-admin-backups-link" },
     ],
   },
 ];
