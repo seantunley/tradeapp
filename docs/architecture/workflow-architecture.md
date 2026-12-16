@@ -540,6 +540,10 @@ Staff open a car, see its values by source, and move between tabs without reload
 
 Open Operations → Incidents and select the job. For a current failure, compare its latest error with the affected queue. For a previous server, compare the handover and the replacement’s last successful run. An acknowledgement records who is investigating. It leaves the recovery check active. Once confirmed, the incident moves to resolved history. The operator can inspect the original reason without replaying a billing or notification action.
 
+### Flat-file upload errors (#369)
+
+`POST /api/admin/vehicle-specs/upload-flatfile` says what failed in its own words and never appends an exception's text: an unreadable file ("Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?"), a bad CSV row, missing columns (named from `MissingColumns.columns` in `scripts/import_kredo_flatfile.py`), or any other conversion failure ("The flat-file couldn't be converted. Nothing was changed."). The detail is logged. Nothing is staged or changed on any of them. Tests: `test_error_text_hidden.py`, `test_catalogue_checksum.py`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -590,3 +594,4 @@ Open Operations → Incidents and select the job. For a current failure, compare
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
+| 2026-12-16 | 3.41 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |

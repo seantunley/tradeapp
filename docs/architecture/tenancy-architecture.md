@@ -205,6 +205,10 @@ Application documents (#728) carry no dealer rights either: the capability reach
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
 
+### Passkey registration errors (#369)
+
+When the browser's passkey response can't be verified, `core/passkeys.register` answers 400 "The passkey couldn't be verified. Try again." The WebAuthn library's own text stays in the `passkeys` log (type only), never in the response. Test: `tests_docstore/test_error_text_hidden.py`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -229,3 +233,4 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 | 2026-12-15 | 3.14 | Full dealer applications are reviewed from Cockpit > Accounts > Applications (#968). Only the pre-membership paragraph was checked. |
 | 2026-12-15 | 3.15 | Accepting an application emails the new dealer; declining emails the applicant by application reference (#1130). Only the pre-membership paragraph was checked. |
 | 2026-12-15 | 3.16 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+| 2026-12-16 | 3.17 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |
