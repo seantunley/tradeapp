@@ -11,7 +11,7 @@ import zipfile
 PRIMARY = "https://tradeapp-test.infrastructure-040.workers.dev"
 ALTERNATE = "https://tradeapp-api-development.up.railway.app"
 LIMIT = 120 * 1024 * 1024
-EXT = set("html js css json webmanifest wasm mp4 vtt jpg jpeg png ico svg webp avif gif txt ttf otf woff woff2 xml".split())
+EXT = set("html js css json webmanifest wasm mp4 vtt wav jpg jpeg png ico svg webp avif gif txt ttf otf woff woff2 xml".split())
 HASHED = re.compile(r"^_expo/static/(?:[\w-]+/)*[\w-]+-([0-9a-f]{32})\.js$")
 ENTRY = re.compile(rb'/_expo/static/js/web/entry-[0-9a-f]{32}\.js')
 RELEASE = re.compile(r"[0-9a-f]{40}")
