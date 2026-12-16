@@ -826,6 +826,10 @@ In the Operations snapshot, `services` continues to report overall `background_j
 
 GET /api/admin/findings/summary?badge=1 uses the same administrator dependency as the full [summary handler](../../backend/routes/governance.py). PostgreSQL counts the open findings and the response contains only the integer open. Omitting badge or passing false retains the detailed breakdown, scan state and coverage. This permits either release order because the previous handler also returned open. Test anonymous, dealer and administrator access with [the badge contract](../../backend/tests_docstore/test_findings_badge.py).
 
+## Market card response (#1203)
+
+The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled, failed and link-only results retain their status.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -910,6 +914,7 @@ GET /api/admin/findings/summary?badge=1 uses the same administrator dependency a
 | 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
 | 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
 | 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
+| 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
 
 ## Private cost dashboard · #1169
 

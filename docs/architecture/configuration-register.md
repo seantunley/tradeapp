@@ -417,6 +417,10 @@ The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a
 
 The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existing development Worker token for a read of the last published module before requesting the next asset session. It records a bounded list of public script and stylesheet fingerprints in a source comment. It adds no new secret or runtime binding. A missing or unreadable index produces a warning and a current-only release.
 
+## Market read switches (#1203)
+
+The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -459,6 +463,7 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 | 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
 | 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
 | 2026-12-16 | 2.33 | Development web release inputs (#1201, #1202, scoped review). |
+| 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
 
 
 ## Private cost dashboard · #1169
