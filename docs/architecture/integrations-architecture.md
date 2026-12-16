@@ -259,6 +259,12 @@ A car's report whose PDF has no ownership section at all and whose JSON block sa
 
 A security operator can stop listing-site reads from the Operations console (Controls, Live listing searches), for example when a site starts refusing reads. `services/live_listings.enabled()` then answers off whatever `LIVE_LISTINGS_ENABLED` says, and dealers get the existing link to open the search on the site. Releasing it hands control back to the setting. The switch never turns reading on where the setting leaves it off.
 
+## Ownership and push details, 16 December 2026
+
+- A later delivery's title holders added to owners on record (`_keep_known_owners`) keep the newest `MAX_OWNERS` (100) rows, so repeated deliveries can't grow the stored summary (#1094). The admin reports card passes only title-holder rows to the timeline for a record without owners, as the Car Feed VIN view does.
+- Plate recovery for an ownership order reads the licence-disc original from the photo store directly; the temporary fallback from before the store is gone (#597).
+- Android notifications use the brand green `#22C78A`, the same as `mobile/app.json` (#1075).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -287,6 +293,7 @@ A security operator can stop listing-site reads from the Operations console (Con
 | 2026-12-16 | 3.17 | Provider reads for vehicle cards (#1203, scoped review). |
 | 2026-12-16 | 3.18 | One automatic re-order of a car's report without an ownership section, with a durable hold, state, alert and hourly limit (#1114, review). Only this change was reviewed. |
 | 2026-12-16 | 3.19 | Live listings kill switch (#96). Only this section was checked. |
+| 2026-12-16 | 3.20 | Ownership timeline cap, plate recovery from the photo store, one push accent (#1094, #597, #1075). |
 
 ## Private cost dashboard · #1169
 

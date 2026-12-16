@@ -24,7 +24,7 @@
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
     { "name": "Scan a licence disc", "short_name": "Scan", "url": "/scan?source=pwa-shortcut",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "My submissions", "short_name": "History", "url": "/history?source=pwa-shortcut",
+    { "name": "Valuation History", "short_name": "History", "url": "/history?source=pwa-shortcut",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

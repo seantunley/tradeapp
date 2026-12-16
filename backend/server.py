@@ -460,8 +460,10 @@ async def _admission(request, call_next):
     try:
         await asyncio.wait_for(sem.acquire(), ADMISSION_WAIT)
     except asyncio.TimeoutError:
+        # NOT_ADMITTED: turned away before any handler ran, so nothing was stored (the app may send it again, #1023)
         return JSONResponse(status_code=503, headers={"Retry-After": "5"},
-                            content={"detail": "The system is busy right now. Please try again in a moment."})
+                            content={"detail": "The system is busy right now. Please try again in a moment.",
+                                     "code": "NOT_ADMITTED"})
     try:
         return await call_next(request)
     finally:

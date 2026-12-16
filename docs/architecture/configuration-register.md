@@ -437,6 +437,10 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 
 An operator's kill switch on the Operations console overrides two settings towards safe, until released: `LIVE_LISTINGS_ENABLED` (listing reads stop) and `THREAT_DETECTION_MODE` (findings are recorded only). The switch state is one `operations_settings` row, not a setting, and releasing it hands control back to the setting. `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID` are set by Railway. They are ids, not credentials. The console uses them only to link to the service on Railway for restarts, rollbacks and scaling. Leave them unset elsewhere.
 
+## Settings the app learns from the server (#924)
+
+`BILLING_ENABLED` with the Lago settings (billing `config.enabled`) is now also reported to the app as `features.billing` in `GET /api/app-config`. No new setting.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -486,6 +490,7 @@ An operator's kill switch on the Operations console overrides two settings towar
 | 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
 | 2026-12-16 | 2.37 | `NOT_INCLUDED_WAIT`, 15 minutes, and `KREDO_AUTO_REORDER_PER_HOUR`, default 20, counted durably in a rolling hour (#1114, review). Only this change was reviewed. |
 | 2026-12-16 | 2.38 | Kill switches over two settings and the Railway ids (#96). Only this section was checked. |
+| 2026-12-16 | 2.39 | `features.billing` reported to the app (#924). Only that section was checked. |
 
 
 ## Private cost dashboard · #1169
