@@ -6,12 +6,12 @@ final invoice that really covers it. Every payer with charges is listed. Lago's 
 and day (a failure or a malformed answer is not); admins only. Lago is faked at the HTTP layer."""
 import calendar
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 
-from billing import balances
+from billing import balances, invoices
 from billing import client as lago_client
 from core.util import SAST
 from test_api_core import URL, auth
@@ -24,17 +24,33 @@ USAGE = {"from_datetime": "2026-11-30T22:00:00Z", "to_datetime": "2026-12-31T21:
               "billable_metric": {"name": "VIN report", "code": "vin_report"}},
              {"units": "0.0", "amount_cents": 0, "charge": {"invoice_display_name": "Ownership history report"},
               "billable_metric": {"name": "Ownership history report", "code": "ownership_report"}}]}
+NOON = datetime(2026, 12, 16, 12, 0, tzinfo=SAST)
+
+
+def test_the_estimate_follows_lagos_own_month_when_it_bills_in_utc():
+    """Lago without a licence ignores the customer's SAST zone and bills UTC months (#1206): the period Lago really
+    sent on development, for a client started on 12 December. Its last second is 01:59 on 1 January in SAST."""
+    utc = {**USAGE, "from_datetime": "2026-12-12T17:33:06Z", "to_datetime": "2026-12-31T23:59:59Z",
+           "charges_usage": [], "amount_cents": 0, "taxes_amount_cents": 0}
+    out = balances.month_so_far(utc, 31000, NOON)
+    assert (out["from"], out["to"]) == ("2026-12-12", "2026-12-31") and out["lines"][0]["units"] == 5  # 12th to 16th
+    late = balances.month_so_far(utc, 31000, datetime(2027, 1, 1, 1, 30, tzinfo=SAST))  # still 31 Dec for Lago
+    assert late["lines"][0]["name"] == "TradeAPP monthly subscription (20 of 31 days)"
+    with pytest.raises(ValueError):                                          # Lago's January has begun
+        balances.month_so_far(utc, 31000, datetime(2027, 1, 1, 2, 0, 1, tzinfo=SAST))
+    assert invoices.lago_zone("2026-12-31T21:59:59Z").utcoffset(None) == timedelta(hours=2)  # a licensed, SAST Lago
+    assert invoices.lago_zone("2026-12-31T23:59:59Z").utcoffset(None) == timedelta(0)
 
 
 def test_the_estimate_adds_the_subscription_to_date_and_checks_every_field():
-    out = balances.month_so_far(USAGE, 31000, date(2026, 12, 16))
-    assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-31")            # Lago's UTC period, as SAST dates
+    out = balances.month_so_far(USAGE, 31000, NOON)
+    assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-31")            # a SAST period, as SAST dates
     assert out["lines"][0] == {"name": "TradeAPP monthly subscription (16 of 31 days)", "units": 16,
                                "amount_cents": 16000, "vat_cents": 2400}
     assert out["lines"][1:] == [{"name": "VIN report", "units": 3.0, "amount_cents": 7500, "vat_cents": None}]  # unused: left out
     assert (out["subtotal_cents"], out["vat_cents"], out["total_cents"]) == (23500, 3525, 27025)
     bare = {**USAGE, "charges_usage": [], "amount_cents": 0, "taxes_amount_cents": 0}
-    started = balances.month_so_far({**bare, "from_datetime": "2026-12-10T08:00:00Z"}, 31000, date(2026, 12, 16))
+    started = balances.month_so_far({**bare, "from_datetime": "2026-12-10T08:00:00Z"}, 31000, NOON)
     assert started["lines"][0]["units"] == 7 and started["total_cents"] == 7000 + 1050  # started on the 10th: 7 days
     november = {**bare, "from_datetime": "2026-10-31T22:00:00Z", "to_datetime": "2026-11-30T21:59:59Z"}
     charge = USAGE["charges_usage"][0]
@@ -49,9 +65,9 @@ def test_the_estimate_adds_the_subscription_to_date_and_checks_every_field():
            {**USAGE, "taxes_amount_cents": -1}, "not an object"]
     for usage in bad:
         with pytest.raises((ValueError, KeyError, TypeError)):
-            balances.month_so_far(usage, 31000, date(2026, 12, 16))
+            balances.month_so_far(usage, 31000, NOON)
     with pytest.raises(ValueError):
-        balances.month_so_far(USAGE, 10 ** 30, date(2026, 12, 16))
+        balances.month_so_far(USAGE, 10 ** 30, NOON)
 
 
 class Lago(FakeLago):
