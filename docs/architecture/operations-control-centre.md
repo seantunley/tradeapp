@@ -177,7 +177,7 @@ All below under /api/operations. Admin reads require current app session, except
 | POST /incidents/retire-stopped | Recent strong operator, reason and deduplicated instance list; all still stopped or refuse |
 | POST /alerts/replay-failed | Recent strong operator, bounded replay with reason/action ID |
 | GET /operator-actions/{action_id} | Admin reconciliation of known result |
-| GET /deployments | Read-only deployment adapter |
+| GET /deployments | Legacy Operations inventory only. Independent of Backup NOC |
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
@@ -494,6 +494,8 @@ The endpoint table and route chart share the selected key. If a filter, refresh 
 Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
 
 ## Revision history
+
+16 December 2026. Removed the retired inventory from Backup NOC incident timing. Frontend archive signals retain a 30-minute freshness window (#1174).
 
 | Date | Version | Change |
 | --- | --- | --- |

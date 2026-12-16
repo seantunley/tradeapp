@@ -42,8 +42,8 @@ export async function prepare(root) {
   return { manifest, files };
 }
 
-export function config(vercel, manifest) {
-  const security = { ...vercel.routes[0].headers };
+export function config(policy, manifest) {
+  const security = { ...policy.routes[0].headers };
   if (!security["Content-Security-Policy"] || !security["Permissions-Policy"]) throw new Error("Missing web headers");
   security["Content-Security-Policy"] = security["Content-Security-Policy"].replace("connect-src 'self'",
     "connect-src 'self' https://tradeapp-test.infrastructure-040.workers.dev");
@@ -103,7 +103,7 @@ async function publish() {
     }
   }
   const { manifest, files } = await prepare(resolve("mobile/dist"));
-  const settings = config(JSON.parse(await readFile("mobile/vercel.json", "utf8")), manifest);
+  const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest);
   const session = await request(script + "/assets-upload-session", "POST", { manifest });
   let jwt = session.jwt;
   for (const bucket of session.buckets) {

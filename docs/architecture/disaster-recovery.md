@@ -49,7 +49,7 @@ Update after topology, storage, key, backup or restore changes. No provider sett
 | --- | --- | --- |
 | GitHub | Repo, default branch, release commit, access recovery | Clone immutable revision, verify source/build integrity |
 | Railway | Project/environment/service IDs, source/watch paths, CPU/memory, build/runtime, health path, variables | Recreate in isolated environment; compare hosting snapshot |
-| Vercel | Project, team access, build settings, domains, protection, env target scope | Build matching frontend revision, verify assets/worker |
+| Development web | GitHub export, Cloudflare gateway, static Worker, AWS S3 archive | Check matching digest, restore in isolation, test the API origin and login |
 | Neon | Project, branch, region, version, endpoint type, roles and backups, DATABASE_URL/DB_NAME | Restore isolated branch, compare schema and roles |
 | Cloudflare | Zone, DNS records, Worker source/routes, WAF/rate rules, bypass/origin secret | Recreate in isolated route, verify positive and negative routing |
 | R2 | Private bucket, jurisdiction, object inventory, access token, lifecycle | Recover objects matching database recovery point |
@@ -63,7 +63,7 @@ Read [configuration register](configuration-register.md) for all names, [hosting
 ```mermaid
 flowchart TD
  I[Incident] --> D{Affected dependency}
- D -->|Frontend| F[Restore known-good Vercel build]
+ D -->|Frontend| F[Verify archived export or roll back static Worker]
  D -->|API| A[Rollback compatible Railway revision]
  D -->|Database or media| B[Contain writes and isolate restore]
  D -->|Credentials| K[Revoke and rotate compromised access]
@@ -75,7 +75,7 @@ flowchart TD
  V -->|Pass| C[Owner-approved cutover]
  V -->|Fail| H[Keep isolated and investigate]
 ```
-- Frontend-only failure: inspect Vercel build and deployment protection, retain known-good API compatibility; test service worker update and cache invalidation.
+- For a frontend failure, compare the Cloudflare release with the last known good export. Roll back the static Worker or test the [AWS copy](../modules/web-recovery.md) in isolation. Confirm API compatibility, service worker updates and cache behaviour.
 - API failure: compare actual deploy SHA, logs and readiness; rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
 - Database loss/corruption: suspend writes, establish last known-good time and suspected bad transactions, restore branch separately, preserve damaged branch for evidence. Reconcile objects and outbox before enabling writes; avoid duplicate external charges.
 - R2 loss: restore object inventory or retained DB copies only after manifest reconciliation. Missing objects cannot be repaired by PostgreSQL PITR alone.
@@ -253,6 +253,8 @@ Prioritise archive and verification failures over an isolated deployment failure
 After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
 
 ## Revision history
+
+16 December 2026. Aligned development recovery with the active frontend (#1174).
 
 | Date | Version | Change |
 | --- | --- | --- |

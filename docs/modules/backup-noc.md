@@ -16,7 +16,6 @@ flowchart TD
     D --> E
     F[Neon branches] --> E
     G[Railway volumes] --> E
-    H[Legacy Vercel deployments] --> E
     W[Frontend archive reports] --> E
     E --> I[Backup journal and state]
     I --> J[Admin API]
@@ -40,7 +39,6 @@ flowchart TD
 | Neon | 15 min | Separate project and branch for the application and monitoring database. The project history window and non-expired native branch snapshots are independent. Unknown schedules remain unconfirmed. |
 | Railway | 15 min | [Read-only inventory](../../backend/core/backup_providers.py) checks two named volume instances for retained snapshots and schedules. A stateless API needs deployment configuration and source control, not a volume snapshot. |
 | Frontend | 15 min | Read the archive, verification and isolated deployment receipts separately. Compare both commit and digest before showing a test result. |
-| Legacy Vercel | 15 min | Read the assigned production target in the configured project, even when that project serves a development environment. Show the preceding READY build in 20 production results and its [rollback candidate flag](https://vercel.com/docs/rest-api/deployments/list-deployments). An absent or negative flag needs review. Verify domain history, plan eligibility, environment and API compatibility before any rollback. |
 | Recovery kit | 1 h | An optional external configuration backup writer can provide a sealed-copy receipt. Without a writer there is no configuration backup claim. |
 
 ## Data model
@@ -100,7 +98,6 @@ AWS permission for the optional operator is restricted to a single Lambda invoca
 | BACKUP_NEON_DB_PROJECT, BACKUP_NEON_DB_BRANCH, BACKUP_NEON_OPS_PROJECT, BACKUP_NEON_OPS_BRANCH | Explicit project and branch for each store. |
 | BACKUP_NEON_DB_TOKEN, BACKUP_NEON_OPS_TOKEN | Prefer separate project keys. BACKUP_NEON_TOKEN is an optional common fallback. |
 | BACKUP_RAILWAY_TOKEN, BACKUP_RAILWAY_BILLING_VOLUME, BACKUP_RAILWAY_REDIS_VOLUME | Project token and volume **instance** identifiers for the relevant environment. BACKUP_RAILWAY_RETRY_TOKEN enables the separately confirmed capture action. |
-| OPS_VERCEL_PROJECT_ID, OPS_VERCEL_TEAM_ID, OPS_VERCEL_TOKEN | Existing project and read credentials. Team is optional on personal projects. |
 | BACKUP_DRILL_FUNCTION, BACKUP_DRILL_ACCESS_KEY_ID, BACKUP_DRILL_SECRET_ACCESS_KEY | Optional DrillFunction and dedicated principal with only DrillInvokePolicy. Never grant generic task launch or role passing to the API. |
 | BACKUP_KIT_REPORT | Optional enabled switch. A separate writer supplies state/kit.json with version 1, kind kit, sealed true, at in Unix seconds and a normal recovery run identifier. |
 
@@ -120,7 +117,7 @@ The [overview, total and progress ring](../../mobile/src/features/backups/Panels
 Offsite database copy and Photos & documents use the independent vault evidence. A native snapshot
 cannot verify either offsite row. A fresh inventory with zero retained snapshots shows **No backups**.
 **Off** means that the corresponding reader is disabled. The Neon status filter lists the two native databases.
-AWS includes the offsite database copy and media. Legacy Vercel remains in Status.
+AWS includes the offsite database copy and media. Frontend recovery uses the AWS archive of the Cloudflare release.
 
 The [heartbeat](../../backend/routes/backup_noc.py) returns HTTP 200 with `enabled: false` for an administrator
 when collection is off, without opening a database connection. A 404 on that request warrants checking the
@@ -130,6 +127,8 @@ A 503 with collection on warrants checking the independent database, schema and 
 The independent API cannot operate if its monitoring store is unavailable. Status isolates this failure from ordinary outage reporting. Acknowledgements do not clear evidence or suppress delivery. Critical conditions feed the existing incident path after distinct observations. Warnings remain visible. Inspect the provider timestamp and source status before using a cached reading. Do not treat deployment availability or a successful capture as restore evidence.
 
 ## Verification and history
+
+16 December 2026. Removed the retired deployment inventory from polling, status and alerts (#1174). The eight active coverage rows are unchanged. Photos and documents show the source and destination. The offsite archive includes brand assets, which are excluded from the standby mirror. While waiting for daily storage samples, the chart shows the last retention scan separately. Its archive and standby counts exclude some bucket overhead and must never fill missing CloudWatch samples.
 
 [API and PostgreSQL tests](../../backend/tests_docstore/test_backup_noc.py) include access, source parsing, idempotent redelivery, alert lifecycle and CSV safety. Use BACKUP_TEST_PORT only on a disposable local cluster with the schema above and the restricted tradeapp_ops_app role. [UI tests](../../mobile/__tests__/backupNoc.test.ts) exercise SAST boundaries, freshness and retries. The [console](../../mobile/src/features/backups/BackupSurface.tsx) uses the dedicated React surface, account-scoped reads and no provider SDK on the device.
 
@@ -148,7 +147,7 @@ Restore time defaults to a warning at ten minutes and critical at eighteen minut
 
 ## Frontend archive collection and alerts (#1176)
 
-The web collector reads a dedicated Cape Town S3 bucket every 15 minutes when `BACKUP_WEB_BUCKET` is set. The AWS archive is the frontend recovery row. Vercel represents only a legacy deployment and is optional when disabled. The pinned overview includes the configuration kit and the new frontend row. No frontend action is sent to the database verifier.
+The web collector reads a dedicated Cape Town S3 bucket every 15 minutes when `BACKUP_WEB_BUCKET` is set. The AWS archive is the frontend recovery row. Retired provider rows remain historical and cannot raise new incidents. The pinned overview includes the configuration kit and the new frontend row. No frontend action is sent to the database verifier.
 
 Use the WebReportsPolicy output of the development web identity stack for the existing dedicated reader. It lists only `reports/` and gets only `archive.json`, `verify.json` and `deploy.json` under that prefix. The role needs no access to ZIP files, site assets, write operations or the release pointer. The provider reads at most ten listings and three 2 KiB receipts per poll. A truncated listing, unexpected action, invalid source time, oversized body, impossible count or malformed identifier leaves evidence unavailable.
 

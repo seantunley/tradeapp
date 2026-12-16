@@ -98,9 +98,9 @@ Sources: [worker](../../mobile/public/sw.js), [manifest](../../mobile/public/man
 
 
 ## 4. Build, manifest and edge delivery
-Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3. mobile/app.json declares version 1.0.7, Expo Router, Metro web bundler and single output. Native identifiers za.co.tradeapp.app, Expo Updates with fingerprint runtime policy; not proof of store release. Build: yarn build:web invokes expo export --platform web --output-dir dist --clear and checks zxing_reader.wasm. Vercel config sets this command; provider build overrides not verified.
+Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3. mobile/app.json declares version 1.0.7, Expo Router, Metro web bundler and single output. Native identifiers za.co.tradeapp.app, Expo Updates with fingerprint runtime policy; not proof of store release. Build: yarn build:web invokes expo export --platform web --output-dir dist --clear and checks zxing_reader.wasm. GitHub Actions runs the export before publishing to Cloudflare.
 
-| URL | Repository Vercel header / behavior |
+| URL | Development web header / behavior |
 | --- | --- |
 | /sw.js | no-cache, max-age=0, must-revalidate; text/javascript |
 | /manifest.webmanifest | application/manifest+json; public max-age=3600 |
@@ -109,7 +109,7 @@ Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3
 | filesystem | serve real file |
 | eligible navigation without extension | rewrite to /index.html, excludes _expo, assets and api |
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
-The CSP and permissions headers are in mobile/vercel.json. Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
+The CSP and permissions headers are in [the web policy](../../infrastructure/cloudflare/web/policy.json). Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
 
 For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
 
@@ -143,10 +143,10 @@ A new web session requests the same compact dealer view as a restored session. T
 ## 6. Configuration and native/web separation
 | Variable | Location | Meaning |
 | --- | --- | --- |
-| EXPO_PUBLIC_BACKEND_URL | Vercel build | API base URL, public |
-| EXPO_PUBLIC_APP_ECONOMY_MODE | Vercel build | Development manual monitoring behavior |
-| EXPO_PUBLIC_DEALER_REDESIGN | Vercel build | UI rollout; visible preview and production names |
-| EXPO_PUBLIC_WEB_SESSION_COOKIE | Vercel build | exact true; paired with backend WEB_SESSION_COOKIE |
+| EXPO_PUBLIC_BACKEND_URL | Web build | API base URL, public |
+| EXPO_PUBLIC_APP_ECONOMY_MODE | Web build | Development manual monitoring behavior |
+| EXPO_PUBLIC_DEALER_REDESIGN | Web build | UI rollout; visible preview and production names |
+| EXPO_PUBLIC_WEB_SESSION_COOKIE | Web build | exact true; paired with backend WEB_SESSION_COOKIE |
 | WEB_PUSH_VAPID_PRIVATE_KEY / WEB_PUSH_CONTACT | Railway | both required to enable Web Push; private key never frontend |
 | PUSH_IMAGE_URL | Railway | optional public notification logo |
 | MIN_APP_VERSION / IOS_STORE_URL / ANDROID_STORE_URL | Railway | update gate and store targets |
@@ -232,6 +232,8 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
 ## Revision history
+
+16 December 2026. Pointed the PWA contract at the Cloudflare policy (#1174).
 
 | Date | Version | Change |
 | --- | --- | --- |

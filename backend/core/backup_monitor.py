@@ -7,9 +7,9 @@ import time
 from core import backup_aws, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
-            "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "vercel": 900, "kit": 3600, "spend": 21600}
+            "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "kit": 3600, "spend": 21600}
 DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [600, 1080], "task": [15, 20]}
-OPTIONAL = {"spend", "requests", "kit", "vercel"}
+OPTIONAL = {"spend", "requests", "kit"}
 _log = logging.getLogger(__name__)
 _last = None
 
@@ -98,13 +98,6 @@ def issues(values, now, *, include_drills=True):
                 add(key, "Frontend drill deploy failed", "Check the isolated site and API origin before retrying.", "warning")
             elif include_drills and data.get("deploy_status") == "started" and now-data["deploy_at"] > 1200:
                 add(key, "Frontend drill has no final report", "Check the recovery workflow and site pointer.", "warning")
-        elif key == "vercel":
-            if not data.get("latest"):
-                add(key, "Active deployment unconfirmed", "Check the project target and domain assignment in Vercel.", "warning")
-            elif not data.get("previous"):
-                add(key, "No earlier ready build confirmed", "Check the active target, previous domain history and retention in Vercel.", "warning")
-            elif data.get("rollback_candidate") is not True:
-                add(key, "Previous rollback candidate unconfirmed", "Review domain history and other eligible builds in Vercel.", "warning")
         elif key == "spend":
             if not data.get("at") and time.gmtime(now).tm_mday == 1 and time.gmtime(now).tm_hour < 6:
                 add(key, "Waiting for the first monthly estimate", "Recheck after the next billing poll.", "warning")
@@ -205,8 +198,6 @@ async def capture(key, now, previous):
         return await providers.neon(key, now)
     if key in ("billing", "redis"):
         return await providers.railway(key, now)
-    if key == "vercel":
-        return await providers.vercel(key, now)
     return await asyncio.to_thread(backup_aws.collect, key, now, previous)
 
 

@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
 import { config, workerModule } from "./publish.mjs";
 const video = "/media/tradeapp-intro.12345678.mp4";
-const vercel = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
-const {policy,assets} = config(vercel,{[video]:{size:10}});
+const contract = JSON.parse(await readFile(new URL("./policy.json",import.meta.url),"utf8"));
+const {policy,assets} = config(contract,{[video]:{size:10}});
 const origin = createOrigin(policy);
 const js="/_expo/static/js/web/entry-1234.js";
 const fileTypes = { [js]:"text/javascript", "/manifest.webmanifest":"application/manifest+json",
@@ -49,14 +49,13 @@ test("Safari can seek in the versioned intro video", async ()=>{
   assert.equal((await run(video,{method:"HEAD"})).headers.get("Accept-Ranges"),"bytes");
 });
 test("asset delivery preserves the web header contract", async ()=>{
-  const v = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
   const rules = assets;
-  for (const [key,value] of Object.entries(v.routes[0].headers)) {
+  for (const [key,value] of Object.entries(contract.routes[0].headers)) {
     if (key === "Content-Security-Policy") {
       assert.ok(rules._headers.replace(" https://tradeapp-test.infrastructure-040.workers.dev","").includes(value));
     } else assert.ok(rules._headers.includes(key+": "+value));
   }
-  for (const route of v.routes.slice(1,6)) {
+  for (const route of contract.routes.slice(1,6)) {
     for (const [key,value] of Object.entries(route.headers)) {
       if (key !== "Content-Type") assert.ok(rules._headers.includes(key+": "+value));
     }

@@ -4,7 +4,7 @@ Three layers, from cheapest to most complete. Layer 1 runs as soon as this is me
 
 ## 1. External uptime check (GitHub Actions, free)
 
-`.github/workflows/uptime.yml` runs every 10 minutes on GitHub, outside Railway and Vercel:
+`.github/workflows/uptime.yml` runs every 10 minutes on GitHub, independently of Railway and Cloudflare. The default web probe targets the development gateway. Check any `UPTIME_WEB_URL` override after a migration.
 
 - **What it checks:** `GET {API}/api/operations/live` and `GET {WEB}/`. The liveness endpoint checks the API process only, so it never wakes Neon in economy mode.
 - **Before calling it down:** each check is tried three times, 15 seconds apart.

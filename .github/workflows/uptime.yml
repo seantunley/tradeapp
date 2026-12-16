@@ -1,6 +1,6 @@
 name: Uptime
 
-# External uptime check (#164): runs on GitHub, outside Railway and Vercel, so it sees an outage the app itself can't.
+# External uptime check (#164): runs on GitHub, outside Railway and Cloudflare, so it sees an outage the app itself can't.
 # Every 10 minutes: the API's liveness endpoint (never wakes the database) and the web app, three tries each.
 # Down: open one `outage` issue assigned to the owner (GitHub e-mails it). Up again: comment the downtime and close it.
 # Scheduled runs can start a few minutes late on GitHub; this is a backstop, not a sub-minute monitor.
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 7
     env:
       API_URL: ${{ vars.UPTIME_API_URL || 'https://tradeapp-api-development.up.railway.app' }}
-      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-dev.vercel.app' }}
+      WEB_URL: ${{ vars.UPTIME_WEB_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
       # Set only once the API Worker route is deployed. This gated endpoint catches
       # a mismatched origin secret; the exempt /live probe cannot detect that.
       EDGE_API_URL: ${{ vars.UPTIME_EDGE_API_URL }}

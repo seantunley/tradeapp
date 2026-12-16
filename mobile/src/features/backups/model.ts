@@ -25,10 +25,6 @@ export type Payload = {
   deploy_digest?: string;
   history?: number;
   schedules?: number;
-  commit?: string;
-  previous?: number;
-  previous_commit?: string;
-  rollback_candidate?: boolean | null;
   through?: number;
   points?: Point[];
   BucketSizeBytes?: Series;
@@ -150,12 +146,12 @@ export const systems: Source[] = [
   {
     id: "media",
     title: "Photos & documents",
-    info: "Cloudflare R2",
+    info: "Cloudflare R2 → AWS S3",
     icon: "ImagePlus",
     color: "amber",
     group: "r2",
     advice:
-      "R2 is the source. The copy and isolated restore run with the database. Compare object counts and standby membership before failover.",
+      "The encrypted archive includes all R2 files. The standby mirror holds photos and documents only. Brand assets stay in the archive.",
   },
   {
     id: "ops",
@@ -205,18 +201,17 @@ export const systems: Source[] = [
     advice:
       "Check the sealed configuration package and its independent key custody. The receipt alone cannot verify a restore.",
   },
-  {
-    id: "vercel",
-    title: "Legacy deployment",
-    info: "Vercel · deployment",
-    icon: "GitBranch",
-    color: "grey",
-    group: "vercel",
-    advice:
-      "Check previous domain assignment, build configuration and API compatibility before rollback. A ready build does not prove rollback eligibility.",
-  },
 ];
-export const coverageSystems = systems.filter((source) => source.id !== "vercel");
+export const coverageSystems = systems;
+
+export function metricsMessage(row: Reading | undefined, storage: boolean) {
+  if (!row) return "Awaiting the first check";
+  if (row.code === "disabled") return storage ? "Storage monitoring is off" : "Request metrics are off";
+  if (row.code === "denied") return "CloudWatch access denied";
+  if (row.code !== "ok") return "CloudWatch unavailable";
+  if (!row.fresh) return "CloudWatch check overdue";
+  return storage ? "Waiting for the daily S3 sample" : "Waiting for S3 activity";
+}
 
 export function coverageProgress(s: Summary) {
   const total = coverageSystems.length;
@@ -234,7 +229,6 @@ export const providers: Record<string, string> = {
   neon: "Neon",
   r2: "Cloudflare R2",
   rail: "Railway",
-  vercel: "Vercel",
   kit: "Recovery kit",
 };
 export const labels: Record<string, string> = {
@@ -335,7 +329,7 @@ export function evidence(s: Summary, id: string) {
       d.verify_at && s.now - d.verify_at <= 8 * day)
     return { at, label: "Archive tested", color: "green" };
   if (verified) return { at, label: "Verified", color: "green" };
-  if (at) return { at, label: key === "vercel" ? "Build listed" : "Captured", color: "blue" };
+  if (at) return { at, label: "Captured", color: "blue" };
   return { at, label: "Unknown", color: "grey" };
 }
 export function trail(s: Summary, id: string, days: number) {
