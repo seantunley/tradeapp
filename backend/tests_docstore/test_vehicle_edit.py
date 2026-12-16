@@ -369,10 +369,21 @@ def test_stock_checks_run_again_under_the_lock(monkeypatch):
         out["null link"] = await move(sid2, "N4")
         meanwhile["do"] = lambda: db.stock_items.update_one({"id": "other"}, {"$set": {"stock_number": "N5"}})
         out["edit to a taken number"] = (await api.patch(f"/api/stock/{kept}", headers=a, json={"stock_number": "N5"})).status_code
+        # The stock row is built from the locked read: an offer raised and a detail corrected meanwhile are stored.
+        sid3 = await fresh_car()
+        meanwhile["do"] = lambda: db.submissions.update_one({"id": sid3}, {"$set": {
+            "deal.dealer_offer_zar": 100000, "dealer_offer_zar": 100000, "mileage": 4321}})
+        out["offer raised"] = await move(sid3, "N6")
+        row = await db.stock_items.find_one({"submission_id": sid3}, {"_id": 0, "my_offer_price_zar": 1, "mileage": 1})
+        out["stored"] = (row["my_offer_price_zar"], row["mileage"])
+        sid4 = await fresh_car()
+        meanwhile["do"] = lambda: db.submissions.update_one({"id": sid4}, {"$set": {"dealership_id": "DB"}})
+        out["moved dealership"] = await move(sid4, "N7")
         meanwhile["do"] = None
         out["rows"] = await db.stock_items.count_documents({"dealership_id": "DA"})
         return out
 
     out = run(monkeypatch, scenario)
     assert out == {"rights removed": 403, "offer cleared": 400, "number taken": 409, "null link": 200,
-                   "edit to a taken number": 409, "rows": 3}, out
+                   "edit to a taken number": 409, "offer raised": 200, "stored": (100000, 4321),
+                   "moved dealership": 409, "rows": 4}, out

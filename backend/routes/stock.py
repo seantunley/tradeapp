@@ -332,6 +332,50 @@ async def _can_write_stock(current: dict, item: dict) -> bool:
 
 # ==================== Transfer / Un-transfer ====================
 
+# What the transfer checks and copies (#555), read before and again under the car's lock (#1137).
+_TRANSFER_FIELDS = car_fields(
+    "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "retracted", "resubmit_in_progress", "dealership_name",
+    "year", "make_name", "model_name", "derivative_name", "market_values.mm_code", "mileage", "vin", "colour",
+    "condition_score")
+
+
+def _stock_snapshot(sub: dict, new_id: str, dealer_id: Optional[str], stock_number: str,
+                    target_sell: Optional[int], now_iso: str) -> dict:
+    """The new stock row: the car's details as they stand (per product spec, only these fields)."""
+    my_offer = sub.get("dealer_offer_zar") or (sub.get("deal") or {}).get("dealer_offer_zar") or 0
+    return {
+        "id": new_id,
+        "dealership_id": sub.get("dealership_id"),
+        "dealership_name": sub.get("dealership_name"),
+        "dealer_id": dealer_id,
+        "submission_id": sub.get("id"),
+        # Dealer-supplied at transfer:
+        "stock_number": stock_number,
+        "target_sell_price_zar": target_sell,
+        # Vehicle snapshot (editable within stock):
+        "year": sub.get("year"),
+        "make_name": sub.get("make_name"),
+        "model_name": sub.get("model_name"),
+        "derivative_name": sub.get("derivative_name"),
+        "mm_code": (sub.get("market_values") or {}).get("mm_code"),
+        "mileage": sub.get("mileage"),
+        "vin": sub.get("vin"),
+        "colour": sub.get("colour"),
+        "condition_score": sub.get("condition_score"),
+        "my_offer_price_zar": _sanitise_deal_int(my_offer, "my_offer_price_zar") if my_offer else 0,
+        # Sale info — empty until Mark Sold.
+        "sold": False,
+        "sold_at": None,
+        "sale_price_zar": None,
+        "recon_cost_zar": None,
+        "buyer_name": None,
+        "buyer_notes": None,
+        "days_to_sell": None,
+        # Timestamps:
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+
 
 @router.post("/submissions/{sid}/transfer-to-stock")
 async def transfer_to_stock(
@@ -352,9 +396,7 @@ async def transfer_to_stock(
       4. Stock number must be unique within the caller's dealership
          (case-insensitive, stored upper-case).
     """
-    sub = await db.submissions.find_one({"id": sid}, car_fields(  # what the transfer checks and copies (#555)
-        "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "dealership_name", "year", "make_name", "model_name",
-        "derivative_name", "market_values.mm_code", "mileage", "vin", "colour", "condition_score"))
+    sub = await db.submissions.find_one({"id": sid}, _TRANSFER_FIELDS)
     if not sub:
         raise HTTPException(404, "Valuation not found")
 
@@ -383,52 +425,19 @@ async def transfer_to_stock(
     if await _stock_number_taken(dealership_id, stock_number):
         raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
 
-    # Snapshot the vehicle info (per product spec — only these fields).
-    deal = sub.get("deal") or {}
-    my_offer = sub.get("dealer_offer_zar") or deal.get("dealer_offer_zar") or 0
+    target_sell = _sanitise_deal_int(body.target_sell_price_zar, "target_sell_price_zar")
     now_iso = now_utc()
     new_id = str(uuid.uuid4())
-    doc = {
-        "id": new_id,
-        "dealership_id": dealership_id,
-        "dealership_name": sub.get("dealership_name"),
-        "dealer_id": current.get("id"),
-        "submission_id": sid,
-        # Dealer-supplied at transfer:
-        "stock_number": stock_number,
-        "target_sell_price_zar": _sanitise_deal_int(
-            body.target_sell_price_zar, "target_sell_price_zar"
-        ),
-        # Vehicle snapshot (editable within stock):
-        "year": sub.get("year"),
-        "make_name": sub.get("make_name"),
-        "model_name": sub.get("model_name"),
-        "derivative_name": sub.get("derivative_name"),
-        "mm_code": (sub.get("market_values") or {}).get("mm_code"),
-        "mileage": sub.get("mileage"),
-        "vin": sub.get("vin"),
-        "colour": sub.get("colour"),
-        "condition_score": sub.get("condition_score"),
-        "my_offer_price_zar": _sanitise_deal_int(my_offer, "my_offer_price_zar") if my_offer else 0,
-        # Sale info — empty until Mark Sold.
-        "sold": False,
-        "sold_at": None,
-        "sale_price_zar": None,
-        "recon_cost_zar": None,
-        "buyer_name": None,
-        "buyer_notes": None,
-        "days_to_sell": None,
-        # Timestamps:
-        "created_at": now_iso,
-        "updated_at": now_iso,
-    }
     async with _car_stock_lock(sid, dealership_id, current):
         # Checked again under the car's lock (#1117 review): not being saved as a new version, not replaced, not
         # already in stock. An edit of the car takes the same lock, so it can't trash or replace it meanwhile.
-        held = await db.submissions.find_one({"id": sid}, car_fields(
-            "stock_item_id", "retracted", "resubmit_in_progress", "deal", "dealer_offer_zar", "priced_at"))
+        held = await db.submissions.find_one({"id": sid}, _TRANSFER_FIELDS)
         if not held:
             raise HTTPException(404, "Valuation not found")
+        if held.get("dealership_id") != dealership_id:  # moved to another dealership meanwhile (#1137)
+            raise HTTPException(409, "This vehicle changed while it was being moved into stock. Try again.")
+        if current.get("role") != "admin" and not await owns(current, held):
+            raise HTTPException(403, "You can only transfer valuations from your dealership.")
         if _being_replaced(held):
             raise HTTPException(409, _being_replaced(held))
         if held.get("stock_item_id"):
@@ -436,6 +445,8 @@ async def transfer_to_stock(
         _require_fully_valued(held)  # an offer cleared meanwhile (#1137)
         if await _stock_number_taken(dealership_id, stock_number):  # the dealership's write lock is held (#1137)
             raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
+        # The snapshot comes from the locked read, so an offer or detail changed meanwhile is the one stored (#1137).
+        doc = _stock_snapshot(held, new_id, current.get("id"), stock_number, target_sell, now_iso)
         try:
             await db.stock_items.insert_one(doc)
         except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)

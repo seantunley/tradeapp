@@ -206,13 +206,21 @@ def test_fingerprints_stamps_and_sealed_writes():
 
 
 def test_title_holders_added_to_owners_on_record_never_grow_past_the_cap():
-    """#1094: each later delivery adds its title holders; the stored timeline keeps the newest MAX_OWNERS rows."""
+    """#1094 (review): each later delivery adds its title holders, never past MAX_OWNERS rows, and never at the cost of
+    a known owner: newer title holders can't evict older owners, so the stored count still matches the rows."""
     from services.cartrust_ownership import MAX_OWNERS, _keep_known_owners
-    owners = [{"name": f"O{i}", "role": "owner", "date_iso": f"2001-01-{i % 28 + 1:02d}"} for i in range(MAX_OWNERS)]
-    holders = [{"name": f"Bank {i}", "role": "title_holder", "date_iso": f"2020-02-{i + 1:02d}"} for i in range(5)]
-    kept = _keep_known_owners("unknown", {"timeline": holders}, "populated", {"count": MAX_OWNERS, "timeline": owners})
-    assert len(kept["timeline"]) == MAX_OWNERS and kept["count"] == MAX_OWNERS
-    assert [r["name"] for r in kept["timeline"][:5]] == [f"Bank {i}" for i in (4, 3, 2, 1, 0)]  # newest first
+    owners = [{"name": f"O{i}", "role": "owner", "date_iso": f"2001-01-{i % 28 + 1:02d}"} for i in range(MAX_OWNERS - 3)]
+    summary = {"count": len(owners), "complete": True, "timeline": owners}
+    for delivery in range(4):  # repeated title-only deliveries, each newer than every owner
+        holders = [{"name": f"Bank {delivery}-{i}", "role": "title_holder", "date_iso": f"2020-0{delivery + 1}-{i + 1:02d}"}
+                   for i in range(2)]
+        summary = _keep_known_owners("unknown", {"timeline": holders}, "populated", summary)
+        names = [r["name"] for r in summary["timeline"]]
+        assert len(names) <= MAX_OWNERS
+        assert {r["name"] for r in owners} <= set(names)  # every known owner kept
+        assert summary["count"] == len(owners) and summary["complete"] is True
+    assert names[:3] == ["Bank 3-1", "Bank 3-0", "Bank 2-1"]  # the room left holds the newest title holders
+    assert len(names) == MAX_OWNERS
 
 
 NEEDS_DB =pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")

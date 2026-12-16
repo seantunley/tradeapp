@@ -173,8 +173,14 @@ def _keep_known_owners(status: str, summary: Optional[dict], existing_status: An
     old = [r for r in existing.get("timeline") or [] if isinstance(r, dict)]
     seen = {_row_key(r) for r in old}
     new = [r for r in summary.get("timeline") or [] if isinstance(r, dict) and _row_key(r) not in seen]
-    merged = sorted(old + new, key=lambda r: r.get("date_iso") or "", reverse=True)
-    return {**existing, "timeline": merged[:MAX_OWNERS]}  # newest kept: repeated deliveries can't grow it (#1094)
+    def newest(rows: list) -> list:
+        return sorted(rows, key=lambda r: r.get("date_iso") or "", reverse=True)
+
+    # Every known owner stays, so the stored count and completeness still describe the rows; title holders fill the
+    # room left, newest first, so repeated deliveries can't grow it (#1094).
+    owners = [r for r in old if r.get("role") != "title_holder"][:MAX_OWNERS]
+    holders = newest([r for r in old + new if r.get("role") == "title_holder"])[:MAX_OWNERS - len(owners)]
+    return {**existing, "timeline": newest(owners + holders)}
 
 
 def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,
