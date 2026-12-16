@@ -207,9 +207,14 @@ def backup_sql():
     return (Path(__file__).resolve().parents[1] / "backup_schema.sql").read_text(encoding="utf-8")
 
 
-def deployment_shape():
+# Increment for every backup_schema.sql edit, including comments. The gate
+# rejects a different definition under the same name, just as for indexes.
+BACKUP_SCHEMA_VERSION = 1
+
+
+def deployment_shape() -> list[str]:
     # The independent Operations store participates in CI, never in the business DB migration record.
-    return sorted(shape() + ["operations:backup:" + _h(backup_sql())])
+    return sorted(shape() + [f"operations:backup-v{BACKUP_SCHEMA_VERSION}:{_h(backup_sql())}"])
 
 
 BACKUP_CHECK = """SELECT current_database()='tradeapp_ops' AND current_user='tradeapp_ops_app'
@@ -274,10 +279,11 @@ async def main(action: str, backup: bool = False) -> None:
     try:
         if action == "prepare":
             await prepare(client[name])
-            print(f"Owner preparation complete: {len(shape())} schema items, shape {shape_hash(shape())}. "
+            print(f"Owner preparation complete: {len(shape())} business items, deployment shape {shape_hash(deployment_shape())}. "
                   "Verify with the restricted login, then declare the shape in the PR body.")
         else:
-            print(json.dumps(await check(client[name])))
+            report = await check(client[name])
+            print(json.dumps({**report, "shape": shape_hash(deployment_shape())}))
     finally:
         await client._pool.close()
 
