@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Verify monitoring settings after restoration (#1166)
+
+On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  

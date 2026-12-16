@@ -6,7 +6,13 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { createRoot } from "test-renderer";
+import { DesktopConsole } from "@/src/features/operations/ui";
+import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
+import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
+import { thresholdReadings } from "@/src/features/operations/views/thresholdReadings";
+import { OperationsRefresh } from "@/src/features/operations/economy";
 
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
@@ -439,6 +445,64 @@ describe("operations NOC views", () => {
     const wall = buildWall(mockWall.input, Date.now());
     expect(wall.status).toContainEqual(expect.objectContaining({name:"Database TLS",value:"Verified"}));
     expect(wall.status).toContainEqual(expect.objectContaining({id:"jobs",tone:"red"}));
+  });
+
+  test("desktop reset removes just the workflow override and history loads only on request", async () => {
+    const key = "workflow_get_cover_p95_ms";
+    mockStored.thresholds = { ...DEFAULT_THRESHOLDS, [key]: { ...DEFAULT_THRESHOLDS.api_p95_ms,
+      warn: 900, crit: 1200, overridden: true, inherits: "api_p95_ms", alerts: false } };
+    mockStored.can_view_history = true;
+    mockApiFetch.mockImplementation((path, options) => path.endsWith("/thresholds/history")
+      ? Promise.resolve({ changes: [{ revision: 3, reason: "A slower upload", before: { [key]: null }, after: { [key]: { warn: 900, crit: 1200 } } }] })
+      : respond(path, options));
+    await render(<DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>);
+    await fireEvent.press(await screen.findByTestId("th-reset-" + key));
+    expect(screen.getByTestId("th-" + key + "-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(["/api/operations/thresholds?workflows=true"]);
+    await fireEvent.press(screen.getByText("Change history"));
+    expect(await screen.findByText("A slower upload")).toBeTruthy();
+    expect(screen.getByText(/Follows API → 900 \/ 1200/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Use shared levels");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    const sent = mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")!;
+    expect(JSON.parse(sent[1].body)).toEqual({ revision: 3, values: { [key]: null }, reason: "Use shared levels" });
+  });
+
+  test("a background refresh cannot silently move an existing draft to a new revision", async () => {
+    const editor = (revision: number) => <OperationsRefresh.Provider value={{ revision, refresh: jest.fn() }}>
+      <DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>
+    </OperationsRefresh.Provider>;
+    const view = await render(editor(0));
+    await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "420");
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Review timing");
+    mockStored = { ...mockStored, revision: 4 };
+    await view.rerender(editor(1));
+    expect(await screen.findByText(/Another operator changed/)).toBeTruthy();
+    expect(screen.getByTestId("th-save").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByText("Discard draft"));
+    expect(screen.getByTestId("th-api_p95_ms-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+
+  test("desktop separates missing values, incomplete workflows and measured zero failures", () => {
+    const state = ops().data;
+    const values = thresholdReadings({ ...state, workflows: { minutes: 15, end: 1000, rows: [
+      { key: "photos", requests: 15, complete: false, p95_ms: null, server_errors: 0, client_errors: 0,
+        previous_ms: null, status: "unknown", route: null, series: [] }] } });
+    expect(values.api_error_rate).toBe(0);
+    expect(values.workflow_photos_error_rate).toBeUndefined();
+    expect(values.db_connections_pct).toBe(30);
+    expect(values.provider_error_rate).toBeNull();
+  });
+
+  test("history comparison excludes other servers and preserves holes", () => {
+    const end = Date.parse("2026-12-15T19:00:00Z");
+    const points = [0, 1, 15, 25].map(minutes => ({ instance: "a", api_p95_ms: minutes || null,
+      database_ms: null, at: new Date(end - minutes * 60000).toISOString() }));
+    const window = historyWindow([...points, { ...points[0], instance: "b" }], "a", "api_p95_ms", end, 15);
+    expect(window.current.map(p => p.v)).toEqual([1, null]);
+    expect(window.previous.map(p => p.v)).toEqual([25, 15]);
+    expect(window.previous[1].t).toBe(end);
   });
 
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {

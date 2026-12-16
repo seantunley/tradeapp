@@ -33,7 +33,7 @@ const REQUEST_TIMEOUT_MS = 8000;
 
 export type Notice = { tone: "ok" | "error"; text: string };
 
-export type ReadingScope = { view: string; minutes: number; paused?: boolean };
+export type ReadingScope = { view: string; minutes: number; paused?: boolean; workflowReadings?: boolean };
 export type OperationsData = {
   meter?: ReadMeter;
   setScope?: (scope: ReadingScope) => void;
@@ -70,7 +70,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const measurement = useMemo(() => ({meter, view: scope.view}), [meter, scope.view]);
   const [expired, setExpired] = useState(false);
   const snapshotPath = "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true&workflows=true"
-    : scope.view === "overview" ? "?workflows=true"
+    : scope.view === "overview" || scope.workflowReadings ? "?workflows=true"
     : scope.view === "topology" ? "?topology_minutes=" + scope.minutes : "");
   const log = useInsight<{points: HistoryPoint[]}>(enabled && ["overview", "performance"].includes(scope.view)
     ? "/api/operations/history" : null, SLOW_POLL_MS, measurement);
@@ -98,7 +98,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
       const timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
         const signal = controller.signal;
-        const reuse = (scope.view === "overview" || scope.view === "wall") && cached && Date.now() < updateAt;
+        const reuse = !!cached && Date.now() < updateAt;
         const path = reuse ? "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true" : "") : snapshotPath;
         const next: Snapshot = await meter.track(scope.view, () => apiFetch(path, { signal }));
         if (!stopped) {
