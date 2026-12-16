@@ -289,7 +289,7 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 
 Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
 
-The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
+The [account settings screen](../../mobile/src/features/admin-users/YourSignIn.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
 
 ## Regional analytics read boundary
 

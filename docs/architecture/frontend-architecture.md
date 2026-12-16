@@ -451,9 +451,9 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 
 ## Dealer management centre
 
-The management screen retains the first-user form after creation. Empty dealership headers keep their edit, activation and add-user controls. Application dates use South African time. The advertising selector requests only brief records.
+Dealerships and their people are managed on [Cockpit > Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081). Creating a dealership opens its first-user form straight away. Application dates use South African time. The advertising selector requests only brief records.
 
-The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
+The old dealer management screen and its dealer cards were removed in #1081. The `/dealers` address now opens Accounts for administrators and sends anyone else to Home. Regional managers never reach it: the app layout gives them their own workspace (#1048).
 
 ### Adding a dealership (#1049)
 

@@ -173,7 +173,7 @@ Before activation: independent security review of authenticated and independent-
 - `backend/core/tenancy.py`, `backend/core/auth.py`: scope, allowlist, session policy and write guards.
 - `backend/routes/regional_managers.py`: assignments, directory and analytics.
 - `backend/routes/dealer_groups.py`, `backend/query_indexes.py`: group cleanup and query performance.
-- `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalAnalytics (administrators).
+- `mobile/src/features/admin-dealers/`: RegionalManagersPanel and RegionalAnalytics, opened from Cockpit > Accounts (administrators). The old dealer management screen was removed in #1081.
 - `mobile/src/redesign/regional/`: the list, team and performance pages for dealers with reporting and for regional managers.
 - `backend/tests_docstore/`: four regression files above; `API_REFERENCE.md` for API contracts.
 
