@@ -108,7 +108,9 @@ async def kredo_cartrust_order(
         {"id": payload.submission_id, "$or": [
             {"reports.kredo_cartrust": {"$exists": False}},
             {"reports.kredo_cartrust.status": {"$nin": ["pending", "completed", "ordering"]}},
-            {"reports.kredo_cartrust.status": "pending",
+            # Not one the supplier accepted but that was stored only after a failure (`reconcile`, #326 review): staff
+            # check it with the supplier first, so it is never sent again on its own.
+            {"reports.kredo_cartrust.status": "pending", "reports.kredo_cartrust.reconcile": {"$exists": False},
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(hours=24)).isoformat()}},
             {"reports.kredo_cartrust.status": "ordering",
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
@@ -123,6 +125,10 @@ async def kredo_cartrust_order(
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
     try:
         return await _place_cartrust_order(payload, current, sub, vin)
+    except _AcceptedNotStored as kept:
+        # The supplier accepted the order (and will bill it), but storing it failed. Never put the previous state
+        # back: that would let it be paid for again. Kept as pending, marked for staff to reconcile (#326 review).
+        return await _keep_for_reconciliation(payload.submission_id, sub, kept)
     except BaseException:
         # The order wasn't placed: put the previous report state back so it can be retried.
         if existing:
@@ -161,15 +167,63 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         "vin": vin,
         "cost_zar": CARTRUST_COST_ZAR,
     }
-    async with business_events.change():  # the placed order and its named event commit together (#326)
-        await db.submissions.update_one(
-            {"id": payload.submission_id},
-            {"$set": {"reports.kredo_cartrust": record}},
-        )
-        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
-                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
-                                   kind="kredo_cartrust", status="pending")
+    # From here the supplier has accepted the order: a failure no longer means "not placed" (#326 review). The event
+    # can't undo the order (emit_paid keeps the order and writes the event after the commit), and a failed write of
+    # the order itself is raised as _AcceptedNotStored, which the caller keeps for staff instead of releasing.
+    try:
+        async with business_events.change():  # the placed order and its named event commit together (#326)
+            await db.submissions.update_one(
+                {"id": payload.submission_id},
+                {"$set": {"reports.kredo_cartrust": record}},
+            )
+            await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
+                                            "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
+                                            kind="kredo_cartrust", status="pending")
+    except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001  any failure after the supplier accepted, a dropped request too
+        raise _AcceptedNotStored(record) from exc
     return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
+
+
+class _AcceptedNotStored(Exception):
+    """The supplier accepted an order, but storing it failed. Carries the order as it should have been stored."""
+
+    def __init__(self, record: dict):
+        super().__init__("The supplier accepted the order but it could not be stored")
+        self.record = record
+
+
+RECONCILE_ATTEMPTS = 3
+
+
+async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotStored) -> dict:
+    """Store an accepted order whose first write failed, as pending with a `reconcile` mark (#326 review). The mark
+    keeps it from being ordered again after 24 hours: staff check with the supplier first. Its callback still matches
+    by the acknowledgement. A database that can't take even this write is logged as an error with the submission,
+    for staff to reconcile by hand; the dealer is told the order is pending either way, because it is."""
+    cause = kept.__cause__
+    record = {**kept.record, "reconcile": {"reason": "stored after a failed write", "at": now_utc(),
+                                           "error": type(cause).__name__ if cause else None}}
+    logger.error("cartrust_order: the supplier accepted the order for %s but storing it failed (%s); kept for staff "
+                 "to reconcile, never ordered again on its own", sub_id, type(cause).__name__ if cause else "unknown")
+    for attempt in range(RECONCILE_ATTEMPTS):
+        try:
+            async with business_events.change():
+                await db.submissions.update_one(
+                    {"id": sub_id, "reports.kredo_cartrust.status": "ordering"},
+                    {"$set": {"reports.kredo_cartrust": record}},
+                )
+                await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or sub_id} "
+                                                "(stored after a failure; to reconcile)", "submissions", sub_id,
+                                                dealership_id=sub.get("dealership_id"), kind="kredo_cartrust",
+                                                status="pending", reconcile=True)
+            break
+        except Exception:  # noqa: BLE001  tried again; the last failure is logged below
+            if attempt + 1 == RECONCILE_ATTEMPTS:
+                logger.exception("cartrust_order: could not keep the accepted order for %s; reconcile it with the "
+                                 "supplier by hand before ordering again", sub_id)
+            else:
+                await asyncio.sleep(0.2 * (attempt + 1))
+    return {"status": "pending", "report": ownership_report_view(record)}
 
 
 # The car's fields an order sends and checks (#555), not the photos or the other reports.

@@ -14,7 +14,7 @@ def test_every_event_emitted_in_code_is_listed():
     emitted = set()
     for path in [*ROOT.glob("routes/*.py"), *ROOT.glob("core/*.py")]:
         for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.viewed", "_viewed") and node.args:
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.emit_paid", "business_events.viewed", "_viewed") and node.args:
                 first = node.args[0]
                 names = ([first.value] if isinstance(first, ast.Constant)
                          else [n.value for n in ast.walk(first) if isinstance(n, ast.Constant) and isinstance(n.value, str)
@@ -91,7 +91,7 @@ def _transaction_ancestors(tree, filename=""):
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     out = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.viewed", "_viewed") and node.args:
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.emit_paid", "business_events.viewed", "_viewed") and node.args:
             inside, up = False, node
             while up in parents:
                 up = parents[up]

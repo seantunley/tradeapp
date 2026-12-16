@@ -411,10 +411,10 @@ async def _dispatch(sub_id: str) -> None:
             P + "auto_reorder.ordered_at": later.isoformat(),
             P + "hold": {"open": True, "phase": 2, "since": later.isoformat(), "due_at": due.isoformat()}})
         if kept:
-            await business_events.emit("report.ordered", f"Ownership report re-ordered automatically on "
-                                       f"{row.get('reference') or sub_id}: delivered without its ownership section",
-                                       "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
-                                       automatic=True)
+            await business_events.emit_paid("report.ordered", f"Ownership report re-ordered automatically on "
+                                            f"{row.get('reference') or sub_id}: delivered without its ownership section",
+                                            "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
+                                            automatic=True)
     if not kept:  # recovery marked it unknown first, or the record moved: kept for staff to reconcile, never sent again
         await _late_ack(sub_id, token, ack["client_guid"])
         return

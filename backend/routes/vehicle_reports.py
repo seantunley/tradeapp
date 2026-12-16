@@ -408,9 +408,9 @@ async def order_submission_report(
             # Cancelled while the vendor was answering: a stale completion is dropped.
             raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
         await billing_capture.report(payload.type, order_id, dealership_id, current)
-        await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
-                                   dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
-                                   submission_id=sub_id, status=order.get("status"))
+        await business_events.emit_paid("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
+                                        dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
+                                        submission_id=sub_id, status=order.get("status"))
     return {"order": order}
 
 

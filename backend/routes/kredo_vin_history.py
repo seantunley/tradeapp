@@ -212,8 +212,8 @@ async def kredo_vin_history(
                     await billing_capture.report("kredo_vin_history", order_id if not existing else f"{order_id}:{now}",
                                                  sub.get("dealership_id") or current.get("dealership_id"), current)
 
-        await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", getattr(payload, "submission_id", None),
-                                   dealership_id=current.get("dealership_id"), kind="kredo_vin_history")
+        await business_events.emit_paid("report.ordered", "VIN history looked up (paid)", "submissions", getattr(payload, "submission_id", None),
+                                        dealership_id=current.get("dealership_id"), kind="kredo_vin_history")
     return {
         "result": normalised,
         "cached_at": now,

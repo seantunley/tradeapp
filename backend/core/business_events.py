@@ -164,6 +164,27 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
                             must_commit_with_change=event in SAME_TRANSACTION)
 
 
+async def emit_paid(event: str, summary: str, collection: str, entity_id: Optional[str], *,
+                    dealership_id: Optional[str] = None, **details) -> None:
+    """`emit` for a change that stores a paid supplier's answer, inside `change()` (#326 review). The event commits
+    with the change when it can. If its own write fails, the paid answer is kept anyway: rolling it back would lose
+    what the supplier was paid for, and a retry would pay again. The event is then written straight after the commit
+    through the counted, retried queue (governance.record outside a transaction), and the failure is logged."""
+    import governance
+    try:
+        async with docstore.transaction(db):  # a savepoint: a failed insert rolls back only itself
+            await emit(event, summary, collection, entity_id, dealership_id=dealership_id, **details)
+    except Exception as exc:  # noqa: BLE001  the paid answer must stay; the event is queued, never dropped
+        logger.error("Audit event %s could not be written with its paid change (%s); kept to write after the commit",
+                     event, type(exc).__name__)
+
+        async def after():
+            await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,
+                                    dealership_id=dealership_id, details={**details, "written_after_commit": True},
+                                    db=db)
+        docstore.after_commit(after)
+
+
 def view_key(actor_id: Optional[str], event: str, collection: str, entity_id: Optional[str], view: Optional[dict],
              reports: Optional[list]) -> str:
     """A view's identity: a digest of its parts as canonical JSON (keys sorted, every value quoted), so two different
