@@ -1,5 +1,6 @@
 import type { ImageSourcePropType } from "react-native";
 import { makeKey } from "./picks";
+import grid from "@/assets/picker/makes.json";
 
 // Metro requires static paths. Catalogue membership and selection keys are independent of artwork.
 const logos = new Map<string, ImageSourcePropType>([
@@ -14,14 +15,17 @@ const logos = new Map<string, ImageSourcePropType>([
   ["bajaj", require("@/assets/pick-logos/bajaj.png")],
   ["baw", require("@/assets/pick-logos/baw.jpg")],
   ["bentley", require("@/assets/make-logos/bentley.png")],
+  ["birkin", require("@/assets/pick-logos/birkin.png")],
   ["bmw", require("@/assets/make-logos/bmw.png")],
   ["byd", require("@/assets/make-logos/byd.png")],
   ["cadillac", require("@/assets/pick-logos/cadillac.png")],
+  ["cam", require("@/assets/pick-logos/cam.jpg")],
   ["changan", require("@/assets/make-logos/changan.png")],
   ["chery", require("@/assets/make-logos/chery.png")],
   ["chevrolet", require("@/assets/make-logos/chevrolet.png")],
   ["chrysler", require("@/assets/make-logos/chrysler.png")],
   ["citroen", require("@/assets/make-logos/citroen.png")],
+  ["cmc", require("@/assets/pick-logos/cmc.jpg")],
   ["colt", require("@/assets/make-logos/mitsubishi.png")],
   ["daihatsu", require("@/assets/pick-logos/daihatsu.png")],
   ["datsun", require("@/assets/make-logos/datsun.png")],
@@ -30,6 +34,7 @@ const logos = new Map<string, ImageSourcePropType>([
   ["dfsk", require("@/assets/pick-logos/dfsk.jpg")],
   ["dodge", require("@/assets/make-logos/dodge.png")],
   ["dongfeng", require("@/assets/make-logos/dongfeng.png")],
+  ["everione", require("@/assets/pick-logos/everione.png")],
   ["faw", require("@/assets/make-logos/faw.png")],
   ["ferrari", require("@/assets/make-logos/ferrari.png")],
   ["fiat", require("@/assets/make-logos/fiat.png")],
@@ -59,6 +64,7 @@ const logos = new Map<string, ImageSourcePropType>([
   ["jaguar", require("@/assets/make-logos/jaguar.png")],
   ["jeep", require("@/assets/make-logos/jeep.png")],
   ["jetour", require("@/assets/make-logos/jetour.png")],
+  ["jiayuan", require("@/assets/pick-logos/jiayuan.png")],
   ["jinbei", require("@/assets/pick-logos/jinbei.jpg")],
   ["jmc", require("@/assets/make-logos/jmc.png")],
   ["joylong", require("@/assets/pick-logos/joylong.jpg")],
@@ -88,6 +94,7 @@ const logos = new Map<string, ImageSourcePropType>([
   ["omoda", require("@/assets/make-logos/omoda.png")],
   ["opel", require("@/assets/make-logos/opel.png")],
   ["peugeot", require("@/assets/make-logos/peugeot.png")],
+  ["polarsun", require("@/assets/pick-logos/polarsun.jpg")],
   ["porsche", require("@/assets/make-logos/porsche.png")],
   ["proton", require("@/assets/make-logos/proton.png")],
   ["renault", require("@/assets/make-logos/renault.png")],
@@ -97,12 +104,15 @@ const logos = new Map<string, ImageSourcePropType>([
   ["seat", require("@/assets/pick-logos/seat.png")],
   ["secma", require("@/assets/pick-logos/secma.jpg")],
   ["smart", require("@/assets/make-logos/smart.png")],
+  ["soyat", require("@/assets/pick-logos/soyat.jpg")],
+  ["srm", require("@/assets/pick-logos/srm.png")],
   ["ssangyong", require("@/assets/make-logos/ssangyong.png")],
   ["subaru", require("@/assets/make-logos/subaru.png")],
   ["suzuki", require("@/assets/make-logos/suzuki.png")],
   ["tata", require("@/assets/make-logos/tata.png")],
   ["toyota", require("@/assets/make-logos/toyota.png")],
   ["tvr", require("@/assets/pick-logos/tvr.png")],
+  ["us truck", require("@/assets/pick-logos/us-truck.png")],
   ["volkswagen", require("@/assets/make-logos/volkswagen.png")],
   ["volvo", require("@/assets/make-logos/volvo.png")],
   ["zotye", require("@/assets/make-logos/zotye.png")],
@@ -110,7 +120,11 @@ const logos = new Map<string, ImageSourcePropType>([
 ]);
 
 export const pickLogo = (name: string) => logos.get(makeKey(name));
-export const darkBadge = (name: string) => ["backdraft", "bajaj", "lepas", "icaur"].includes(makeKey(name));
+// Look up by the sheet's own keys. Adding a native badge can never shift another make's artwork.
+const positions = new Map(grid.names.map((key, i) => [key, i]));
+export const gridSide = grid.side;
+export const badgeIndex = (name: string) => positions.get(makeKey(name));
+export const darkBadge = (name: string) => ["backdraft", "bajaj", "lepas", "icaur", "jiayuan", "us truck"].includes(makeKey(name));
 
 // Original path from the manufacturer wordmark (172 × 16). See assets/pick-logos/SOURCE.md.
 export const riddara = "M140.81 11.316V3.068L136.776.139h-19.745V16h4.034V3.803h15.711v3.85h-12.512L135.752 16h6.231l-6.439-4.684h5.266ZM23.779 11.316V3.068L19.745.139H0V16h4.034V3.803h15.711v3.85H7.233L18.721 16h6.231l-6.439-4.684h5.266ZM143.206 16h5.343l1.813-2.012h13.776L165.952 16h5.342L157.248 0l-14.046 16h.004Zm9.85-5.347 4.192-4.77 4.192 4.77h-8.388.004ZM62.335.14v15.855H82.32l4.03-2.928v-10L82.319.14H62.335ZM82.32 12.33H66.37V3.803h15.95v8.528ZM35.055.14v15.855h19.984l4.03-2.928v-10L55.038.14H35.055ZM55.039 12.33h-15.95V3.803h15.95v8.528ZM87.356 16h5.342l1.814-2.012h13.775L110.101 16h5.343L101.397 0 87.351 16h.005Zm9.85-5.347 4.191-4.77 4.192 4.77h-8.388.005ZM31.522.14H27.44v15.855h4.083V.139Z";
