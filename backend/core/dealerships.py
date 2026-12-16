@@ -4,10 +4,12 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
+from core import field_crypto
 from core.auth import is_cover_agent
 
 from core.config import logger
 from core.db import db
+from core.keyrings import Unreadable
 from core.util import now_utc
 
 
@@ -56,12 +58,24 @@ async def _ensure_dealership_for_user(user: dict) -> str:
         "active": True,
         "created_at": now_utc(),
     }
+    # A version two ID number is bound to the user's dealership (#363). Joining one is a legitimate move, so the
+    # value is re-sealed under the new dealership in the same write, matched on the exact ciphertext it replaces.
+    match = {"id": user["id"], "dealership_id": {"$in": [None, ""]}}
+    changes = {"dealership_id": dealership_id}
+    current = await db.users.find_one(match, {"_id": 0, "id": 1, "dealership_id": 1, "sa_id_number_enc": 1,
+                                              "dealer_info.id_number_enc": 1})
+    if current:
+        try:
+            resealed = field_crypto.rebind("users", current, {"id": user["id"], "dealership_id": dealership_id})
+        except Unreadable:  # already unreadable where it is: linking changes nothing about that, and logs no value
+            logger.error("dealerships: a stored identity value failed verification while linking a dealership")
+            resealed = {}
+        for path in resealed:
+            match[path] = field_crypto.get(current, path)
+        changes.update(resealed)
     await db.dealerships.insert_one(doc)
     # Link only if nobody linked the user meanwhile; the loser of a race removes its unused dealership (CORE-8).
-    linked = await db.users.update_one(
-        {"id": user["id"], "dealership_id": {"$in": [None, ""]}},
-        {"$set": {"dealership_id": dealership_id}},
-    )
+    linked = await db.users.update_one(match, {"$set": changes})
     if linked.matched_count == 0:
         await db.dealerships.delete_one({"id": dealership_id})
         fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "dealership_id": 1}) or {}

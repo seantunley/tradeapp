@@ -215,6 +215,38 @@ def test_trash_upgrades_plain_fields_and_refuses_a_different_tenant_atomically(m
     run_audited(monkeypatch, scenario)
 
 
+def test_joining_a_dealership_rebinds_record_sealed_id_numbers(monkeypatch):
+    """#363: a legacy dealer who gets their first dealership is a legitimate move. Their version two ID numbers are
+    re-sealed under the new dealership in the same write, and a copy bound to the old context no longer opens."""
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    import pytest
+    from test_governance import run as run_audited
+    from core import dealerships, field_crypto as fc
+    from core.keyrings import Unreadable
+
+    async def scenario(db, governance):
+        monkeypatch.setattr(dealerships, "db", db)
+        legacy = {"id": "one", "dealership_id": None}
+        before = fc.seal_record(VALID_SA_ID, "users", legacy, "sa_id_number")
+        info = fc.seal_record("770101", "users", legacy, "dealer_info.id_number")
+        await db.users.insert_one({**legacy, "role": "dealer", "sa_id_number_enc": before,
+                                   "dealer_info": {"first_name": "Nia", "id_number_enc": info}})
+        shop = await dealerships._ensure_dealership_for_user({"id": "one", "role": "dealer"})
+        user = await db.users.find_one({"id": "one"}, {"_id": 0})
+        assert shop and user["dealership_id"] == shop and user["dealer_info"]["first_name"] == "Nia"
+        assert fc.reveal_record(user["sa_id_number_enc"], "users", user, "sa_id_number") == VALID_SA_ID
+        assert fc.reveal_record(user["dealer_info"]["id_number_enc"], "users", user, "dealer_info.id_number") == "770101"
+        with pytest.raises(Unreadable):
+            fc.reveal_record(before, "users", user, "sa_id_number")
+        version_one = {"id": "two", "dealership_id": None, "role": "dealer", "sa_id_number_enc": fc.seal(VALID_SA_ID, "sa_id_number")}
+        await db.users.insert_one(dict(version_one))
+        await dealerships._ensure_dealership_for_user({"id": "two", "role": "dealer"})
+        two = await db.users.find_one({"id": "two"}, {"_id": 0})
+        assert two["sa_id_number_enc"] == version_one["sa_id_number_enc"]  # bound only to its field: unchanged
+
+    run_audited(monkeypatch, scenario)
+
+
 def test_compatibility_writer_cannot_overwrite_a_concurrent_upgrade(monkeypatch):
     from core import field_crypto as fc
     monkeypatch.delenv("RECORD_ENCRYPTION_V2", raising=False)

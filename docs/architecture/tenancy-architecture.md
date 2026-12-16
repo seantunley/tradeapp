@@ -97,6 +97,8 @@ The identity number of a dealership user binds to the stored user id and home de
 
 For a genuine transfer, authorise the source and destination independently, authenticate with the original context under a row lock and seal under the destination in the same audited transaction. A transfer without that procedure is unsupported. A decryption error must stop the move. Routine rotation never substitutes a different tenant to make a record open.
 
+The one move the code makes is a legacy dealer getting their first dealership (`core/dealerships._ensure_dealership_for_user`, 16 December 2026). The same conditional write that links the user re-seals any version two identity number under the new dealership (`field_crypto.rebind`), matched on the exact ciphertext it replaces, so a concurrent edit makes the link fail rather than be overwritten. Version one values are bound only to their field and stay as they are. A value that already fails verification is logged without its contents and left as it is. No route moves a user between dealerships, and audit, log and report exports carry no ciphertext.
+
 ### Shared office limits (14 December 2026, #361)
 
 The dealer request budget uses the verified account ID and the dealership ID
@@ -242,3 +244,4 @@ When the browser's passkey response can't be verified, `core/passkeys.register` 
 | 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |
 | 2026-12-16 | 3.18 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |
 | 2026-12-14 | 3.19 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
+| 2026-12-16 | 3.20 | A legacy dealer's first dealership re-seals their bound identity numbers (#363). Only the record identity section was checked. |

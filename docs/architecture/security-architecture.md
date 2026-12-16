@@ -224,6 +224,8 @@ New records use the legacy encrypted format until an operator opts in. Existing 
 
 `core/field_crypto.py` authenticates a canonical JSON sequence of format, collection, record id, dealership id and field using AES-GCM for identity and bank values. A dealership is its own tenant. Older values authenticate only the field. The version selects the reader before authentication. A failed check cannot switch readers. An authenticator secret has a version and key identifier. A legacy secret is tried against the configured keys in order. Neither mechanism logs stored values on failure.
 
+A legitimate move re-seals rather than relaxes the binding (`field_crypto.rebind`, 16 December 2026, #363). Today the only one is a legacy dealer getting their first dealership: the linking write authenticates each version two identity number under its old context and seals it under the new dealership, matched on the exact old ciphertext. Version one values are left as they are.
+
 `core/key_rotation.py` scans bounded pages up to each table's initial sequence limit. It selects only relevant subtrees and processes a large report or trash bundle individually. A replacement must authenticate, parse and produce no further changes on a second pass. The writer locks the original row and compares its projected fields, including ownership, before changing any values. It commits a maintenance event with each changed row. If another edit wins, the operator reruns verification. The database scan cannot certify external objects, archives, backups or restored copies.
 
 The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key overlap, rollback and redacted failures. `test_sec03_field_encryption.py` covers a concurrent edit, bounded replay, pending factors, the credential queue and transactional restore. See [release and rollback](deployment-and-release.md) for the operator sequence.
@@ -462,3 +464,4 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.47 | Record-bound ID numbers are re-sealed when a legacy dealer gets a dealership (#363). Only that paragraph was checked. |

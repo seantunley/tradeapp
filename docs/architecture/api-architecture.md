@@ -336,6 +336,8 @@ While compatibility mode is active, a manager changing a bank number reads the c
 
 The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
 
+A dealer request that has to create a legacy dealer's first dealership re-seals their bound identity numbers in the same write (#363). If a concurrent edit changes one first, the link is not made and the request reads the dealership the user has by then. No response carries the values.
+
 `routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.
 
 ## 8. Submission and media request flows
@@ -947,6 +949,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 | 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 | 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-16 | 3.79 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
 
 ## Private cost dashboard · #1169
 
