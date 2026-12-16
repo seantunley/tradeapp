@@ -227,7 +227,9 @@ async def _reconcile(lago: Lago, payers: set[str]) -> None:
 
 
 async def run_pass(lago: Lago) -> None:
-    """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
+    """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour. A pass that finishes
+    records when it started (`billing_state` "schedule"), so a restart knows whether the day's 15:00 pass ran."""
+    started = now_utc()
     STATUS.update(last_pass_at=governance.now_iso(), more=False)
     if not await _lease():
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)",
@@ -258,6 +260,7 @@ async def run_pass(lago: Lago) -> None:
         for rec in todo:
             if not rec.get("active") and rec.get("synced"):
                 await _end(lago, rec)
+        await db[STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": started}}, upsert=True)
         STATUS.update(last_pass_ok=True, circuit="closed", last_error=None)
     except LeaseLost:
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server took over this pass)")
@@ -285,6 +288,29 @@ def until_scheduled(now: datetime) -> float:
     return ((at if at > now else at + timedelta(days=1)) - now).total_seconds()
 
 
+def due_slot(now: datetime) -> datetime:
+    """The latest daily pass time at or before `now`."""
+    at = now.replace(hour=SYNC_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return at if at <= now else at - timedelta(days=1)
+
+
+async def first_wait(now: datetime) -> float:
+    """At start-up (a deploy or a restart): a pass at once only when the latest 15:00 slot has no finished pass since it
+    (the server was down then, or Lago was failing), or on a month's last day. Otherwise wait for the next slot, so a
+    restart never sends the day's charges early."""
+    row = await db[STATE].find_one({"id": "schedule"}, {"_id": 0, "last_ok_at": 1}) or {}
+    last = row.get("last_ok_at")
+    if month_end(now) or not last or datetime.fromisoformat(last) < due_slot(now):
+        return 0.0
+    return until_scheduled(now)
+
+
+def retry_wait(streak: int) -> float:
+    """After `streak` failed passes: 1 hour, doubling, at most MAX_WAIT_S. Never stretched by economy mode, whose shared
+    six-hour wake-ups could push a retry past the day's billing (#1254 review)."""
+    return min(INTERVAL_S * 2 ** (streak - 1), MAX_WAIT_S)
+
+
 NOW = {"fn": None}  # set by the loop: the admin's Sync now, a pass at once (even while Lago keeps failing)
 
 
@@ -294,20 +320,36 @@ def request_now() -> None:
 
 
 async def loop() -> None:
-    """The one background loop: a pass, then wait for the daily time or Sync now. A charge or an admin's change wakes it
-    only on the month's last day. After a failed pass it tries again sooner (1 hour, doubling to 4), and charges don't
-    wake it, so a Lago that is down is not called for every charge."""
-    from core import economy, ops_jobs
-    wake, streak = asyncio.Event(), 0
+    """The one background loop: wait for the daily time or Sync now, then a pass. A charge or an admin's change wakes it
+    only on the month's last day. After a failed pass it tries again after retry_wait; only Sync now cuts that short,
+    so a Lago that is down is not called for every charge."""
+    from core import ops_jobs
+    wake, s = asyncio.Event(), {"streak": 0, "asked": False}
 
     def on_change() -> None:
-        if not streak and month_end(datetime.now(timezone.utc)):
+        if not s["streak"] and month_end(datetime.now(timezone.utc)):
             wake.set()
 
+    def asked() -> None:
+        s["asked"] = True
+        wake.set()
+
     capture.WAKE["fn"] = on_change
-    NOW["fn"] = wake.set
+    NOW["fn"] = asked
+    try:
+        wait = await first_wait(datetime.now(timezone.utc))
+    except Exception as e:  # noqa: BLE001 - the database not answering at start-up: wait for the slot, never send early
+        logger.warning("billing: start-up schedule read failed (%s); waiting for the daily pass", type(e).__name__)
+        wait = until_scheduled(datetime.now(timezone.utc))
     while True:
+        if wait:
+            try:
+                await asyncio.wait_for(wake.wait(), wait)
+                await asyncio.sleep(GATHER_S)
+            except asyncio.TimeoutError:
+                pass
         wake.clear()
+        s["asked"] = False
         ops_jobs.start(JOB)
         try:
             with governance.system_actor("billing"):
@@ -316,16 +358,13 @@ async def loop() -> None:
         except Exception as e:  # noqa: BLE001 - run_pass never raises; this keeps the loop alive whatever happens
             STATUS.update(last_pass_ok=False, last_error=type(e).__name__)
             logger.warning("billing: loop error (%s); tried again later", type(e).__name__)
-        streak = 0 if STATUS["last_pass_ok"] else min(streak + 1, 6)
-        if streak:
-            wait = economy.interval(min(INTERVAL_S * 2 ** (streak - 1), MAX_WAIT_S))
+        s["streak"] = 0 if STATUS["last_pass_ok"] else min(s["streak"] + 1, 6)
+        if s["streak"]:
+            wait = retry_wait(s["streak"])
+            if not s["asked"]:
+                wake.clear()  # a charge that woke the loop during the failed pass must not skip the wait; Sync now may
         elif STATUS.get("more"):
             wait = GATHER_S  # the pass stopped at its limit: send the rest now, not tomorrow
         else:
             wait = until_scheduled(datetime.now(timezone.utc))
         ops_jobs.finish(JOB, wait, error=None if STATUS["last_pass_ok"] else STATUS["last_error"])
-        try:
-            await asyncio.wait_for(wake.wait(), wait)
-            await asyncio.sleep(GATHER_S)
-        except asyncio.TimeoutError:
-            pass

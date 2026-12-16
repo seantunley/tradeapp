@@ -86,7 +86,8 @@ No row is written for an admin's order, a failed order, an item that is switched
 - **Sync now** on the admin Billing page runs a pass at once, on any day, even while Lago is failing.
 - **On the last day of a UTC month,** the day Lago closes and bills the month (section 4, point 2), each charge or change wakes the loop as it happens, so it reaches that month's invoice. A charge that still misses its invoice is caught by the month-end check (section 5) and billed on the next one.
 - **A pass that stops at its limit** (`MAX_PAGES` batches of 100) is followed at once by another, so the rest are not left until tomorrow.
-- **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours, and charges don't wake it.
+- **A restart or deploy** runs a pass at once only when the latest 15:00 slot has no finished pass since it, for example because the server was down then or Lago was failing, or on a month's last day. Each finished pass records its start time in `billing_state` ("schedule"). Otherwise the loop waits for the next 15:00, so a deploy never sends the day's charges early.
+- **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
 - **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
 
 If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
@@ -210,3 +211,4 @@ The ownership report is charged once, with its first completion, as in the table
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
 | 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |
 | 2026-12-16 | #1253 | The sync to Lago runs once a day at 15:00 SAST, plus Sync now, and on each charge only on a UTC month's last day; the hourly backstop is gone (sections 4 and 9). Only these two places were checked. |
+| 2026-12-16 | #1254 review | A restart runs a pass only if the day's slot was missed (recorded in `billing_state`); retries aren't stretched by economy mode, and a charge queued during a failed pass doesn't skip the wait (section 4). Only section 4 was checked. |
