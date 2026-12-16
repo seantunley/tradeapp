@@ -15,6 +15,8 @@ type Pending = { path: string; resolve: (v: unknown) => void; reject: (e: unknow
 let mockPending: Pending[] = [];
 const mockApiFetch = jest.fn((path: string, _init?: unknown) => new Promise((resolve, reject) => { mockPending.push({ path, resolve, reject }); }));
 let mockUser: Record<string, unknown> = {};
+let mockFeatures = { loaded: true, billingOff: false };
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => mockFeatures }));
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApiFetch(path, init) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
@@ -60,6 +62,7 @@ const answer = async (path: string, value: unknown) => {
 beforeEach(() => {
   mockPending = [];
   mockApiFetch.mockClear();
+  mockFeatures = { loaded: true, billingOff: false };
 });
 
 describe("billing model", () => {
@@ -148,6 +151,15 @@ describe("billing in Profile", () => {
     const p = mockPending.find((x) => x.path === "/api/billing/account")!;
     await act(async () => { p.reject(Object.assign(new Error("Not Found"), { status: 404 })); });
     expect(screen.queryByTestId("billing-invoices")).toBeNull();
+  });
+
+  it("asks nothing while the server's settings say billing is off, or haven't answered yet (#924)", async () => {
+    mockUser = { ...dealer, is_manager: true };
+    for (const f of [{ loaded: true, billingOff: true }, { loaded: false, billingOff: false }]) {
+      mockFeatures = f;
+      await render(<ProfileRedesign />);
+      expect(mockApiFetch.mock.calls.filter((c) => String(c[0]).startsWith("/api/billing"))).toEqual([]);
+    }
   });
 
   it("shows the server's hold message and how to pay while on hold", async () => {

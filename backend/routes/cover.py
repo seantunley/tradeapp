@@ -103,7 +103,9 @@ _PERMISSION_FIELDS = {"_id": 0, "role": 1, "is_manager": 1, "is_cover_agent": 1,
 @router.patch("/admin/users/{user_id}/permissions")
 async def admin_set_permissions(user_id: str, payload: dict, current: dict = Depends(require_admin)):
     """Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}."""
-    updates = {k: bool(payload[k]) for k in ("is_manager", "is_cover_agent") if k in payload}
+    updates = {k: payload[k] for k in ("is_manager", "is_cover_agent") if k in payload}
+    if any(not isinstance(v, bool) for v in updates.values()):  # "false", 0 or null must not grant anything (#1089)
+        raise HTTPException(400, "is_manager and is_cover_agent must be true or false.")
     if not updates:
         raise HTTPException(400, "Send is_manager and/or is_cover_agent.")
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)

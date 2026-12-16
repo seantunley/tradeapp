@@ -137,8 +137,11 @@ export function VinLinkedReportsCard({
   const [ownerTimelineOpen, setOwnerTimelineOpen] = useState(false);
   const ownershipSummary =
     (cartrust as any)?.ownership_summary || {};
-  const ownershipTimeline: { name?: string; kind?: string; date_iso?: string | null }[] =
-    Array.isArray(ownershipSummary.timeline) ? ownershipSummary.timeline : [];
+  // A record without owners shows only its title holders, as the Car Feed VIN view does (#1094).
+  const populated = cartrust?.ownership_status === "populated";
+  const ownershipTimeline: { name?: string; kind?: string; role?: string; date_iso?: string | null }[] =
+    (Array.isArray(ownershipSummary.timeline) ? ownershipSummary.timeline : [])
+      .filter((r: any) => populated || r?.role === "title_holder");
   const hasTimeline = ownershipTimeline.length > 0;
 
   return (
