@@ -31,12 +31,14 @@ import functools
 import hashlib
 import logging
 import os
+import threading
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from urllib.parse import urlsplit
 
-from core import field_crypto
+from core import field_crypto, ops_telemetry
 
 logger = logging.getLogger(__name__)
 logging.getLogger("botocore").setLevel(logging.WARNING)  # its DEBUG output prints signed requests: never shown
@@ -77,16 +79,30 @@ def destination() -> str:
     return f"{os.environ['R2_ENDPOINT'].strip().rstrip('/')}/{os.environ['R2_BUCKET'].strip()}"
 
 
+_session_lock = threading.Lock()
+
+
 @functools.lru_cache(maxsize=1)
-def _client(endpoint: str, key_id: str, secret: str):
+def _storage_session():
+    import botocore.session
+    return botocore.session.get_session()
+
+
+def storage_client(**options):
+    # Sessions are not thread-safe. Share the service model but serialise client creation only.
+    with _session_lock:
+        return _storage_session().create_client("s3", **options)
+
+
+@functools.lru_cache(maxsize=2)
+def _client(endpoint: str, key_id: str, secret: str, quick: bool = False):
     """One S3 client per process, shared by every namespace (making one loads botocore's S3 model: about 1-2 s and
     30 MB, once). Thread-safe; its connection pool fits every store's CONCURRENCY calls at once."""
-    import botocore.session
     from botocore.config import Config
-    return botocore.session.get_session().create_client(
-        "s3", region_name="auto", endpoint_url=endpoint, aws_access_key_id=key_id, aws_secret_access_key=secret,
-        config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=30,
-                      retries={"total_max_attempts": 3, "mode": "standard"}, max_pool_connections=CONCURRENCY * 4,
+    return storage_client(
+        region_name="auto", endpoint_url=endpoint, aws_access_key_id=key_id, aws_secret_access_key=secret,
+        config=Config(signature_version="s3v4", connect_timeout=2 if quick else 5, read_timeout=5 if quick else 30,
+                      retries={"total_max_attempts": 2 if quick else 3, "mode": "standard"}, max_pool_connections=CONCURRENCY * 4,
                       s3={"addressing_style": "path"},
                       # R2 checks the Content-MD5 sent with each upload; the newer default checksums aren't needed
                       request_checksum_calculation="when_required", response_checksum_validation="when_required"))
@@ -129,6 +145,25 @@ class R2Blobs:
         return f"{self.namespace}/{key}"
 
     async def _run(self, fn, *args):
+        # Botocore does not go through the HTTP client meter. Count each logical
+        # operation once on the event loop, including queue time, retries and reads.
+        start = time.monotonic()
+        status = 599
+        try:
+            result = await self._dispatch(fn, *args)
+            status = 200
+            return result
+        except asyncio.CancelledError:
+            status = None  # A cancelled wait gives no reliable provider outcome.
+            raise
+        finally:
+            if status is not None:
+                try:
+                    ops_telemetry.storage.add(ops_telemetry.STORAGE_KEY, status, (time.monotonic() - start) * 1000)
+                except Exception:  # silent-ok: telemetry must never affect a read, write or original exception
+                    pass
+
+    async def _dispatch(self, fn, *args):
         """`fn` on one of this store's threads (botocore is synchronous; its client is thread-safe). A caller cancelled
         while its call runs waits for the call to end (botocore's timeouts bound that) before the cancellation goes
         on, so nothing it holds (a lock, a transaction) is let go while the call can still change the bucket. A call
@@ -157,10 +192,12 @@ class R2Blobs:
                                  ContentMD5=base64.b64encode(hashlib.md5(body).digest()).decode())  # noqa: S324 (R2's check)
         return r.get("ETag")
 
-    def _read(self, key: str):
+    def _read(self, key: str, quick: bool = False):
         from botocore.exceptions import ClientError
+        client = _client(os.environ["R2_ENDPOINT"].strip(), os.environ["R2_ACCESS_KEY_ID"].strip(),
+                         os.environ["R2_SECRET_ACCESS_KEY"].strip(), True) if quick else self._c()
         try:
-            r = self._c().get_object(Bucket=self.bucket, Key=self.name(key))
+            r = client.get_object(Bucket=self.bucket, Key=self.name(key))
         except ClientError as e:
             if _missing(e):
                 return None
@@ -213,7 +250,19 @@ class R2Blobs:
 
     async def get(self, key: str):
         """(bytes, content type), or None when there is no such file. A file that won't open raises."""
-        got = await self.read(key)
+        from core import recovery_status
+        name = self.name(key)
+        if (not recovery_status.media_request.get() or not recovery_status.fallback_enabled()
+                or not recovery_status.eligible(name)):
+            got = await self.read(key)
+            return got and got[:2]
+        from botocore.exceptions import BotoCoreError, ClientError
+        try:
+            got = await self._run(self._read, key, True)
+        except (BotoCoreError, ClientError) as error:
+            if not recovery_status.transient(error):
+                raise
+            return await self._run(recovery_status.mirror, name, field_crypto.KEYS)
         return got and got[:2]
 
     async def get_many(self, keys) -> dict:
@@ -469,7 +518,8 @@ async def drop_postgres_copies() -> dict:
 async def _fetch(store: R2Blobs, key: str, sha: str):
     """(bytes, type) from R2 when the file is there, opens, and its SHA-256 starts with `sha`; otherwise None."""
     try:
-        got = await store.get(key)
+        primary = await store.read(key)
+        got = primary and primary[:2]  # rollback checks must never certify the mirror as R2
     except Exception as e:  # noqa: BLE001 (counted as missing and said by the caller; the next run tries it again)
         logger.warning("R2 back: %s couldn't be read (%s)", store.name(key), type(e).__name__)
         return None

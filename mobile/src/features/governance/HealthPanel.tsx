@@ -80,7 +80,7 @@ export function HealthPanel() {
       const r = await apiFetch(`/api/admin/audit/verify${toQuery({ anchor: against?.trim() })}`, { method: "POST" });
       const status = r?.status || (r?.ok ? "ok" : "failed");
       const problems = (r?.problems || []).join("; ");
-      if (status === "ok") toast.success("Audit trail verified", `${r.checked} seals checked${against ? ", and the anchor is still in the chain" : ""}.`);
+      if (status === "ok") toast.success("Manual audit check passed", `${r.checked} seals checked${against ? ", and the anchor is still in the chain" : ""}.`);
       else if (status === "incomplete") toast.warning("Verification incomplete", problems || "Not everything could be checked.");
       else toast.error("Audit trail verification failed", problems || `${r?.altered_count} altered, ${r?.missing_count} missing, ${r?.chain_breaks} chain break(s).`);
       await load();
@@ -92,6 +92,7 @@ export function HealthPanel() {
   };
 
   const integrity = health?.integrity;
+  const independent = integrity?.external_anchor && integrity.external_anchor !== "not configured";
   const verified = integrity?.last_verify;
   const check = verification(verified);
   const refused = health?.refused_before_audit ? Object.entries(health.refused_before_audit) as [string, any][] : null;
@@ -121,6 +122,11 @@ export function HealthPanel() {
               {typeof integrity.keyed === "boolean" ? <Badge testID="health-keyed" label={integrity.keyed ? "Seals signed with the server's key" : "Seals are not signed with a key"}
                 tone={integrity.keyed ? "ok" : "warn"} /> : null}
             </View>
+            {independent ? (
+              <Text style={{ color: c.textSecondary, fontSize: 13, lineHeight: 19 }}>
+                Verify now checks the local trail. Only the daily comparison with stored fingerprints can mark verification as passed.
+              </Text>
+            ) : null}
             {String(integrity.sealing || "").startsWith("stopped") ? <Line label="Sealing" value={integrity.sealing} /> : null}
             {integrity.keyed === false ? <Line label="Seal key" value="AUDIT_SEAL_KEY is not set on the server. Seals still catch an accidental change, but someone who can write to the database could recompute them." /> : null}
             {integrity.app_role_can_remove_guard ? <Line label="Database role" value="The app's own database role owns the audit tables, so it could remove the append-only trigger. A separate owner role closes that." /> : null}

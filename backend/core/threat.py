@@ -282,8 +282,9 @@ def _token_sub(scope) -> str | None:
 class ThreatMiddleware:
     """Inside GovernanceMiddleware, so the request context (address, user agent, signed-in actor) is known."""
 
-    def __init__(self, app, db_getter):
+    def __init__(self, app, db_getter, backup_routes=frozenset()):
         self.app, self.db = app, db_getter
+        self.backup_routes = backup_routes
 
     async def __call__(self, scope, receive, send):
         import governance
@@ -299,7 +300,8 @@ class ThreatMiddleware:
         key = sub or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
         if blocked(key, now):
             return await _respond(send, 429, b'{"detail":"Too many requests. Please try again in a few minutes."}')
-        if HONEYPOTS.search(path):
+        # Only registered Backup NOC requests overlap the backup decoy. Keep all other checks active.
+        if HONEYPOTS.search(path) and (scope["method"], path) not in self.backup_routes:
             w = _window(key)
             w["req"].append(now)  # keeps the window, and so its once-per-window record, alive
             if w["fired"].get("honeypot", 0) < now - WINDOW_S:  # one finding per key per window, as for the others

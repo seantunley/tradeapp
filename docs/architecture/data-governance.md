@@ -36,11 +36,15 @@ TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant
 | Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal/profit details | Restricted role/scope; no complete SaaS billing currently |
 | Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
+Dealer applications (#724, in review): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
+
+Dealer application documents (#728): optional verification files are sealed in the private R2 `applications` namespace; the application row keeps only a short list. Images are re-encoded (metadata dropped) and active PDFs refused. A discarded draft's files go at once and a declined or undecided application's at its 180-day purge. Accepted dealerships keep theirs on the dealership's file until an admin removes one (owner, 15 December 2026), recorded as `dealership.document_removed`; every admin read is recorded as `onboarding.document_viewed`. The daily retention job deletes any file no application or dealership names.
+
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
 ## 2. Governance capture and accountability
 
-[governance.py](../../backend/governance.py) supplies same-transaction write audit for covered changes, excludes specified housekeeping collections/bookkeeping fields, sanitizes before/after and named details, tracks request context and actor (user, partner, named job or maintenance script). Request middleware audits writes, refusals and document deliveries, not every GET; sensitive views are explicitly recorded after authorized content ready and deduplicated per actor/view for 600s. All audit coverage exceptions, event schemas, sealing, scan algorithm and settings described in [audit and logging](audit-and-logging.md). Do not claim universal audit coverage: bulk inserts summarized; large bulk/vehicle catalogue exceptions, degraded stubs, best-effort outside-transaction events, bounded log buffers. Capture proof before marking control effective. Early origin/body/cookie refusals counted separately. Findings indicate signals; acknowledgement not evidence of remediation.
+[governance.py](../../backend/governance.py) supplies same-transaction write audit for covered changes, excludes specified housekeeping collections/bookkeeping fields, sanitizes before/after and named details, tracks request context and actor (user, partner, named job or maintenance script). Request middleware audits writes, refusals and document deliveries, not every GET; sensitive views are explicitly recorded after authorized content ready and deduplicated per actor/view for 600s. All audit coverage exceptions, event schemas, sealing, scan algorithm and settings described in [audit and logging](audit-and-logging.md). Do not claim universal audit coverage: bulk inserts summarized; large bulk/vehicle catalogue exceptions, degraded stubs, best-effort outside-transaction events, bounded log buffers. Capture proof before marking control effective. Early origin/body/cookie refusals counted separately. Findings indicate signals; acknowledgement not evidence of remediation. Findings name the actor, the affected person and dealership in words, with ids on a separate technical line (#1149): those names and emails already sit on the admin-only audit trail, so no new personal data is collected and findings stay admin only. Finding e-mails carry names and detail only to active admins; an AUDIT_ALERT_EMAILS address that is not one gets severity, kind and a pointer to the cockpit.
 
 Role boundaries: only admins for governance routes, audit export, reports, findings, trash; recent-step-up requirements apply where actual route declares them, not assumed for every admin action. API filters/pagination and private response policy detailed in audit reference. Direct SQL maintenance outside docstore may bypass application write hook; audit tables have triggers, not every business table. External supplier requests may create provider records beyond our deletion control.
 
@@ -48,7 +52,15 @@ Role boundaries: only admins for governance routes, audit export, reports, findi
 
 On web the governance route requests its screen module when opened. Route parameters are still read by the screen, so a link to the audit trail retains its destination. The loader keeps component code only. A failed import offers retry without displaying previous records. Admin checks and the server's access rules continue to protect each read and export.
 
+### Manual and scheduled verification (#641)
+
+The [Security NOC audit panel](../modules/security-noc.md#audit-integrity-1144) reads a bounded projection of the scheduled check. It receives seal numbers, counts, outcomes and timestamps. Digests, signing material, storage keys, raw errors and the unfiltered verification record stay off the wall. Comparison attempts reset on restart and a verified R2 listing restores up to five upload times.
+
+When independent storage is configured, the [health panel](../../mobile/src/features/governance/HealthPanel.tsx) explains the difference between **Verify now** and the scheduled comparison, including while the first comparison is pending. The manual result appears immediately. A local success cannot clear an incomplete or failed comparison. A local failure still updates the badge.
+
 ### Audit scan evidence (14 December 2026, #926)
+
+For after-hours findings, [the scanner](../../backend/core/log_scans.py) keeps the work window, daily count, first and last times and a sample of methods and paths. The shared wall receives area labels from a fixed vocabulary and process-specific aliases. Original actions remain in the restricted findings register. Replay omits evidence that changed after the opening event.
 
 `audit_integrity.seal` times the candidate fetch after the transaction lock and head
 checks. `lookback` includes up to 5,000 preceding sequence numbers and new entries.
@@ -65,7 +77,7 @@ This comparison supplies no reason to shorten coverage or add a production index
 
 ### Independently retained audit evidence
 
-The [independent evidence contract](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence) has no configured destination or automatic transfer. Only a seal number and chain digest may be given to a future approved adapter. Confirm independent custody, retention, location and permissions before deciding on the implementation for #641.
+The [development evidence integration](audit-and-logging.md#daily-fingerprints-in-development-641) exports only seal numbers and chain digests to a dedicated locked EU bucket. Each advance creates a cumulative copy. A 90-day protection period starts on each object and does not automatically erase older copies. Keep access, policy changes and recovery under separate custody. Never include customer details, audit payloads, signing keys or media credentials.
 
 ## 3. Trash — recoverable deletion versus purge
 
@@ -184,9 +196,27 @@ of their versions. Notices use the individual covering account's email and devic
 The [handler](../../backend/core/condition_covers.py) skips missing or inactive users and
 accounts that have moved from the recorded dealership.
 
+An edited vehicle (#1117) is withdrawn and loaded again as a new version. Its confirmed covers are cancelled with the reason
+"vehicle details changed". Each cancellation event is kept on the withdrawn record and names the new version's ID. The
+notices link to the new version and carry no other personal data than the condition notices.
+
+## Days in the live feed (#1063)
+
+`feed_days` describes the car, not a person. It follows the car record: the same access, trash, retention and audit trail.
+
+## Welcome set-up and applicant emails (#1130)
+
+An accepted dealer's account carries `password_setup` (a pending flag and a fingerprint of the unknown first password) until the dealer chooses a password, an admin resets it, or a reset link is used. Set-up grants sit in `password_resets` with the other grants and their retention. Using one records `auth.password_setup` in the same transaction as the password change. A decline note reads the address from the declined application only while that application is inside its 180-day retention. The delivery log keeps only the masked address, under its existing 180-day purge.
+
+Cover and feed emails (#1130 part C) carry what the matching push already shows the same dealer: the car's year, make and model, the cover amount and, for the car's owner, the covering dealer's first name and dealership (covers are not blind to the owner). They never carry a VIN, registration, identity number, a customer's details or a report link. The queued row holds those display values until it is sent, and the delivery log keeps only the event, masked address and status. Each email names the dealership it is about and goes only to a dealer who still reaches it, checked when queued and again when sent, so a dealer who moved to another dealership gets none. The dealer's own switches in `notification_preferences` (including the new `feed_ending`) stop the email at queueing and again at sending.
+
+## Open findings indicator (#1199)
+
+The admin sidebar needs only the number of open findings. Its [summary request](../../backend/routes/governance.py) skips reading individual categories, scan counters and the saved coverage document when badge=1. Acknowledging a finding removes it from the next count. The findings panel still obtains the full evidence after a scan or acknowledgement. To investigate a stale number, compare the full summary with the badge after navigation settles. The count alone gives no indication of scan completeness.
+
 ## VIN match warning (#1044)
 
-A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are.
+A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are. The check itself is a diagnostic: if its optional model read fails, nothing is recorded for the model and the car is saved.
 
 ## Revision history
 
@@ -199,4 +229,14 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 | 2026-12-14 | 3.3 | Added evidence handling for #641. Review limited to the optional comparison contract. |
 | 2026-12-14 | 3.4 | Governance screen loading (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Condition change records and recipients (#873). Checked this change only. |
-| 2026-12-14 | 3.6 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-14 | 3.6 | Classified feed_days (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.7 | Covers cancelled when a vehicle is edited as a new version (#1117). Only this change was reviewed. |
+| 2026-12-15 | 3.8 | Recorded fingerprint transfer and retention (#641). Review limited to this change. |
+| 2026-12-15 | 3.9 | Clarified the verification badge and manual check result (#641). |
+| 2026-12-15 | 3.10 | Welcome set-up marker and applicant emails (#1130). Only this change was reviewed. |
+| 2026-12-15 | 3.11 | Cover and feed emails: what they carry and the switches that stop them (#1130). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.12 | Findings name people and dealerships in words, admin only; finding e-mails carry names only to active admins (#1149). Only this change was reviewed. |
+| 2026-12-15 | 3.13 | Documented the administrator wall projection and evidence lifetime (#1144). |
+| 2026-12-15 | 3.14 | Documented after-hours evidence minimisation (#1145). |
+| 2026-12-16 | 3.15 | Separate the open count from scan evidence (#1199). |
+| 2026-12-16 | 3.16 | Added “VIN match warning (#1044)”. Only this section was checked. |

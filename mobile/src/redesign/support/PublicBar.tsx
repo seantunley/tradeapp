@@ -37,7 +37,7 @@ function PhoneBack() {
   );
 }
 
-export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?: unknown; signedOut?: boolean }) {
+export function PublicBar({ right, signedOut, back }: { right?: React.ReactNode; back?: boolean; signedOut?: boolean }) {
   const router = useRouter();
   const wide = useWide();
   const { user } = useAuth();
@@ -52,7 +52,7 @@ export function PublicBar({ right, signedOut }: { right?: React.ReactNode; back?
           {right ?? <Btn small label="Sign in" onPress={() => router.push("/(auth)/login")} testID="pubbar-signin" />}
         </View>
       </View>
-      {wide ? null : <PhoneBack />}
+      {wide || back === false ? null : <PhoneBack />}
     </>
   );
 }

@@ -9,6 +9,7 @@ import { apiFetch } from "@/src/api";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
 import { RECON_CATEGORIES, type ReconCategory } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
 
 /** Saving, opening and applying drafts, and resetting the form. */
@@ -47,6 +48,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setFeedDays,
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
@@ -60,6 +62,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setSavingDraft,
     setResubmitFromId,
     setResubmitFromRef,
+    setResubmitDealershipId,
     setResubmitLoading,
     setManualEntry,
     setResetPromptOpen,
@@ -76,6 +79,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     manualEntry,
     resubmitFromId,
     resubmitFromRef,
+    resubmitDealershipId,
   } = prev;
   const [blank] = useState(() => JSON.stringify(collectDraftPayload())); // the form before anything is filled in
   /** Restore all form fields from a saved draft payload. */
@@ -143,6 +147,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     );
     setBodyType(d.body_type ?? null);
     setOverallCondition(d.overall_condition ?? null);
+    setFeedDays(String(d.feed_days ?? FEED_DAYS));
     setExtrasFitted(Array.isArray(d.extras_fitted) ? d.extras_fitted : []); // #631; none on older drafts and cars
     setExtrasOther(typeof d.extras_other === "string" ? d.extras_other : "");
     setMarkedPanels(Array.isArray(d.marked_panels) ? d.marked_panels : []);
@@ -173,9 +178,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   useEffect(() => offerUnfinished(() => {
     const draft = collectDraftPayload();
     if (!uid || (JSON.stringify(draft) === blank && !manualLicenseNumber)) return null;
-    return { uid, data: { draft, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+    return { uid, data: { draft, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId, licenseDiskInfo, licenseDiskPhoto,
       manualLicenseNumber, unseen, manualEntry } };
-  }), [uid, blank, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, licenseDiskInfo, licenseDiskPhoto,
+  }), [uid, blank, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId, licenseDiskInfo, licenseDiskPhoto,
     manualLicenseNumber, unseen, manualEntry]);
   // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
   const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
@@ -186,6 +191,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setLoadedDraftId(kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);
+    setResubmitDealershipId(kept.resubmitDealershipId ?? null);
     setLicenseDiskInfo(kept.licenseDiskInfo);
     setLicenseDiskPhoto(kept.licenseDiskPhoto);
     setManualLicenseNumber(kept.manualLicenseNumber);
@@ -232,11 +238,10 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ]);
         const sub = res?.submission ? { ...res.submission, ...(med?.media || {}) } : null;
         if (!sub) throw new Error("not found");
-        // Guard: only priced valuations inside the 14d window can be
-        // re-submitted. Backend enforces the same rule but a friendly
-        // client-side check saves an extra round-trip.
-        if (sub.status !== "priced") {
-          toast.warning("Can't re-submit this one", "Only priced valuations can be edited & re-submitted.");
+        // Guard (#1117): only a car with no outcome recorded can be edited. The server checks this too, with the
+        // archive date; this saves filling in the form for nothing.
+        if ((sub.retracted && !sub.resubmit_in_progress) || sub.deal?.done != null) { // a stuck edit is released by the server
+          toast.warning("Can't edit this vehicle", "It has an outcome recorded or was already edited.");
           setResubmitLoading(false);
           return;
         }
@@ -271,6 +276,9 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         setManualEntry(!!sub.manual_entry);
         setResubmitFromId(sub.id);
         setResubmitFromRef(sub.reference || null);
+        setResubmitDealershipId(sub.dealership_id || null);
+        // The registration as stored, so an edit keeps it (a draft holds no plate; the disc may not have one).
+        if (typeof sub.license_number === "string" && sub.license_number) setManualLicenseNumber(sub.license_number);
       } catch {
         toast.error("Couldn't re-submit", "The original valuation couldn't be loaded. It may have been retracted already.");
       } finally {

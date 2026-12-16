@@ -92,6 +92,9 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
+| application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
+| application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
 | partner.client_created | Partner API | A partner API client was created | Yes |
 | partner.key_rotated | Partner API | A partner API key was replaced | Yes |
 | partner.client_revoked | Partner API | A partner API client was switched off | Yes |
@@ -102,6 +105,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | rewards.rejected | Rewards | An admin rejected a redemption | Yes |
 | auth.password_reset_requested | Sign-in | A password reset was requested | Not mandated by set |
 | auth.password_reset | Sign-in | A password was reset with an e-mailed link | Yes |
+| auth.password_setup | Sign-in | A new dealer set their first password with the welcome email's link (#1130) | Yes |
 | auth.logout | Sign-in | A user signed out | Not mandated by set |
 | audit.report_run | Audit and logs | An admin ran an audit or log report | Not mandated by set |
 | audit.exported | Audit and logs | An admin exported audit entries or log lines | Not mandated by set |
@@ -122,10 +126,10 @@ flowchart LR
  C --> S[Signed seal incl maintenance flags]
  S --> H[Signed checkpoint]
  H --> V
- X[Optional independent evidence] -.-> V
+ X[Optional locked development history] -.-> V
  S --> V[Repeatable-read verifier]
  A --> V
- V -.-> Y[Future retention adapter after owner decision]
+ V -.->|Verified signed advance| Y[Conditional R2 append and read-back]
 ```
 
 | Seal field | Contract |
@@ -149,6 +153,8 @@ Seal waits entries older than 30s, every 60s, batch 2000, quick lookback 5000 ph
 Guarded audit_events/audit_seals: trigger refuses update/delete/truncate unless narrow maintenance; truncate forbidden even then. tradeapp_audit_bypass append-only SQL table logs txid/tbl/op/at/usr/reason. Maintenance signed event binds transaction id and reason; functions tradeapp_audit_remove/redact only permitted fields/operations; redaction removal or marker, no replacement arbitrary text, no new key or array growth, immutable identity/time/type. Guard verifies function signatures/body/security definer/search_path/owner/grants and triggers. Separate owner role required for preventative immutability, app INSERT/SELECT + restricted maintenance EXECUTE; Effective deployed role privileges require private verification. Trigger installation must be verified privately; presence alone does not prove absence of privileged tampering. AUDIT_GUARD_REQUIRED false default (production warning not startup failure unless opt in). AUDIT_APP_ROLE enables owner provisioning. Actual audit key and runtime role configuration require private verification. Record actual safe health status and anchor independently before production.
 
 ## 5. Log scanning, findings and notification delivery
+
+The after-hours rule groups successful write requests by staff account and local day, excluding sign-in, sign-out and session maintenance. A request alone cannot prove that a business record changed. The [Security NOC](../modules/security-noc.md#investigating-an-alert-1145) shows the work window, daily total, first and last times and methods from the retained sample. The Findings link keeps the original rule and opening second even when the live window advances.
 
 ```mermaid
 flowchart TD
@@ -289,9 +295,28 @@ Production warns and does not refuse to start while a gap is open (owner's decis
 
 Before commissioning, pause writes, let existing events age, reconcile the full trail and compare the head against a previously trusted copy. Resolve any missing entries or unsealed maintenance events before continuing. Generate at least 32 random bytes per environment, encode as hex or base64 and set `AUDIT_SEAL_KEY` only in the private API secret store. Replace all signing processes together. The next new seal binds the unsigned prefix through `unkeyed_through`. An unsigned checkpoint with the key configured still reports incomplete in production. Never abandon a required historical key. Only one previous key is supported. Confirm a full signed daily verification before closing #640.
 
-**Storage decision open (#641).** No provider, endpoint, credential or automatic external writer ships here. The scheduled job continues its existing local verification and log output. An external comparison is reported as `not configured`, without a standing alert for an unchosen service. A passing local check cannot demonstrate independent retention. Keep comparing an independently preserved anchor when checking a restore.
+#### Daily fingerprints in development (#641)
 
-The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only an explicitly supplied implementation. Its tests use in-memory doubles. Before commissioning any adapter, separately approve the destination, access policy, operator, location, costs and retention. Require a trusted initial head, complete immutable history, and an identity unable to replace or delete evidence. Reject empty, contradictory, duplicate or oversized histories. Compare every supplied number and digest in the full verification pass. Only a verified signed advance can append the new number and digest. A fresh read must confirm the full previous history and the new head. A contradiction fails verification. Missing proof from an attached implementation is incomplete. A previously confirmed comparison becomes stale after 36 hours. Independent operation and retention still require separate evidence.
+The existing [daily verification job](../../backend/core/audit_integrity.py) runs on process start and every 24 hours, subject to the shared wake-up schedule. It reads the [R2 history](../../backend/core/audit_r2.py) on a worker thread before opening the read-only verification transaction. The same scan checks every retained seal number and digest. The database connection is released before publication. There is no object traffic on sign-in or business writes.
+
+The [comparison contract](../../backend/core/audit_anchor.py) permits one new object only for a fully verified, signed advance. An unchanged head needs no new object. Before the first advance the trusted history consists of the approved seed objects. Every subsequent generation contains all previous fingerprints and one new line. Its name under `development/v1/history/` combines a five-digit generation number and the SHA-256 of its predecessor's complete bytes. Concurrent writers target the same key with `If-None-Match: *`. A conflict or lost response leaves the check incomplete. The next pass reads the winner before attempting another write.
+
+Each read lists all pages, validates the fixed seeds against their independent pin and reads the latest cumulative history. It reconstructs all prior generation names from that history. Earlier generations are retained for recovery without downloading each old body daily. The only ignored key in the prefix is the retention test object. Gaps, forks, duplicate numbers, malformed data and more than 32,000 total records stop publication. After an append a second read must match the old history plus the new head exactly. Reads and transferred bytes grow linearly with the number of advances. Cumulative retained bytes grow quadratically. Monitor usage and plan migration before the record cap.
+
+**Before activation**
+
+1. Approve a separate private EU bucket. Confirm public access is disabled, a 90-day lock covers the entire bucket, and lifecycle rules preserve every generation. Use a separate object read/write identity scoped to that bucket. Keep bucket administration outside the application. An object credential can delete unlocked objects, so the independent retention check matters.
+2. Independently validate one to sixteen trusted checkpoints. Each file `development/v1/<number>.txt` contains the decimal number, a colon, the lowercase 64-character digest and one LF. Pin the SHA-256 of their concatenated bytes in numeric order using the trusted copy. Never derive trust from an empty bucket or the database being checked.
+3. Install all five [private settings](configuration-register.md) together in the development API with `APP_STAGE=development`. The hosted environment name must also be `development`. Leave the signing key, media settings and production untouched. All five blank retains local verification. Any partial configuration reports incomplete.
+4. Check the first comparison, a new signed advance, its independent read-back and a later scheduled comparison before closing #641. Confirm that the application cannot overwrite a retained test object. Test mismatch and missing storage alerts in an isolated fixture only.
+
+**Retention and recovery**
+
+The adapter uses a deliberately mismatched ETag on the unchanged bytes of each seed before the first advance, then on the latest cumulative object. Only the [documented lock response](https://developers.cloudflare.com/r2/buckets/bucket-locks/) (409, `ObjectLockedByBucketPolicy`) proves current protection. This check cannot measure the policy duration. Check the duration and scope independently. If the newest lock expires during inactivity, investigate and re-establish protection under operator control. The application never resets the history.
+
+A contradictory fingerprint is a critical `trail_tampered` finding. Missing evidence or unconfirmed retention raises a high `trail_unverified` finding through the existing scan. A local manual pass cannot clear a failed scheduled comparison. Confirmation becomes stale after 36 hours. Preserve both histories on any mismatch. To stop synchronisation remove the five settings as a group, retain the signing keys, pin and objects, and resume independent manual comparison. Keep automatic publishing disabled on recovery copies.
+
+[Targeted tests](../../backend/tests_docstore/test_audit_r2.py) exercise the registered job, PostgreSQL comparison and findings with simulated object storage. Live credential scope, policy and successful scheduled publication require private deployment evidence.
 
 ## When recording itself fails
 
@@ -320,6 +345,7 @@ The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only
 - **E-mail.** Every critical or high finding is owed to every active admin (and `AUDIT_ALERT_EMAILS`) until it has been queued for them, oldest first, whether or not it has been acknowledged. Each recipient's delivery is kept on the finding and follows the outbox: queued, delivered, undeliverable, or unknown if the outbox row is gone.
 - **The same thing is not raised again** (#934). A missing seal key on its own is one standing finding, however often the trail is verified; any other gap in a verification raises its own. Notices that fail for the same reason on the same channel are one finding a day, which holds the day's number of notices and the last 20 of their ids. Restarting the server adds none: a clean-up opens maintenance only when there is an entry to change, and entries about users and dealerships are marked as redacted when they are written.
 - **Counters in a server's memory** (lost events, refusals before the audit layer) are compared with that server's own previous reading, so a restart or a second server cannot hide new failures.
+- **Findings say who did what to whom** (#1149). A finding's title and detail name the admin, the person and the dealership in a sentence, with the time in SAST ("TradeAPP Admin reset Jaco Smith's password at Northcliff Motors"). The event name, record ids, request path, code location and raw message are kept on a separate `technical` line, which the Findings tab shows under the sentence. Names are read by the background scan (one small projected read per person or dealership, cached for the pass), never when the cockpit lists findings. Sign-in renewals, sign-ins and sign-outs (`NOT_CHANGES`) are not counted as changes outside working hours. Findings stored before this carry no `wording` mark and are reworded once, up to 200 a pass: access changes from their audit entry (read by its indexed id, only the fields used), errors and out-of-hours findings from what the finding itself kept. A known error repeated in a window is described over that window and never called new. An admin's out-of-hours finding carries the day's changes (up to 50, all counted) across passes, and a repeat updates the title with its detail and evidence. Finding e-mails carry names and detail only to active admins; any other `AUDIT_ALERT_EMAILS` address gets severity, kind and a pointer to the cockpit.
 
 ## Reports
 
@@ -328,6 +354,8 @@ The [provider-neutral contract](../../backend/core/audit_anchor.py) accepts only
 ## The admin screen
 
 `mobile/src/features/governance/` (route `/governance`, "Audit and logs" in the admin sidebar, with the count of open findings beside it): Findings, Audit trail, System log, Reports, Trail health and Trash.
+
+Security NOC handoff (#1154). The administrator link to Findings can include a rule name and a ten-digit opening second. The register uses the existing rule filter with all statuses. A time badge highlights each matching second, which can include multiple accounts. Check the original evidence before acting. The URL carries no account or finding identifier. Clear the filter to return to the wider register. The server still checks administrator access.
 
 Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens a record's history; `?tab=audit&request_id=<id>` everything one request did; `?tab=system&request_id=<id>` its log lines.
 
@@ -341,6 +369,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 | `AUDIT_ALERT_EMAILS` | (empty) | Extra addresses for finding e-mails, besides every active admin |
 | `AUDIT_SEAL_KEY` | (empty) | Signing secret generated from at least 32 random bytes and held in the hosting platform's secrets |
 | `AUDIT_SEAL_KEY_PREVIOUS` | (empty) | The old key while changing it, so existing seals still verify |
+| `AUDIT_R2_*` | (empty) | Five development-only settings for [daily fingerprints](#daily-fingerprints-in-development-641) |
 | `AUDIT_GUARD_REQUIRED` | false | `true`: start-up fails if the append-only trigger cannot be installed |
 | `AUDIT_APP_ROLE` | (empty) | The restricted application login with execute rights on retention, redaction and checkpoint advance |
 
@@ -348,7 +377,7 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
-- No storage integration or independent scheduled monitor has been selected for #641. Separate schema ownership still requires deployment and private verification.
+- Development R2 publication needs private deployment verification (#641). Production storage and independent monitoring remain separate decisions.
 - Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 
@@ -370,3 +399,7 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-12 | 3.1 | Described which findings are raised once only (#934); only that point was re-verified |
 | 2026-12-14 | 3.2 | In review for #325, #640, #641 and #642. Checked the signing transition, restricted checkpoint and scheduled comparison code only. |
 | 2026-12-14 | 3.3 | Deal log entries for condition changes (#873). Checked this change only. |
+| 2026-12-15 | 3.4 | Documented daily R2 comparison, lock checks, recovery and limits (#641). Review limited to this change. |
+| 2026-12-15 | 3.5 | Findings name who did what to whom, with a technical line; e-mail names to admins only; whole-day out-of-hours findings (#1149). Checked this change only. |
+| 2026-12-15 | 3.6 | Clarified what an after-hours request proves (#1145). |
+| 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |

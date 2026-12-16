@@ -1,8 +1,30 @@
 # TradeApp Cloudflare Worker — development
 
-This directory contains the development Worker source captured for v12 (`tradeapp-test`) on 9 December 2026. Verify the active Cloudflare version against the deployment record before release.
+The repository contains proposed changes beyond the deployed gateway. Verify Cloudflare deployment history and bindings before every release.
 
-## Verified live configuration
+## Development image revalidation (16 December 2026, #1201)
+
+The active development gateway is v16 (`452c000f-4811-47d0-8edd-ec61f8baf99a`). Version 15 added only the repository's private image exception and shared-cache prohibitions to v14. Version 16 preserves Origin variance alongside Accept-Encoding. Both keep v14's seven bindings, limiter ceilings, logging redaction and runtime settings. The other proposals in worker.mjs were not published.
+
+The deployed source matched the tested candidate. Sign-in rendered and the liveness and readiness endpoints passed. The authenticated image flow was checked with isolated test data. Still confirm reuse and revocation on an actual signed-in device. If this change needs rollback while v16 is current, restore the v14 version below and verify its bindings, login, readiness and no-store for all API responses. Preserve intervening changes on later versions.
+
+## Development web switch (16 December 2026)
+
+Development gateway `tradeapp-test` v14 (`f012863a-7d6c-46b9-892b-bfe296a05206`) received 100% of development traffic. The only change from the verified v13 source is the WEB_DEV path from #1174 with one passed decision before forwarding. It calls the private `tradeapp-web-dev` v1 (`b7f0d379-cde1-47e3-a1ca-d1a0fec9a61f`). The live gateway retains all six v13 bindings, sampling and query redaction. Post-switch checks confirmed the sign-in page, /why, API liveness and readiness, and fresh screening decisions. A passed decision measures screening only, including when the web call fails.
+
+For an immediate fallback while v14 is current, first verify the retained Vercel release and access settings, then restore gateway v13 (`6815fc75-b963-4d33-98a6-79554d4323b5`) with its original bindings. Recheck sign-in, PWA refresh, both API health routes and counters. If a newer gateway has shipped, preserve its changes and remove only WEB_DEV from a verified candidate. Vercel Git builds are disconnected. See [release checks](../../docs/architecture/deployment-and-release.md#cloudflare-development-web-origin-1174).
+
+The review changes for `proxy_missing` and `ip_missing` still require a separate gateway release. Neither v13 nor v14 emits those two labels. A GitHub web publish updates the static origin only.
+
+## Development counter release (#1155, 15 December 2026)
+
+Development version 13 applies only the decision counter changes to the previously running v12. The separate cache, session and limiter changes in the repository are outside this release. The active deployment was checked at full development traffic with the existing compatibility date, the three distinct limiter namespaces and ceilings, the two inherited secret bindings, log redaction, trace sampling and preview settings unchanged. The API reported live and ready. Account metrics and the new decision dataset both returned readings. The administrator screen still needs its own API and client release.
+
+The additional `TRADEAPP_DEV_SIGNALS` binding writes to the test dataset `tradeapp_test_decisions_v1` with index `dev-v1`. A screened request produces at most one point. Version 13 labels are `passed` (continued past screening), `screened` (early refusal), `api`, `auth` or `sensitive` (Worker rate limits), and `unavailable` (limiter failure). The review update adds `proxy_missing` and `ip_missing` for early 503 responses. These two signals only appear after a separate development Worker release. No client data is included. Writes are asynchronous and optional. Count estimates use the sample weight. A passed decision cannot certify a successful origin response.
+
+Check the Worker deployment history before changing it. To revert **this release only**, restore v12 if v13 is still active and no later changes need preserving. Check the two API health responses and compare new Worker readings after a complete minute. Do not deploy the test binding to production. [Switch to production zone analytics](../../docs/architecture/deployment-and-release.md) before launch.
+
+## Previous verified configuration (v12)
 
 - Version: `59b3c574-e9db-495b-bf90-f23cf7ab42de` (100% development traffic).
 - Deployment: `efb84d1a-8c93-40db-bbea-3e6b87b4ef6e`.
@@ -58,7 +80,7 @@ normal traffic as well as health. An account or plan change needs owner approval
 
 1. Review source and run regression tests.
 2. Verify active deployment ID and existing binding names, settings and rate limits.
-3. Upload a version without deploying; inherit all five bindings strictly from the current latest version only when that version matches the expected deployed version. Preserve compatibility date and flags. Never include secret values in source.
+3. Upload a version without deploying. Preserve all seven v14 bindings including TRADEAPP_DEV_SIGNALS and WEB_DEV. Inherit from the latest version only after confirming it matches the active deployment. Preserve compatibility date and flags. Never include secret values in source.
 4. Check version metadata and bindings. Test authenticated and anonymous traffic, hashed assets, PWA updates, range/conditional requests, origin bypass and privacy.
 5. Deploy to development, then verify deployment and monitoring. Use a controlled rollout for production. If any unexpected errors occur, redeploy the last known-good version through Cloudflare Deployments. A code rollback does not revert account-level observability changes.
 6. Confirm query-string redaction and trace sampling after every deployment.
@@ -71,6 +93,6 @@ normal traffic as well as health. An account or plan change needs owner approval
 - Validate EU-jurisdiction R2 configuration and connectivity without recreating the existing bucket.
 - Compare equivalent workloads before/after deployment; no latency improvement is established yet.
 
-## Proposed private-photo revalidation (not deployed)
+## Private-photo revalidation contract (development v16)
 
 The reviewed v12 baseline overrode the origin's private photo policy. The proposed Worker preserves `private, no-cache` only for canonical vehicle and person photo paths and the exact `/api/ads/images/{40 lowercase hex digits}` path. A GET requires a matching strong content hash ETag and either a 200 image response or a 304. All API origin fetches and CDN policies remain no-store. No API request enters `caches.default`. Every view must reach the backend for authorization, including current ad eligibility and recon line binding. Licence disc responses, errors, lists and unexpected headers remain no-store. Before deployment, verify authorization on 304, lost access, sign-out, ended ads, service worker API exclusion and actual browser revalidation without shared caching.

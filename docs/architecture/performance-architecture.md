@@ -86,6 +86,77 @@ Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligi
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
+## Console overhead (#1043)
+
+The snapshot and incident pages look up the latest acknowledgement by incident. The partial `ops_actions_ack` index keeps each lookup ordered and excludes unrelated actions. It adds one index entry per acknowledgement and stores no notes or email addresses. See the [rollout procedure](deployment-and-release.md#operations-console-rollout-1043) for existing stores.
+
+On disposable PostgreSQL 18.7, the first resolved page with 40,000 incidents and 20,000 acknowledgements used 101 sequential scans of `ops.actions` before the index. After applying the schema it used 101 index scans, including the lookahead row. Median execution time over five local runs fell from 133.757 ms to 0.395 ms (`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`). These synthetic figures exclude network time. Hosted performance depends on the data and query plan.
+
+Regular route and provider histories remain 15 one-minute buckets. In addition, only six fixed workflow families can contribute to 31 buckets of merged counts and latency histograms. The current partial minute is excluded from the comparison. Unknown or low-volume minutes leave chart gaps. No raw URL, session, user or payload is copied into these aggregates. API request recording incurs one key lookup and, for matched traffic, an additional histogram update.
+
+Normal overview reads reuse completed workflow charts within a server minute when the responding process and sampling permission match. The detail chart asks for `series_only` to avoid a second route table. Opening Topology asks the snapshot for the selected window, without an additional database probe. The optional Worker query is single-flight and cached for a minute per process. It is excluded from the measured provider stream to avoid measuring itself.
+
+For a reproducible comparison, enable Console traffic in Infrastructure, refresh each view, then return to Infrastructure. Compare like windows and view durations. These are local read counts, mean elapsed times including failures, and estimated JSON sizes before compression. They cannot establish provider egress or billing. Measurement is off by default.
+
+## Days in the live feed (#1063)
+
+Give cover still filters in SQL, so a closed car uses no row of the list's limit. The query tests each car against its own number of days. Cars over 30 days old and cars on 14 days are settled first, so few cars reach the other numbers. A list reads one more small number per row.
+
+Measured on a local Postgres with 8,000 cars of about 7 KB each, 30% of them on another number: the Give cover query took 0.62 to 0.68 s, against 0.55 to 0.61 s with the fixed 14 days, and returned exactly the cars that can take a cover. The one-time `list_until` update took 65 s, in batches of 200, and wrote up to 370 MB to the database log. That is about 46 KB for each car, once.
+
+Home looks back 30 days instead of 14 for today's cover changes. That reads more cars only on the first days of a month or when an earlier month is picked, because the page already reads the whole previous month.
+
+## Development web delivery and API reads (#1196)
+
+The gateway and the static web service have separate releases. Check the deployed gateway before relying on private image revalidation. Test an authorised image twice and then revoke access. Expect the second request to reach the API with a validator and the last request to be refused. A 304 saves bytes while retaining the permission check.
+
+```mermaid
+flowchart TD
+  G[Development gateway] -->|Public navigation| W[Web service]
+  W -->|Browser validators| S[Static asset binding]
+  S -->|Unchanged| H[304 with no body]
+  G -->|Vehicle photo| A[Current access and photo check]
+  A -->|Allowed and changed| B[Read or join immutable bytes]
+  A -->|Allowed and unchanged| H
+  A -->|Denied| D[Refuse without storage]
+```
+
+An isolated fixture with 100 cars and 1,000 active offers reduced the count result from 1,000 rows to 100. Median time over 15 alternating runs after warmup was 15.96 ms before and 1.35 ms after. Eight simultaneous cold requests for one 128 KiB display copy used one simulated storage read instead of eight. These results measure local work. Compare matched device and network samples before claiming a user-visible improvement.
+
+## First photo change on phone web (#1230)
+
+[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the visible photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) to mount one adjacent display image. Only the phone detail galleries opt in. A browser reporting Data Saver, 2G or slow 2G keeps the previous behaviour. Hover and explicit navigation still determine direction. The gallery still uses Image.getSize for dimensions. A late first photo load retires the thumbnail even after the dealer has stepped forward. An early tap can still wait for the transfer. There is no background vehicle detail request, new cache or change to photo grants.
+
+In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
+
+## One car ahead on the phone feed (#1237)
+
+The phone feed moves the next thumbnail decode and summary render earlier. Preparation makes no request and holds at most one additional preview. Its image must be an existing inline JPEG, PNG or WebP string no larger than 512 KiB. The preview needs device memory for the decoded image. Closing, losing focus or switching dealers discards the detail layer. The full detail request still starts on selection so fresh permissions determine actions and pricing.
+
+In a local React Native test renderer with phone web selected, two warmups and 11 measured openings per revision, the median initial open went from 21.26 to 28.60 ms. The median Next render went from 10.47 to 8.79 ms. The destination reused an already loaded image in 11 of 11 trials, previously zero. Both used one 65,874-byte synthetic detail response after the tap and zero detail bytes before it. These are component timings with simulated loads. They exclude device image decoding, network time and painting.
+
+The timings above describe the initial implementation at `507579f7`. The review change schedules preparation during idle time. The [phone tests](../../mobile/__tests__/nativeDealer.test.tsx) cover both a tap before preparation runs and reuse of a prepared image.
+
+### Give Cover refresh cost (#1240)
+
+The [local route test](../../backend/tests_docstore/test_give_cover_lists.py) used 24 synthetic JPEG thumbnails across Waiting, Given and Declined. One warmed run with PostgreSQL and the in-process API gave the following totals for three concurrent reads.
+
+| Read | JSON bytes | Combined Accept value bytes | Elapsed |
+| --- | ---: | ---: | ---: |
+| Original | 377,690 | 9 | 50.9 ms |
+| First with image keys | 378,914 | 81 | 55.1 ms |
+| Repeat with 24 matches | 11,442 | 2,457 | 39.7 ms |
+
+The first response adds keys. A repeat saves image transfer and parsing while retaining all database reads and image checks. Only 96 images and 4 MiB of image text fit across dealer lists. Misses still travel inline. These figures exclude compression, network transit and phone rendering.
+
+### Busy Give Cover lists (#1240 review)
+
+The 24-image measurement above used the original shared key list. Sending only each tab's keys now takes 873 bytes across those same three Accept values. The small sample fits entirely in memory.
+
+The [busy-list test](../../mobile/__tests__/nativeDealer.test.tsx) simulates 150 Waiting, 300 Given and 600 Declined cars with 32 KiB of base64 per image and the API's 96-key limit per list. The original cache retained only the last response. Waiting lost every match in four of six completion orders. With the shared 96-entry budget split between groups, all six orders retained the first 64 Waiting images and 16 each from Given and Declined when no other page was cached. Combined Accept values fell from 9,585 to 3,249 bytes. Both designs reuse 96 of 1,050 images here. The gain is predictable coverage at the top of Waiting and smaller requests.
+
+With Declined finishing last, median local mock response creation and client processing took 0.230 ms before and 0.352 ms after across 101 repeats following 30 warmups. This excludes network, JSON decoding and device rendering. [The memory test](../../mobile/__tests__/readMyVehicles.test.ts) also exercises all four groups with 256 KiB images, empty lists and session changes.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -99,3 +170,10 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-12 | 3.2 | Described when a menu press is timed (#952); only those sentences were re-verified |
 | 2026-12-14 | 3.3 | Overlapping Home work (#990). Reviewed the changed contract only. |
 | 2026-12-14 | 3.4 | Initial and deferred web assets (#989). Reviewed the changed contract only. |
+| 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |
+| 2026-12-16 | 3.7 | Development web delivery and API reads (#1196, scoped review). |
+| 2026-12-16 | 3.8 | Phone gallery timing and transfer trade-off (#1230). |
+| 2026-12-16 | 3.9 | Phone feed preview work and measured trade-off (#1237). |
+| 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |
+| 2026-12-16 | 3.11 | Measured all six response orders with 1,050 cars (#1240 review). |

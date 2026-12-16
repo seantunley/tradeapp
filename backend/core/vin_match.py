@@ -5,24 +5,30 @@ TransUnion lookup already made for it can tell. No answer is no warning: this ne
 * year: the year letter, for the makers known to write one. Most put it 10th, Ford's plants 11th. BMW, Mercedes-Benz,
   Toyota, Suzuki and Renault put something else there, so they get no verdict. A difference of one year is normal (built
   in one year, sold as the next year's model): the warning starts at YEAR_GAP (owner's decision, 14 December 2026).
-* model: the vehicle code TransUnion answered with. The lookup is never told which model was picked, so its answer is
-  independent. Only lookups already paid for are read; this makes no supplier call.
+* model: the vehicle code TransUnion answered with when asked by the VIN alone, in this person's fresh lookup for the
+  dealership the car is for (the accepted quote itself, when there is one). A lookup asked by a vehicle code (#1120) only
+  answers that code, so it gives no verdict; nor does one of unknown origin. The lookup is never told which model was
+  picked, so its answer is independent. Only lookups already paid for are read; this makes no supplier call. A failed or
+  slow read gives no verdict and never stops a car.
 
 Measured on the development server's 20 cars (14 December 2026): 13 gave a year, 11 of them the picked one and 2 one
 year off; 15 gave a vehicle code, none of them another model.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timezone
 from typing import Optional
 
 from core import business_events
+from core.config import logger
 from core.db import db
 from core.util import now_utc
 from core.vin import VIN_RE, WMI_MAKES, typed_vin, wmi_matches_make
 
 YEAR_GAP = 2
+BOUND_S = 3.0  # the model check's time limit: past it there is no model verdict, and the car goes on
 _LETTERS = "ABCDEFGHJKLMNPRSTVWXY123456789"  # 1980 is A, 2001 is 1, 2010 is A again: 30 years round
 # Where the year letter sits (its index), by maker code. Only makers whose VINs are known to carry one.
 _YEAR_AT = {
@@ -72,20 +78,55 @@ def _brand(name: str) -> str:
     return name if len(name) <= 3 else name.title()
 
 
-async def _looked_up(vin: str, user_id: str, year: int) -> Optional[dict]:
-    """The catalogue car TransUnion named for this VIN in this person's latest lookup of it, or None."""
-    rows = await db.tu_lookup_log.find({"vin": vin, "user_id": user_id}, {"_id": 0, "mm_code": 1}).sort("timestamp", -1).to_list(10)
-    code = next((r["mm_code"] for r in rows if r.get("mm_code")), None)
-    if not _code(code):
+async def _vin_answer(vin: str, user_id: str, dealership_id, quote_id) -> Optional[str]:
+    """The vehicle code TransUnion itself matched to this VIN, or None. Only a lookup that is this person's, for this
+    dealership, still fresh (the quote's life) and asked by the VIN alone counts. One asked by a vehicle code (#1120) only
+    answers that code, so it would make the model agree with itself; a row that doesn't say how it was asked (made before
+    that was recorded) is of unknown origin and counts for nothing. With a quote accepted for the car, that quote is the
+    one answer; otherwise the newest VIN-origin lookup decides, and a newer one that found no car is not skipped."""
+    from services.tu_valuation import _fresh
+    now = datetime.now(timezone.utc)
+    fields = {"_id": 0, "id": 1, "mm_code": 1, "mm_used": 1, "timestamp": 1, "user_id": 1, "dealership_id": 1, "vin": 1}
+    if quote_id:
+        rows = [await db.tu_lookup_log.find_one({"id": str(quote_id)[:64]}, fields)]
+    else:
+        rows = await db.tu_lookup_log.find({"vin": vin, "user_id": user_id, "dealership_id": dealership_id}, fields).sort("timestamp", -1).to_list(10)
+    for r in rows:
+        if not r or r.get("user_id") != user_id or r.get("dealership_id") != dealership_id or r.get("vin") != vin or not _fresh(r, now):
+            continue
+        if r.get("mm_used"):  # asked by a code: the answer to that code, not the VIN's
+            if quote_id:
+                return None
+            continue
+        return r.get("mm_code") if "mm_used" in r and _code(r.get("mm_code")) else None
+    return None
+
+
+async def _looked_up(vin: str, user_id: str, dealership_id, year: int, quote_id=None) -> Optional[dict]:
+    """The catalogue car TransUnion named for this VIN (`_vin_answer`), or None."""
+    code = await _vin_answer(vin, user_id, dealership_id, quote_id)
+    if not code:
         return None
     fields = {"_id": 0, "make": 1, "model": 1, "derivative": 1, "mm_code": 1}
     match = {"mm_code": {"$in": sorted({str(code).strip(), _code(code)})}}
     return await db.vehicle_specs.find_one({**match, "year_of_production": year}, fields) or await db.vehicle_specs.find_one(match, fields)
 
 
-async def problems(*, vin, make: str, model: str, year: int, user_id: str, manual: bool = False) -> list[dict]:
+async def _model_car(vin: str, user_id: str, dealership_id, year: int, quote_id) -> Optional[dict]:
+    """`_looked_up`, kept from ever stopping a car: this is a diagnostic. A failed or slow read (the lookup log, the
+    catalogue) gives no model verdict and is logged without the VIN; the make and year findings stand."""
+    try:
+        return await asyncio.wait_for(_looked_up(vin, user_id, dealership_id, year, quote_id), BOUND_S)
+    except Exception as e:  # silent-ok: logged, and the warning is optional by design
+        logger.warning("vin_match: model check skipped (%s)", type(e).__name__)
+        return None
+
+
+async def problems(*, vin, make: str, model: str, year: int, user_id: str, dealership_id=None, quote_id=None,
+                   manual: bool = False) -> list[dict]:
     """What the VIN says differently from what was picked: [{"field", "vin_says", "picked", "text"}], empty when all is
-    well or nothing can be told. `text` is one plain sentence for the dealer."""
+    well or nothing can be told. `text` is one plain sentence for the dealer. `dealership_id`: the dealership the car is
+    for; `quote_id`: the TransUnion quote the dealer accepted for it, when there is one."""
     v = typed_vin(vin)
     if not VIN_RE.match(v):
         return []
@@ -100,7 +141,7 @@ async def problems(*, vin, make: str, model: str, year: int, user_id: str, manua
     says = vin_year(v, year)
     if says is not None and abs(says - year) >= YEAR_GAP:
         add("year", says, year, f"The VIN says {says}. You picked {year}.")
-    spec = None if any(p["field"] == "make" for p in out) else await _looked_up(v, user_id, year)
+    spec = None if any(p["field"] == "make" for p in out) else await _model_car(v, user_id, dealership_id, year, quote_id)
     if spec:
         same = _typed_matches(model, spec) if manual else _squash(model) == _squash(spec.get("model"))
         if not same:
@@ -113,7 +154,8 @@ async def note(doc: dict, skipped: bool, user_id: str) -> Optional[dict]:
     """For a car about to be saved: what its VIN says differently, kept on its record as `vin_mismatch` for staff, or
     None. `skipped`: the dealer saw the warning and carried on; False for an app too old to show it."""
     found = await problems(vin=doc.get("vin"), make=doc.get("make_name") or "", model=doc.get("model_name") or "",
-                           year=int(doc.get("year_of_production") or 0), user_id=user_id, manual=bool(doc.get("manual_entry")))
+                           year=int(doc.get("year_of_production") or 0), user_id=user_id, dealership_id=doc.get("dealership_id"),
+                           quote_id=doc.get("tu_quote_id"), manual=bool(doc.get("manual_entry")))
     if not found:
         return None
     doc["vin_mismatch"] = {"problems": [{k: p[k] for k in ("field", "vin_says", "picked")} for p in found],

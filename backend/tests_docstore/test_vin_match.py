@@ -1,5 +1,6 @@
 """The warning when the car picked doesn't match its VIN (#1044): what it says, when it stays quiet, that it never blocks
 a car or pays for a lookup, and that every mismatch saved is on the record and the audit trail."""
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -37,8 +38,8 @@ def test_the_warning_and_when_it_stays_quiet(monkeypatch):
             {"id": "s1", "mm_code": "64070100", "make": "VOLKSWAGEN", "model": "GOLF VII", "derivative": "GOLF VII 1.4 TSI", "year_of_production": 2014},
             {"id": "s2", "mm_code": "64070100", "make": "VOLKSWAGEN", "model": "GOLF VII", "derivative": "GOLF VII 1.4 TSI", "year_of_production": 2015}])
         await db.tu_lookup_log.insert_many([
-            {"id": "l1", "user_id": "ua", "vin": GOLF, "mm_code": "064070100", "timestamp": now - timedelta(minutes=2)},  # a leading zero
-            {"id": "l2", "user_id": "ua", "vin": GOLF, "timestamp": now}])  # a later lookup that named no car
+            {"id": "l1", "user_id": "ua", "dealership_id": "DA", "vin": GOLF, "mm_code": "064070100", "mm_used": None,  # a leading zero
+             "timestamp": now - timedelta(minutes=2)}])  # asked by the VIN alone
 
         async def says(token="a", **over):
             body = {k: {**CAR, **over}[k] for k in ("vin", "make", "model", "year_of_production", "manual_entry")}
@@ -71,7 +72,136 @@ def test_the_warning_and_when_it_stays_quiet(monkeypatch):
     for quiet in ("same", "spaces, lower case", "one year", "typed another way", "picked", "another person's lookup",
                   "shared code", "unknown maker", "no VIN", "half a VIN"):
         assert r[quiet] == [], quiet
-    assert r["signed out"] in (401, 403) and r["lookups"] == 2  # it reads lookups; it never makes one
+    assert r["signed out"] in (401, 403) and r["lookups"] == 1  # it reads lookups; it never makes one
+
+
+async def _dealer(db):
+    await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                     "company_info": {"company_name": "A Motors"}}})
+
+
+def test_which_lookup_may_name_the_model(monkeypatch):
+    """The model is told only by TransUnion's own answer to the VIN (#1044 review): this person's, for this
+    dealership, fresh, and not one asked by a vehicle code (#1120, #1122) or of unknown origin. A newer lookup that found
+    no car is the answer, not skipped. A quote the dealer accepted is the one answer."""
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        await _dealer(db)
+        await db.vehicle_specs.insert_many([
+            {"id": "s1", "mm_code": "64070100", "make": "VOLKSWAGEN", "model": "GOLF VII", "derivative": "1.4 TSI", "year_of_production": 2014},
+            {"id": "s2", "mm_code": "70000001", "make": "VOLKSWAGEN", "model": "POLO", "derivative": "1.0 TSI", "year_of_production": 2014}])
+
+        async def row(id, ago_min=1, **over):
+            await db.tu_lookup_log.insert_one({"id": id, "user_id": "ua", "dealership_id": "DA", "vin": GOLF, "mm_code": "64070100",
+                                               "mm_used": None, "timestamp": now - timedelta(minutes=ago_min), **over})
+
+        async def says(model="POLO", token="a"):
+            r = await api.post("/api/vehicles/vin-check", headers=auth(tokens[token]),
+                               json={"vin": GOLF, "make": "VOLKSWAGEN", "model": model, "year_of_production": 2014, "manual_entry": False})
+            assert r.status_code == 200, r.text
+            return [p["field"] for p in r.json()["problems"]]
+
+        async def fresh(*rows):
+            await db.tu_lookup_log.delete_many({})
+            for args, over in rows:
+                await row(args, **over)
+
+        out = {}
+        await fresh(("v", {}))
+        out["VIN answer"] = await says()                                   # control: the Golf says Polo is wrong
+        await fresh(("v", {"ago_min": 5}), ("fb", {"mm_code": "70000001", "mm_used": "70000001"}))
+        out["newer fallback ignored: Polo"] = await says()                # the fallback's own Polo is not a second opinion
+        out["newer fallback ignored: Golf"] = await says("GOLF VII")
+        await fresh(("v", {"ago_min": 5}), ("miss", {"mm_code": None, "result_code": "MSG039"}))
+        out["newer miss"] = await says()                                   # the VIN's last answer was no car
+        await fresh(("v", {"ago_min": 5}), ("old", {"ago_min": 4, "mm_code": "70000001"}))
+        out["newest VIN answer wins"] = await says()                       # Polo now agrees
+        await fresh(("v", {"dealership_id": "DB"}))
+        out["another dealership"] = await says()                           # acting for a branch: not that branch's lookup
+        await fresh(("v", {"ago_min": 25 * 60}))
+        out["expired"] = await says()
+        await fresh(("v", {}))
+        await db.tu_lookup_log.update_one({"id": "v"}, {"$unset": {"mm_used": ""}})
+        out["unknown origin"] = await says()                               # made before the way it was asked was recorded
+        await fresh(("v", {"ago_min": 5}), ("legacy", {"mm_code": None}))
+        await db.tu_lookup_log.update_one({"id": "legacy"}, {"$unset": {"mm_used": ""}})
+        out["newer unknown origin"] = await says()                         # could be a newer miss: no verdict
+
+        # The car saved: the quote the dealer accepted is the answer, not whatever is newest.
+        await fresh(("accepted", {"ago_min": 5, "mileage": 50000, "manufacture_year": 2014, "condition": "G", "trade": 150000.0,
+                                  "source": "tu-values-guide"}),
+                    ("newer", {"mm_code": "70000001", "mileage": 50000, "manufacture_year": 2014, "condition": "G", "trade": 150000.0}))
+        body = {**CAR, "model": "Polo", "tu_quote_id": "accepted"}
+        r = await api.post("/api/submissions", headers=auth(tokens["a"]), json=body)
+        assert r.status_code == 200, r.text
+        out["accepted quote"] = (await db.submissions.find_one({"id": r.json()["id"]}, {"_id": 0, "vin_mismatch": 1}))["vin_mismatch"]["problems"]
+        r = await api.post("/api/submissions", headers=auth(tokens["a"]), json={**CAR, "model": "Polo"})
+        assert r.status_code == 200, r.text
+        out["no quote: the newest"] = (await db.submissions.find_one({"id": r.json()["id"]}, {"_id": 0, "vin_mismatch": 1})).get("vin_mismatch")
+        return out
+
+    r = run(monkeypatch, scenario)
+    assert r["VIN answer"] == ["model"] and r["newer fallback ignored: Polo"] == ["model"]
+    for quiet in ("newer fallback ignored: Golf", "newer miss", "newest VIN answer wins", "another dealership", "expired",
+                  "unknown origin", "newer unknown origin"):
+        assert r[quiet] == [], quiet
+    assert [p["field"] for p in r["accepted quote"]] == ["model"] and "1.4 TSI" in r["accepted quote"][0]["vin_says"]
+    assert r["no quote: the newest"] is None
+
+
+def test_a_failed_or_slow_check_never_stops_a_car(monkeypatch):
+    """The warning is a diagnostic (#1044 review): a lookup log or catalogue that fails or hangs gives no model verdict, the
+    make and year findings stand, and the car is saved either way."""
+    async def scenario(api, tokens, db):
+        from core import vin_match
+        now = datetime.now(timezone.utc)
+        await _dealer(db)
+        await db.tu_lookup_log.insert_one({"id": "v", "user_id": "ua", "dealership_id": "DA", "vin": GOLF, "mm_code": "64070100",
+                                           "mm_used": None, "timestamp": now})
+        await db.vehicle_specs.insert_one({"id": "s1", "mm_code": "64070100", "make": "VOLKSWAGEN", "model": "GOLF VII",
+                                           "derivative": "1.4 TSI", "year_of_production": 2014})
+        wrong_year = {**CAR, "year_of_production": 2011, "model": "Polo"}
+
+        async def attempt():
+            check = await api.post("/api/vehicles/vin-check", headers=auth(tokens["a"]),
+                                   json={k: wrong_year[k] for k in ("vin", "make", "model", "year_of_production", "manual_entry")})
+            saved = await api.post("/api/submissions", headers=auth(tokens["a"]), json=wrong_year)
+            fields = [p["field"] for p in (await db.submissions.find_one({"id": saved.json()["id"]}, {"_id": 0, "vin_mismatch": 1}))["vin_mismatch"]["problems"]] \
+                if saved.status_code == 200 else None
+            return check.status_code, [p["field"] for p in check.json().get("problems", [])], saved.status_code, fields
+
+        out = {"healthy": await attempt()}
+
+        class Broken:
+            def __init__(self, real):
+                self._real = real
+
+            def __getattr__(self, name):
+                if name == "vehicle_specs":
+                    raise RuntimeError("catalogue down")
+                return getattr(self._real, name)
+
+        monkeypatch.setattr(vin_match, "db", Broken(vin_match.db))
+        out["catalogue fails"] = await attempt()
+
+        async def log_down(*a, **k):
+            raise RuntimeError("log down")
+
+        monkeypatch.setattr(vin_match, "_vin_answer", log_down)
+        out["log fails"] = await attempt()
+
+        async def hangs(*a, **k):
+            await asyncio.sleep(30)
+
+        monkeypatch.setattr(vin_match, "_vin_answer", hangs)
+        monkeypatch.setattr(vin_match, "BOUND_S", 0.05)
+        out["log hangs"] = await attempt()
+        return out
+
+    r = run(monkeypatch, scenario)
+    assert r["healthy"] == (200, ["year", "model"], 200, ["year", "model"])
+    for down in ("catalogue fails", "log fails", "log hangs"):
+        assert r[down] == (200, ["year"], 200, ["year"]), down
 
 
 def test_a_mismatch_never_blocks_a_car_and_is_always_logged(monkeypatch):

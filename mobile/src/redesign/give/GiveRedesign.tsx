@@ -1,11 +1,10 @@
 /**
  * Give cover (Car Feed #478). Desktop (web, 960 and wider): the trading table, a row opening in place under itself
  * with the cover form (#615); its "Details, reports and photos" goes to the full car page. Phone: the
- * one-car-per-screen feed, Place cover opening the cover sheet, Details opening the car's full detail.
+ * one-car feed with its own vehicle detail, filters and cover form.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useDesk } from "../tokens";
@@ -13,7 +12,7 @@ import { CarDetailView } from "./CarDetailView";
 import type { GiveCar } from "./filters";
 import { GiveDesktop } from "./GiveDesktop";
 import { GiveMobile } from "./GiveMobile";
-import { OpenCar, PlaceSheet } from "./OpenCar";
+import { OpenCar } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
 
@@ -26,9 +25,8 @@ export function GiveRedesign() {
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
-  // The car open under its row in the desktop table, and the car in the phone's Place cover sheet.
+  // The car open under its row in the desktop table.
   const [sel, setSel] = useState<GiveCar | null>(null);
-  const [place, setPlace] = useState<GiveCar | null>(null);
   // Cars given or declined since the detail opened: Previous / Next skip them before the reload drops them.
   const [done, setDone] = useState<string[]>([]);
   const [draftAmounts, setDraftAmounts] = useState<Record<string, number | null | undefined>>({});
@@ -40,7 +38,6 @@ export function GiveRedesign() {
     setSeenScope(scope);
     setOpenCar(null);
     setSel(null);
-    setPlace(null);
     setDone([]);
     setDraftAmounts({});
     setOpened((n) => n + 1);
@@ -104,15 +101,13 @@ export function GiveRedesign() {
           renderOpen={(c) => <OpenCar key={`${session}:${c.id}`} car={c} tab={g.savedOnly ? (c.declined_at ? "declined" : c.my_cover ? "given" : "waiting") : g.tab} session={session} onProcessed={processedRow} saved={g.savedCars}
             draft={{ amount: draftAmounts[c.id], edit: change => setDraftAmounts(amounts => ({ ...amounts, [c.id]: change(amounts[c.id]) })) }} />} />
       ) : (
-        <GiveMobile g={g} open={open} onPlace={(c) => { setPlace(c); setOpened((n) => n + 1); }} />
+        <GiveMobile g={g} open={open} />
       )}
       <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => {
         setPing(null);
         const found = g.res.find((x) => x.id === c.id);
         if (found && wide) { setSel(found); setOpened((n) => n + 1); } else if (found) open(found);
       }} />
-      <PlaceSheet car={place} session={session} onClose={() => setPlace(null)}
-        onProcessed={(_id, message) => { toast.success(message); g.reload(); }} />
       {wide ? null : <CarDetailView cars={queue} car={car} session={session} onPick={setOpenCar} onClose={close} onProcessed={processed} />}
     </>
   );

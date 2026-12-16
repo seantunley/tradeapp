@@ -1,0 +1,233 @@
+/** Receiving dealer. Only open offers compete for the highest figure. Closed deals keep their results. */
+import React, { useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { SUBMISSION_STATUS } from "../carStatus";
+import { ago, rand, signed } from "../format";
+import { NavIcon } from "../NavIcon";
+import { Figures, Disclosure, phone as p } from "../Phone";
+import { C, HOME } from "../tokens";
+import { Btn, Plate, Tag } from "../ui";
+import { SubmissionAttention } from "../SubmissionAttention";
+import { Gallery } from "../give/OpenCar";
+import { TrustReportButton } from "../TrustReportButton";
+import { Contact, MyOffer, StateCallout, Timeline } from "./parts";
+import { PhoneMark } from "../PhoneMark";
+import { feedBanner, isOpen, type Cover } from "./model";
+import { coverDealerName, coverAgentName, coverStatus } from "./view";
+import type { VehicleScreen } from "./useVehicleScreen";
+
+export function CoverItem({
+  c,
+  best,
+  deal,
+  valuation,
+  now,
+}: {
+  c: Cover;
+  best: boolean;
+  deal: VehicleScreen["sub"]["deal"];
+  valuation: number | null;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const status = coverStatus(c, deal);
+  const name = coverDealerName(c);
+  const when = ago(c.updated_at || c.created_at, now);
+  const state = status.result || c.status === "declined" ? status.text
+    : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
+  return (
+    <View style={p.edge} testID={`cover-${c.id}`}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={[p.row, { paddingVertical: 12 }]}
+      >
+        <View style={p.grow}>
+          <View style={[p.row, { flexWrap: "wrap", gap: 4 }]}>
+            <Text style={p.label}>{name}</Text>
+            {status.bought ? (
+              <Tag label="Bought" tone="green" />
+            ) : best ? (
+              <Text style={[p.meta, { color: C.green }]}>Highest</Text>
+            ) : null}
+          </View>
+          <Text style={p.meta}>{[coverAgentName(c), when].filter(Boolean).join(" · ")}</Text>
+          {state ? (
+            <Text
+              testID={status.result ? `cover-result-${c.id}` : undefined}
+              style={[p.small, { color: status.bought ? C.green : HOME.hint }]}
+            >
+              {state}
+            </Text>
+          ) : null}
+        </View>
+        <Text style={[p.sub, { maxWidth: "45%" }]}>{rand(c.price_zar)}</Text>
+        <NavIcon name={open ? "chevUp" : "down"} color={HOME.hint} size={16} />
+      </Pressable>
+      {open ? (
+        <View style={[p.row, { paddingBottom: 12 }]}>
+          <View style={p.grow}>
+            <Text style={p.small}>
+              {[c.agent_dealership_province, c.agent_phone].filter(Boolean).join(" · ") ||
+                "No contact details supplied"}
+            </Text>
+            {valuation != null ? (
+              <Text style={p.meta}>
+                {c.price_zar === valuation ? "At trade value" : signed(c.price_zar - valuation) + " vs trade"}
+              </Text>
+            ) : null}
+            {c.status === "declined" && deal?.done == null ? (
+              <Text style={p.meta}>The dealer can offer another price while this car is in the feed.</Text>
+            ) : null}
+          </View>
+          <Contact name={c.agent_name || name} phone={c.agent_phone} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: number; canClose: boolean }) {
+  const [zoom, setZoom] = useState(false);
+  const decided = !!x.committed || x.sub?.deal?.done != null;
+  const current = decided ? [] : x.covers.filter(isOpen);
+  const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
+  const banner = feedBanner(x.sub?.feed_until, now);
+  const limited = x.coverActivity?.truncated || x.v.totalCoverOffers > x.covers.length;
+  const row = (c: Cover) => (
+    <CoverItem
+      key={c.id}
+      best={current[0]?.id === c.id}
+      deal={x.sub?.deal}
+      valuation={x.valuation}
+      c={c}
+      now={now}
+    />
+  );
+  return (
+    <>
+      <Gallery
+        sub={x.sub}
+        title={x.title}
+        warmNext
+        height={200}
+        thumbs={false}
+        flat
+        preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
+      />
+      <View style={[p.page, { gap: 11 }]}>
+        <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+          <Text style={p.meta}>{x.reference}</Text>
+          {!decided && banner ? <Text style={p.meta}>{banner.title}</Text> : null}
+        </View>
+        <View style={{ gap: 4 }}>
+          <Text accessibilityRole="header" style={p.name}>
+            {x.title}
+          </Text>
+          <Text style={p.small}>{x.meta}</Text>
+          <View style={[p.row, { flexWrap: "wrap", marginTop: 3 }]}>
+            <Tag {...x.statusBadge} testID="vehicle-status" />
+            {x.needsCheck ? <SubmissionAttention /> : null}
+            {x.sub?.license_number ? <Plate small text={x.sub.license_number} /> : null}
+          </View>
+        </View>
+        {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
+        <Figures
+          items={[
+            [
+              decided ? "Highest received" : "Highest open cover",
+              rand(decided ? past[0]?.price_zar : current[0]?.price_zar),
+              C.green,
+            ],
+            ["My offer", rand(x.offer.saved)],
+          ]}
+        />
+        {canClose ? (
+          <View style={p.row}>
+            <Btn
+              kind="graphite"
+              small
+              icon="x"
+              label={SUBMISSION_STATUS.nodeal.label}
+              disabled={x.outcome.saving}
+              onPress={x.sheet.noDeal}
+              style={[p.btn, p.grow]}
+              textStyle={{ color: C.amber, flexShrink: 1 }}
+              testID="no-deal"
+            />
+            <Btn
+              kind="primary"
+              small
+              icon="check"
+              label={SUBMISSION_STATUS.done.label}
+              disabled={x.outcome.saving}
+              onPress={x.sheet.record}
+              style={[p.btn, p.primary, p.grow]}
+              textStyle={{ flexShrink: 1 }}
+              testID="record-sale"
+            />
+          </View>
+        ) : null}
+        {x.committed && x.canEdit ? (
+          <Btn
+            kind="link"
+            label="Change outcome"
+            onPress={x.outcome.reopen}
+            disabled={x.outcome.saving}
+            testID="change-outcome"
+          />
+        ) : null}
+        {limited ? <Text style={p.meta}>Showing {x.covers.length} covers, open covers first.</Text> : null}
+        {!decided ? (
+          <View>
+            <View style={[p.row, p.edge, { paddingVertical: 6 }]}>
+              {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
+              <Text accessibilityRole="header" style={[p.sub, p.grow]}>
+                {current.length
+                  ? `${current.length} open cover${current.length === 1 ? "" : "s"}`
+                  : "No open covers"}
+              </Text>
+              {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
+            </View>
+            {current.map(row)}
+            {current.length ? (
+              <Text style={[p.meta, { paddingVertical: 10 }]}>
+                Covers stay open after the car leaves the feed, until you record an outcome.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {past.length ? (
+          <Disclosure
+            key={decided ? "results" : "past"}
+            initiallyOpen={decided}
+            title={decided ? "Cover results" : "Other covers"}
+            summary={String(past.length)}
+          >
+            {past.map(row)}
+          </Disclosure>
+        ) : null}
+        <TrustReportButton
+          block
+          preview
+          waiting={x.historyArriving}
+          onPress={x.openTrustReport}
+          testID="download-pdf"
+        />
+        <View>
+          <Disclosure
+            initiallyOpen={decided || !x.canEdit}
+            title="My offer to customer"
+            summary={x.offer.dirty ? "Unsaved" : rand(x.offer.saved)}
+          >
+            <MyOffer x={x} />
+          </Disclosure>
+          <Disclosure title="Timeline" summary={x.statusBadge.label}>
+            <Timeline track={x.track} />
+          </Disclosure>
+        </View>
+      </View>
+    </>
+  );
+}

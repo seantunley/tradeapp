@@ -38,6 +38,7 @@ async def get_live_listings(
     model_name: str = Query("", max_length=120),
     submission_id: Optional[str] = Query(None, pattern=r"^[A-Za-z0-9-]{1,64}$"),
     current: dict = Depends(get_current_user),
+    card: bool = False,
 ):
     """`year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records
     them; they are normalised (Petrol, Diesel, Hybrid, Electric; Automatic, Manual) and anything else is ignored.
@@ -50,6 +51,7 @@ async def get_live_listings(
     c = live_listings.Criteria(year, year_to, live_listings.normalise_fuel(fuel),
                                live_listings.normalise_transmission(transmission))
     sub = None
+    remember = False
     if submission_id:
         # Only what the checks below and _catalogue_drive read, never the whole car (#555: 3 reads per Market tab).
         with live_listings.timed("authorization"):
@@ -61,22 +63,30 @@ async def get_live_listings(
                 raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the
         # app, so nobody else (a cover agent from another dealership) can change what is re-checked for the car.
-        if (market_listings.storing() and source not in market_listings.link_only() and deal_open(sub)
-                and await owns(current, sub, write=True)):
-            try:  # best effort: the listings are answered either way
-                with live_listings.timed("remember_search"):
-                    await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c,
-                                                          derivative)
-            except Exception:
-                logger.exception("Live listings: the search for re-checking was not saved")
-    drive = None
-    if sub and source not in live_listings.LINK_ONLY and live_listings.enabled():
-        scope = (current["id"], current.get("dealership_id"), submission_id)
-        drive = await _catalogue_drive(sub, scope=scope)
-    with live_listings.timed("search"):
-        return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
-                                          dealership_id=current.get("dealership_id"), submission_id=submission_id,
-                                          car_model=model_name, drive_code=drive)
+        remember = (market_listings.storing() and source not in market_listings.link_only() and deal_open(sub)
+                    and await owns(current, sub, write=True))
+
+    async def save():
+        try:
+            with live_listings.timed("remember_search"):
+                await market_listings.remember_search(submission_id, source, make.strip(), model.strip(), c, derivative)
+        except Exception:
+            logger.exception("Live listings: the search for re-checking was not saved")
+
+    # Do not make the catalogue and provider wait for an independent, already authorised recheck write.
+    saving = asyncio.create_task(save()) if remember else None
+    try:
+        drive = None
+        if sub and source not in live_listings.LINK_ONLY and live_listings.enabled():
+            scope = (current["id"], current.get("dealership_id"), submission_id)
+            drive = await _catalogue_drive(sub, scope=scope)
+        with live_listings.timed("search"):
+            return await live_listings.search(source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
+                                              dealership_id=current.get("dealership_id"), submission_id=submission_id,
+                                              car_model=model_name, drive_code=drive, **({"card": True} if card else {}))
+    finally:
+        if saving:
+            await saving
 
 
 # Overlapping market sources only. Nothing survives the last waiter, including unknown and failed reads.

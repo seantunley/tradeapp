@@ -231,7 +231,8 @@ async def check_vin(payload: VinCheck, current: dict = Depends(get_current_user)
     """What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell.
     Reads the catalogue and the caller's own TransUnion lookups only; never makes one."""
     return {"problems": await vin_match.problems(vin=payload.vin, make=payload.make, model=payload.model,
-                                                 year=payload.year_of_production, user_id=current["id"], manual=payload.manual_entry)}
+                                                 year=payload.year_of_production, user_id=current["id"],
+                                                 dealership_id=current.get("dealership_id"), manual=payload.manual_entry)}
 
 
 @router.get("/vehicles/options")

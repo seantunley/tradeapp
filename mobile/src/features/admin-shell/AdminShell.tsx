@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AdminBar } from "./AdminBar";
 import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
+import { useFeatures } from "@/src/utils/features";
 import { storage } from "@/src/utils/storage";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { startVisibleRefresh } from "./visibleRefresh";
@@ -15,7 +18,7 @@ import { NAV_GROUPS, type AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
 // Cockpit sections that live in the address (?view=), so a link, the back button and a refresh land on the same one.
-const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance"));
+const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance" && k !== "backups"));
 
 function initialsOf(
   user: { name?: string | null; email?: string; dealer_info?: { first_name: string; last_name: string } } | null,
@@ -44,27 +47,35 @@ export function AdminShell() {
   const { user, logout } = useAuth();
   const onGovernance = pathname.startsWith("/governance");
   const params = useLocalSearchParams<{ view?: string }>();
-  const view = useMemo<CockpitView>(
-    () => (params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
+  const { rewards } = useFeatures();
+  const requested = useMemo<CockpitView>(
+    // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there.
+    () => (params.view === "users" ? "dealers" : params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
     [params.view],
   );
+  const view = requested === "rewards" && !rewards ? "home" : requested;
   const setView = useCallback(
     (to: CockpitView) => router.push({ pathname: "/(app)", params: to === "home" ? {} : { view: to } }),
     [router],
   );
   const [collapsed, setCollapsed] = useState(false);
   const [incoming, setIncoming] = useState(0);
-  const [findings, setFindings] = useState(0);
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  const badgeScope = JSON.stringify([user?.id, generation]);
+  const [badge, setBadge] = useState<{ scope: string; open: number } | null>(null);
+  const findings = badge?.scope === badgeScope ? badge.open : 0;
 
-  // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Read on each navigation,
-  // and each minute while the screen stays open. In economy mode (hosted development, where the database is meant
-  // to sleep when idle, #314) there is no timer: an open tab would otherwise wake the database every minute for
-  // nothing. A failed read keeps the last count; apiFetch has reported it if the server failed.
+  // Rapid navigation shares a five-second start limit. Economy mode never schedules recurring reads.
+  // A failed read keeps this login's last count. The full findings screen has its own immediate refresh.
   useEffect(() => {
     if (user?.role !== "admin") return;
     const controller = new AbortController();
-    const read = () => apiFetch("/api/admin/findings/summary", { signal: controller.signal })
-      .then((s: any) => { if (!controller.signal.aborted && typeof s?.open === "number") setFindings(s.open); })
+    const read = () => apiFetch("/api/admin/findings/summary?badge=1", { signal: controller.signal, generation })
+      .then((s: any) => {
+        if (!controller.signal.aborted && generation === authGeneration() && typeof s?.open === "number") {
+          setBadge({ scope: badgeScope, open: s.open });
+        }
+      })
       .catch((e: any) => { if (!controller.signal.aborted) console.warn("[admin] open findings not read", e?.message); });
     const every = findingsRefreshMs();
     const stop = startVisibleRefresh(read, every, () =>
@@ -77,9 +88,9 @@ export function AdminShell() {
           off();
           if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
         };
-      });
+      }, badgeScope);
     return () => { stop(); controller.abort(); };
-  }, [user?.role, user?.id, pathname]);
+  }, [user?.role, badgeScope, generation, pathname]);
 
   useEffect(() => {
     void storage.getItem<boolean>(COLLAPSED_KEY, false).then((v) => setCollapsed(!!v));
@@ -94,6 +105,10 @@ export function AdminShell() {
 
   const navigate = useCallback(
     (to: AdminDestination) => {
+      if (to === "backups") {
+        router.push("/backups" as never);
+        return;
+      }
       if (to === "operations") {
         router.push("/operations" as never); // the operations console is its own full-screen route
         return;
@@ -113,7 +128,7 @@ export function AdminShell() {
   }, [logout, router]);
 
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
+    <View nativeID="trade-admin" style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
       <AdminSidebar
         active={onGovernance ? "governance" : view}
         onNavigate={navigate}
@@ -125,6 +140,7 @@ export function AdminShell() {
         onLogout={onLogout}
       />
       <View style={{ flex: 1, minWidth: 0 }}>
+        <AdminBar active={onGovernance ? "governance" : view} />
         {onGovernance ? <Slot /> : <WebAdminDashboard nav={{ view, setView }} onIncomingCount={setIncoming} />}
       </View>
     </View>

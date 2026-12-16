@@ -1,13 +1,13 @@
-import React, { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { createContext, useContext, useMemo, useRef, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import LogOut from "lucide-react-native/icons/log-out";
-import Moon from "lucide-react-native/icons/moon";
 import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
 import PanelLeftOpen from "lucide-react-native/icons/panel-left-open";
-import Sun from "lucide-react-native/icons/sun";
-import { BRAND, type Palette } from "@/src/theme";
+import { BetaBadge } from "./ui";
+import { BRAND } from "@/src/theme";
 import { useTheme } from "@/src/theme/ThemeContext";
-import { useCockpitColors } from "@/src/theme/cockpit";
+import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import { navGroupsWith, type AdminDestination, type NavItem } from "./nav";
 import { useFeatures } from "@/src/utils/features";
 
@@ -15,19 +15,19 @@ import { useFeatures } from "@/src/utils/features";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const LOGO_ON_LIGHT = require("@/assets/images/logo-tradeapp-on-light.png");
 
-export const SIDEBAR_WIDTH = 240;
+export const SIDEBAR_WIDTH = 248;
 export const SIDEBAR_COLLAPSED_WIDTH = 68;
 
 const ICON = 18;
 const STROKE = 1.75;
 
-function makeStyles(c: Palette) {
+function makeStyles(c: CockpitPalette, short: boolean) {
   return StyleSheet.create({
     root: {
       backgroundColor: c.paper,
       borderRightWidth: 1,
       borderRightColor: c.border,
-      paddingVertical: 16,
+      paddingVertical: short ? 9 : 14,
       zIndex: 10,
       overflow: "visible",
     },
@@ -38,31 +38,31 @@ function makeStyles(c: Palette) {
       minHeight: 40,
       paddingHorizontal: 18,
     },
-    logo: { width: 100, height: 36 },
-    nav: { paddingHorizontal: 12, paddingBottom: 12, paddingTop: 20, gap: 20 },
-    groupLabel: { color: c.textSecondary, fontSize: 12, fontWeight: "600", paddingHorizontal: 10, marginBottom: 4 },
+    logo: { width: 112, height: 36 },
+    navScroll: { flex: 1, minHeight: 0 },
+    navContent: { paddingHorizontal: 12, paddingTop: short ? 10 : 24, paddingBottom: 8, gap: short ? 12 : 21 },
+    groupLabel: { color: c.textDisabled, fontSize: 10, fontWeight: "700", letterSpacing: 1.6, textTransform: "uppercase", paddingHorizontal: 13, marginBottom: short ? 1 : 5 },
     item: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      minHeight: 38,
-      paddingHorizontal: 10,
-      borderRadius: 8,
+      minHeight: short ? 32 : 39,
+      paddingHorizontal: 13,
+      borderRadius: 9,
     },
     itemCollapsed: { justifyContent: "center", paddingHorizontal: 0 },
-    itemHover: { backgroundColor: c.card },
-    itemActive: { backgroundColor: c.cardElev },
+    itemHover: { backgroundColor: c.cardElev },
+    itemActive: { backgroundColor: c.okBg },
     itemText: { flex: 1, color: c.textSecondary, fontSize: 14, fontWeight: "500" },
-    itemTextActive: { color: c.text, fontWeight: "700" },
-    marker: { position: "absolute", left: -12, top: 9, bottom: 9, width: 3, borderRadius: 2, backgroundColor: c.text },
+    itemTextActive: { color: c.ok, fontWeight: "700" },
     count: {
       minWidth: 22,
       height: 20,
       paddingHorizontal: 6,
-      borderRadius: 10,
+      borderRadius: 6,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: c.danger,
+      backgroundColor: c.dangerBg,
     },
     countDot: {
       position: "absolute",
@@ -73,8 +73,8 @@ function makeStyles(c: Palette) {
       borderRadius: 4,
       backgroundColor: c.danger,
     },
-    countText: { color: c.onDanger, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
-    foot: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 12, paddingHorizontal: 12, gap: 2 },
+    countText: { color: c.danger, fontSize: 11, fontWeight: "800", fontVariant: ["tabular-nums"] },
+    foot: { borderTopWidth: 1, borderTopColor: c.border, paddingTop: 6, paddingHorizontal: 12, gap: 1 },
     who: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 10, paddingVertical: 8 },
     avatar: {
       width: 30,
@@ -82,15 +82,14 @@ function makeStyles(c: Palette) {
       borderRadius: 15,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: c.cardElev,
+      backgroundColor: c.okBg,
     },
-    avatarText: { color: c.text, fontSize: 12, fontWeight: "700" },
+    avatarText: { color: c.ok, fontSize: 12, fontWeight: "700" },
     whoName: { color: c.text, fontSize: 13, fontWeight: "600" },
     whoMail: { color: c.textSecondary, fontSize: 12 },
     tooltip: {
       position: "absolute",
-      left: 52,
-      top: 5,
+      left: SIDEBAR_COLLAPSED_WIDTH - 4,
       zIndex: 50,
       paddingHorizontal: 10,
       paddingVertical: 5,
@@ -104,6 +103,13 @@ function makeStyles(c: Palette) {
 
 type Styles = ReturnType<typeof makeStyles>;
 
+/** A collapsed row's hover label: its text and the row's element, or null when the pointer leaves. */
+type Tip = { label: string; node: unknown } | null;
+const TipContext = createContext<(tip: Tip) => void>(() => undefined);
+type Rect = { top: number };
+const rectOf = (node: unknown): Rect | null =>
+  (node as { getBoundingClientRect?: () => Rect } | null)?.getBoundingClientRect?.() || null;
+
 function NavRow({
   item,
   active,
@@ -112,29 +118,34 @@ function NavRow({
   onPress,
   s,
   c,
-  danger,
 }: {
-  item: Pick<NavItem, "label" | "icon" | "testID">;
+  item: Pick<NavItem, "label" | "icon" | "testID" | "beta">;
   active?: boolean;
   collapsed: boolean;
   count?: number;
   onPress: () => void;
   s: Styles;
-  c: Palette;
-  danger?: boolean;
+  c: CockpitPalette;
 }) {
   const Icon = item.icon;
-  const color = danger ? c.danger : active ? c.text : c.textSecondary;
-  const [hover, setHover] = useState(false);
+  const color = active ? c.ok : c.textSecondary;
+  const label = item.beta ? item.label + " · Beta" : item.label;
+  // Collapsed, the sidebar draws this row's label at its root, so the scrolling menu can't clip it.
+  const showTip = useContext(TipContext);
+  const ref = useRef<View>(null);
+  const reveal = () => { if (collapsed) showTip({ label: count ? `${label} (${count})` : label, node: ref.current }); };
   return (
     <Pressable
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
+      ref={ref}
+      onHoverIn={reveal}
+      onFocus={reveal}
+      onBlur={() => showTip(null)}
+      onHoverOut={() => showTip(null)}
       testID={item.testID}
       // The collapsed sidebar shows its own label beside the icon: no second, app-wide tooltip (WebTooltips).
       {...({ dataSet: { tooltipOff: "1" } } as object)}
       accessibilityRole="link"
-      accessibilityLabel={count ? `${item.label}, ${count} waiting` : item.label}
+      accessibilityLabel={count ? `${label}, ${count} waiting` : label}
       accessibilityState={{ selected: !!active }}
       onPress={onPress}
       style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [
@@ -144,19 +155,13 @@ function NavRow({
         active && s.itemActive,
       ]}
     >
-      {active && !collapsed ? <View style={s.marker} /> : null}
       <Icon size={ICON} strokeWidth={active ? 2 : STROKE} color={color} />
       {!collapsed ? (
-        <Text numberOfLines={1} style={[s.itemText, active && s.itemTextActive, danger && { color: c.danger }]}>
+        <Text numberOfLines={1} style={[s.itemText, active && s.itemTextActive]}>
           {item.label}
         </Text>
       ) : null}
-      {collapsed && hover ? (
-        // Collapsed to icons: the label appears beside the icon on hover.
-        <View pointerEvents="none" style={s.tooltip}>
-          <Text style={s.tooltipText}>{count ? `${item.label} (${count})` : item.label}</Text>
-        </View>
-      ) : null}
+      {item.beta && !collapsed ? <BetaBadge /> : null}
       {count ? (
         collapsed ? (
           <View style={s.countDot} />
@@ -195,12 +200,44 @@ export function AdminSidebar({
   onLogout: () => void;
 }) {
   const c = useCockpitColors();
-  const { mode, toggle } = useTheme();
-  const s = useMemo(() => makeStyles(c), [c]);
+  const { mode } = useTheme();
+  const short = useWindowDimensions().height < 860;
+  const s = useMemo(() => makeStyles(c, short), [c, short]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
   const groups = navGroupsWith(useFeatures()); // no Rewards while the module is off (#440)
+  // Collapsed to icons, the hovered row's label is drawn here, beside the rail, outside the scrolling menu.
+  const rootRef = useRef<View>(null);
+  const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
+  const showTip = (t: Tip) => {
+    const row = t ? rectOf(t.node) : null;
+    const root = rectOf(rootRef.current);
+    setTip(t && row && root ? { label: t.label, top: row.top - root.top + 5 } : null);
+  };
+  const menu = groups.map((group) => (
+    <View key={group.label} style={{ gap: 2 }}>
+      {!collapsed ? (
+        <Text style={s.groupLabel}>{group.label}</Text>
+      ) : (
+        <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
+      )}
+      {group.items.map((item) => (
+        <NavRow
+          key={item.key}
+          item={item}
+          active={item.key === active}
+          collapsed={collapsed}
+          count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
+          onPress={() => onNavigate(item.key)}
+          s={s}
+          c={c}
+        />
+      ))}
+    </View>
+  ));
   return (
+    <TipContext.Provider value={showTip}>
     <View
+      ref={rootRef}
       testID="admin-sidebar"
       role="navigation"
       style={[s.root, { width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH }]}
@@ -218,57 +255,29 @@ export function AdminSidebar({
           testID="admin-sidebar-toggle"
           accessibilityRole="button"
           accessibilityLabel={collapsed ? "Expand menu" : "Collapse menu"}
-          onPress={onToggleCollapsed}
+          onPress={() => {
+            setTip(null);
+            onToggleCollapsed();
+          }}
           style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [s.iconBtn, hovered && s.itemHover]}
         >
           <Toggle size={ICON} strokeWidth={STROKE} color={c.textSecondary} />
         </Pressable>
       </View>
 
-      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={s.nav}>
-        {groups.map((group) => (
-          <View key={group.label} style={{ gap: 2 }}>
-            {!collapsed ? (
-              <Text style={s.groupLabel}>{group.label}</Text>
-            ) : (
-              <View style={{ height: 1, marginHorizontal: 10, marginBottom: 6, backgroundColor: c.border }} />
-            )}
-            {group.items.map((item) => (
-              <NavRow
-                key={item.key}
-                item={item}
-                active={item.key === active}
-                collapsed={collapsed}
-                count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
-                onPress={() => onNavigate(item.key)}
-                s={s}
-                c={c}
-              />
-            ))}
-          </View>
-        ))}
+      {/* The menu scrolls when the window is too short for it (1280x720 hid the last items under the footer), expanded
+          or collapsed. The collapsed rail's hover labels are drawn at the sidebar's root, so the scroll area can't clip them. */}
+      <ScrollView
+        testID="admin-sidebar-scroll"
+        style={s.navScroll}
+        contentContainerStyle={s.navContent}
+        onScroll={() => setTip(null)}
+        scrollEventThrottle={100}
+      >
+        {menu}
       </ScrollView>
 
       <View style={s.foot}>
-        <NavRow
-          item={{
-            label: mode === "light" ? "Dark mode" : "Light mode",
-            icon: mode === "light" ? Moon : Sun,
-            testID: "admin-theme-toggle",
-          }}
-          collapsed={collapsed}
-          onPress={toggle}
-          s={s}
-          c={c}
-        />
-        <NavRow
-          item={{ label: "Sign out", icon: LogOut, testID: "admin-logout" }}
-          collapsed={collapsed}
-          onPress={onLogout}
-          s={s}
-          c={c}
-          danger
-        />
         <View style={[s.who, collapsed && { justifyContent: "center", paddingHorizontal: 0 }]}>
           <View style={s.avatar}>
             <Text style={s.avatarText}>{user.initials}</Text>
@@ -286,7 +295,20 @@ export function AdminSidebar({
             </View>
           ) : null}
         </View>
+        <NavRow
+          item={{ label: "Sign out", icon: LogOut, testID: "admin-logout" }}
+          collapsed={collapsed}
+          onPress={onLogout}
+          s={s}
+          c={c}
+        />
       </View>
+      {collapsed && tip ? (
+        <View pointerEvents="none" testID="admin-sidebar-tip" style={[s.tooltip, { top: tip.top }]}>
+          <Text style={s.tooltipText}>{tip.label}</Text>
+        </View>
+      ) : null}
     </View>
+    </TipContext.Provider>
   );
 }

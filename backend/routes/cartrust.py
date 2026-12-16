@@ -20,7 +20,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_bounded, ownership_fields
+from services.cartrust_ownership import derive_bounded, lists_owners, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -745,6 +745,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
+    request.state.webhook_verified = not _learn_mode()
     payload = _callback_payload(parsed["obj"] if "obj" in parsed else _strict_json(body))
     # One delivery however it was formatted: its identity is the signed content (canonical, without the unsigned
     # hmac object), not the bytes as sent (#459 review).
@@ -753,6 +754,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.info("cartrust_callback: the same signed callback again; nothing changed")
         # Applied before, matched to its order, with its certificate still pending: fetched now (#471, #472).
         await _retry_certificate(_delivery_key(_canonical(payload), timestamp), payload, _signed_at(timestamp))
+        request.state.webhook_duplicate = True
         return {"ok": True, "duplicate": True}
     try:
         return await _apply_callback(payload, delivery, _signed_at(timestamp))
@@ -945,6 +947,10 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     derived = await derive_bounded(f"callback:{sub_id or vin_order_id}", lambda: (
         payload_content(kept), _base64.b64decode(pdf_b64) if pdf_b64 else None))
     ownership_status = derived[0] if derived else None
+    # A later callback carrying title holders but listing no owner leaves ownership to the worker, which derives it
+    # with the owners on record in hand: they are kept and the title holders added (#1087 review).
+    title_only = bool(derived and (derived[1] or {}).get("timeline") and not lists_owners(derived[1]))
+    refresh_status = None if title_only else ownership_status
 
     ownership = ownership_fields(*derived[:2], None, derived[2]) if derived else {"ownership_derivation": None}
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
@@ -966,7 +972,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
                 first = await db.submissions.update_one(
-                    sub_match, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")})
+                    sub_match, {"$set": _content_refresh(set_updates, refresh_status, "reports.kredo_cartrust.")})
                 applied += first.matched_count
             if first.matched_count:
                 files |= sub_files
@@ -996,7 +1002,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
                 first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
-                    {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
+                    {f"result_data.{k}": v for k, v in result_data.items()}, refresh_status, "result_data."),
                     **order_stamp}})
                 applied += first.matched_count
             if first.matched_count:

@@ -98,6 +98,8 @@ flowchart LR
 
 SA ID and dealership bank numbers use field encryption; masked bank last four can be stored. Every R2 object is sealed with object-name binding; the bucket key alone cannot decrypt it. Supplier CarTrust PDF/certificate fields support sealed values and legacy plaintext reads. Do not infer all database fields or historical records are encrypted. FIELD_ENCRYPTION_KEY contains a key ring: first seals, listed older keys open; local fallback derives from JWT secret, production requires external key. Wrong-context or tampered ciphertext fails authentication. Verify provider TLS, disk encryption and migration completeness separately.
 
+Dealer application documents (#728) are sealed per object in the R2 `applications` namespace before upload. The applicant's capability travels in `X-Draft-Token`, never in a URL, and can add or remove files only while the draft is open; it can't read one back. Files are recognised by their bytes: images are decoded and saved again, PDFs that are encrypted or carry scripts, launch, submit, embedded files, media, XFA or automatic actions are refused. No virus scanner runs. Admin downloads are attachments with `nosniff`, `no-store` and a sandbox policy. On the web the cockpit saves them through a download link ([authedDownload](../../mobile/src/utils/authedDownload.ts)) and never opens one in a tab, where a blob URL would drop those headers. Each read is recorded in its own transaction before any byte is sent.
+
 ### Offline file verification (#277, 14 December 2026)
 
 `core/field_crypto.open_bytes` and the isolated verifier share `core/media_refs.open_file`. The reader authenticates the complete object name and rejects unknown keys, malformed envelopes and altered tags. The verifier takes its keyring from the process environment and has no application fallback key. It emits aggregate counts and fixed failure categories. Keep the input export and its decryption keys under separate approved access controls. A clean result applies only to the inspected files.
@@ -109,6 +111,14 @@ The owner report path takes media keys from server-side manifests after the owne
 Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
 ## 4. Assurance and incident response
+
+### Backup console classification (#1185)
+
+[Threat detection](../../backend/core/threat.py) compares the request method and decoded path against the
+[registered console routes](../../backend/routes/backup_noc.py). Only exact pairs skip the backup decoy match.
+Query strings do not change the route. The normal block check, read budget, request accounting, admin checks
+and operator requirements still apply. Unknown paths and unexpected methods retain the decoy response.
+[Enforcement tests](../../backend/tests_docstore/test_threat.py) cover both outcomes.
 
 ### Mobile dependencies under review
 
@@ -144,7 +154,7 @@ Sources: [auth](../../backend/core/auth.py), [JWT](../../backend/core/jwt_keys.p
 | Session family | One `session_families` row per sign-in, checked on every request. Sign-out or a replayed old token revokes it; a write always asks the database, a read trusts a live answer for 5 s per server; core/session_family.py |
 | Recent authentication | STEP_UP_SECONDS and STRONG_AUTH_SECONDS both 600 |
 | Download grant | 300 s, path-bound, current session checked |
-| Password reset | 30 min; max 3 requests/hour/email |
+| Password reset | 30 min; max 3 requests/hour/email. A new dealer's welcome email (#1130) carries a separate set-up grant (token type `pwsetup`, purpose `dealer_setup`) of 3 days, made by the notification sender when it sends and never stored in the queue. It is issued and used under the account's row lock, only while the account is live, has the same email and still has the unknown password it was accepted with (`password_setup.credential_fp`); issuing revokes older set-up grants, use revokes all of them, and any reset or admin reset ends it. Reset and set-up grants are never interchangeable. Use records `auth.password_setup` in the same transaction (fail closed). Links are made only from a plain https `APP_BASE_URL` origin (no user info, query or fragment) |
 | MFA | TOTP step 30 s; 10 recovery codes; sign-in challenge 300 s, forced enrollment 900 s, setup 600 s |
 | Passkey | 180 s challenge, 120000 ms prompt, max 20 credentials/user |
 
@@ -222,7 +232,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | Variable | Where | Default or dependency |
 | --- | --- | --- |
 | APP_ENV / APP_STAGE | Railway | production default; hosted development distinct |
-| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
+| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused; each listed account keeps its own start time, so adding or removing another account ends no one else's test sessions, while turning the switch on or listing an account again starts from that restart (#1129) |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
 | WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
 | APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
@@ -293,6 +303,100 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
 
+## Development Worker privacy and access (#1155)
+
+The [development Worker](../../infrastructure/cloudflare/worker.mjs) source sends a constant index and one of eight fixed decision labels to the optional test counter. This channel carries no URL, address, identifier, header, body or credential. A failed write cannot change the limiter decision. Restrict the API’s credential to account analytics reads. Its presence does not authorise any write to a Worker or a DNS record. The [administrator reader](../../backend/core/security_worker.py) accepts only expected categories, counts and timestamps from the two fixed aggregate queries. It never requests raw Worker logs. An incomplete zone setup remains visible. Production excludes this fallback even if the test variables are present.
+
+## Operations controls and external reads (#1043)
+
+The aggregate Worker read is admin-only. The backend chooses the account, script, query and HTTPS address. It disallows redirects and environment proxies, imposes a deadline, returns only validated numeric aggregates and suppresses upstream error text. Missing credentials disable that read. The client never handles credentials. The account-wide view is independent of dealer permissions and cannot be filtered by dealer, VIN or IP.
+
+Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
+
+## Source hints and callback counters (#1050)
+
+[Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
+
+## Security wall trust boundary (#1053, in review)
+
+The administrator-only wall returns short process-keyed aliases, limited event kinds, coarsened actions and time-bounded counts. Raw credentials, IP addresses, notes, account IDs and request paths stay out of the display. The authenticated host retains the finding ID for an eligible live security operator and hands the renderer a capability flag. A fresh, complete finding read and a note are required before calling the existing administrator acknowledgement route. No replay action can trigger the write. Original step-up and approval checks for account interventions remain in the Security console. Crawler hints cannot authenticate a client.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Billing wall access boundary (#1066)
+
+Both aggregate and register requests require an administrator and return private no-store responses. Periodic reads omit names, invoice numbers and individual receipts. Closing the detail view drops the register. CSV export on the web quotes cells and guards formula prefixes. The display cannot change billing, inspect credentials or read payment references. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Shared link boundary (#1092)
+
+A shared link is a deliberate bearer capability: 24 random bytes, URL-safe, that open one car's valuation details and photos to whoever holds them, with no session. Only its SHA-256 is stored. The page's address carries it after `#` (`/share#<token>`), which a browser never sends to a server, CDN or analytics, nor in a Referer. The API takes it as `token=`, which the access log redacts, and API answers are no-store.
+
+Only the dealership that loaded a car can share it, and only while the car is in the live feed. Each dealer may hold about 200 live links; the count is a soft cap, not serialised.
+
+A link belongs to one stay of the car in the feed and to the sharing dealership. It ends 24 hours after sharing or when that stay ends, whichever comes first. Every read checks: a car sold, withdrawn, moved to another dealership or out of the feed stops showing at once, and a car relisted later never reopens an older link. The open page checks again every minute while visible and before showing the car again when it comes back into view. It fails closed: it clears what it shows once the link has ended, and also when a check can't be answered, until a full read succeeds. An unknown, expired and ended link all answer the same 410.
+
+What a link shows is an allowlist of the fields the page renders, [`cover_view.for_share`](../../backend/core/cover_view.py), built from the covering dealer's cleaned view. It drops all ownership detail (owner and title-holder names, dates, count, last change, even that an ownership report exists), covers, offers, the plate, the licence disc, the submitter, market data and its source, the estimate's model, and every supplier result. Reports show as a public label and delivered or pending. Photos are the car's own display copies only; older image-host links are left out. `test_share_links.py` plants supplier names, identifiers and model names in those places and walks the whole answer, keys included. The tenancy sweep probes the routes with a made-up token.
+
+The page's screenshot guards are deterrents, not a lock: a camera, or a copy made before the link ended, cannot be revoked.
+
+## Dealer application boundary (#968, in review)
+
+Both public draft start and final submission use the existing web access-request check with fresh single-use tokens when configured. Browser classification is a client signal. Independent quotas remain necessary for clients without a widget. Verify site and server keys before release. The [onboarding module](../modules/dealer-onboarding.md) stores a digest of the random resume capability and encrypts draft data with record-specific associated data. A submitted capability can recover the reference only. Keep request bodies, tokens and verification material out of telemetry. Admin reads require the admin role and disable caching.
+
+## Notification email links (#1130)
+
+Every button in a notification email is built by the sender at send time from a plain https `APP_BASE_URL` origin (the same check as the welcome link) and a path queued with the message. The path must match a fixed pattern (a leading slash, then letters, digits and `/_?=&.-`, at most 200 characters). A path that does not match skips the message; no usable origin leaves it waiting as `no_app_url`. Neither sends a link elsewhere. Cover and feed emails carry no token: the app asks the dealer to sign in as usual. The dealer's own switches stop an email both when it is queued and when it is sent.
+
+**Dealer binding (review of PR 1138).** A cover or feed email names the dealership whose trading it is about: the car's dealership for its owner, the cover's `agent_dealership_id` for the covering dealer. `notifications.email()` requires it, and it is kept with the recipient in the queued row. `recipients.reaches()` checks it when the email is queued and again just before it is sent, with the same checks as a request and a saved-search alert: a dealer account that is live (not switched off, archived or deleted), not locked or on a security hold, with a live home dealership and no dealership made on the fly; then the request's own reach (`tenancy.attach_group`, `tenancy.dealership_scope`: home plus the group's live dealerships) must include it. Otherwise nothing is queued, or the queued email is skipped as `recipient_moved`. Every trading event (`catalogue.TRADING`: the cover emails and the feed email) must carry the binding: `notify()` refuses one without it, and dispatch skips a queued one without it as `no_scope`. A dealer who moved keeps their address, so an address check alone would not catch it, and a sign-in can't protect what is in the body. A missing dealership sends nothing.
+
+## Notification template editing (#1130)
+
+An admin may change only the wording of a dealer email (subject, heading, message, button label); the layout, footer, recipients, links and values stay in code. The server checks every save, test and publish (and rendering refuses a stored variable that fails the first two rules): only the event's own variables, with no format spec, conversion, index or attribute access (so wording can't reach object internals or build a huge string), paired braces, one-line subject, heading and button, length limits, and the dealer wording rules. All text is escaped into the layout, so wording can't add markup or links. The preview is shown in a frame with every sandbox restriction. Changes need step-up, compare the template's revision and are audited with the change; a test goes only to the admin who asked.
+
+**Set-up link and tests (review of PR 1139).** The welcome email's button label is not editable, and a fixed notice is added after any message: how long the link really lasts (from `WELCOME_LINK_S`), that it works once, Forgot password when it has run out, and to ignore the email when you did not apply. An admin can't remove it. A button label takes no values; it is shown as written. Template tests and provider tests share one budget of five an hour per admin, counted under the same lock (`_test_slot`), whichever screen they come from.
+
+## Dealer notification choices (#1130)
+
+A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
+
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
+## Development frontend boundary (#1174)
+
+The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The WEB_DEV service binding was enabled on development gateway v14 on 16 December 2026. A passed screening decision counts once even if the web service subsequently fails. The asset Worker records no second screening decision. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
+
+Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
+
+## Separate recovery authorities (#1158, in review)
+
+The archive writer can request a data key and create an archive without decrypting prior backups. Only the isolated verifier receives historical field keys and a KMS decrypt grant. The API receives read-only access to state and mirror objects. Its normal access checks still govern file delivery. The standby proves control of an independently keyed secret bound to its hostname, release and a one-time challenge before the Worker sends user credentials. No owner credentials belong in any service.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Recovery permissions and audit · #1168
+
+Admin reads use the ordinary server session. State-changing commands require the security operator grant and a recent strong sign-in, with a locked account recheck. Only validated point IDs or configured volume labels reach a fixed command. The journal records attempts, reasons and results. Its restricted role and recent hash-link checks help expose changes. They cannot protect against a privileged owner rewriting history without an independent anchor.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Session and cache boundaries (#1196)
+
+The [login guard](../../backend/core/login_guard.py) removes completed password and MFA failures for the verified user together. Other users and concurrent pending attempts retain their counters. Token issuance, account state checks and the signed audit event remain on the sign-in path. The public web service forwards only cache validators into its asset binding. Neither the PWA cache nor the display byte cache grants access to an API resource. Validate the private photo policy separately on the public gateway, including revocation and licence disc refusal to cache.
+
+## Private image variance (#1201, #1202)
+
+[Gateway policy](../../infrastructure/cloudflare/worker.mjs) permits Origin and Accept-Encoding in Vary on the narrowly matched private image path. It preserves the header, requires the exact content hash validator, blocks shared storage and sends the conditional request through access checks. Responses varying by cookie, wildcard or any other header stay no-store. A denied request cannot become a cached success. The [API test](../../backend/tests_docstore/test_recon_photos.py) checks the same contract and revocation.
+
+## Security wall timing and permissions (#1204)
+
+Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -323,3 +427,28 @@ The [submission route](../../backend/routes/submissions.py) accepts an upload re
 | 2026-12-13 | 3.16 | Regional access and directory reads (#742). |
 | 2026-12-13 | 3.17 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.18 | Regional analytics read boundary (#751). |
+| 2026-12-14 | 3.19 | Operations analytics and authority boundaries (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.20 | Source hints and callback counters (#1050). Review limited to this change. |
+| 2026-12-14 | 3.21 | Security wall trust boundary (#1053). Review limited to this change. |
+| 2026-12-14 | 3.22 | Billing wall access boundary (#1066). Review limited to this change. |
+| 2026-12-15 | 3.23 | Shared link boundary (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.24 | Shared link: bearer capability, address fragment, stay and dealership binding, rendered-field allowlist (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.25 | Shared page fails closed on an unanswered check (#1092 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Welcome email set-password grant (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.27 | Email buttons into the app: configured https origin plus a checked path (#1130). Only this row was reviewed. |
+| 2026-12-15 | 3.28 | Cover and feed emails bound to the dealership they are about, checked at queueing and sending (review of PR 1138). Only this row was reviewed. |
+| 2026-12-15 | 3.29 | Trading emails: the request's own reach check and a required binding (re-review of PR 1138). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
+| 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.34 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.35 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.36 | Test switch start time per account (#1129). Only that row was reviewed. |
+| 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
+| 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |
+| 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
+| 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
+| 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
+| 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |
+| 2026-12-16 | 3.43 | Private image variance (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |

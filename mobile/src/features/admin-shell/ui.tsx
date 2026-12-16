@@ -8,11 +8,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
@@ -24,8 +24,8 @@ export const ICON_STROKE = 1.75;
 
 function makeStyles(c: CockpitPalette) {
   return StyleSheet.create({
-    header: { flexDirection: "row", alignItems: "flex-start", gap: 16, marginBottom: 20, flexWrap: "wrap" },
-    title: { color: c.text, fontSize: 24, fontWeight: "700", letterSpacing: -0.3 },
+    header: { flexDirection: "row", alignItems: "center", gap: 16, marginBottom: 24, flexWrap: "wrap" },
+    title: { color: c.text, fontSize: 30, fontWeight: "700", letterSpacing: -1 },
     description: { color: c.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 4, maxWidth: 720 },
     actions: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
     button: {
@@ -47,7 +47,7 @@ function makeStyles(c: CockpitPalette) {
       alignSelf: "flex-start",
       paddingHorizontal: 8,
       paddingVertical: 3,
-      borderRadius: 999,
+      borderRadius: 6,
     },
     badgeDot: { width: 6, height: 6, borderRadius: 3 },
     badgeText: { fontSize: 12, fontWeight: "600" },
@@ -63,9 +63,9 @@ function makeStyles(c: CockpitPalette) {
       borderBottomColor: "transparent",
       marginBottom: -1,
     },
-    tabActive: { borderBottomColor: c.text },
+    tabActive: { borderBottomColor: c.primary },
     tabText: { color: c.textSecondary, fontSize: 14, fontWeight: "500" },
-    tabTextActive: { color: c.text, fontWeight: "600" },
+    tabTextActive: { color: c.primary, fontWeight: "600" },
     count: {
       minWidth: 20,
       paddingHorizontal: 6,
@@ -76,7 +76,7 @@ function makeStyles(c: CockpitPalette) {
       backgroundColor: c.cardElev,
     },
     countText: { color: c.textSecondary, fontSize: 11, fontWeight: "700", fontVariant: ["tabular-nums"] },
-    card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: 12 },
+    card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: 16 },
     cardHead: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -85,10 +85,11 @@ function makeStyles(c: CockpitPalette) {
       paddingTop: 16,
       paddingBottom: 12,
     },
-    cardTitle: { color: c.text, fontSize: 15, fontWeight: "600" },
+    cardTitle: { color: c.text, fontSize: 17, letterSpacing: -0.35, fontWeight: "700" },
     cardDescription: { color: c.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 2 },
     cardBody: { paddingHorizontal: 18, paddingBottom: 16 },
     th: {
+      backgroundColor: c.cardElev,
       flexDirection: "row",
       alignItems: "center",
       paddingVertical: 10,
@@ -96,17 +97,17 @@ function makeStyles(c: CockpitPalette) {
       borderBottomWidth: 1,
       borderBottomColor: c.border,
     },
-    thText: { color: c.textSecondary, fontSize: 12, fontWeight: "600" },
+    thText: { flexShrink: 1, color: c.textSecondary, fontSize: 12, fontWeight: "600" },
     tr: {
       flexDirection: "row",
       alignItems: "center",
-      minHeight: 48,
+      minHeight: 51,
       paddingHorizontal: 14,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.border,
     },
     trHover: { backgroundColor: c.cardElev },
-    trSelected: { backgroundColor: c.cardElev },
+    trSelected: { backgroundColor: c.okBg },
     td: { color: c.text, fontSize: 14 },
     empty: { alignItems: "center", paddingVertical: 36, paddingHorizontal: 24, gap: 6 },
     emptyTitle: { color: c.text, fontSize: 15, fontWeight: "600", textAlign: "center" },
@@ -121,13 +122,24 @@ export function useAdminUi() {
   return { c, s };
 }
 
+export function BetaBadge() {
+  const c = useCockpitColors();
+  return (
+    <View style={{ backgroundColor: c.infoBg, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 5 }}>
+      <Text style={{ color: c.info, fontWeight: "700", fontSize: 11, letterSpacing: 0.2 }}>Beta</Text>
+    </View>
+  );
+}
+
 /** The one header every cockpit screen uses: title, one-line description, actions on the right. */
 export function PageHeader({
   title,
+  beta,
   description,
   actions,
 }: {
   title: string;
+  beta?: boolean;
   description?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
@@ -135,9 +147,10 @@ export function PageHeader({
   return (
     <View style={s.header}>
       <View style={{ flex: 1, minWidth: 260 }}>
-        <Text accessibilityRole="header" style={s.title}>
-          {title}
-        </Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <Text accessibilityRole="header" style={s.title}>{title}</Text>
+          {beta ? <BetaBadge /> : null}
+        </View>
         {description ? <Text style={s.description}>{description}</Text> : null}
       </View>
       {actions ? <View style={s.actions}>{actions}</View> : null}
@@ -401,6 +414,7 @@ export function Table<Row>({
               {col.sortValue ? (
                 <Pressable
                   accessibilityRole="button"
+                  style={{ maxWidth: "100%" }}
                   accessibilityLabel={`Sort by ${col.label}`}
                   onPress={() => onSort({ key: col.key, dir: active && sort?.dir === "desc" ? "asc" : "desc" })}
                 >
@@ -471,7 +485,7 @@ export function formatRand(value: number | null | undefined, decimals = 0): stri
 }
 
 /**
- * The page frame every cockpit screen sits in: the same padding and maximum width everywhere. With `scroll` the
+ * The shared cockpit page frame uses the full available width. With `scroll` the
  * whole page scrolls; without it the screen manages its own scrolling (for lists that fill the height).
  */
 export function AdminPage({

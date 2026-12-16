@@ -68,7 +68,10 @@ EVENTS: dict[str, tuple[str, str]] = {
     "user.permissions_changed": ("Users and dealers", "A user's permissions or pricing-agent status changed"),
     "dealership.created": ("Users and dealers", "A dealership was created"),
     "dealership.changed": ("Users and dealers", "A dealership's details changed"),
+    "dealership.document_removed": ("Users and dealers", "An admin removed a verification document from a dealership"),
     "account.deleted": ("Users and dealers", "A user deleted their own account"),
+    "application.accepted": ("Users and dealers", "An admin accepted a dealer application and created its accounts"),
+    "application.declined": ("Users and dealers", "An admin declined a dealer application"),
     "partner.client_created": ("Partner API", "A partner API client was created"),
     "partner.key_rotated": ("Partner API", "A partner API key was replaced"),
     "partner.client_revoked": ("Partner API", "A partner API client was switched off"),
@@ -79,6 +82,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "rewards.rejected": ("Rewards", "An admin rejected a redemption"),
     "auth.password_reset_requested": ("Sign-in", "A password reset was requested"),
     "auth.password_reset": ("Sign-in", "A password was reset with an e-mailed link"),
+    "auth.password_setup": ("Sign-in", "A new dealer set their first password with the welcome email's link"),
     "auth.logout": ("Sign-in", "A user signed out"),
     "audit.report_run": ("Audit and logs", "An admin ran an audit or log report"),
     "audit.exported": ("Audit and logs", "An admin exported audit entries or log lines"),
@@ -110,8 +114,9 @@ SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
-    "account.deleted", "auth.password_reset", "submission.condition_updated", "cover.cancelled",
+    "account.deleted", "auth.password_reset", "auth.password_setup", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
+    "application.accepted", "application.declined", "dealership.document_removed",
 })
 
 

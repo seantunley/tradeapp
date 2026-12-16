@@ -125,3 +125,7 @@ Inspect app operator status, provider breaker and quota, job lease/attempts/last
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+
+## Private cost dashboard · #1169
+
+The [cost meter](../../backend/core/running_costs/tokens.py) sees SDK usage on text and disc calls through [llm_compat](../../backend/llm_compat.py). It counts actual API input, cached tokens, cache writes and output, including reported reasoning once. Unmeasured responses increment a gap counter. Subscription calls can supply a token sample for production forecasts. Commercial deployments ignore subscription fees. The request only enqueues counts. Database time no longer occupies an admission slot. A worker crash can lose the unflushed batch. The active AI settings and admission checks remain independent of this forecast. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

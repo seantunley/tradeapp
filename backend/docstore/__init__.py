@@ -1447,32 +1447,32 @@ class Collection:
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
-            if self.database._runtime_only:
-                # A matching name alone could hide the wrong expression, filter or an interrupted build.
-                row = await conn.fetchrow(
-                    "SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, "
-                    "ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, false) FROM generate_series(1, i.indnkeyatts) k) AS keys "
-                    "FROM pg_index i WHERE i.indrelid = to_regclass($1) AND i.indexrelid = to_regclass($2) "
-                    "AND i.indisunique AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate",
-                    self._tbl, f"{_ident(self.database._schema)}.{idx}")
+            if not self.database._runtime_only:
+                try:
+                    # Two processes creating the same index at once (replicas starting together) can make Postgres
+                    # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
+                    async with conn.transaction():
+                        await conn.execute(UNBOUNDED)  # a unique index on a large table may take minutes to build
+                        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
+                        await conn.execute(sql)
+                except asyncpg.PostgresError as e:
+                    raise OperationFailure(f"index build failed: {e}") from None
+            # Both modes: a matching name alone could hide the wrong expression, filter or an interrupted build, and
+            # IF NOT EXISTS keeps a same-named index built differently (#1103).
+            row = await conn.fetchrow(
+                "SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, "
+                "ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, false) FROM generate_series(1, i.indnkeyatts) k) AS keys "
+                "FROM pg_index i WHERE i.indrelid = to_regclass($1) AND i.indexrelid = to_regclass($2) "
+                "AND i.indisunique AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate",
+                self._tbl, f"{_ident(self.database._schema)}.{idx}")
 
-                def canonical(s):
-                    # pg_get_expr adds explicit casts and grouping around these fixed, AND-only expressions.
-                    return re.sub(r"('(?:[^']|'')*')|::text(?:\[\])?|[()\s]", lambda m: m[1] or "", s or "")
+            def canonical(s):
+                # pg_get_expr adds explicit casts and grouping around these fixed, AND-only expressions.
+                return re.sub(r"('(?:[^']|'')*')|::text(?:\[\])?|[()\s]", lambda m: m[1] or "", s or "")
 
-                if (not row or canonical(", ".join(row["keys"])) != canonical(exprs)
-                        or canonical(row["pred"]) != canonical(" AND ".join(preds))):
-                    raise OperationFailure(f"Missing or incorrect unique index {idx}. Run the owner migration.")
-                return name
-            try:
-                # Two processes creating the same index at once (replicas starting together) can make Postgres
-                # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
-                async with conn.transaction():
-                    await conn.execute(UNBOUNDED)  # a unique index on a large table may take minutes to build
-                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
-                    await conn.execute(sql)
-            except asyncpg.PostgresError as e:
-                raise OperationFailure(f"index build failed: {e}") from None
+            if (not row or canonical(", ".join(row["keys"])) != canonical(exprs)
+                    or canonical(row["pred"]) != canonical(" AND ".join(preds))):
+                raise OperationFailure(f"Missing or incorrect unique index {idx}. Run the owner migration.")
         return name
 
     async def drop_index(self, name: str):

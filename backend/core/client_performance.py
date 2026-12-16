@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.ops_telemetry import Meter
 
-meter = Meter()
+meter = Meter(track_workflows=True)
 MAX_USERS = 5000
 MAX_BATCHES_PER_USER = 6
 MAX_BATCHES_PER_MINUTE = 200

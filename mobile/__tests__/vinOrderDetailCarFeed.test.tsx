@@ -130,10 +130,23 @@ describe("the report sheet's lines: approved fields only", () => {
     const r = reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "populated", id_number: "8001015009087",
       phone: "082 123 4567", ownership_summary: {
         count: 2, complete: false, last_change: "2023-03-01T00:00:00Z",
-        timeline: [{ name: "J Smith", kind: "current", date_iso: "2023-03-01T00:00:00Z", id_number: "8001015009087" }, { name: "A Brown", kind: "previous" }] } } });
+        timeline: [{ name: "Sample Bank", kind: "current", role: "title_holder", date_iso: "2023-03-01T00:00:00Z" },
+          { name: "J Smith", kind: "current", role: "owner", date_iso: "2023-03-01T00:00:00Z", id_number: "8001015009087" }, { name: "A Brown", kind: "previous" }] } } });
     expect(r.blocks[0].rows).toEqual([["Owners on record", "At least 2"], ["Last change of ownership", "1 Mar 2023"],
-      ["Current owner", "J Smith · 1 Mar 2023"], ["Previous owner", "A Brown"]]);
+      ["Current title holder", "Sample Bank · 1 Mar 2023"], ["Current owner", "J Smith · 1 Mar 2023"], ["Previous owner", "A Brown"]]);
     expect(JSON.stringify(r)).not.toMatch(/8001015009087|082 123/);
+  });
+
+  it("ownership: title holders alone are listed with the status note, never counted as owners (#1087)", () => {
+    const r = reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "no_record", ownership_summary: {
+      count: 0, timeline: [{ name: "Sample Bank", kind: "current", role: "title_holder", date_iso: "2023-03-01T00:00:00Z" }] } } });
+    expect(r.blocks[0].rows).toEqual([["Current title holder", "Sample Bank · 1 Mar 2023"]]);
+    expect(r.notes).toEqual(["No ownership record returned."]);
+    expect(reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "unknown" } }).blocks).toEqual([]);
+    // Not populated: an owner row (should one be there) is never listed, only title holders.
+    const stray = reportLines({ report_type: "kredo_cartrust", result_data: { ownership_status: "unknown", ownership_summary: {
+      count: 2, last_change: "2023-03-01", timeline: [{ name: "J Smith", kind: "current", role: "owner" }] } } });
+    expect(stray.blocks).toEqual([]);
   });
 
   it("claims: date, damage and mileage only, never the claim reference, insurer or claimant", () => {

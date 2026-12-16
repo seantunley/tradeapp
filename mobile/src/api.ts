@@ -226,11 +226,17 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   return run;
 }
 
+// First-party API diagnostics only. Browsers already send fetch metadata, so no new CORS preflight.
+function tagNativeRequest(headers: Record<string, string>) {
+  if (Platform.OS === "ios" || Platform.OS === "android") headers["X-TradeApp-Platform"] = Platform.OS;
+}
+
 function logoutRequest(token: string, signal?: AbortSignal) {
   const cookie = isReference(token);
   const headers: Record<string, string> = cookie
     ? { "X-Session-Transport": "cookie", [REFERENCE]: token }
     : { Authorization: `Bearer ${token}` };
+  tagNativeRequest(headers);
   return fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: cookie ? "include" : "omit", headers, signal });
 }
 
@@ -457,6 +463,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     });
     if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
     const h = prepared.headers as Record<string, string>;
+    tagNativeRequest(h);
     if (forRequest && !h["X-Dealership-Id"]) h["X-Dealership-Id"] = forRequest;
     // A change names the sign-in this screen belongs to: if the browser's shared token is another one's now, the server
     // refuses it (409) instead of doing it under the new sign-in from a stale screen.
@@ -609,8 +616,9 @@ export const listImageUri = (x: { image_url?: string | null; image_base64?: stri
 /**
  * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
  * share sheet on iOS and Android. Handles the Bearer-token auth that `window.open()` can't attach.
+ * `mimeType`: on a phone, the type handed to the share sheet (a verification image, #728); the web never uses it.
  */
-export async function openAuthedPdf(path: string, filename?: string): Promise<void> {
+export async function openAuthedPdf(path: string, filename?: string, mimeType = "application/pdf"): Promise<void> {
   const session = await withSession();
   if (Platform.OS !== "web") {
     // Native (APP-7): there is no window to open a blob in. Download with the sign-in header into the cache,
@@ -621,7 +629,7 @@ export async function openAuthedPdf(path: string, filename?: string): Promise<vo
     });
     if (dl.status !== 200) throw new Error(`Failed to fetch PDF (HTTP ${dl.status})`);
     if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't open PDFs from the app.");
-    await Sharing.shareAsync(dl.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: name });
+    await Sharing.shareAsync(dl.uri, { mimeType, UTI: mimeType === "application/pdf" ? "com.adobe.pdf" : "public.jpeg", dialogTitle: name });
     return;
   }
   const res = await fetch(buildAssetUrl(path), session);
