@@ -6,7 +6,7 @@ import { routes } from "./routes";
 export function overviewState(s: Summary | null, manual: boolean, failing: boolean, beat: number | undefined, now: number) {
   const heartbeat = manual ? s?.heartbeat ?? beat : beat;
   const asOf = manual && s ? s.now : now;
-  const unavailable = failing || (!!s && (!heartbeat || heartbeat > asOf + 60 || asOf - heartbeat > 240));
+  const unavailable = failing || (!!s && (!heartbeat || (manual && heartbeat > asOf + 60) || asOf - heartbeat > 240));
   const paused = unavailable || (!!s && (!beat || now - beat > 240 || (manual && now - s.now > 240)));
   return { unavailable, paused };
 }
