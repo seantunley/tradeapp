@@ -122,7 +122,8 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
         log = {"vin": vin, "user_email": "sipho@example.com", "user_name": "Sipho Dlamini"}
         await db.tu_lookup_log.insert_many([
             {**log, "id": "q1", "timestamp": _ago(1), "fetched_at": _ago(1), "trade": 640000, "retail": 700000},
-            {**log, "id": "q0", "timestamp": _ago(2), "fetched_at": _ago(2), "trade": None, "retail": None, "result_code": "MSG039"},
+            {**log, "id": "q0", "timestamp": _ago(2), "fetched_at": _ago(2), "trade": None, "retail": None, "result_code": "MSG039",
+             "mm_used": None},  # recorded as asked by the VIN (#1122)
             {"id": "q9", "vin": "OTHERVIN00000000", "timestamp": _ago(0.1), "trade": 1}])
         got = await api.get("/api/admin/submissions/c1/records", headers=auth(tokens["admin"]))
         await db.share_links.insert_many([{"id": f"bulk{i}", "submission_id": "sub-b", "created_at": _ago(1 + i / 1000),
@@ -160,9 +161,9 @@ def test_records_list_documents_charges_shares_and_lookups_without_pdfs_or_secre
     lookups = body["tu_lookups"]
     assert [(x["by"], x["mm_used"], x["result"], x["trade_zar"], x["who"]) for x in lookups] == [
         ("mm_code", "29035470", "found", 658200, None),   # the car's own last answer (carries mm_used with #1122)
-        ("vin", None, "found", 640000, "Sipho Dlamini"),  # the quote it was valued at
-        ("vin", None, "no_match", None, "Sipho Dlamini"),
-        ("vin", None, "error", None, None)]               # the failure three days ago
+        (None, None, "found", 640000, "Sipho Dlamini"),   # the quote it was valued at, from before mm_used: unknown
+        ("vin", None, "no_match", None, "Sipho Dlamini"),  # recorded as by the VIN
+        (None, None, "error", None, None)]                # a failure from before #1182: unknown (#1182)
     assert all(x["at"] for x in lookups)
 
     # Never a PDF, a seal, a link's secret, an ID number, a contact detail or another car's rows.
@@ -184,7 +185,7 @@ def test_a_car_valued_before_answers_were_kept_still_lists_its_lookup(monkeypatc
 
     lookups = run(monkeypatch, scenario)["tu_lookups"]
     assert [(x["at"], x["result"], x["trade_zar"], x["by"]) for x in lookups] == [
-        ("2026-12-03T18:45:00+00:00", "found", 493510, "vin")]
+        ("2026-12-03T18:45:00+00:00", "found", 493510, None)]  # how it was found was never recorded (#1182)
 
 
 def test_a_newer_answer_without_a_price_needs_attention_in_the_list_and_the_counts(monkeypatch):

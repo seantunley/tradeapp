@@ -171,6 +171,11 @@ How the car was found is kept with its value: `tu_values_found_by` is `mm_code` 
 and by submission with an accepted quote. An answer without a price leaves it alone, like the figures. A quote
 logged before the code was recorded doesn't say, so the field is left unset. No supplier call is added.
 
+Where it was never recorded, nothing says "VIN" (#1182). Submission also keeps `price_found_by` with the
+car's set valuation, which later lookups don't change. A reused stored answer or quote from before `mm_used` was
+recorded leaves `mm_used` out of the reply. A failed lookup records the code it asked by (`tu_values_failure.
+mm_used`, null for the VIN), so the admin's lookup history can say which call failed.
+
 The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
 the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
 the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
@@ -253,6 +258,7 @@ let go, for a fresh or a reused answer.
 | 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.16 | “TransUnion by M&M code”: unknown is never the VIN; a failure records how it asked (#1182). Only that section was checked. |
 
 ## Private cost dashboard · #1169
 

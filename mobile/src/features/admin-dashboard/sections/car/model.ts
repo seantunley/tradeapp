@@ -104,6 +104,7 @@ export function tuLookupPatch(r: Car): Car {
       ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at,
         // How TransUnion found the car, as the server stores it with the valuation (services/tu_valuation.py found_by).
         // A reply that doesn't say (an older server) leaves it unknown.
+        // A reply that doesn't say (an answer from before it was recorded, or an older server) leaves it unknown.
         tu_values_found_by: r && "mm_used" in r ? (code(r.mm_used) ? "mm_code" : "vin") : null }
       : {}),
     // The estimate dealers see, as the server worked it out with this answer (null: TransUnion's value stands).
@@ -147,10 +148,11 @@ export function valuationInfo(s: Car): ValuationInfo {
   const history = Array.isArray(s.price_history) ? s.price_history : [];
   const newest = [...history].sort((a, b) => String(b?.at ?? "").localeCompare(String(a?.at ?? "")))[0];
   const tu = tuCard(s);
+  // How the set valuation's own quote was found (`price_found_by`, #1182), not the latest refresh's; unknown says nothing.
   const source = price == null
     ? tu.state === "found" ? "No valuation set on the car; TransUnion's trade value is in the TransUnion card" : "No valuation set on the car"
     : s.price_source === "transunion"
-      ? `TransUnion trade${tu.foundBy === "M&M code" ? ", found by M&M code" : ""}`
+      ? `TransUnion trade${s.price_found_by === "mm_code" ? ", found by M&M code" : s.price_found_by === "vin" ? ", found by VIN" : ""}`
       : "An earlier TradeAPP offer";
   return {
     price,
@@ -520,6 +522,11 @@ export function changedWords(fields?: string[] | null): string[] {
 export const lookupResult = (r?: string | null) =>
   r === "found" ? "Found" : r === "no_match" ? "No car found" : r === "no_price" ? "No trade or retail value"
     : r === "error" ? "Failed" : "No answer";
+
+/** How a lookup asked TransUnion, in words: by the car's M&M code (with the code), by the VIN, or null when the record
+ * doesn't say (a lookup from before it was recorded): never assumed to be the VIN (#1182). */
+export const lookupWay = (l: { by?: string | null; mm_used?: string | null }) =>
+  l.by === "mm_code" ? (l.mm_used ? `by M&M code ${l.mm_used}` : "by M&M code") : l.by === "vin" ? "by VIN" : null;
 
 /** A history line's dot colour from its event name. */
 export function eventTone(event?: string): "ok" | "info" | "warn" | "neutral" {

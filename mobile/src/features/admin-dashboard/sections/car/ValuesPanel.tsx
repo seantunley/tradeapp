@@ -6,7 +6,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Kv, Link, Muted, NUMS } from "./parts";
-import { fullTime, lookupResult, marketGuide, offerInfo, shortTime, tuCard, tuLookupOutcome, tuLookupPatch, valuationInfo, type Car, type CarRecords } from "./model";
+import { fullTime, lookupResult, lookupWay, marketGuide, offerInfo, shortTime, tuCard, tuLookupOutcome, tuLookupPatch, valuationInfo, type Car, type CarRecords } from "./model";
 import type { Lazy } from "./useLazyRead";
 
 /**
@@ -134,7 +134,7 @@ export function ValuesPanel({ car, records, onWantRecords, onHistory, onLookedUp
                     {shortTime(l.at)} · {lookupResult(l.result)}
                     {l.trade_zar != null ? ` · trade ${formatRand(l.trade_zar)}` : ""}
                   </Text>
-                  <Muted>{[l.mm_used ? `by M&M code ${l.mm_used}` : "by VIN", l.who].filter(Boolean).join(" · ")}</Muted>
+                  <Muted>{[lookupWay(l), l.who].filter(Boolean).join(" · ")}</Muted>
                 </View>
               ))}
             </View>

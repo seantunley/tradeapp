@@ -14,7 +14,7 @@ const mockApi = jest.fn(async (path: string): Promise<any> => {
       ],
       charges: [{ item: "Trust Report", at: "2026-12-15T13:00:00Z", payer_name: "Northgate Motors" }],
       shares: [],
-      tu_lookups: [{ at: "2026-12-15T10:32:00Z", result: "No car on file", who: "System" }],
+      tu_lookups: [{ at: "2026-12-15T10:32:00Z", by: "vin", result: "No car on file", who: "System" }],
     };
   }
   if (path.includes("/admin/audit")) return { items: [{ seq: 2, at: "2026-12-15T15:19:00Z", event: "cover.placed", summary: "Cover of R655 000 placed on TA-000026", actor_name: "Thandi" }] };

@@ -605,11 +605,18 @@ def _lookup_result(r: dict) -> str:
     return "no_match" if str(r.get("result_code") or "").upper() == "MSG039" else "no_price"
 
 
+def _found_by(known: bool, mm_used) -> Optional[str]:
+    """How a lookup asked TransUnion: by the car's M&M code, by the VIN, or None when the row doesn't say (#1182)."""
+    return ("mm_code" if mm_used else "vin") if known else None
+
+
 async def _record_tu_lookups(sub: dict) -> list:
     """TransUnion lookups for the car: the logged ones for its VIN and the quote it was valued at (`tu_lookup_log`), the
     car's own last answer (`tu_values_attempt`, or for a car valued before that was kept, its valuation's lookup time)
     and its last failure (`tu_values_failure`). Only the last lookup made from the car itself is kept, so earlier ones
-    are not listed. `mm_used` arrives with #1122: missing means by VIN."""
+    are not listed. `by` is `mm_code` or `vin` only when the row records the code it was asked by (`mm_used`, from #1122:
+    null means by the VIN); a row from before that, or a failure from before #1182, has `by` null: unknown, never
+    assumed to be the VIN (#1182)."""
     vin = clean_vin(sub.get("vin"))
     match = [{"vin": vin}] if vin else []
     if sub.get("tu_quote_id"):
@@ -622,28 +629,32 @@ async def _record_tu_lookups(sub: dict) -> list:
     # (services/tu_valuation.py) a few ms after its `fetched_at`, so both forms identify it.
     seen = {parse_iso(_text(r.get(k))) for r in logged for k in ("fetched_at", "timestamp")} - {None}
     attempt = sub.get("tu_values_attempt") or {}
-    rows = [{"at": _text(r.get("timestamp") or r.get("fetched_at")), "mm_used": r.get("mm_used"), "trade": r.get("trade"),
+    rows = [{"at": _text(r.get("timestamp") or r.get("fetched_at")), "known": "mm_used" in r, "mm_used": r.get("mm_used"),
+             "trade": r.get("trade"),
              "retail": r.get("retail"), "mm_code": r.get("mm_code"), "result_code": r.get("result_code"),
              "who": _display_name(r.get("user_name"))} for r in logged]
     quote_listed = bool(sub.get("tu_quote_id")) and str(sub["tu_quote_id"])[:64] in {r.get("id") for r in logged}
     if attempt.get("at") and parse_iso(attempt["at"]) not in seen:
-        rows.append({"at": attempt["at"], "mm_used": attempt.get("mm_used"), "trade": attempt.get("trade"),
+        rows.append({"at": attempt["at"], "known": "mm_used" in attempt, "mm_used": attempt.get("mm_used"),
+                     "trade": attempt.get("trade"),
                      "retail": attempt.get("retail"), "mm_code": attempt.get("mm_code"),
                      "result_code": attempt.get("result_code"), "who": None})
     elif (not attempt.get("at") and sub.get("tu_values_fetched_at") and not quote_listed
           and parse_iso(_text(sub["tu_values_fetched_at"])) not in seen):
         # A car valued before answers were kept (`tu_values_attempt`, #553), whose lookup isn't in the log, still has
         # its valuation's lookup on record.
-        rows.append({"at": _text(sub["tu_values_fetched_at"]), "mm_used": None, "trade": sub.get("tu_values_trade"),
+        rows.append({"at": _text(sub["tu_values_fetched_at"]), "known": False, "mm_used": None,
+                     "trade": sub.get("tu_values_trade"),
                      "retail": sub.get("tu_values_retail"), "mm_code": sub.get("tu_values_mm_code"),
                      "result_code": None, "who": None})
-    out = [{"at": r["at"], "by": "mm_code" if r["mm_used"] else "vin", "mm_used": r["mm_used"] or None,
+    out = [{"at": r["at"], "by": _found_by(r["known"], r["mm_used"]), "mm_used": r["mm_used"] or None,
             "result": _lookup_result(r), "mm_code": r["mm_code"], "trade_zar": r["trade"], "retail_zar": r["retail"],
             "who": r["who"]}
            for r in rows]
-    failed = (sub.get("tu_values_failure") or {}).get("at")
-    if failed:
-        out.append({"at": failed, "by": "vin", "mm_used": None, "result": "error", "mm_code": None, "trade_zar": None,
+    failure = sub.get("tu_values_failure") or {}
+    if failure.get("at"):
+        out.append({"at": failure["at"], "by": _found_by("mm_used" in failure, failure.get("mm_used")),
+                    "mm_used": failure.get("mm_used") or None, "result": "error", "mm_code": None, "trade_zar": None,
                     "retail_zar": None,
                     "who": None})
     return _newest(out, "at")
