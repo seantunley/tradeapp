@@ -255,3 +255,58 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
                              "after": {"api_p95_ms": {"warn": 400.0, "crit": 700.0}}}]
     assert out["th"] == 700 and "api" in out["alert"]
     assert out["source"]["source"] == "stored" and out["source"]["revision"] == 1
+
+
+def test_workflow_overrides_are_diagnostic_inherited_and_audited(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core import ops_operator, ops_telemetry, ops_workflows
+        from routes import operations_thresholds
+
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(operations_thresholds, "_effective", None)
+        url = "/api/operations/thresholds"
+        history = url + "/history"
+        assert (await api.get(history, headers=auth(tokens["a"]))).status_code == 403
+        assert (await api.get(history, headers=auth(tokens["admin"]))).status_code == 403
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        password = (await db.users.find_one({"id": "adm"}))["password_hash"]
+        admin = auth(_strong_token(pwv=ops_operator.password_version(password)))
+        key = "workflow_get_cover_p95_ms"
+        rate = "workflow_photos_error_rate"
+        custom = {"warn": 100, "crit": 200}
+        reason = "Test submission timing"
+
+        async def save(rev, values):
+            res = await api.patch(url, headers=admin, json={"revision": rev, "values": values, "reason": reason})
+            assert res.status_code == 200
+            return res.json()["thresholds"]
+
+        levels = await save(0, {key: custom, rate: {"warn": .1, "crit": .2}})
+        assert key not in (await api.get(url, headers=admin)).json()["thresholds"]
+        assert (await api.get(url + "?workflows=true", headers=admin)).json()["thresholds"] == levels
+        assert levels[key]["overridden"] and not levels[key]["alerts"]
+        assert "workflow_home_p95_ms" not in levels
+        endpoints = ops_telemetry.Meter(track_workflows=True)
+        monkeypatch.setattr(ops_telemetry, "endpoints", endpoints)
+        endpoints.trends.since = 0
+        for i in range(20):
+            endpoints.add("POST /api/submissions", 200, 300, now=5999)
+            endpoints.add("POST /api/photo-uploads", 500 if i == 0 else 200, 300, now=5999)
+        def read(console):
+            return {r["key"]: r for r in ops_workflows.workflows(levels, now=6000, console=console)["rows"]}
+        assert read(True)["get_cover"]["status"] == "failed"
+        assert read(True)["photos"]["status"] == "healthy"
+        assert read(False)["get_cover"]["status"] == "healthy"
+        assert "limits" not in read(False)["get_cover"]
+        levels = await save(1, {key: None, "api_p95_ms": {"warn": 400, "crit": 600}})
+        assert not levels[key]["overridden"] and levels[key]["warn"] == 400
+        assert read(True)["get_cover"]["status"] == "healthy"
+        log = await api.get(history, headers=admin)
+        assert "no-store" in log.headers["Cache-Control"]
+        change, original = log.json()["changes"]
+        assert change["before"][key] == custom and change["after"][key] is None
+        assert original["revision"] == 1 and original["reason"] == reason
+        assert original["actor"] == "admin@example.com"
+
+    run(monkeypatch, scenario)

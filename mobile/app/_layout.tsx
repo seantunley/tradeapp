@@ -25,6 +25,7 @@ import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
 import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
+import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
 /** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
@@ -36,6 +37,7 @@ async function restartApp() {
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
+if (Platform.OS === "web") installFocusFrames();  // framed fields carry the focus ring, not the input inside (#1132)
 
 SplashScreen.preventAutoHideAsync();
 
@@ -147,7 +149,8 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
+    // "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
+    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
     if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);
@@ -159,7 +162,7 @@ function RootNavigation() {
     const to = rootRedirect({
       signedIn: !!user, wasSignedIn: wasSignedIn.current,
       inAuth: segments[0] === "(auth)",
-      inApp: segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin"),
+      inApp: segments[0] === "(app)" || (["operations", "backups"].includes(segments[0] ?? "") && user?.role === "admin"),
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
       canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
       pathname, params: params as Record<string, string>,

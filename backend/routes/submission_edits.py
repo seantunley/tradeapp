@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
+import notifications
 from core import business_events, notify_outbox
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
@@ -65,7 +66,7 @@ async def update_submission_deal(
 
     # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
     # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
-    await docstore.prepare(db, ["submissions", "cover_offers", notify_outbox.COLL])
+    await docstore.prepare(db, ["submissions", "cover_offers", *notifications.TABLES])  # the winner's push and email (#1130)
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(sub_id))
         result = await _save_deal(sub_id, payload, current)
@@ -83,6 +84,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar"))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Valuation not found")
+    # An edit being saved as a new version holds the car (#1117 review): no outcome or offer is recorded meanwhile, so
+    # none is lost when the original is withdrawn. A withdrawn car's deal belongs on its new version.
+    if sub.get("resubmit_in_progress"):
+        raise HTTPException(409, "This vehicle is being saved as a new version. Open it again in a moment.")
+    if sub.get("retracted"):
+        raise HTTPException(409, "This vehicle was edited and loaded again. Record this on its new version.")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
@@ -326,6 +333,10 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                    f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
         "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
     })
+    await notifications.email("cover_won", user_id=winner["agent_user_id"], dealership_id=winner.get("agent_dealership_id"),
+                              key=f"cover-accepted:{now}:{deal.get('updated_at')}", data={
+        "car": title or sub.get("reference") or "A vehicle you covered",
+        "amount": f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}", "path": f"/cover/{sub_id}"})
 
 
 # ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──

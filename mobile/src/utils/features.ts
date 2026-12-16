@@ -7,24 +7,28 @@
  *   back to the front, so switching a module on or off on the server reaches open apps without a reload.
  * - One shared state: every mounted screen is told of a change at once.
  *
+ * `feedDays` is not a switch: it says the server keeps a car's own days in the live feed (#1063). A failed check says
+ * nothing about that, so it keeps the last answer; feedDaysConfirmed asks again before a dealer's number is sent.
+ *
  * Read with plain fetch, not apiFetch: it needs no session, and tests that queue apiFetch replies never see it.
  */
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { readAppConfig, APP_CONFIG_TIMEOUT_MS } from "./appConfig";
 
-export type Features = { rewards: boolean; tradingDesk: boolean };
+export type Features = { rewards: boolean; tradingDesk: boolean; feedDays: boolean };
 export type FeatureState = Features & { loaded: boolean };
 export const TTL_MS = 5 * 60_000;
 export const TIMEOUT_MS = APP_CONFIG_TIMEOUT_MS;
 
-let state: FeatureState = { rewards: false, tradingDesk: false, loaded: false };
+let state: FeatureState = { rewards: false, tradingDesk: false, feedDays: false, loaded: false };
 let answeredAt = 0; // when the server last answered; 0: never, or the last check failed
 let loading: Promise<FeatureState> | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: FeatureState) {
-  if (next.rewards === state.rewards && next.tradingDesk === state.tradingDesk && next.loaded === state.loaded) return;
+  if (next.rewards === state.rewards && next.tradingDesk === state.tradingDesk && next.feedDays === state.feedDays
+    && next.loaded === state.loaded) return;
   state = next; // a new object only on a change, as useSyncExternalStore needs
   listeners.forEach((l) => l());
 }
@@ -36,10 +40,11 @@ export function refreshFeatures(force = false): Promise<FeatureState> {
     try {
       const cfg = await readAppConfig();
       answeredAt = Date.now();
-      publish({ rewards: cfg?.features?.rewards === true, tradingDesk: cfg?.features?.trading_desk === true, loaded: true });
+      publish({ rewards: cfg?.features?.rewards === true, tradingDesk: cfg?.features?.trading_desk === true,
+        feedDays: cfg?.features?.feed_days === true, loaded: true });
     } catch {
       answeredAt = 0;
-      publish({ rewards: false, tradingDesk: false, loaded: true }); // fail closed
+      publish({ rewards: false, tradingDesk: false, feedDays: state.feedDays, loaded: true }); // fail closed
     } finally {
       loading = null;
     }
@@ -47,6 +52,9 @@ export function refreshFeatures(force = false): Promise<FeatureState> {
   })();
   return loading;
 }
+
+/** Whether the server, asked now, says it keeps a car's own days (#1063). False when it can't be asked. */
+export const feedDaysConfirmed = async () => (await refreshFeatures(true)).feedDays && answeredAt > 0;
 
 function subscribe(onChange: () => void): () => void {
   listeners.add(onChange);

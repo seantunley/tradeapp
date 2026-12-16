@@ -11,7 +11,7 @@ import {
   titleOf,
   validLine, valuationOf, type Cover,
 } from "./model";
-import type { ReportRow, TabKey } from "./Tabs";
+import type { ReportRow } from "./Tabs";
 import { useMarket } from "./useMarket";
 import { useOutcome } from "./useOutcome";
 import { useOutcomeSheet } from "./useOutcomeSheet";
@@ -50,8 +50,9 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const valuation = valuationOf(sub);
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
   const sheet = useOutcomeSheet(outcome); // above the layouts: a resize keeps the dialog and its draft (review on #506)
-  const [tab, setTab] = useState<TabKey>("market");
-  const market = useMarket(sub, desk || tab === "market");
+  // Keep the same search alive across collapse/reopen, but never start it for another car on a phone.
+  const [marketCar, setMarketCar] = useState<string | null>(null);
+  const market = useMarket(sub, desk || (!!sub?.id && marketCar === sub.id));
   const [trustReportOpen, setTrustReportOpen] = useState(false);
   const [ownershipOpen, setOwnershipOpen] = useState(false);
   const deal = sub?.deal ?? {};
@@ -67,7 +68,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       const name = type === "outvin_spec" && v.outvinReportLabel ? v.outvinReportLabel : v.REPORT_CATALOG[type]?.name ?? type;
       const delivered = existing?.status === "delivered";
       return {
-        key: type, badge: BADGE[type] ?? "OPT", title: name, sub: SUB[type] ?? "Factory options for this VIN",
+        key: type, badge: BADGE[type] ?? "OPT", title: name, sub: SUB[type] ?? "Factory options for this VIN", ready: delivered,
         cta: delivered ? "View" : ordered.has(type) ? "Ordered" : v.orderingReportType === type ? "Ordering…" : "Order",
         disabled: (ordered.has(type) && !delivered) || v.orderingReportType === type,
         onPress: delivered ? () => v.setViewingReport(existing) : gate(() => v.setConfirmReport({ type, name })),
@@ -77,6 +78,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
       const ct = v.cartrust;
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
+        ready: ct?.status === "completed",
         cta: ct?.status === "completed" ? "View" : ct?.status === "pending" ? "Ordered" : "Order",
         disabled: ct?.status === "pending" || v.cartrustArriving || v.cartrustLoading,
         onPress: ct?.status === "completed" ? gate(() => setOwnershipOpen(true))
@@ -91,7 +93,8 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const cond = conditionLabel(sub);
   return {
     v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
-    needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, tab, setTab, market, reportRows,
+    needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, market, reportRows,
+    requestMarket: () => setMarketCar(sub?.id ?? null),
     trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,
     ownershipOpen: ownershipOpen && !!v.canOrderReports, closeOwnership: () => setOwnershipOpen(false),
     title: titleOf(sub),

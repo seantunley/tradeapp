@@ -1,8 +1,9 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { Grid, StatTile } from "../noc/Tiles";
 import { useInsight } from "../noc/useInsight";
-import { Card, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
+import { Card, DesktopConsole, Empty, Meter, Row, Segmented, useLayout, useOpsStyles } from "../ui";
 
 type Summary = { total: number; success_rate: number | null; median_ms: number | null };
 /** The server's photo decodes: how they ended, how many each barcode pass read (every pass, in the order tried, 0
@@ -26,6 +27,7 @@ const secs = (ms: number | null) => (ms == null ? "–" : `${(ms / 1000).toFixed
 /** Licence disc scans (#261, backend routes/scan_events.py): how often a scan reads the disc, how, and how fast. */
 export function ScanView() {
   const { s } = useOpsStyles();
+  const desktop = React.useContext(DesktopConsole);
   const { wide } = useLayout();
   const [days, setDays] = useState(7);
   const got = useInsight<ScanMetrics>("/api/operations/scan-metrics", 60000);
@@ -46,6 +48,13 @@ export function ScanView() {
         <Segmented label="Period" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 30, label: "30 days" }]} />
         <Text style={s.meta}>From the scan events the app reports; only scans since reporting began are counted.</Text>
       </View>
+      <DesktopRegister title="Disc scan results" panel="Scan quality" icon="scan-outline" period={"Last " + days + " days"}
+        columns={["Result","Scans","Share","Method"]} stale={got.failing} link={["performance","Performance"]}
+        guide="Compare barcode reads with photo uploads by platform. Check camera permissions and image clarity when manual entries rise."
+        rows={w.total ? RESULTS.map(([id,label]) => ({
+          id, testID:"scan-result-"+id, values:[label,w.by_result[id],pct(w.by_result[id]/w.total),id === "cancelled" ? "Cancelled" : id === "manual" ? "Manual" : "Read"],
+          details:<Meter percent={100*w.by_result[id]/w.total}/>
+        })) : []}/>
       <Grid>
         <StatTile testID="scan-success" label="Scan success rate" value={pct(w.success_rate)} note="Read by barcode, photo or text; not typed in or left" />
         <StatTile label="Scans" value={String(w.total)} />
@@ -53,7 +62,7 @@ export function ScanView() {
           note={w.median_capped ? `From opening the scanner; the latest ${w.median_sample} reads` : "From opening the scanner"} />
       </Grid>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
-        <Card title="How scans ended" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>
+        {!desktop && <Card title="How scans ended" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>
           {RESULTS.map(([id, label], i) => {
             const share = w.total ? w.by_result[id] / w.total : null;
             return (
@@ -68,7 +77,7 @@ export function ScanView() {
               </Row>
             );
           })}
-        </Card>
+        </Card>}
         <Card title="By platform" style={wide ? { flex: 1 } : { alignSelf: "stretch" }}>
           {PLATFORMS.map(([id, label], i) => {
             const p = w.by_platform[id];

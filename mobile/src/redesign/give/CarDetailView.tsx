@@ -22,7 +22,7 @@ import { ConditionService, facts, Identity, Listings, MileageIndicator, Recalls,
 import { timeLeft, yearOf, type GiveCar } from "./filters";
 import { useCarDetail } from "./useCarDetail";
 
-function Photos({ sub }: { sub: any }) {
+export function Photos({ sub, height = 220 }: { sub: any; height?: number }) {
   const t = useTokens();
   const list = PHOTO_ORDER.map((p) => ({ uri: resolvePhoto(sub?.photos, p.key, p.fallback), label: p.label }));
   const [i, setI] = useState(0);
@@ -33,7 +33,7 @@ function Photos({ sub }: { sub: any }) {
   const nav = (d: number) => { setAhead(d); setI((i + d + list.length) % list.length); };
   const round = [s.round, { borderColor: C.mist, backgroundColor: C.overPhoto }];
   return (
-    <View style={[{ height: 220 }, s.main]}>
+    <View style={[{ height }, s.main]}>
       <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} onState={setStage} />
       {stage === "loading" ? <Text style={[TYPE.textXs, s.loading, { color: t.text, backgroundColor: C.overPhoto }]}>{`Loading ${cur.label}…`}</Text> : null}
       {!cur.uri ? <Hatch /> : null}
@@ -92,7 +92,7 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
     : !d.canPlace && sub ? ( // out of the live feed or concluded (#454): no cover is given or changed
       <View testID="detail-off-feed" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {cancelled ? "Your cover was cancelled when the vehicle condition changed." : d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
+          {cancelled ? "Your cover was cancelled when the vehicle changed." : d.mine ? `${offFeedMine(declined)} Your cover: ${rand(d.mine.price_zar)}.` : OFF_FEED}
         </Text>
       </View>
     ) : declined || cancelled ? (

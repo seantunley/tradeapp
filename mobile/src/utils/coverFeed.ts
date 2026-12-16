@@ -1,4 +1,4 @@
-/** #454: a car is in the live feed for 14 days from loading. After that, or once its deal is concluded, no cover is
+/** #454: a car is in the live feed for the days its dealer chose (14 unless changed, #1063). After that, or once its deal is concluded, no cover is
  *  given or changed; the server says which with `can_place_cover` and refuses a write either way. */
 export const OFF_FEED = "This car is no longer in the live feed, so covers can't be given or changed now.";
 

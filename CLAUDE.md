@@ -38,7 +38,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - This is a clone of the live TradeAPP app, moved off Emergent onto Postgres (`backend/docstore.py` maps the Mongo-style API onto Postgres). The code must hold no Emergent references or callbacks.
 - Never touch the live Emergent-hosted site.
-- Hosting: Vercel (web), Railway (FastAPI backend, always on), Neon Postgres, and a private Cloudflare R2 bucket (decided 29 Nov 2026). Data does not have to stay in South Africa; the privacy policy discloses EU hosting.
+- The hosting decision of 29 Nov 2026 covers Vercel for production web, Railway for the always-on FastAPI backend, Neon Postgres and private Cloudflare R2. Data does not have to stay in South Africa. The privacy policy discloses EU hosting.
+- On 16 Dec 2026 (#1174), development web moved to Cloudflare Workers Static Assets via GitHub Actions with an independent S3 archive. The owner retired the development Vercel fallback that day. This decision leaves production unchanged.
 - The clone ships as a new app store identity, `za.co.tradeapp.app` (iOS and Android), with EAS remote build numbers.
 
 ## Git, pull requests and merging
@@ -55,6 +56,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Merge only a PR the external reviewer has approved in writing (their reviews arrive as comments) **and** only when the owner says so in their own words for that PR: "clear", "clear to merge", "457 464 clear".
 - A pasted reviewer verdict ("Passed", "Passed, awaiting CI") is **not** clearance (7 Dec 2026). Report it and wait.
 - Never set up a background auto-merge without the owner's "clear".
+- **Schema changes need the owner job first** (owner, 15 Dec 2026, #1103). A PR that adds or changes a table or an index (the `schema-migration` check lists them) merges only after the owner job (`database_roles.py prepare`, owner login) and the restricted `check` have passed in development for its head, its body's "Database migration" section says "Owner job: done in development for shape <fingerprint>", and the reviewer has confirmed it from the `check` output. The CI check is a declaration only, not proof. The merge note says so. A changed index definition gets a new name; the old index goes in a later PR, once no build in use needs it. Never disable Railway's pre-deploy check, and never put owner credentials in the API, the repo or a log. Steps: `docs/architecture/deployment-and-release.md`, Schema changes.
 - Merging needs green CI on the exact reviewed head.
 - Honour the reviewer's conditions (for example, no production auto-deploy).
 - Merge stacked PRs bottom-up, with merge commits. Retarget each one to `main` and merge `main` into it so CI checks the combined code (unless the next rule applies). Don't delete branches when merging.
@@ -70,7 +72,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
   - **Say which case applied.** The merge note states that this rule was used, and lists both sets of files.
 
   GitHub's merge still creates the combined commit, and `main`'s CI then checks it. `main`'s CI still finishes between merges (next rule).
-- When merging several PRs, wait for `main`'s CI to finish between merges: a newer push cancels the running CI, and Railway treats a cancelled run as failed and skips the deploy.
+- When merging several PRs, wait for `main`'s CI to finish between merges. A newer push leaves the running `main` job in place. A third push can replace the pending run, so that pending commit may miss deployment. Railway skips failed or cancelled runs. The separate archive job can warn without blocking an otherwise successful deployment.
 - GitHub sometimes drops `pull_request` events. Then dispatch `ci.yml` and `container.yml` on the branch (`gh workflow run ... --ref`) and view those runs by ID.
 - Post code reviews on the PR (as review comments) and audit or security findings as labelled GitHub issues, not in chat (29 Nov 2026). Chat gets a short pointer with the link. Leave approval to the external reviewer.
 
@@ -120,6 +122,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Secrets live only in the environment (`backend/.env` locally, Railway variables when hosted), never in git, chat, issues or PR text.
   - Exception (owner, 14 Dec 2026, #866) for email and SMS provider credentials only. An admin may install them in the cockpit after fresh strong authentication. Seal them with `core/field_crypto` in Neon, keep them write-only and audit changes. Railway variables remain an explicit fallback. If an installed key cannot be read, pause that provider. The encryption key stays outside the database in Railway.
 - Supplier keys (including trial keys) never go in the repo or in notes.
+- **Register every secret** (owner, 15 Dec 2026, #1163). A change that adds a secret, a credential or an outside account adds its entry to `backend/core/secrets_register.py` in the same pull request: what it is for, where its value lives and how to change it. CI fails on an unclassified setting, sealed key, workflow secret or Worker binding. An outside account with no setting in the code can't be detected, so the author adds it and the reviewer checks for it. The register and its cockpit screen never hold, show or accept a value.
 - Vendor documentation (the local `api docs/` folder) stays out of the repo. Committed Postman collections or examples use placeholders, such as `{{api_key}}`.
 - No PDF ever goes to GitHub (4 Dec 2026): `*.pdf` is in `.gitignore`, `.githooks/pre-commit` refuses staged PDFs (enable it with `git config core.hooksPath .githooks`), and CI fails on any tracked PDF.
 - Client reports, technical-pack PDFs and work logs belong in the private reports store, never in this repo.
@@ -150,16 +153,17 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ### Covers
 - **Covers are not blind to the car's owner** (5 Dec 2026). The dealer who loaded the car sees each cover's agent name, phone and dealership, with Call and WhatsApp. Only other covering agents can't see each other's covers. Copy that calls covers blind must match this.
 - **Any cover can be accepted** (6 Dec 2026). Every open cover gets its own "Sell to" action. "Highest" may be marked or sorted first but is never the only choice. The outcome lets the dealer pick any covering dealer, "sold elsewhere", or stock.
-- **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills. Let the dealer choose the buyer. The desktop covers panel may show the highest cover with a needle comparing it with trade (owner, 12 Dec 2026, #884; this replaces the earlier ban on that needle).
+- **Never pre-pick the sale price** (7 Dec 2026). No one-click "sell for the best cover", no single amount in status pills. Let the dealer choose the buyer. The desktop covers panel may show the highest cover and its percentage against trade (owner, 12 Dec 2026, #884); on the dealer's own car page the needle gave way to the mileage-for-age chart (owner, 15 Dec 2026, #1101).
 - On a sale to a covering dealer, the winner gets a push; other covers are marked closed with no push. Cover statuses include active, declined, accepted, closed and cancelled.
 
-### Cover window (7 Dec 2026, #454)
-- Days 1 to 14, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts a fresh 14 days.
-- After day 14: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
-- Covers have no timer. Covers given during the 14 days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
+### Cover window (7 Dec 2026, #454; days chosen by the dealer 14 Dec 2026, #1063)
+- The dealer chooses how many days the car stays in the live feed when loading it: buttons for 7, 14 and 21 days, or Other, 1 to 30. 14 is already picked. It is set only on Submit, or when the car is edited and sent again (`feed_days` on the car). Cars without a choice have 14.
+- During those days, from loading or from re-submission after an edit: the car is in the live feed (Give cover). Dealers may give and re-price covers, including after a decline (#442). A re-submitted car starts its days again.
+- After its last day: the car leaves the live feed and stays only in the loading dealership's list. No new covers, no re-pricing.
+- Covers have no timer. Covers given during those days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
 - Recording an outcome accepts the chosen cover and closes the others.
-- **Condition changes (#873, 14 Dec 2026).** Confirm a material change to condition, inspection findings or recon before cancelling all active covers. Cancel leaves the record untouched. On confirmation, log each cancellation with its reason, notify the covering dealers and restart the live feed for 14 days from `cover_relisted_at`. Keep the original submission date. Changes limited to mileage, photo evidence or private detailer instructions leave covers alone.
-- No "cover expires" countdowns or sweeps. The 14 days belong to the car's place in the feed: "In the live feed until...".
+- **Condition changes (#873, 14 Dec 2026).** Confirm a material change to condition, inspection findings or recon before cancelling all active covers. Cancel leaves the record untouched. On confirmation, log each cancellation with its reason, notify the covering dealers and restart the live feed for the car's own number of days from `cover_relisted_at`. Keep the original submission date. Changes limited to mileage, photo evidence or private detailer instructions leave covers alone.
+- No "cover expires" countdowns or sweeps. The days belong to the car's place in the feed: "In the live feed until...".
 - Archive after 30 days (`ARCHIVE_AFTER_DAYS`) or at the end of the fresh feed window, whichever is later. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 

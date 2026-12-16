@@ -76,7 +76,7 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
     from core.pdf_support import _fmt_zar
-    from services.cartrust_ownership import _OWNER_ROW, report_text
+    from services.cartrust_ownership import _OWNER_ROW, report_text, role_of
 
     sections, legal, notes = ownership_sections(cartrust_json, vendor_pdf)
 
@@ -167,8 +167,10 @@ def render_ownership_report(sub: dict, cartrust_json=None, vendor_pdf: bytes | N
         if others:
             table([[ln] for ln in others])
         if owners:
-            table([[m.group("name").strip(), f"{m.group('kind').title()} owner", m.group("date")] for m in owners],
-                  header=["Owner", "Status", "Date"], widths=[100 * mm, 45 * mm, 35 * mm])
+            table([[m.group("name").strip(),  # owners and title holders (#1087)
+                    f"{m.group('kind').title()} {'title holder' if role_of(m) == 'title_holder' else 'owner'}",
+                    m.group("date")] for m in owners],
+                  header=["Name", "Status", "Date"], widths=[100 * mm, 45 * mm, 35 * mm])
         for cols, rows in sec["tables"]:
             if not rows:
                 rows = [["No records"]]

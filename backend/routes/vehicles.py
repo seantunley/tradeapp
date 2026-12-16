@@ -486,10 +486,13 @@ async def admin_upload_flatfile(
     """
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
+    # Errors are said in our own words; an exception's own text never reaches the caller, only the log (#369).
     try:
-        from scripts.import_kredo_flatfile import convert_workbook_to_specs, workbook_from_csv  # no sys.path changes (ARCH-12)
-    except Exception as e:
-        raise HTTPException(500, f"Import of flat-file converter failed: {e}")
+        from scripts.import_kredo_flatfile import (  # no sys.path changes (ARCH-12)
+            MissingColumns, convert_workbook_to_specs, workbook_from_csv)
+    except Exception:
+        logger.exception("Flat-file converter import failed")
+        raise HTTPException(500, "The flat-file importer isn't available on this server.")
 
     name = (file.filename or "").lower()
     if not name.endswith((".csv", ".xlsx", ".xlsm")):
@@ -511,17 +514,19 @@ async def admin_upload_flatfile(
         else:
             wb = await asyncio.to_thread(_openpyxl.load_workbook, _BytesIO(payload), read_only=True, data_only=True)
     except Exception as e:
-        raise HTTPException(400, f"Could not read the file — is it a valid Kredo flat-file? ({e})")
+        logger.warning("Flat-file upload could not be read (%s)", type(e).__name__)
+        raise HTTPException(400, "Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?")
 
     try:
         rows, stats = await asyncio.to_thread(convert_workbook_to_specs, wb)
-    except ValueError as e:
-        raise HTTPException(400, f"Flat-file is missing required columns: {e}")
+    except MissingColumns as e:  # the column names are ours to say; nothing else of the exception is
+        raise HTTPException(400, f"The flat-file is missing these columns: {', '.join(map(str, e.columns))}.")
     except csv.Error as e:  # a malformed CSV row: refused before anything is staged or changed
-        raise HTTPException(400, f"Could not read the file as CSV: {e}")
-    except Exception as e:
+        logger.warning("Flat-file CSV row could not be read (%s)", type(e).__name__)
+        raise HTTPException(400, "A row in the CSV file couldn't be read. Nothing was changed.")
+    except Exception:
         logger.exception("Flat-file conversion failed")
-        raise HTTPException(500, f"Conversion failed: {e}")
+        raise HTTPException(500, "The flat-file couldn't be converted. Nothing was changed.")
 
     if not rows:
         raise HTTPException(400, "The uploaded flat-file produced zero rows — refusing to wipe the DB.")

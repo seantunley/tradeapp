@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 import docstore
 import governance
 from core import ops_operator
+from core.ops_workflows import ROUTES
 from core.auth import require_admin
 from core.db import db
 from core.util import now_utc
@@ -50,6 +51,14 @@ DEFAULTS: Dict[str, tuple] = {
     "query_seconds": (30, 120, True, 1, 86400),
     "cert_days": (21, 7, False, 1, 365),
 }
+# A workflow follows the shared API target until explicitly overridden.
+# Home measures sampled device work, never a server request.
+WORKFLOW_BASE = {
+    f"workflow_{name}_{metric}": f"api_{metric}"
+    for name in ROUTES if name != "home"
+    for metric in ("p95_ms", "error_rate")
+}
+DEFAULTS.update({key: DEFAULTS[base] for key, base in WORKFLOW_BASE.items()})
 _ID = "thresholds"
 _effective: tuple[float, dict] | None = None
 
@@ -60,6 +69,12 @@ def merged(stored: dict | None) -> dict:
         s = (stored or {}).get(key) or {}
         out[key] = {"warn": s.get("warn", warn), "crit": s.get("crit", crit), "higher_is_worse": higher,
                     "default": {"warn": warn, "crit": crit}, "range": [lo, hi], "alerts": key in ALERTING}
+        if key in WORKFLOW_BASE:
+            base = WORKFLOW_BASE[key]
+            inherited = {level: out[base][level] for level in ("warn", "crit")}
+            out[key].update(default=inherited, inherits=base, overridden=bool(s))
+            if not s:
+                out[key].update(inherited)
     return out
 
 
@@ -95,14 +110,37 @@ async def effective(*, allow_db: bool = True) -> tuple[dict, dict]:
 
 @router.get("/thresholds")
 async def get_thresholds(response: Response, current: dict = Depends(require_admin),
-                         authorization: Optional[str] = Header(None)):
+                         authorization: Optional[str] = Header(None), workflows: bool = False):
     response.headers["Cache-Control"] = "private, no-store"
-    doc = await db.operations_settings.find_one({"id": _ID}, {"_id": 0}) or {}
+    doc = await db.operations_settings.find_one({"id": _ID}, {"values": 1, "revision": 1, "updated_at": 1, "updated_by": 1}) or {}
     needs = ("operator" if not current.get("security_operator")
              else "mfa" if not ops_operator.strong(ops_operator.claims_of(authorization)) else None)
-    return {"thresholds": merged(doc.get("values")), "revision": doc.get("revision", 0),
+    levels = merged(doc.get("values"))
+    if not workflows:
+        levels = {k: v for k, v in levels.items() if k not in WORKFLOW_BASE}
+    return {"thresholds": levels, "revision": doc.get("revision", 0),
             "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by"),
-            "can_change": needs is None, "change_needs": needs}
+            "can_change": needs is None, "change_needs": needs, "can_view_history": bool(current.get("security_operator"))}
+
+
+@router.get("/thresholds/history")
+async def threshold_history(response: Response, current: dict = Depends(require_admin)):
+    """Read only the last ten threshold events, on explicit operator request."""
+    response.headers["Cache-Control"] = "private, no-store"
+    if not current.get("security_operator"):
+        raise HTTPException(403, "Operator access required")
+    events = await db.audit_events.find(
+        {"event": "operations.thresholds", "entity_id": _ID},
+        {"at": 1, "actor_email": 1, "summary": 1, "details": 1},
+    ).sort("at", -1).limit(10).to_list(10)
+    changes = []
+    for event in events:
+        details = event.get("details") or {}
+        changes.append({"at": event.get("at"), "actor": event.get("actor_email"),
+                        "reason": (event.get("summary") or "").removeprefix("Operations thresholds changed: "),
+                        "revision": details.get("revision"),
+                        "before": details.get("before") or {}, "after": details.get("after") or {}})
+    return {"changes": changes}
 
 
 class Level(BaseModel):

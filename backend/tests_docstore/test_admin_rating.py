@@ -46,6 +46,8 @@ async def seed(db):
     await car(db, "s1", 30, deal={"done": True})
     await car(db, "s2", 30, deal={"done": None})  # an outcome reopened: none now
     await car(db, "s3", 5, deal={"done": False})  # still in its 14 days: not due yet
+    await car(db, "s7", 16, deal={"done": False}, feed_days=21)  # still in the 21 its dealer chose (#1063)
+    await car(db, "s8", 8, deal={"done": None}, feed_days=7)  # its 7 are over: due, none recorded
     await car(db, "s4", 30, retracted=True)  # withdrawn for a re-submit: the new car is the one due
     await car(db, "s0", 400, deal={"done": True})  # before the window
 
@@ -69,9 +71,9 @@ def test_admin_sees_scores_from_the_365_day_window_only(monkeypatch):
     assert by["DA"]["counts"] == {"covers": 5, "covers_reduced": 1, "cars_due": 0, "outcomes_recorded": 0}
     assert (by["DA"]["shadow_score"], by["DA"]["tier"], by["DA"]["weakest"]) == (80, "B", "covers_held")
     assert by["DD"]["counts"]["covers_reduced"] == 1
-    # due: s1 and s2 (s3 too new, s4 withdrawn, s0 before the window, sub-b a day old); recorded: s1
-    assert by["DB"]["counts"] == {"covers": 0, "covers_reduced": 0, "cars_due": 2, "outcomes_recorded": 1}
-    assert (by["DB"]["shadow_score"], by["DB"]["tier"], by["DB"]["weakest"]) == (50, "new", "outcomes_recorded")
+    # due: s1, s2 and s8 (s3 and s7 still in the feed, s4 withdrawn, s0 before the window, sub-b a day old); recorded: s1
+    assert by["DB"]["counts"] == {"covers": 0, "covers_reduced": 0, "cars_due": 3, "outcomes_recorded": 1}
+    assert (by["DB"]["shadow_score"], by["DB"]["tier"], by["DB"]["weakest"]) == (33, "new", "outcomes_recorded")
 
 
 def test_a_car_deleted_restored_and_deleted_again_counts_only_while_listed(monkeypatch):

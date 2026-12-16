@@ -1,3 +1,4 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { formatClock, formatNumber, parseTime, levelOf, type Level } from "../model";
@@ -45,6 +46,16 @@ export function TopologyView({
           {stale ? "Window unavailable. Use Refresh to retry." : "Loading the " + minutes + " minute window…"}
         </Text>
       )}
+      <DesktopRegister title="Service map" panel="Follow the request" icon="git-network-outline" stale={stale}
+        columns={["Service", "Requests", "Failed", "p95"]} period={flows ? "Last " + flows.minutes + " min" : "Traffic unavailable"}
+        guide="Check API response time first, then compare database and provider timings for the same window. Provider calls can span multiple workflows."
+        link={["endpoints","Endpoints"]}
+        rows={flows ? [{...flows.inbound, key: "API"}, ...flows.outbound.map(r => ({ ...r, server_errors: r.failures ?? r.server_errors }))].map((r,i) => ({
+          id: (i ? "provider-" : "api-") + r.key,
+          values: [r.key, formatNumber(r.requests), r.server_errors, r.p95_ms == null ? "—" : Math.round(r.p95_ms) + " ms"],
+          accent: 2, level: r.server_errors ? "warn" : "none",
+          note: r.key === "Postmark" ? "Check the notification log before resending. A successful Postmark request confirms acceptance, not inbox delivery." : undefined,
+        })) : []}/>
       <FlowBoard
         graph={graph}
         flows={flows}

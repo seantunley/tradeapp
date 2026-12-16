@@ -377,17 +377,17 @@ def test_a_rule_or_setting_change_makes_stored_values_unknown(monkeypatch):
         before = {s["id"] for s in (await ids()).json()["submissions"]}
         old = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
         monkeypatch.setattr(deals, "ARCHIVE_AFTER_DAYS", 45)
-        monkeypatch.setattr(deals, "LIST_RULE", "r2.45.14|")
-        monkeypatch.setattr(deals, "_RULE_END", "r2.45.14}")
+        monkeypatch.setattr(deals, "LIST_RULE", "r3.45.14|")
+        monkeypatch.setattr(deals, "_RULE_END", "r3.45.14}")
         shown = {s["id"] for s in (await ids()).json()["submissions"]}
         done = await deals.backfill_list_until()
         new = (await db.submissions.find_one({"id": "c40"}, {"_id": 0, "list_until": 1}))["list_until"]
         return before, old, shown, done, new, {s["id"] for s in (await ids()).json()["submissions"]}
 
     before, old, shown, done, new, after = run(monkeypatch, scenario)
-    assert before == set() and old.startswith("r2.30.14|")
+    assert before == set() and old.startswith("r3.30.14|")
     assert shown == {"c40"}  # another setting's value: unknown, judged by its dates under 45 days
-    assert done >= 2 and new.startswith("r2.45.14|") and new.split("|", 1)[1] > _ago(0)  # every car, the fixture's too
+    assert done >= 2 and new.startswith("r3.45.14|") and new.split("|", 1)[1] > _ago(0)  # every car, the fixture's too
     assert after == {"c40"}
 
 

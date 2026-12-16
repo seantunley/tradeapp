@@ -72,7 +72,7 @@ export default function AppLayout() {
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
-        backBehavior={redesign && Platform.OS === "web" ? "history" : undefined}
+        backBehavior={redesign ? "history" : undefined}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,

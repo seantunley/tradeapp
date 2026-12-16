@@ -160,9 +160,13 @@ describe("a closed deal's covers (#462)", () => {
 });
 
 describe("phone tab bar", () => {
-  it("hides on full-screen detail pages only", () => {
+  it("hides on full-screen phone routes and stays visible on the feed", () => {
     expect(hidesTabBar("/vehicle/abc")).toBe(true);
-    expect(hidesTabBar("/cover/abc")).toBe(false); // the covering dealer's car page keeps it, as the prototype does (#621)
+    // Phone browsers and PWAs now follow the installed app on cover detail (#1070).
+    expect(hidesTabBar("/cover/abc")).toBe(true);
+    expect(hidesTabBar("/(app)/cover/abc")).toBe(true);
+    expect(hidesTabBar("/submit")).toBe(true);
+    expect(hidesTabBar("/scan")).toBe(true);
     expect(hidesTabBar("/cover")).toBe(false);
     expect(hidesTabBar("/")).toBe(false);
   });

@@ -25,7 +25,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
-from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
+from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
@@ -214,15 +214,14 @@ async def _valued(doc: dict, quote_id: Optional[str], current: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Edit & Re-submit  (Aug 2026)
+# Edit & Re-submit  (Aug 2026; the vehicle edit since #1117)
 # ---------------------------------------------------------------------------
-# Dealers can retract a priced valuation within 14 days of the price date
-# and immediately re-submit with edited details. The original record is
-# marked `retracted=True` (still visible in History with a badge) and the
-# new submission gets a `-vN` reference chained off the original (e.g.
-# FB-000156 → FB-000156-v2 → FB-000156-v3).
+# A dealer edits a car whose deal is still open by loading it again: the original is marked `retracted=True` (still
+# visible in History with a badge) and the new submission gets a `-vN` reference chained off the original (e.g.
+# FB-000156 → FB-000156-v2 → FB-000156-v3). Its active covers are cancelled as a condition change cancels them
+# (#873, #1117): the dealer confirms the exact covers first, and the covering dealers are told after the new version
+# is saved.
 # ---------------------------------------------------------------------------
-RESUBMIT_WINDOW_DAYS = 14
 
 
 @router.post("/submissions/{sub_id}/resubmit")
@@ -230,6 +229,7 @@ async def resubmit_submission(
     sub_id: str,
     payload: VehicleSubmission,
     current: dict = Depends(get_current_user),
+    confirm_covers: Optional[str] = Query(None, min_length=64, max_length=64),
 ):
     if current.get("role") != "dealer":
         raise HTTPException(403, "Only dealers can re-submit vehicles")
@@ -243,27 +243,18 @@ async def resubmit_submission(
         raise HTTPException(404, "Valuation not found")
     if not await owns(current, original):
         raise HTTPException(403, "Not authorized")
+    if original.get("resubmit_in_progress") and await _release_stale_claim(original):
+        original = await db.submissions.find_one({"id": sub_id})
+    if original.get("resubmit_in_progress"):
+        raise HTTPException(409, "This vehicle is already being saved as a new version. Try again in a few minutes.")
     if original.get("retracted") is True:
         raise HTTPException(409, "This valuation has already been withdrawn")
-    if original.get("status") != "priced":
-        raise HTTPException(
-            409,
-            "Only priced valuations can be re-submitted. Please wait for TradeAPP to price the original first.",
-        )
-    priced_at_raw = original.get("priced_at")
-    if not priced_at_raw:
-        raise HTTPException(409, "The original valuation has no pricing date")
-    try:
-        priced_at = datetime.fromisoformat(priced_at_raw)
-        if priced_at.tzinfo is None:
-            priced_at = priced_at.replace(tzinfo=timezone.utc)
-    except Exception:
-        raise HTTPException(409, "The original valuation has an invalid pricing date")
-    if datetime.now(timezone.utc) - priced_at > timedelta(days=RESUBMIT_WINDOW_DAYS):
-        raise HTTPException(
-            409,
-            f"Re-submit window expired — you can only re-submit within {RESUBMIT_WINDOW_DAYS} days of the price date.",
-        )
+    # Editing the vehicle (#1117): any car whose deal is still open, priced or still waiting for its value, while it
+    # is not archived. It replaced the 14 days from pricing. A car with an outcome recorded is never replaced.
+    if not deal_open(original):
+        raise HTTPException(409, "This vehicle can't be edited: it has an outcome recorded or has been archived.")
+    if original.get("dealership_id") and await _get_user_dealership_id(current) != original["dealership_id"]:
+        raise HTTPException(409, "Switch to the dealership that loaded this vehicle to edit it.")
     # If the vehicle was already transferred to Stock we auto-untransfer
     # it on retract, so the retracted record isn't left dangling
     # against an active stock item. Sold stock is a hard-stop.
@@ -298,9 +289,20 @@ async def resubmit_submission(
     # can't create two -vN versions. Released again if anything below fails.
     # Under the car's cover lock, so a cover placed or an outcome recorded at the same moment is ordered with it (#231).
     import docstore
+    from core import condition_covers, notify_outbox
+    from core.car_fields import DEAL, TITLE, car_fields
     from routes.submission_edits import cover_state_lock
+    import notifications
+    # The covering dealers' emails join this transaction (#1130), so their tables are made before it opens.
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, "cover_offers", notify_outbox.COLL, *notifications.TABLES])
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(original["id"]))
+        # Read again under the lock: an outcome or a cover recorded since the first read counts (#1117).
+        held = await db.submissions.find_one({"id": original["id"]}, car_fields(*DEAL, *TITLE, "condition_revision", "year_registered"))
+        if not deal_open(held):
+            raise HTTPException(409, "This vehicle can't be edited: it has an outcome recorded or has been archived.")
+        # The covers the dealer confirmed, exactly, or a 409 that names how many (as the condition editor, #873).
+        await condition_covers.check_covers(held, confirm_covers)
         claim = await db.submissions.update_one(
             {"id": original["id"], "retracted": {"$ne": True}},
             {"$set": {"retracted": True, "retracted_at": now_utc(), "retracted_by": current["id"], "resubmit_in_progress": new_id}},
@@ -308,7 +310,7 @@ async def resubmit_submission(
     if claim.matched_count == 0:
         raise HTTPException(409, "This vehicle is already being sent for cover again.")
     try:
-        return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id)
+        return await _complete_resubmit(original, payload, current, new_id, base_ref, stock_item_id, held, confirm_covers)
     except BaseException:
         await db.submissions.update_one(
             {"id": original["id"], "resubmit_in_progress": new_id},
@@ -317,12 +319,67 @@ async def resubmit_submission(
         raise
 
 
+STALE_CLAIM_MINUTES = 15
+
+
+async def _release_stale_claim(original: dict) -> bool:
+    """Reopen a car whose edit was claimed but never finished, e.g. the process died mid-save (#1117 review).
+
+    The new version, its covers and the original's finalisation commit in one transaction, so a claim with no new
+    version behind it saved nothing. Released only when it is older than STALE_CLAIM_MINUTES (a request still running
+    then would find its claim gone at the final check and save nothing), under the car's cover lock, and only if it is
+    still that same claim. True when it was released."""
+    import docstore
+    from routes.submission_edits import cover_state_lock
+    claimed, at = original.get("resubmit_in_progress"), original.get("retracted_at")
+    try:
+        when = datetime.fromisoformat(at) if at else None
+    except (TypeError, ValueError):
+        when = None
+    if when is not None and when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    if not claimed or (when and datetime.now(timezone.utc) - when < timedelta(minutes=STALE_CLAIM_MINUTES)):
+        return False
+    async with docstore.transaction(db):
+        await docstore.lock(cover_state_lock(original["id"]))
+        if await db.submissions.find_one({"id": claimed}, {"_id": 0, "id": 1}):
+            return False  # finished after all: the original was finalised with it
+        released = await db.submissions.update_one(
+            {"id": original["id"], "resubmit_in_progress": claimed},
+            {"$set": {"retracted": False}, "$unset": {"retracted_at": "", "retracted_by": "", "resubmit_in_progress": ""}},
+        )
+    if released.modified_count:
+        logging.warning("resubmit: released a stale edit claim on %s (claim %s)", original["id"], claimed)
+    return bool(released.modified_count)
+
+
+async def _cancel_replaced_covers(held: dict, covers: list[dict], new_id: str, current: dict) -> None:
+    """In the new version's transaction: the confirmed covers of the withdrawn car are cancelled, each logged on it, and
+    each covering dealer is told once and pointed at the new version in Give cover (#1117, as #873). The withdrawn car
+    takes no covers or re-prices since its claim, so these are all of them."""
+    from core import condition_covers
+    from routes.submission_edits import cover_state_lock
+    import docstore
+    async with business_events.change():  # a savepoint in the caller's transaction: the writes and their events together
+        await docstore.lock(cover_state_lock(held["id"]))
+        await condition_covers.cancel_covers(held, covers, (held.get("condition_revision") or 0) + 1, now_utc(),
+                                             what="details", link_id=new_id)
+        for cover in covers:
+            await business_events.emit(
+                "cover.cancelled", "Cover cancelled because the vehicle details changed",
+                "cover_offers", cover["id"], dealership_id=cover.get("agent_dealership_id"),
+                submission_id=held["id"], price_zar=cover.get("price_zar"), reason="vehicle details changed",
+                replaced_by=new_id, changed_by=current["id"],
+            )
+
+
 async def _complete_resubmit(original: dict, payload: "VehicleSubmission", current: dict, new_id: str, base_ref: str,
-                             stock_item_id: Optional[str]) -> dict:
+                             stock_item_id: Optional[str], held: dict, confirm_covers: Optional[str]) -> dict:
     new_ref = await next_version_reference(base_ref)
     doc = await _build_submission_doc(
         payload, current, sub_id=new_id, reference=new_ref,
     )
+    doc["feed_days"] = payload.feed_days or feed_days(original)  # not sent: as the original was loaded (#1063)
     # Chain metadata so admin/dealer UIs can render "Replaces FB-000156"
     # / "Replaced by FB-000156-v2" pills without extra lookups.
     doc["original_ref"] = base_ref
@@ -333,55 +390,84 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
     media = await _prepared_media(doc, current, payload.panel_photos)
+    import docstore
+    from core import condition_covers
+    from routes.submission_edits import cover_state_lock
+    from core.car_fields import DEAL, TITLE, car_fields
+    await docstore.prepare(db, ["stock_items", trash.TRASH])  # before the transaction takes its connection
     try:
+        # One transaction (#1117 review): the new version, its photos, the cancelled covers and the old version's
+        # finalisation commit together or not at all. Until it commits, the claim is the only change to the original,
+        # and the caller releases it on any failure.
         async with write_guard(doc.get("dealership_id"), current):  # the right to act for the dealership, checked again
+            await docstore.lock(cover_state_lock(original["id"]))
+            # Everything the claim relied on, checked again after the supplier and media work: still this request's
+            # claim, the same dealership, no outcome, the same covers at the same prices and versions, stock unsold.
+            now = await db.submissions.find_one({"id": original["id"]}, car_fields(*DEAL, *TITLE, "condition_revision",
+                                                                                   "year_registered", "stock_item_id"))
+            if not now or now.get("resubmit_in_progress") != new_id:
+                raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
+            if now.get("dealership_id") != original.get("dealership_id") or (now.get("deal") or {}).get("done") is not None:
+                raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
+            # The token binds the confirmed covers' ids, prices and versions and the car's revision; with none confirmed,
+            # no cover may have appeared. Any difference is a 409 (asking again) and nothing is saved.
+            covers = await condition_covers.check_covers(now, confirm_covers)
+            # The car's stock link as it is now, never the one read before the wait. Stock sale, transfer and untransfer
+            # take this same lock (routes/stock._car_stock_lock), so the row is locked here and can't change before the
+            # trash below; one that is sold, or no longer this car's, stops the edit.
+            stock_item_id = now.get("stock_item_id")
+            stock_rows = await db.stock_items.find_locked({"id": stock_item_id}) if stock_item_id else []
+            stock_item = stock_rows[0] if stock_rows else None
+            if stock_item and stock_item.get("sold") is True:
+                raise HTTPException(409, "This vehicle has been sold from stock and cannot be re-submitted.")
+            if stock_item and stock_item.get("submission_id") != original["id"]:
+                raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
+
             await db.submissions.insert_one(doc)
             await photo_store.put(new_id, media)
             await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
                                        version=doc.get("version"))
+            if covers:
+                await _cancel_replaced_covers(now, covers, new_id, current)
+
+            # Backfill `original_ref` on the retracted record so -vN lookups (next_version_reference) find the whole
+            # chain, and strip any stock link: the vehicle is re-issued as a new submission and leaves the Stock list.
+            retract_set = {
+                "retracted": True,
+                "retracted_at": now_utc(),
+                "retracted_by": current["id"],
+                "replaced_by_ref": new_ref,
+                "replaced_by_id": new_id,
+                "original_ref": base_ref,
+            }
+            retract_unset: dict = {"resubmit_in_progress": ""}
+            if stock_item_id:
+                # Delete the (unsold, checked above) stock item so it no longer clutters the active Stock report: only
+                # the unsold row this car links, and the edit stops unless exactly that row went. A link to a row
+                # that no longer exists is simply cleared.
+                if stock_item:
+                    moved = await trash.move_to_trash(
+                        db, "stock_items", {"id": stock_item_id, "submission_id": original["id"], "sold": {"$ne": True}},
+                        label=f"Stock item {stock_item_id}", reason=f"Vehicle re-submitted as {new_ref}")
+                    if not moved or (moved.get("counts") or {}).get("stock_items") != 1:
+                        raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
+                retract_unset.update({"stock_item_id": "", "stock_number": "", "transferred_to_stock_at": "",
+                                      "transferred_to_stock_by": ""})
+                logging.info("resubmit: auto-untransferred stock %s (submission %s → %s)", stock_item_id, original["id"], new_id)
+            done = await db.submissions.update_one({"id": original["id"], "resubmit_in_progress": new_id},
+                                                   {"$set": retract_set, "$unset": retract_unset})
+            if done.matched_count != 1:
+                raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
     except photo_store.UploadRefused as e:  # used or expired since it was checked: nothing saved; the claim is released
         raise HTTPException(400, str(e)) from None
-
-    # Backfill `original_ref` on the retracted record so subsequent
-    # -vN lookups (see `next_version_reference`) can find the whole
-    # chain even if the base was created before this feature shipped.
-    # Also strip any stock link — the vehicle is being re-issued as a
-    # new pending submission so it must exit the active Stock list.
-    retract_set = {
-        "retracted": True,
-        "retracted_at": now_utc(),
-        "retracted_by": current["id"],
-        "replaced_by_ref": new_ref,
-        "replaced_by_id": new_id,
-        "original_ref": base_ref,
-    }
-    retract_unset: dict = {"resubmit_in_progress": ""}
-    if stock_item_id:
-        # Delete the (non-sold — checked above) stock item so it no
-        # longer clutters the dealer's active Stock report.
-        await trash.move_to_trash(db, "stock_items", {"id": stock_item_id}, label=f"Stock item {stock_item_id}",
-                                  reason=f"Vehicle re-submitted as {new_ref}")
-        retract_unset.update({
-            "stock_item_id": "",
-            "stock_number": "",
-            "transferred_to_stock_at": "",
-            "transferred_to_stock_by": "",
-        })
-        logging.info(
-            "resubmit: auto-untransferred stock %s (submission %s → %s)",
-            stock_item_id, original["id"], new_id,
-        )
-    update_doc: dict = {"$set": retract_set}
-    if retract_unset:
-        update_doc["$unset"] = retract_unset
-    await db.submissions.update_one({"id": original["id"]}, update_doc)
     doc.pop("_id", None)
     return {
         "submission": {k: v for k, v in doc.items() if k != "photos"},
         "id": new_id,
         "reference": new_ref,
         "retracted_ref": original["reference"],
+        "cancelled_covers": [c["id"] for c in covers],
     }
 
 
@@ -394,7 +480,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "license_number", "unseen", "license_disk_status", "condition", "overall_condition", "mechanical_condition",
     "cosmetic_condition", "interior_condition", "exterior_condition", "history_condition", "service_history",
     "status", "deal", "retracted", "retracted_at", "replaced_by_ref", "replaces_ref", "version", "resubmit_in_progress",
-    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at",
+    "created_at", "submitted_at", "priced_at", "declined_at", "updated_at", "cover_relisted_at", "feed_days",
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
@@ -412,7 +498,7 @@ _LIST_VALUE_FIELDS = dict.fromkeys((
 # What compute_bucket reads: a first, small read of every car in a list's scope decides which cars are read in full
 # (#556, review of #574). Exact by construction, whatever form a stored date is in.
 _BUCKET_FIELDS = {"_id": 0, **dict.fromkeys(("id", "status", "retracted", "created_at", "submitted_at", "priced_at", "cover_relisted_at",
-                                             "declined_at"), 1)}
+                                             "feed_days", "declined_at"), 1)}
 
 
 def _when(value) -> Optional[datetime]:

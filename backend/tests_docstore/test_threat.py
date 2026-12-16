@@ -91,6 +91,39 @@ def test_normal_use_raises_nothing(monkeypatch):
     assert with_governance(monkeypatch, scenario) == 0
 
 
+def test_backup_console_reaches_its_access_checks_without_triggering_a_lock(monkeypatch):
+    monkeypatch.delenv("BACKUP_NOC", raising=False)
+
+    async def scenario(api, tokens, db):
+        admin = {**auth(tokens["admin"]), **APP_UA}
+        for path in ("pulse", "overview"):
+            response = await api.get("/api/backups/" + path, headers=admin)
+            assert response.status_code == 200 and response.json() == {"enabled": False}
+            assert "no-store" in response.headers["cache-control"]
+        assert (await api.get("/api/backups/logs?source=web", headers=admin)).status_code == 503
+        assert (await api.post("/api/backups/export", json={}, headers=admin)).status_code == 503
+        body = {"action": "verify", "reason": "exercise"}
+        assert (await api.post("/api/backups/controls", json=body, headers=as_dealer(tokens))).status_code == 403
+        assert (await api.get("/api/backups/pulse", headers=as_dealer(tokens))).status_code == 403
+        assert (await api.get("/api/auth/me", headers=admin)).status_code == 200
+        assert await db.security_events.count_documents({"signal": "honeypot"}) == 0
+
+    with_governance(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/api/backup"), ("GET", "/api/backup.sql"), ("GET", "/api/backups/unknown"),
+    ("GET", "/api/backups/pulse/extra"), ("POST", "/api/backups/pulse"),
+])
+def test_backup_decoys_remain_active(monkeypatch, method, path):
+    async def scenario(api, tokens, db):
+        response = await api.request(method, path, headers=as_dealer(tokens))
+        assert response.status_code == 404
+        assert await db.security_events.count_documents({"signal": "honeypot", "user_id": "ua"}) == 1
+
+    with_governance(monkeypatch, scenario)
+
+
 def test_real_app_user_agents_raise_nothing(monkeypatch):
     async def scenario(api, tokens, db):
         codes = [(await api.get("/api/submissions/my", headers=as_dealer(tokens, ua={"User-Agent": ua}))).status_code

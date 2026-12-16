@@ -4,6 +4,12 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
+## Phone scan feedback (#1222, in review)
+
+16 December 2026, compared with `1eacefc`. [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) keeps the decoded-disc message. On supported phone web screens a decorative tick settles beside it over 200 ms when the VIN passes the existing 17-character pattern and there is no outstanding manual check. A printed VIN still requires the dealer's explicit confirmation. A registration alone, an invalid VIN or a pending review gets no tick. This cue indicates scan completion only and makes no ownership or vehicle-history claim.
+
+The [phone motion gate](../../mobile/src/redesign/phoneMotion.ts) leaves desktop, native apps and reduced-motion users on the existing path. The effect receives no VIN, camera image or scan-link data. Parsing, telemetry, the Continue button and handoff remain independent of playback. No new request or camera work occurs. Reverting the cue requires no backend change.
+
 ## 1. Source map and runtime paths
 
 [Decoder](../../backend/routes/licence_disc.py), [parser](../../backend/core/licence_disc_parser.py), [scan link routes](../../backend/routes/scan_links.py), [scan telemetry](../../backend/routes/scan_events.py), [web camera](../../mobile/src/redesign/scan/WebDiscCamera.web.tsx), [WASM reader](../../mobile/src/redesign/scan/zxingWasm.web.ts), [scanner screen](../../mobile/src/redesign/scan/ScanRedesign.tsx). Native/web camera and upload share parser semantics but differ in device permissions and barcode reader. No assumption that scan always succeeds or operates offline; manual path remains available.
@@ -24,6 +30,24 @@ flowchart TD
  E --> M[Operations scan metrics]
  F --> M
 ```
+
+### Entry from Get cover on phones (#1062, #1070)
+
+Dealer tabs retain visit history. When Get cover opens Scan, closing the reader or using Android Back returns to Get cover. The camera and one-use gallery request still follow the focus rules below.
+
+On iOS and Android, Continue after a successful scan handoff and Type it both remove the camera visit before opening Submit. Opening the new valuation removes the completed wizard visit the same way. Back then returns to Get cover for a scan started there. Attaching a disc to an existing vehicle and returning to a VIN report keep their own destinations.
+
+### Entry from the TransUnion value lookup (#1231)
+
+The value lookup sheet on Home opens Scan with `returnPath: "tuLookup"`. The scan is left under the target `tuLookup` (`scanTarget` in `features/scan/discScan.ts`), and Use these details goes back (`router.back()`, or Home when there is no history) instead of replacing the route. Home reopens the sheet when it is focused again and reads the disc with `takeScannedDisc(owner, "tuLookup")`: the VIN and the licence number, never the register number. Home reads the stash only after its own Scan disc, so a scan left for another screen is never removed. For every caller other than Submit (a VIN report, a car's disc, the lookup), Type it goes back to the caller instead of opening Submit, and the decoded sheet's button reads "Use these details".
+
+Get cover offers three independent starts. Scan licence disc opens the existing reader. Enter manually opens the submission wizard directly. Upload photo sends a one-use request from `getcover/GetCoverApp.tsx` to `scan/ScanRedesign.tsx`. The route carries only a selector. The request in `scan/galleryRequest.ts` is local to the running app, expires after 30 seconds and is bound to the authentication generation. A restored route or a copied URL alone cannot trigger the photo picker. Scan links, return paths and existing submission scans cannot consume it.
+
+On native phones, Scan opens the picker after focus settles. Cancellation leaves Upload photo and Use camera available. In phone browser tabs and the installed PWA, the Get cover button opens the file chooser immediately to retain browser user activation. Cancelling stays on Get cover. A later selection, loss of focus, or a change of account or dealership invalidates a pending choice. After selection, only the current request holds the image in memory. Consumption, expiry, replacement or an authentication generation change releases the pending image.
+
+While this upload visit is active the camera stays off. Once focused, Scan consumes the request once and uses the same resizing, disc decode and VIN review as a manual upload. Losing focus, switching account or dealership, or rescanning invalidates pending reads. Browser cross-device handoff keeps its existing behaviour. No photo bytes, registration number or VIN are added to the navigation parameters.
+
+Verify that opening the picker does not ask for camera access, that replaying a consumed request does not pick another image and that a late picker result after a switch cannot populate the new session. Exercise cancellation, camera fallback and permission denial on iOS and Android, including installed web apps and browser tabs, before release.
 
 ## 2. Decode mechanics and limits
 
@@ -107,3 +131,8 @@ Validate camera permission denial, WASM asset missing, native/web browser varian
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-14 | 1.1 | Added native gallery entry, lifetime and device checks (#1062). Review limited to this change. |
+| 2026-12-14 | 1.2 | Recorded the return to Get cover from Scan after the navigation fix in #1064. |
+| 2026-12-14 | 1.3 | Documented the native handoff to Submit and Back from the newly submitted vehicle (#1064). |
+| 2026-12-14 | 1.4 | Documented the phone browser and PWA chooser, cancellation and lifetime of the selected image (#1070). |
+| 2026-12-16 | 1.5 | Entry from the TransUnion value lookup, and Type it back to the caller (#1231). Review limited to this change. |

@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Pressable, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Pressable, Text, TextInput, View, useWindowDimensions } from "react-native";
 import Eye from "lucide-react-native/icons/eye";
 import Check from "lucide-react-native/icons/circle-check";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { ActionDialog } from "../admin-shell/ActionDialog";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi } from "../admin-shell/ui";
 import { Field } from "../admin-users/Field";
@@ -13,7 +14,8 @@ const modes: Record<Mode, string> = { none: "Off", province: "By province", dire
 const toggle = (ids: string[], id: string) => ids.includes(id) ? ids.filter(k => k !== id) : [...ids, id];
 const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
 const wrap = { ...row, flexWrap: "wrap", gap: 8 } as const;
-type Confirmation = { title: string; message: string; run: () => Promise<void> };
+/** `run` gets the session the change is authorised under (ActionDialog, including a completed step-up). */
+type Confirmation = { title: string; message: string; run: (generation: number) => Promise<void> };
 
 function Choice({ name, active, disabled, pick, radio }: {
   name: string; active: boolean; disabled?: boolean; pick: () => void; radio?: boolean;
@@ -30,15 +32,19 @@ function Choice({ name, active, disabled, pick, radio }: {
   </Pressable>;
 }
 
-export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: {
-  org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void; manage: (site: Site) => void;
+/** A group-office account, or a dealer's regional reporting. A dealer's own permissions, sign-in and status are on
+ *  their person page (Accounts, #1081), so they are changed in one place only. */
+export function RegionalManagersPanel({ org, sites, initial, onClose, onSaved }: {
+  org: Organisation; sites: Site[]; initial: Person | "new"; onClose: () => void;
+  /** The account as confirmed by the save (new scope version), so the page behind this one shows it (#1084 review). */
+  onSaved?: (person: Person) => void;
 }) {
   const { c } = useAdminUi();
   const [user, setUser] = useState<Person | null>(initial === "new" ? null : initial);
   const [form, setForm] = useState({ first_name: "", last_name: "", email: "" });
   const [confirm, setConfirm] = useState<Confirmation>();
-  const [manager, setManager] = useState(!!user?.manager);
-  const [cover, setCover] = useState(!!user?.cover);
+  const manager = !!user?.manager;
+  const cover = !!user?.cover;
   const [mode, setMode] = useState<Mode>(user?.reporting_group_id ? user.mode : "none");
   const [selected, setSelected] = useState(user?.reporting_group_id ? user.provinces : []);
   const [extra, setExtra] = useState(user?.reporting_group_id ? user.direct : []);
@@ -79,8 +85,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
 
   function invite() {
     setConfirm({ title: "Confirm invitation", message: "Invite " + form.email + " to " + org.name + " group office? Reporting starts off.",
-      run: async () => {
-        const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }) });
+      run: async (generation) => {
+        const result = await apiFetch(root, { method: "POST", body: JSON.stringify({ ...form, group_id: org.id }), generation });
+        if (generation !== authGeneration()) return; // answered under another session: shown nowhere
         setUser({ ...result, name: form.first_name + " " + form.last_name, office: true, status: "invited", mode: "none", manager: false,
           cover: false, provinces: [], direct: [], reporting_group_id: org.id, base: "Group office" });
         setMessage(result.invitation_sent ? "Invitation sent. The link expires in 30 minutes. Choose reporting access below."
@@ -117,10 +124,13 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
       const policy = home && mode !== "none" && user.mode === "none" && !user.manager && !user.group_name
         ? "They must set up two-factor sign-in if needed. Their idle sign-out limit drops from 60 to 30 minutes. " : "";
       setConfirm({ title: "Confirm access", message: user.email + " · " + changes + policy + "Saving replaces current permissions and signs this person out.",
-        run: async () => {
+        run: async (generation) => {
           const result = await apiFetch("/api/admin/users/" + encodeURIComponent(user.id) + "/regional-scope",
-            { method: "PUT", body: JSON.stringify({ ...request, home: update }) });
-          setUser({ ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version });
+            { method: "PUT", body: JSON.stringify({ ...request, home: update }), generation });
+          if (generation !== authGeneration()) return; // a late answer under another session changes nothing here
+          const saved = { ...user, manager, cover, mode, provinces, direct, reporting_group_id: group?.id, scope_version: result.scope_version };
+          setUser(saved);
+          onSaved?.(saved);
           setMessage("Access saved. This user must sign in again.");
         } });
     } catch (e: any) { setError(e.message || "Could not preview access"); }
@@ -156,15 +166,6 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
             </View>
             <Badge label={user.status} tone={suspended ? "warn" : "ok"} />
           </View>
-          {home && <View style={section}>
-            <Text style={heading}>Dealership permissions</Text>
-            <Text style={note}>{user.group_name ? "Operational group manager for " + user.group_name + ". Check group permissions before making changes." : "These apply only at " + home.name + "."}</Text>
-            {(["Manager", "Give Cover"] as const).map((name, i) => <View key={name} style={row}>
-              <View style={{ flex: 1, gap: 3 }}><Text style={{ ...heading, fontSize: 14 }}>{name}</Text>
-                <Text style={note}>{i ? "Give cover on behalf of this dealership." : "Manage the team’s valuations."}</Text></View>
-              <Switch accessibilityLabel={name} value={i ? cover : manager} disabled={lock} onValueChange={i ? setCover : setManager} />
-            </View>)}
-          </View>}
           {unassigned && !chosen && <View style={section}>
             <Text style={heading}>Choose a group office</Text>
             <TextInput value={find} placeholder="Find a group" accessibilityLabel="Find a group" placeholderTextColor={c.textSecondary}
@@ -196,10 +197,9 @@ export function RegionalManagersPanel({ org, sites, initial, onClose, manage }: 
               </View>
             </>}
           </View>}
-          <View style={[section, { alignItems: "flex-start" }]}>
-            {home ? <Button label="Manage account" onPress={() => leave(() => manage(home))} /> :
-              <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />}
-          </View>
+          {!home && <View style={[section, { alignItems: "flex-start" }]}>
+            <Button label={suspended ? "Restore account" : "Suspend account"} onPress={() => changeStatus(user)} />
+          </View>}
         </Card>
       </View>
       <View style={{ flex: wide ? 1 : undefined, minWidth: 0 }}>

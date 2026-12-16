@@ -7,6 +7,7 @@ export type MeterRow = {
   client_errors: number;
   server_errors: number;
   failures?: number;
+  message_refusals?: number; // Postmark only, separate from failures and accepted messages
   status?: string;
   error_rate: number;
   p50_ms: number | null;
@@ -28,18 +29,21 @@ export type SourceReading = {
   complete: boolean;
   status: string;
   last_at: string | null;
+  latency_only?: boolean;
   duplicates?: number;
   unverified_4xx?: number;
 };
 
 export type InboundSource = SourceReading & {
   breakdown?: Record<string, SourceReading>;
+  slowest_routes?: { route: string; peak_ms: number; at: string; status: number }[];
   history: (number | null)[];
   home?: { samples: number; p95_ms: number | null };
 };
 
 export type Flows = {
   sources?: Record<string, InboundSource>;
+  provider_last_success?: Record<string, string>;
   scope: string;
   accuracy: string;
   /** What outbound counting covers and how a failure is classed. */
@@ -55,7 +59,22 @@ export type TopologyNode = {
   name: string;
   group: "clients" | "edge" | "app" | "data" | "providers";
   status: string; // healthy | degraded | failed | unknown | planned
+  latency_only?: boolean;
   source: string;
+  recovery?: {
+    action: string; copied?: number; point?: number; restored?: number;
+    tables?: number; rows?: number; objects?: number; mirrored?: number;
+    enabled: boolean; served: number; errors: number; last_served: number | null;
+    storage_check?: "reported" | "unavailable" | "pending";
+    transfer?: {
+      logical_bytes: number; new_bytes: number; uploaded_bytes: number; manifest_bytes: number;
+      db_blocks: number; reused_blocks: number; fetched: number;
+    };
+    efficiency?: {
+      points: number; logical_bytes: number; unique_bytes: number; physical_bytes: number;
+      mirror_bytes: number; candidates: number; marked_bytes: number; applied: boolean; at: number;
+    };
+  };
   needs?: string;
   providers?: string[];
 };
@@ -70,6 +89,13 @@ export type Topology = {
 
 /** Every figure is null when it didn't arrive within the server's deadline (unknown, not zero). */
 export type Database = {
+  migration?: {
+    status: "unknown" | "not_recorded" | "prepared" | "incomplete" | "verified" | "blocked";
+    prepared_at?: string | null;
+    verified_at?: string | null;
+    failed_at?: string | null;
+    commit?: string | null;
+  };
   connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } } | null;
   /** What kind of statement (SELECT, UPDATE, ... or OTHER) and an id to match the same one across readings; no text. */
   running: { pid: number; state: string; wait_event_type: string | null; wait_event: string | null; seconds: number | null;

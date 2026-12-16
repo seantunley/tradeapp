@@ -9,6 +9,9 @@ export type Row = Record<string, any>;
 type StatusFilter = "all" | SubmissionStatus;
 export type Filter = StatusFilter | "check";
 
+/** My Valuations opens on In Progress: a car with Deal Done or No Deal recorded needs nothing more here (#1093). */
+export const DEFAULT_FILTER: Filter = "progress";
+
 export const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "all", label: "All" },
   ...(["progress", "done", "nodeal"] as const).map(key => ({ key, label: SUBMISSION_STATUS[key].label })),
@@ -45,6 +48,10 @@ export function card(s: Row) {
 }
 
 export type Card = ReturnType<typeof card>;
+
+/** A car its dealership can still edit (#1117): no outcome recorded, not declined or already replaced. The server also
+ *  refuses an archived car. */
+export const editable = (c: Card) => c.status === "progress" && !c.raw.retracted && c.raw.status !== "declined";
 
 /** How many cars each chip would show. */
 export function counts(cards: Card[]): Record<Filter, number> {

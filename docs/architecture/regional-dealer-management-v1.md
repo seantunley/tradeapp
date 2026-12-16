@@ -105,19 +105,19 @@ Default page 50, max 100; `next_after` for directory, applications and team; `ne
 | Applications | Pending access requests; contact and province. Verification/activation remain separate (#724). |
 | Active | Current dealerships including suspended-status filter; open selected dealership management. |
 | Archived | Separate views for archived dealerships and dealerships with archived users. User removal checks submission history across dealerships. |
-| Dealer groups | Find a group and filter the dealership directory. Manage people under Users & permissions. |
+| Dealer groups | Find a group and filter the dealership directory. |
 
-The directory avoids eagerly loading the global legacy list. Established admin tools remain available with existing caps, and individual dealership drill-down narrows legacy queries to that dealership.
+Today (#1081, 15 Dec 2026) admins reach all of this from Cockpit > Accounts instead: the dealer network tree, Applications, New dealership, Dealer groups and Performance are on one page, and each person has one page with every action. The directory above remains the regional managers' read-only view until their own workspace replaces it (#1048).
 
 ## 8. Regional workspace and account assignment
 
-The current [Users and permissions view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
+The current [Accounts view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
 
 Regional users have a standalone read-only [workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) in the dealer design on mobile/web, including app deep links: Overview, Security and Sign out (#972). The admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
 
 ### Assign a Regional Manager
 
-1. In Users & permissions, select the group. Choose Add user then Invite regional manager for a separate office login. For a dealership user, choose Edit access on the existing row and continue to step 3.
+1. In Accounts, select the group. Choose Add person then Invite regional manager for a separate office login. For a dealership user, open their row, choose Change under Regional reporting and continue to step 3.
 2. Enter a unique work email and name and complete the strong authentication prompt. The new account has zero scope. Its one-time password setup link expires after 30 minutes.
 3. Choose By province, Specific dealerships or Entire group. Only members of this group qualify. Preview the live dealership count and confirm the assignments. If the version changed, reload and review the new grants before retrying.
 4. The manager sets a password and completes MFA. Check the visible network and account controls.

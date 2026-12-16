@@ -161,6 +161,14 @@ def workbook_from_csv(data: bytes) -> dict:
     return {"Final": _CsvSheet(header, reader, delimiter == ";")}
 
 
+class MissingColumns(ValueError):
+    """The flat-file lacks columns the import needs; `columns` names them, so a caller can say so in its own words (#369)."""
+
+    def __init__(self, columns: list[str]):
+        self.columns = columns
+        super().__init__(f"Missing headers: {columns}")
+
+
 def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:
     """Turn an already-opened openpyxl workbook into the flat
     JSON structure the app expects.
@@ -184,7 +192,7 @@ def convert_workbook_to_specs(wb) -> tuple[list[dict], dict]:
     ]
     missing = [k for k in required if k not in idx]
     if missing:
-        raise ValueError(f"Missing headers: {missing}")
+        raise MissingColumns(missing)
 
     out: list[dict] = []
     seen: set[tuple[str, str, str, int]] = set()

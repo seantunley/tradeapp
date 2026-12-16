@@ -49,11 +49,13 @@ export function noticeText(f: { notice_state?: string; emailed?: boolean }): str
   return "";
 }
 
-export function FindingsPanel({ onSummary, onOpenEntry }: {
+export function FindingsPanel({ onSummary, onOpenEntry, initialScan }: {
+  initialScan?: { rule: string; at: number };
   onSummary: (s: Summary | null) => void; onOpenEntry: (link: { request_id?: string; collection?: string; entity_id?: string }) => void;
 }) {
   const { c } = useAdminUi();
-  const [status, setStatus] = useState<string>("open");
+  const [scan, selectScan] = useState(initialScan);
+  const [status, setStatus] = useState<string>(initialScan ? "all" : "open");
   const [severity, setSeverity] = useState<string>("");
   const [category, setCategory] = useState<string>("");
   const [open, setOpen] = useState<string | null>(null);
@@ -61,7 +63,7 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
   const [busy, setBusy] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const list = usePaged<any>("/api/admin/findings", { status, severity, category });
+  const list = usePaged<any>("/api/admin/findings", { status, severity, category, rule: scan?.rule });
 
   const summaryRequest = useCallback((): Promise<Summary> => apiFetch("/api/admin/findings/summary"), []);
   const gotSummary = (s: Summary) => { setSummary(s); setSummaryError(null); onSummary(s); };
@@ -133,6 +135,13 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
         </View>
       </Card>
       <View style={{ gap: 10, marginBottom: 16 }}>
+        {scan && <Card>
+          <Text style={{ color: c.text, fontWeight: "600" }}>Security NOC · {scan.rule.replace(/_/g, " ")}</Text>
+          <Text style={{ color: c.textSecondary }}>Showing this rule across scans. Check the entries marked for {when(new Date(scan.at).toISOString())}. Several accounts can share a scan time.</Text>
+          <Button size="small" variant="ghost" label="Clear rule filter" onPress={() => {
+            selectScan(undefined); setStatus("open"); setOpen(null); setNote("");
+          }} />
+        </Card>}
         <Chips label="Show" testID="findings-status" options={[...STATUS]} value={status as any} onChange={setStatus} />
         <Chips label="Severity" testID="findings-severity" options={[...SEVERITY]} value={severity as any} onChange={setSeverity} />
         <Chips label="Kind" testID="findings-kind" options={[...KIND]} value={category as any} onChange={setCategory} />
@@ -140,7 +149,7 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
       <Problem text={list.error} />
       {!list.items.length && !list.loading && !list.error ? (
         <Card><EmptyState icon={BellRing} title={status === "open" ? "Nothing open" : "No findings"}
-          detail={status === "open" ? "The scans have found nothing that is still waiting for someone." : "Nothing matches these filters."} /></Card>
+          detail={status === "open" && !scan && !category && !severity ? "No open findings were returned." : "Nothing matches these filters."} /></Card>
       ) : null}
       <View style={{ gap: 10 }}>
         {list.items.map((f) => {
@@ -151,8 +160,17 @@ export function FindingsPanel({ onSummary, onOpenEntry }: {
               <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
                 <Badge label={f.severity} tone={SEVERITY_TONE[f.severity] || "neutral"} />
                 <View style={{ flex: 1, minWidth: 240 }}>
+                  {scan && Math.floor(Date.parse(f.first_seen) / 1000) * 1000 === scan.at &&
+                    <Badge label="Matches NOC time" tone="info" />}
                   <Text style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>{f.title}</Text>
                   <Text style={{ color: c.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19 }}>{f.detail}</Text>
+                  {f.technical ? (
+                    // the ids, event names and code location, kept for whoever follows it up (#1149)
+                    <Text testID={`finding-technical-${f.id}`} selectable
+                      style={{ color: c.textSecondary, fontSize: 11, marginTop: 6, lineHeight: 16, fontFamily: "monospace", opacity: 0.85 }}>
+                      {f.technical}
+                    </Text>
+                  ) : null}
                   <Text style={{ color: c.textSecondary, fontSize: 12, marginTop: 6 }}>
                     First seen {when(f.first_seen)}{f.count > 1 ? ` · seen ${f.count} times, last ${when(f.last_seen)}` : ""}
                     {noticeText(f)}

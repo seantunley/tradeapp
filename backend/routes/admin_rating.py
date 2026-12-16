@@ -30,11 +30,11 @@ from fastapi import APIRouter, Depends
 
 from core.auth import require_admin
 from core.db import db
+from core.deals import feed_until
 
 router = APIRouter()
 
 WINDOW_DAYS = 365
-DUE_AFTER_DAYS = 14  # a car is in the live feed 14 days (#454): until then no outcome is expected
 NEW_UNDER = 5  # fewer scored facts (covers + cars due an outcome) than this: tier "new"
 MAX_ROWS = 100_000  # per read; more than this in a year is reported as `truncated`, never read unbounded
 CACHE_S = 60
@@ -43,8 +43,8 @@ CACHE_S = 60
 COMPONENTS = {
     "covers_held": (0.5, "As the covering agent (proxy): share of its covers whose final price is not below the "
                          "first price recorded in the window, one per cover"),
-    "outcomes_recorded": (0.5, "As the car's owner: share of its cars submitted 14 days ago or more (still listed, "
-                               "not withdrawn) that have an outcome recorded now"),
+    "outcomes_recorded": (0.5, "As the car's owner: share of its cars whose time in the live feed is over (still "
+                               "listed, not withdrawn) that have an outcome recorded now"),
 }
 TIERS = (("A", 85), ("B", 70), ("C", 55))  # the first boundary the score reaches; below all of them: under_review
 
@@ -75,7 +75,6 @@ def _tier(score: int | None, facts: int) -> str:
 async def shadow_scores(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     since, until = (now - timedelta(days=WINDOW_DAYS)).isoformat(), now.isoformat()
-    due_by = (now - timedelta(days=DUE_AFTER_DAYS)).isoformat()
 
     moves = await db.audit_events.find(
         {"event": {"$in": list(COVER_MOVES)}, "at": {"$gte": since, "$lte": until}},
@@ -83,8 +82,9 @@ async def shadow_scores(now: datetime | None = None) -> dict:
          "details.price_now": 1},
         sort=[("at", 1), ("id", 1)], limit=MAX_ROWS + 1).to_list(None)  # same-time events in a fixed order
     cars = await db.submissions.find(
-        {"created_at": {"$gte": since, "$lte": due_by}},
-        {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1}, limit=MAX_ROWS + 1).to_list(None)
+        {"created_at": {"$gte": since, "$lte": until}},
+        {"_id": 0, "id": 1, "dealership_id": 1, "retracted": 1, "deal.done": 1, "created_at": 1, "cover_relisted_at": 1,
+         "feed_days": 1}, limit=MAX_ROWS + 1).to_list(None)
     truncated = len(moves) > MAX_ROWS or len(cars) > MAX_ROWS
     moves, cars = moves[:MAX_ROWS], cars[:MAX_ROWS]
 
@@ -111,7 +111,8 @@ async def shadow_scores(now: datetime | None = None) -> dict:
     recorded: dict[str, int] = {}
     for car in cars:
         did = car.get("dealership_id")
-        if did and car.get("retracted") is not True:
+        ends = feed_until(car)  # until then no outcome is expected (#454, #1063)
+        if did and car.get("retracted") is not True and ends and datetime.fromisoformat(ends) <= now:
             due[did] = due.get(did, 0) + 1
             recorded[did] = recorded.get(did, 0) + ((car.get("deal") or {}).get("done") is not None)
 
@@ -133,7 +134,7 @@ async def shadow_scores(now: datetime | None = None) -> dict:
             "counts": {"covers": given.get(did, 0), "covers_reduced": reduced.get(did, 0),
                        "cars_due": due.get(did, 0), "outcomes_recorded": recorded.get(did, 0)},
         })
-    return {"since": since, "until": until, "due_by": due_by, "window_days": WINDOW_DAYS,
+    return {"since": since, "until": until, "due_by": until, "window_days": WINDOW_DAYS,
             "covers_observed_from": moves[0]["at"] if moves else None, "computed_at": until,
             "rows_read": len(moves) + len(cars), "truncated": truncated,
             "components": [{"key": k, "weight": w, "measures": m} for k, (w, m) in COMPONENTS.items()],

@@ -43,6 +43,7 @@ describe("Dealer vehicle lists", () => {
   it("keeps the vehicle, source, covers, deadline and status in sortable desktop columns", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
     expect(screen.queryByTestId("subs-sort-direction")).toBeNull();
     expect(StyleSheet.flatten(screen.getByTestId("subs-table-head-top").props.style).alignItems).toBe("flex-end");
     const highest = within(screen.getByTestId("subs-table-sort-top")).getByText("Highest cover");
@@ -61,6 +62,18 @@ describe("Dealer vehicle lists", () => {
     expect(mockPush).toHaveBeenCalledWith("/vehicle/open");
   });
 
+  it("offers Edit beside Open only on a car still in progress, opening it in Submit to save as a new version (#1117)", async () => {
+    mockDesk = true;
+    await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
+    expect(screen.queryByTestId("subs-edit-sold")).toBeNull();
+    const edit = screen.getByTestId("subs-edit-open");
+    expect(edit.props.accessibilityLabel).toBe("Edit 2022 Ford Ranger 2.0 Auto");
+    await fireEvent.press(edit);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith("/submit?resubmit_from=open");
+  });
+
   it("shows a sort indicator on every data heading and reverses the row order on a second press", async () => {
     mockDesk = true;
     await render(<SubmissionsRedesign />);
@@ -69,6 +82,7 @@ describe("Dealer vehicle lists", () => {
       expect(within(button).getByTestId(`subs-table-head-${key}-indicator`, { includeHiddenElements: true })).toBeTruthy();
     }
     expect(screen.queryByTestId("subs-table-sort-open")).toBeNull();
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
     const sort = screen.getByTestId("subs-table-sort-covers");
     const order = () => screen.getAllByTestId(/^subs-table-row-/).map(row => row.props.testID);
     await fireEvent.press(sort);
@@ -95,9 +109,21 @@ describe("Dealer vehicle lists", () => {
     }
   });
 
+  it.each([true, false])("opens on In Progress and keeps decided cars one chip away (desktop: %s)", async (desk) => {
+    mockDesk = desk;
+    await render(<SubmissionsRedesign />);
+    const rows = () => screen.queryAllByTestId(desk ? /^subs-table-row-/ : /^subs-row-/).map(row => row.props.testID);
+    expect(rows()).toEqual([desk ? "subs-table-row-open" : "subs-row-open"]);
+    await fireEvent.press(screen.getByTestId("subs-f-done"));
+    expect(rows()).toEqual([desk ? "subs-table-row-sold" : "subs-row-sold"]);
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
+    expect(rows()).toHaveLength(2);
+  });
+
   it("retains the phone sale figure, fallback reference and off-feed state on a closed deal", async () => {
     mockDesk = false;
     await render(<SubmissionsRedesign />);
+    await fireEvent.press(screen.getByTestId("subs-f-all"));
     const sold = within(screen.getByTestId("subs-row-sold"));
     for (const label of ["TA-2", "Deal Done", "Off feed", "R 215 000", "2 covers"]) expect(sold.getByText(label)).toBeTruthy();
     expect(sold.getByText("Sold for")).toBeTruthy();

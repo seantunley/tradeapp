@@ -45,7 +45,7 @@ async function lists(draft = "Polo") {
   await reply("/api/drafts", { drafts: [{ id: "d1", title: draft }] });
 }
 async function send(id = "L1") {
-  await act(async () => { fireEvent.press(screen.getByTestId("send-scan-link")); });
+  await fireEvent.press(screen.getByTestId("send-scan-link"));
   await reply("/api/scan-links", { id, url: `/scan?link=${id}`, sent: true, to: "082 ••• 0142" });
 }
 
@@ -60,6 +60,23 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 describe("Get cover desktop", () => {
+  it("keeps exactly one method selected and waits for Send link before requesting an SMS", async () => {
+    await render(<GetCoverDesktop />);
+    await lists();
+    const picker = within(screen.getByTestId("read-disc"));
+    expect(picker.getByLabelText("My phone (recommended)").props.accessibilityState?.selected).toBe(true);
+    const choices = ["cam", "wedge", "upload", "phone"];
+    for (const key of choices) {
+      await fireEvent.press(picker.getByTestId(`mode-${key}`));
+      for (const choice of choices) {
+        expect(picker.getByTestId(`mode-${choice}`).props.accessibilityState?.selected).toBe(choice === key);
+        expect(!!picker.queryByTestId(`stage-${choice}`)).toBe(choice === key);
+      }
+    }
+    expect(calls("/api/scan-links")).toBe(0);
+    expect(picker.getByTestId("send-scan-link")).toBeEnabled();
+  });
+
   it("starts fresh for another dealership: no old lists, link or polling", async () => {
     const { rerender } = await render(<GetCoverDesktop />);
     await lists("Polo");
@@ -113,8 +130,8 @@ describe("Get cover desktop", () => {
     await lists();
     await act(async () => {
       const b = screen.getByTestId("send-scan-link");
-      fireEvent.press(b);
-      fireEvent.press(b);
+      await fireEvent.press(b);
+      await fireEvent.press(b);
     });
     expect(calls("/api/scan-links")).toBe(1);
   });
@@ -146,7 +163,7 @@ describe("Get cover desktop", () => {
     expect(calls(POLL)).toBe(1);
 
     const second = await render(<GetCoverDesktop />);
-    await act(async () => { fireEvent.press(screen.getByTestId("send-scan-link")); });
+    await fireEvent.press(screen.getByTestId("send-scan-link"));
     await second.unmount();
     await reply("/api/scan-links", { id: "L9", url: "/scan?link=L9", sent: true, to: "" });
     await tick();
