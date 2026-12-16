@@ -236,7 +236,7 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
           paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
         <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>{width < 440 ? "Backup\nNOC" : "Backup NOC"}</Text>
       </Pressable>}
-      {WALLS.map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
+      {WALLS.filter(({ id }) => id !== "costs" || costsAvailable).map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
         <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
           style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },
             !inline && { flex: 1, minHeight: 44 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
