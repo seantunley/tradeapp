@@ -137,7 +137,10 @@ class OriginGuardSettings:
         # can still authenticate Worker-provided visitor IPs during migration.
         recovery = os.environ.get("TRADEAPP_RECOVERY_ORIGIN_SECRET", "")
         if recovery:
-            if os.environ.get("APP_ENV", "production").strip().lower() != "development":
+            from core.config import APP_STAGE
+
+            # Hosted development uses the same safety checks as the commercial service.
+            if APP_STAGE != "development":
                 raise RuntimeError("The recovery credential is restricted to the development API.")
             if mode != "enforce" or not recovery.isascii() or not strong_secret(recovery.encode("ascii")) or recovery == value:
                 raise RuntimeError("Configure a separate strong recovery origin credential.")

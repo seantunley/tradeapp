@@ -209,6 +209,10 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 
 The [display reader](../../backend/core/photo_store.py) can share identical immutable content after the requesting viewer passes the route's own dealership, grant and current-photo checks. A shared task cannot stand in for a scope check. [Cover list enrichment](../../backend/routes/cover.py) receives only cars already selected by the list's ownership and visibility rules. PostgreSQL returns standing counts by ID. The client receives no other agent's price or identity from this calculation.
 
+### Passkey registration errors (#369)
+
+When the browser's passkey response can't be verified, `core/passkeys.register` answers 400 "The passkey couldn't be verified. Try again." The WebAuthn library's own text stays in the `passkeys` log (type only), never in the response. Test: `tests_docstore/test_error_text_hidden.py`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -234,3 +238,4 @@ The [display reader](../../backend/core/photo_store.py) can share identical immu
 | 2026-12-15 | 3.15 | Accepting an application emails the new dealer; declining emails the applicant by application reference (#1130). Only the pre-membership paragraph was checked. |
 | 2026-12-15 | 3.16 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
 | 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |
+| 2026-12-16 | 3.18 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |

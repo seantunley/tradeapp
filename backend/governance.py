@@ -8,7 +8,9 @@ Audit trail (`audit_events`)
     their old and new values, or the whole document for an insert or delete), when, and from where (request
     id, method, path, IP, user agent). Secrets are redacted and very long values truncated. Besides data
     changes, every non-GET API request, every data export (PDF/CSV) and every refused request (401/403) is
-    recorded as an `api.request` event, so failed logins and access attempts are on the trail too.
+    recorded as an `api.request` event, so failed logins and access attempts are on the trail too. A refused
+    request with no signed-in user is recorded once per address, method and status a minute; repeats are
+    counted in the system log (#311).
 
 System log (`system_logs`)
     Every WARNING, ERROR and CRITICAL log record from any module, every unhandled exception (with its stack
@@ -758,6 +760,7 @@ def use_database(db) -> None:
 
 async def flush(timeout: float = 5.0) -> None:
     """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
     try:
@@ -797,6 +800,54 @@ def _hands_out_a_document(headers) -> bool:
 # anonymous caller fill a trail that can't be pruned. The client report endpoint stores each accepted report in the
 # system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
 NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
+
+# A request with no signed-in user that is refused (4xx) gets one row per address, method and status a minute (#311);
+# repeats in that minute are counted and said in one system log line. Refusals stay visible per address (the security
+# wall reads them), but a script hammering sign-in or an open form can't grow the permanent trail without limit.
+# ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
+SAST = timezone(timedelta(hours=2), "SAST")  # as core.util; times people read are SAST (#671)
+ANON_REFUSAL_KEYS = 10_000  # distinct addresses a minute before every further one is only counted
+_anon = {"minute": -1, "seen": set(), "repeats": 0, "overflow": 0, "timer": None}
+
+
+def say_anonymous_refusals() -> None:
+    """Log the counted (not recorded) refusals of the minute in hand, once, naming that minute, then zero the counts.
+    Called when a new minute starts, by a timer at the end of a minute that counted any (so a burst followed by quiet is
+    still said), and at shutdown (flush)."""
+    if _anon["timer"] is not None:
+        _anon["timer"].cancel()
+        _anon["timer"] = None
+    if not (_anon["repeats"] or _anon["overflow"]):
+        return
+    start = datetime.fromtimestamp(_anon["minute"] * 60, SAST).strftime("%d %b %Y %H:%M SAST")
+    logging.getLogger("governance.request").warning(
+        "Refused requests without sign-in in the minute from %s, counted, not recorded: %d repeat(s) of an address "
+        "already recorded that minute, %d over the limit of %d addresses", start, _anon["repeats"], _anon["overflow"],
+        ANON_REFUSAL_KEYS)
+    _anon.update(repeats=0, overflow=0)
+
+
+def _first_anonymous_refusal(ip: str, method: str, code: int) -> bool:
+    """True when this refusal gets a row; False when it is only counted."""
+    now = time.time()
+    minute = int(now // 60)
+    if minute != _anon["minute"]:
+        say_anonymous_refusals()
+        _anon.update(minute=minute, seen=set())
+    key = (ip, method, code)
+    if key in _anon["seen"]:
+        _anon["repeats"] += 1
+    elif len(_anon["seen"]) >= ANON_REFUSAL_KEYS:
+        _anon["overflow"] += 1
+    else:
+        _anon["seen"].add(key)
+        return True
+    if _anon["timer"] is None:  # one timer, only for a minute that counted something: idle minutes cost nothing
+        try:
+            _anon["timer"] = asyncio.get_running_loop().call_later((minute + 1) * 60 - now + 0.5, say_anonymous_refusals)
+        except RuntimeError:  # no event loop (a direct call): the next minute or the shutdown flush says it
+            pass
+    return False
 
 
 class GovernanceMiddleware:
@@ -844,7 +895,9 @@ class GovernanceMiddleware:
                 code = status["code"]
                 if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
                         scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)):
+                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)) and (
+                        ctx["actor"] or not 400 <= code < 500
+                        or _first_anonymous_refusal(ctx["ip"], scope["method"], code)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
                                  details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),

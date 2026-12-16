@@ -22,7 +22,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `DB_IDLE_TX_TIMEOUT_MS` | Review classification | Private | 120000 | See source and feature-specific reference. |
 | `DB_ACQUIRE_TIMEOUT_S` | Review classification | Private | 10 | Seconds a request waits for a database connection before a 503 |
 | `MAX_CONCURRENT_REQUESTS` | Review classification | Private | 200 | API requests handled at once per server; more wait up to 5 s, then get a 503 |
-| `APP_ECONOMY_MODE` | Review classification | Private | false | DEVELOPMENT ONLY. Before commercial production: set APP_ECONOMY_MODE=false, remove the interval override, and disable EXPO_PUBLIC_APP_ECONOMY_MODE in Vercel. Keep APP_ENV=production in hosted development; this flag never weakens security. |
+| `APP_ECONOMY_MODE` | Review classification | Private | false | DEVELOPMENT ONLY. Before commercial production: set APP_ECONOMY_MODE=false, remove the interval override, and disable EXPO_PUBLIC_APP_ECONOMY_MODE in the web build. Keep APP_ENV=production in hosted development; this flag never weakens security. |
 | `JWT_SECRET` | Yes / protect | Private | Secret / withheld | Auth and secrets: long random values, unique per environment |
 | `JWT_EXPIRES_IN` | Review classification | Private | 604800 | See source and feature-specific reference. |
 | `JWT_PREVIOUS_SECRETS` | Yes / protect | Private | Secret / withheld | Rotation (SEC-05, core/jwt_keys.py): the old JWT_SECRET goes here while its tokens run out, then is removed. Leave it out after a leak: every token the old key signed ends at once. |
@@ -218,7 +218,7 @@ The web build command runs the export followed by `node scripts/measure-web-buil
 
 ### Public media cache header (#1109)
 
-`mobile/vercel.json` adds one header route: `/media/<name>.<8 hex>.(mp4|vtt|jpg)` gets `Cache-Control: public, max-age=31536000, immutable`. The eight hex characters are the start of the file's SHA-256, so the rule is safe only while every file under `mobile/public/media/` is renamed when its content changes; `mobile/__tests__/pwa.test.tsx` enforces that. Files that don't match the pattern keep Vercel's default revalidating cache. It adds no variable, secret or provider setting, and the CSP's `media-src 'self'` already allows these same-origin files.
+The [Cloudflare publisher](../../infrastructure/cloudflare/web/publish.mjs) gives versioned MP4, VTT and JPG paths under `/media/` a one-year immutable cache when their names include the first eight hex characters of the file's SHA-256. The PWA tests check those names. Other media keeps the cache headers returned by Cloudflare Static Assets. The Worker sets no immutable rule for unmatched media. The existing same-origin media policy applies.
 
 ## Restore and change procedure
 
@@ -360,19 +360,6 @@ supplier is called.
 installed. Never the value, its length or any part of it. No environment was inspected or changed for this
 document; whether each hosted variable is set shows on the screen of that environment.
 
-## Vercel build skip (#1171, in review)
-
-`mobile/vercel.json` sets `ignoreCommand`. It reads two variables Vercel supplies to every build; neither is set by hand and neither is a secret.
-
-| Variable | Set by | Used for |
-| --- | --- | --- |
-| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. A named branch other than `main` is skipped. Blank: Vercel builds. |
-| `VERCEL_GIT_PREVIOUS_SHA` | Vercel | The last commit deployed for the branch. On `main` the build is skipped when `mobile/` is unchanged since it. Blank or unreachable: Vercel builds. |
-
-Vercel supplies both only while the project setting "Automatically expose System Environment Variables" is on (Project, Settings, Environment Variables). With it off both are blank and every push builds, on every branch: nothing breaks, but the saving is lost. Keep it on.
-
-See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
-
 ## Development web deployment (#1174)
 
 The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
@@ -385,7 +372,7 @@ The [workflow](../../.github/workflows/ci.yml) has a separate development-only p
 | `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
 | `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
 | `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |
-| `WEB_DEV` | Development gateway service binding | Bound to `tradeapp-web-dev` on development gateway v14 on 16 December 2026. Removing it selects the retained Vercel fallback. |
+| `WEB_DEV` | Development gateway service binding | Bound to `tradeapp-web-dev` on development gateway v14 on 16 December 2026. Keep the binding in place during rollback. |
 
 Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
@@ -403,7 +390,7 @@ See [development recovery](../modules/development-recovery.md) and [backup dedup
 
 ## Backup NOC environment · #1168
 
-The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the existing Vercel project. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. The [server example](../../backend/.env.example) lists all switches and leaves them off. See the module table for exact server variables. No hosted values are asserted.
+The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the frontend archive bucket. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. The [server example](../../backend/.env.example) lists all switches and leaves them off. See the module table for exact server variables. No hosted values are asserted.
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
@@ -413,6 +400,18 @@ Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the develo
 
 The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
 
+## Private development configuration kit (#1197)
+
+Only the separate, scheduled Railway writer holds KIT_ACCESS_ID and KIT_ACCESS_SECRET.
+The Railway filter includes the private writer and billing job. Neither job's credentials are checked against the API environment.
+They permit conditional creation of sealed kit objects. The job also takes KIT_BUCKET and the
+base64 public wrapping key KIT_PUBLIC_DER. No signing material belongs in this register.
+The [allowlist](../../infrastructure/recovery/kit/capture.mjs) references application settings.
+The independent Lambda reads its own KIT_KEY identifier, KIT_BUCKET and RECOVERY_BUCKET.
+The private key remains with KMS. Rotate the writer key on the isolated service, confirm a new
+sealed point and a successful restore, then retire its predecessor. See the
+[recovery procedure](../modules/development-recovery.md) for verifier key changes.
+
 ## Development web release inputs (#1201, #1202)
 
 The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existing development Worker token for a read of the last published module before requesting the next asset session. It records a bounded list of public script and stylesheet fingerprints in a source comment. It adds no new secret or runtime binding. A missing or unreadable index produces a warning and a current-only release.
@@ -421,9 +420,13 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
 
+### expo-router sitemap off (#415)
+
+`mobile/app.json` loads the `expo-router` plugin with `{ "sitemap": false }`. Without it expo-router adds a `/_sitemap` route that lists every route of the app, admin pages included, and the hosted web app served it to anyone. Unknown addresses show the branded `mobile/app/+not-found.tsx` page instead of Expo's default.
+
 ## Development recovery gateway settings (#1176)
 
-`TRADEAPP_RECOVERY_ORIGIN_SECRET` is an optional development API secret. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
+`TRADEAPP_RECOVERY_ORIGIN_SECRET` is optional and requires `APP_STAGE=development` and `TRADEAPP_ORIGIN_MODE=enforce`. Hosted development keeps `APP_ENV=production` for its safety checks. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
 
 ## Revision history
 
@@ -467,9 +470,27 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
 | 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
 | 2026-12-16 | 2.33 | Development web release inputs (#1201, #1202, scoped review). |
+| 2026-12-16 | 2.33.1 | Removed the old hosting requirement from backup collection and the web build (#1174). |
 | 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
+| 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
+| 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169
 
 Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Billing recovery job in development (#1227)
+
+The [billing recovery workflow](../modules/backup-noc.md#independent-billing-recovery-in-development-1227) uses separate credentials from the frontend, application database and configuration archives. Keep values and account identifiers outside version control.
+
+| Scope | Setting | Purpose and rotation |
+| --- | --- | --- |
+| Development API | `BACKUP_BILLING_OFFSITE` | Set to `enabled` after both receipts exist. The existing reader needs only the two additional billing status files. |
+| Private billing job | `BILLING_DATABASE_URL`, `PG_SOURCE` | Reference the application's billing database URL and its private database host. Rotate at the source and refresh references. |
+| Private billing job | `CACHE_SOURCE`, `CACHE_PORT`, `CACHE_PASSWORD` | Reference the private Redis service. Rotate at the source. No public database proxy is required. |
+| Private billing job | `DEPOSIT_ID`, `DEPOSIT_SECRET` | Only create new encrypted billing objects. Rotate the pair together and verify both uploads before revoking the old pair. |
+| Private billing job | `BILLING_PUBLIC`, `BILLING_BUCKET`, `BILLING_SCRIPT` | Base64 DER public key, fixed stack bucket and reviewed export source. Restrict edit privileges. Preserve old keys until the corresponding objects expire. |
+| AWS identity stack | `RecoveryBucket`, `RecoveryJobLogGroup` | Use the corresponding development recovery stack outputs for the reader policy and boundary. Keep the web archive bucket separate. |
+| AWS billing stack | `PostgresDigest`, `RedisDigest` | Required approved engine digests. Passed to the verifier as `POSTGRES_DIGEST` and `REDIS_DIGEST`. Tags are rejected. |
+| AWS verifier | `BILLING_BUCKET`, `BILLING_KEY`, `REPORT_BUCKET` | Stack outputs and report destination. The project uses a service role. No static key or source database password belongs here. |

@@ -203,7 +203,12 @@ export function installGlobalErrorReports() {
   if (eu && typeof eu.setGlobalHandler === "function") {
     const previous = typeof eu.getGlobalHandler === "function" ? eu.getGlobalHandler() : null;
     eu.setGlobalHandler((error: unknown, isFatal?: boolean) => {
-      reportError(isFatal ? "crash" : "unhandled", error);
+      // On the web, Metro's on-demand import first tries the module synchronously and reports that miss here before
+      // it loads the chunk (#1238). Not a crash: a chunk that really fails rejects the import, and a miss nothing
+      // catches still reaches the window's error event.
+      if (!(context.platform === "web" && /^Requiring unknown module/.test((error as any)?.message ?? ""))) {
+        reportError(isFatal ? "crash" : "unhandled", error);
+      }
       if (typeof previous === "function") previous(error, isFatal);
     });
   }

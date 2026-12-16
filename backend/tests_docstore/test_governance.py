@@ -158,6 +158,65 @@ def test_requests_get_an_id_and_unhandled_errors_are_logged(monkeypatch):
     assert audit and audit[0]["details"]["status"] == 500 and audit[0]["request_id"] == rid
 
 
+def test_anonymous_refusals_get_one_row_a_minute(monkeypatch):
+    """#311: a refused request with no signed-in user is recorded once per address, method and status a minute; the
+    repeats are counted and said in one system log line, so an open endpoint can't grow the permanent trail."""
+    async def scenario(db, governance):
+        import server
+        from fastapi import APIRouter, HTTPException
+
+        r = APIRouter()
+
+        @r.post("/api/_test_refuse/{code}")
+        async def refuse(code: int):
+            raise HTTPException(code, "no")
+
+        server.app.include_router(r)
+        api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, raise_app_exceptions=False), base_url="http://t")
+        codes = [(await api.post(f"/api/_test_refuse/{c}")).status_code for c in (401, 401, 401, 429, 429, 400)]
+        await api.aclose()
+        scheduled = governance._anon["timer"] is not None  # a minute that counted something says it at its end
+        await governance.flush()  # shutdown with no further request: the count is still said, naming its minute
+        await governance.flush()  # and only once
+        rows = await db.audit_events.find({"event": "api.request"}, {"_id": 0}).to_list(None)
+        logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        return codes, scheduled, rows, logs
+
+    codes, scheduled, rows, logs = run(monkeypatch, scenario)
+    assert codes == [401, 401, 401, 429, 429, 400]
+    assert sorted(e["details"]["status"] for e in rows) == [400, 401, 429]
+    said = [l["message"] for l in logs if "Refused requests without sign-in" in (l.get("message") or "")]
+    assert scheduled and len(said) == 1
+    assert "3 repeat(s)" in said[0] and "0 over the limit" in said[0] and "SAST" in said[0]
+
+
+def test_anonymous_refusal_count_is_said_when_the_minute_goes_quiet(monkeypatch):
+    """#311 review: a burst followed by silence is still said at the minute's end, without another request; addresses
+    over the per-minute limit are counted apart from repeats."""
+    import time as real_time
+
+    async def scenario(db, governance):
+        boundary = (real_time.time() // 60 + 1) * 60
+
+        class Clock:  # 0.3 s before a minute ends; monotonic stays real
+            time = staticmethod(lambda: boundary - 0.3)
+            monotonic = staticmethod(real_time.monotonic)
+
+        monkeypatch.setattr(governance, "time", Clock)
+        monkeypatch.setattr(governance, "ANON_REFUSAL_KEYS", 1)
+        first = [governance._first_anonymous_refusal(ip, "POST", 401)
+                 for ip in ("198.51.100.1", "198.51.100.1", "198.51.100.2")]  # recorded, repeat, over the limit
+        await asyncio.sleep(1.2)  # the minute ends; nothing else arrives
+        await asyncio.sleep(0.1)
+        logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        return first, logs
+
+    first, logs = run(monkeypatch, scenario)
+    assert first == [True, False, False]
+    said = [l["message"] for l in logs if "Refused requests without sign-in" in (l.get("message") or "")]
+    assert len(said) == 1 and "1 repeat(s)" in said[0] and "1 over the limit of 1" in said[0]
+
+
 def test_trash_move_and_restore_are_all_or_nothing(monkeypatch):
     async def scenario(db, governance):
         import trash

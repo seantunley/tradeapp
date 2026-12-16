@@ -42,8 +42,8 @@ export async function prepare(root) {
   return { manifest, files };
 }
 
-export function config(vercel, manifest) {
-  const security = { ...vercel.routes[0].headers };
+export function config(policy, manifest) {
+  const security = { ...policy.routes[0].headers };
   if (!security["Content-Security-Policy"] || !security["Permissions-Policy"]) throw new Error("Missing web headers");
   security["Content-Security-Policy"] = security["Content-Security-Policy"].replace("connect-src 'self'",
     "connect-src 'self' https://tradeapp-test.infrastructure-040.workers.dev");
@@ -116,6 +116,13 @@ export function workerModule(code, policy, manifest = {}) {
     {type:"application/javascript+module"});
 }
 
+// Every build setting baked into the bundle is part of the release's inputs: a change to any of them, with identical
+// source trees, is a new release (#71: the web sign-in transport). The same settings again match and skip.
+export function releaseTag(trees, env) {
+  return "web-" + createHash("sha256").update(JSON.stringify([trees, env.PUBLIC_KEY, env.PUBLIC_API, env.ECONOMY,
+    env.SESSION_COOKIE === "true"])).digest("hex").slice(0,32);
+}
+
 async function publish() {
   const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_WEB_DEV_TOKEN: token, GITHUB_SHA: sha } = process.env;
   if (!/^[a-f0-9]{32}$/.test(account || "") || !token || !/^[a-f0-9]{40}$/.test(sha || "")) {
@@ -137,8 +144,7 @@ async function publish() {
   // Compare the inputs of the last successful release, even after canceled or failed builds.
   const trees = execFileSync("git", ["rev-parse", "HEAD:mobile", "HEAD:infrastructure/cloudflare/web",
     "HEAD:.github/workflows/ci.yml"], { encoding:"utf8" });
-  const tag = "web-" + createHash("sha256").update(JSON.stringify([trees, process.env.PUBLIC_KEY,
-    process.env.PUBLIC_API, process.env.ECONOMY])).digest("hex").slice(0,32);
+  const tag = releaseTag(trees, process.env);
   if (process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
     const workers = await request("/scripts", "GET");
     const deployed = workers.find(w => w.id === worker);
@@ -148,7 +154,7 @@ async function publish() {
     }
   }
   const { manifest, files } = await prepare(resolve("mobile/dist"));
-  const settings = config(JSON.parse(await readFile("mobile/vercel.json", "utf8")), manifest);
+  const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest);
   let previous = {};
   try {
     const response = await fetch(endpoint + script, { headers: { Authorization: "Bearer " + token },

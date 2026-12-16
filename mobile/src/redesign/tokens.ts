@@ -180,4 +180,4 @@ export function useDesk(): boolean {
 }
 
 /** Easing and durations (DESIGN.md Motion). */
-export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, sheet: 350, zoom: 600 } as const;
+export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, reveal: 300, sheet: 350, zoom: 600 } as const;

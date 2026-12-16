@@ -1,7 +1,10 @@
 """Database-free tests: python -m unittest discover -s tests_docstore -p test_origin_guard.py."""
 import asyncio
 import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from core import origin_guard
@@ -78,24 +81,64 @@ class OriginGuardTests(unittest.TestCase):
         self.assertEqual(settings.secret, SECRET)
         self.assertNotIn(SECRET.decode(), repr(settings))
 
-    def test_recovery_uses_a_separate_development_only_credential(self):
-        env = {"APP_ENV": "development", "TRADEAPP_ORIGIN_MODE": "enforce",
-               "TRADEAPP_ORIGIN_SECRET": SECRET.decode(),
-               "TRADEAPP_RECOVERY_ORIGIN_SECRET": RECOVERY_SECRET.decode()}
-        with patch.dict(os.environ, env, clear=True):
-            settings = OriginGuardSettings.from_env()
-        self.assertNotIn(RECOVERY_SECRET.decode(), repr(settings))
-        for overrides in ({"APP_ENV": "production"}, {"TRADEAPP_ORIGIN_MODE": "off"},
-                          {"TRADEAPP_RECOVERY_ORIGIN_SECRET": SECRET.decode()}):
-            with patch.dict(os.environ, {**env, **overrides}, clear=True), self.assertRaises(RuntimeError):
-                OriginGuardSettings.from_env()
+    def test_recovery_settings_on_hosted_development(self):
+        env = {
+            **({"SystemRoot": os.environ["SystemRoot"]} if "SystemRoot" in os.environ else {}),
+            "APP_ENV": "production",
+            "DATABASE_URL": "postgresql://unit@localhost/unit?sslmode=verify-full",
+            "DB_NAME": "unit",
+            "JWT_SECRET": "unit-" + "0123456789abcdef" * 3,
+            "ADMIN_PASSWORD": "unit-admin-password",
+            "CORS_ALLOWED_ORIGINS": "https://web.invalid",
+            "WEBAUTHN_RP_ID": "web.invalid",
+            "WEBAUTHN_ORIGINS": "https://web.invalid",
+            "MFA_ENCRYPTION_KEY": "unit-config-only",
+            "FIELD_ENCRYPTION_KEY": "unit-config-only",
+            "TRADEAPP_ORIGIN_MODE": "enforce",
+            "TRADEAPP_ORIGIN_SECRET": SECRET.decode(),
+            "TRADEAPP_RECOVERY_ORIGIN_SECRET": RECOVERY_SECRET.decode(),
+        }
+        command = (
+            "from unittest.mock import patch\n"
+            "with patch('dotenv.load_dotenv'):\n"
+            "    from core.config import IS_PRODUCTION\n"
+            "    from core.origin_guard import OriginGuardSettings\n"
+            "    import os\n"
+            "    settings = OriginGuardSettings.from_env()\n"
+            "    assert IS_PRODUCTION and settings.mode == 'enforce'\n"
+            "    secret = os.environ['TRADEAPP_RECOVERY_ORIGIN_SECRET']\n"
+            "    assert settings.recovery_secret == secret.encode() and secret not in repr(settings)\n"
+        )
+
+        for overrides, error in (
+            ({"APP_STAGE": "development"}, None),
+            ({}, "restricted to the development API"),
+            ({"APP_STAGE": ""}, "restricted to the development API"),
+            ({"APP_STAGE": "production"}, "restricted to the development API"),
+            ({"APP_STAGE": "staging"}, "APP_STAGE must be one of"),
+            ({"APP_STAGE": "development", "TRADEAPP_ORIGIN_MODE": "off"}, "separate strong recovery origin credential"),
+            ({"APP_STAGE": "development", "TRADEAPP_RECOVERY_ORIGIN_SECRET": SECRET.decode()},
+             "separate strong recovery origin credential"),
+        ):
+            with self.subTest(stage=overrides.get("APP_STAGE"), expected_error=error):
+                result = subprocess.run(
+                    [sys.executable, "-c", command], cwd=Path(__file__).resolve().parents[1],
+                    env={**env, **overrides}, capture_output=True, text=True, timeout=10,
+                )
+                if error is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+
+    def test_recovery_credential_requires_a_single_header_and_is_not_forwarded(self):
         for key in (SECRET, RECOVERY_SECRET):
-            sent, seen, _ = self.run_request(recovery_secret=settings.recovery_secret,
+            sent, seen, _ = self.run_request(recovery_secret=RECOVERY_SECRET,
                                              headers=((HEADER, key), (CLIENT_IP_HEADER, b"8.8.8.8")))
             self.assertEqual(sent[0]["status"], 200)
             self.assertEqual(seen[0]["headers"], [])
         for recovery, headers in ((b"", ((HEADER, RECOVERY_SECRET),)),
-                                  (settings.recovery_secret, ((HEADER, SECRET), (HEADER, RECOVERY_SECRET)))):
+                                  (RECOVERY_SECRET, ((HEADER, SECRET), (HEADER, RECOVERY_SECRET)))):
             sent, _, reads = self.run_request(recovery_secret=recovery, headers=headers)
             self.assertEqual(sent[0]["status"], 403)
             self.assertEqual(reads, [])

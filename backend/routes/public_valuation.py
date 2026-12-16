@@ -261,8 +261,9 @@ async def public_decode_disk(payload: dict, request: Request):
 
     try:
         req = LicenseDiskDecodeRequest(**payload)
-    except Exception as e:
-        raise HTTPException(400, f"Invalid payload: {e}")
+    except Exception as e:  # never the validator's own text: it echoes what was sent (#369)
+        logger.info("Public disc decode: payload refused (%s)", type(e).__name__)
+        raise HTTPException(400, "The scan couldn't be read. Try again.")
     # decode_license_disk does not use `current` — pass a stub.
     return await decode_license_disk(req, current={"id": "public", "role": "public"})
 

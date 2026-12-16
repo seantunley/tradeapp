@@ -1,17 +1,85 @@
 """Give cover lists (#211, review #233): the "new since your last visit" baseline and the row caps."""
 import asyncio
+import base64
+import io
 import json
+import random
 from time import perf_counter
 from datetime import datetime, timedelta, timezone
 
 from test_api_core import RECENT, URL, auth, run  # noqa: F401  (URL: the skip marker below)
 import pytest
+from PIL import Image
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 
 
 def _naive(delta):
     return (datetime.now(timezone.utc) - delta).replace(tzinfo=None).isoformat()  # a legacy row: no timezone
+
+
+def test_give_cover_reuses_only_matching_authorised_thumbnails(monkeypatch):
+    mode = "application/json; thumbs=v1"
+    rng = random.Random(1240)
+
+    def photo():
+        stream = io.BytesIO()
+        Image.frombytes("RGB", (160, 120), rng.randbytes(160 * 120 * 3)).save(stream, "JPEG")
+        return "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        template = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        cars = [{**template, "id": f"car-{i}", "reference": f"TEST-{i}",
+                 "thumbnail": photo(), "mileage": 100} for i in range(24)]
+        await db.submissions.insert_many(cars)
+        await db.cover_offers.insert_many([{"id": "offer-" + car["id"], "submission_id": car["id"],
+                                            "agent_user_id": "ua", "status": "active", "price_zar": 100000,
+                                            "created_at": RECENT} for car in cars[8:16]])
+        await db.cover_declines.insert_many([{"agent_user_id": "ua", "submission_id": car["id"],
+                                              "declined_at": RECENT} for car in cars[16:]])
+        paths = ["/api/cover/submissions?worklist=1", "/api/cover/mine", "/api/cover/declined-submissions"]
+
+        async def load(accept):
+            start = perf_counter()
+            headers = {**auth(tokens["a"]), "Accept": accept}
+            responses = await asyncio.gather(*(api.get(path, headers=headers) for path in paths))
+            elapsed = (perf_counter() - start) * 1000
+            for response in responses:
+                response.raise_for_status()
+                assert "no-store" in response.headers["cache-control"]
+            size = sum(len(r.content) for r in responses)
+            print(f"Give cover: {size} JSON bytes, {3 * len(accept)} Accept bytes, {elapsed:.1f} ms")
+            return [{r["id"]: r for r in response.json()["submissions"]} for response in responses], size
+
+        await load("*/*")  # warm the handlers
+        original, baseline = await load("*/*")
+        cold, _ = await load(mode)
+        keys = []
+        for before, after in zip(original, cold, strict=True):
+            assert sum(bool(row.get("thumbnail_key")) for row in after.values()) == 8
+            for sid, row in after.items():
+                if row.get("thumbnail"):
+                    keys.append(row.pop("thumbnail_key"))
+                assert row == before[sid]
+        known = ".".join([mode, *keys])
+        await db.submissions.update_many({"mileage": 100}, {"$set": {"mileage": 200}})
+        warm, size = await load(known)
+        assert size + 3 * len(known) < baseline
+        for i, tab in enumerate(warm):
+            for car in cars[i * 8:(i + 1) * 8]:
+                row = tab[car["id"]]
+                assert row["thumbnail"] is None and row["thumbnail_key"] in keys and row["mileage"] == 200
+            assert (await api.get(paths[i], headers={"Accept": known})).status_code == 401
+        await db.submissions.update_one({"id": "car-0"}, {"$set": {"thumbnail": photo()}})
+        await db.submissions.update_one({"id": "car-8"}, {"$unset": {"thumbnail": ""}})
+        await db.submissions.update_one({"id": "car-1"}, {"$set": {"dealership_id": "DA"}})
+        (waiting, given, _), _ = await load(known)
+        assert waiting["car-0"]["thumbnail"] and waiting["car-0"]["thumbnail_key"] not in keys
+        assert "car-1" not in waiting
+        assert given["car-8"]["thumbnail"] is None and "thumbnail_key" not in given["car-8"]
+
+    run(monkeypatch, scenario)
 
 
 def test_received_covers_home_batch(monkeypatch):

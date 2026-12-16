@@ -4,9 +4,10 @@ import { Pressable, Text, View } from "react-native";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { Figures, Disclosure, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
-import { Btn, Plate, Tag } from "../ui";
+import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import { TrustReportButton } from "../TrustReportButton";
@@ -65,8 +66,7 @@ export function CoverItem({
         <Text style={[p.sub, { maxWidth: "45%" }]}>{rand(c.price_zar)}</Text>
         <NavIcon name={open ? "chevUp" : "down"} color={HOME.hint} size={16} />
       </Pressable>
-      {open ? (
-        <View style={[p.row, { paddingBottom: 12 }]}>
+      <Reveal open={open} style={[p.row, { paddingBottom: 12 }]}>
           <View style={p.grow}>
             <Text style={p.small}>
               {[c.agent_dealership_province, c.agent_phone].filter(Boolean).join(" · ") ||
@@ -82,8 +82,7 @@ export function CoverItem({
             ) : null}
           </View>
           <Contact name={c.agent_name || name} phone={c.agent_phone} />
-        </View>
-      ) : null}
+      </Reveal>
     </View>
   );
 }
@@ -107,29 +106,40 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
   );
   return (
     <>
-      <Gallery
-        sub={x.sub}
-        title={x.title}
-        height={200}
-        thumbs={false}
-        flat
-        preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
-      />
-      <View style={[p.page, { gap: 11 }]}>
-        <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-          <Text style={p.meta}>{x.reference}</Text>
-          {!decided && banner ? <Text style={p.meta}>{banner.title}</Text> : null}
+      <View>
+        <Gallery
+          sub={x.sub}
+          title={x.title}
+          warmNext
+          height={200}
+          thumbs={false}
+          flat
+          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
+        />
+        {/* The status sits on the photo, bottom right (owner, 16 Dec 2026, #1220). */}
+        <View pointerEvents="box-none" style={{ position: "absolute", right: 12, bottom: 12 }}>
+          <Tag {...x.statusBadge} testID="vehicle-status" />
         </View>
+      </View>
+      <View style={[p.page, { gap: 11 }]}>
+        {/* The reference is in the header (#1215), so it is not repeated here (owner, 16 Dec 2026, #1241). */}
+        {!decided && banner ? <Text style={p.meta}>{banner.title}</Text> : null}
         <View style={{ gap: 4 }}>
           <Text accessibilityRole="header" style={p.name}>
             {x.title}
           </Text>
           <Text style={p.small}>{x.meta}</Text>
-          <View style={[p.row, { flexWrap: "wrap", marginTop: 3 }]}>
-            <Tag {...x.statusBadge} testID="vehicle-status" />
-            {x.needsCheck ? <SubmissionAttention /> : null}
-            {x.sub?.license_number ? <Plate small text={x.sub.license_number} /> : null}
-          </View>
+          {x.needsCheck ? <View style={[p.row, { marginTop: 3 }]}><SubmissionAttention /></View> : null}
+        </View>
+        {/* Four facts from Identity & mileage where the status and plate were (owner, 16 Dec 2026, #1220). */}
+        {/* Widths follow the usual lengths (Fuel is short) and values wrap rather than cut off on narrow phones. */}
+        <View style={[p.card, p.row, { gap: 0, alignItems: "stretch", paddingHorizontal: 0, paddingVertical: 10 }]} testID="vehicle-facts">
+          {([["Condition", 1], ["Mileage", 1.1], ["Fuel", 0.85], ["Transmission", 1.15]] as const).map(([k, flex], i) => (
+            <View key={k} style={[{ flex, minWidth: 0, paddingHorizontal: 8, gap: 2 }, i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1 }]}>
+              <Text style={[p.meta, { fontSize: 12, lineHeight: 16 }]}>{k}</Text>
+              <Text style={[p.label, { fontSize: 13, lineHeight: 18 }]}>{x.specs.find((sp) => sp.k === k)?.v || "—"}</Text>
+            </View>
+          ))}
         </View>
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
         <Figures
@@ -190,11 +200,6 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
               {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
             </View>
             {current.map(row)}
-            {current.length ? (
-              <Text style={[p.meta, { paddingVertical: 10 }]}>
-                Covers stay open after the car leaves the feed, until you record an outcome.
-              </Text>
-            ) : null}
           </View>
         ) : null}
         {past.length ? (

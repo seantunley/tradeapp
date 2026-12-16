@@ -18,7 +18,7 @@ import { NAV_GROUPS, type AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
 // Cockpit sections that live in the address (?view=), so a link, the back button and a refresh land on the same one.
-const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance" && k !== "backups"));
+const VIEWS = new Set<string>(NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key)).filter((k) => k !== "governance" && k !== "backups" && k !== "operations"));
 
 function initialsOf(
   user: { name?: string | null; email?: string; dealer_info?: { first_name: string; last_name: string } } | null,

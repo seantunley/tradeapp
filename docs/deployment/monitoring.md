@@ -4,7 +4,9 @@ Three layers, from cheapest to most complete. Layer 1 runs as soon as this is me
 
 ## 1. External uptime check (GitHub Actions, free)
 
-`.github/workflows/uptime.yml` runs every 10 minutes on GitHub, outside Railway and Vercel:
+GitHub runs [the uptime check](../../.github/workflows/uptime.yml) every ten minutes. The development web probe goes through the public Cloudflare gateway. A gateway failure can therefore trigger a web outage while the static Worker is healthy. Compare the API liveness reading with gateway logs and the static deployment before rolling back. A repository override for the retired development Vercel hostname produces a warning and the probe uses the gateway. Remove that override in Actions settings. Other configured hosts remain supported.
+
+Before deployment, check Operations for an open `backup_vercel` incident. Record its last evidence and retire it under the operator process if present. Removing this collector stops new observations, so it cannot supply the two healthy readings that would close an existing Operations incident. Preserve its history.
 
 - **What it checks:** `GET {API}/api/operations/live` and `GET {WEB}/`. The liveness endpoint checks the API process only, so it never wakes Neon in economy mode.
 - **Before calling it down:** each check is tried three times, 15 seconds apart.

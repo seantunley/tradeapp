@@ -115,7 +115,7 @@ describe("scan screen on the web", () => {
     expect(mockCamera).toBeNull();
     expect(mockRequest).not.toHaveBeenCalled();
     expect(mockReader).not.toHaveBeenCalled(); // nothing to read with: the reader isn't loaded
-    expect(screen.getByTestId("scan-note")).toBeTruthy();
+    expect(screen.getByTestId("scan-note").props.children).toBe("Your camera isn't available here. Capture takes a photo of the disc instead."); // #417
   });
 
   test("the camera mounts only once the barcode reader is ready; until then Capture takes a photo", async () => {
@@ -149,7 +149,7 @@ describe("scan screen on the web", () => {
     await view.rerender(<ScanRedesign />);
     expect(mockRequest).toHaveBeenCalledTimes(1);
     expect(mockCamera).toBeNull();
-    expect(screen.getByTestId("scan-note")).toBeTruthy();
+    expect(screen.getByTestId("scan-note").props.children).toMatch(/^Camera access is off for this site/); // the real reason, not https (#417)
   });
 
   test("Capture always takes a real photo with the phone's camera, never a frame of the live video", async () => {
