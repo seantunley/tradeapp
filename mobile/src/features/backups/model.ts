@@ -13,6 +13,17 @@ export type Payload = {
   source?: string;
   latest?: number;
   count?: number;
+  offsite?: boolean;
+  native_count?: number;
+  native_schedules?: number;
+  stage?: string;
+  point?: number;
+  restored?: number;
+  run?: string;
+  tables?: number;
+  rows?: number;
+  loaded?: number;
+  expired?: number;
   files?: number;
   archive_status?: string;
   archive_commit?: string;
@@ -336,6 +347,12 @@ export function evidence(s: Summary, id: string) {
       d.archive_digest && d.verify_digest === d.archive_digest && d.archive_commit && d.verify_commit === d.archive_commit &&
       d.verify_at && s.now - d.verify_at <= 8 * day)
     return { at, label: "Archive tested", color: "green" };
+  if (d?.offsite) {
+    if (d.status !== "passed" || !at || !d.point || !d.restored || d.restored < at || d.restored > s.now + 60)
+      return { at, label: "Check restore", color: "red" };
+    if (s.now - d.point >= s.settings.limits.railway[1] * 3600) return { at, label: "Overdue", color: "red" };
+    return { at, label: "Verified", color: "green" };
+  }
   if (verified) return { at, label: "Verified", color: "green" };
   if (at) return { at, label: key === "vercel" ? "Build listed" : "Captured", color: "blue" };
   return { at, label: "Unknown", color: "grey" };

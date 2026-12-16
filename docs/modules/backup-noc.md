@@ -179,3 +179,44 @@ The admin overview and revision pulse remain the only data inputs. Each arrow sh
 The [provider readers](../../backend/core/backup_providers.py) can add an optional `data.location` city to an existing reading. The source is Neon project `region_id` or the Railway volume instance region. These fields describe the running resource. The location of managed snapshot storage is unspecified. A single Neon branch schedule with whole-day retention supplies `data.retention_days` independently of point-in-time history. Unknown locations and ambiguous retention are omitted. If the optional Railway field is rejected the reader can fall back once to its original read. Capture mutations never use this fallback.
 
 No new permissions, tables, jobs, device polling or provider keys are required. After deployment check the next provider readings, compare the two native databases with their branch schedules and confirm the volume locations against Railway. Older readings remain usable without a city. Reverting the overview and optional metadata restores the previous presentation without touching history or backups. See [region and fallback tests](../../backend/tests_docstore/test_backup_regions.py) and [route, threshold and simulation tests](../../mobile/__tests__/backupRoutes.test.ts).
+
+## Independent billing recovery in development (#1227)
+
+16 December 2026. The billing trial can protect PostgreSQL and Redis without native volume snapshots. Each engine has its own copy, clock, restore result and incident signal. The two captures are consecutive. They do not represent an atomic application checkpoint.
+
+```mermaid
+flowchart TD
+    P["Billing PostgreSQL"] --> D["Logical database dump"]
+    R["Billing Redis"] --> M["RDB snapshot"]
+    D --> A["Seal each archive on the private network"]
+    M --> A
+    A --> S["Private Cape Town bucket"]
+    S --> G["Disconnected PostgreSQL restore"]
+    S --> K["Disconnected Redis restore"]
+    G --> C["Compare table contents"]
+    K --> L["Validate keys and expiry"]
+    C --> V["Database receipt"]
+    L --> W["Cache receipt"]
+    V --> N["Backup NOC collector"]
+    W --> N
+```
+
+### Deployment and access
+
+- Generate the Cape Town stack with [stack.py](../../infrastructure/billing-recovery/stack.py). Provide the existing development recovery report bucket. CloudFormation creates a separate private, versioned archive bucket, a retained RSA wrapping key, a deposit identity with conditional create permission, and a single concurrent verifier. Start with the rule disabled. The stack contains no access keys.
+- The isolated billing trial has a private one-shot Debian Bookworm service with no exposed port or shared data volume. Use [run.sh](../../infrastructure/billing-recovery/run.sh) as the start script and [capture.py](../../infrastructure/billing-recovery/capture.py) as the fixed script variable. Use service references for the Lago connection, the database private host and the Redis private host, port and password. Treat this job's edit access as sensitive. Source credentials can carry write privileges. The export uses read-only PostgreSQL transactions and a Redis replication snapshot. A snapshot can temporarily increase database memory and disk activity.
+- Set the public wrapping key, dedicated archive bucket and create-only credential using the [configuration register](../architecture/configuration-register.md). Each run uploads two independently identified objects. Each object has a fresh AES-256-GCM key and nonce, RSA-OAEP-SHA256 key wrapping, and authenticated bucket and path. The uploader requires create-only writes, checks the server SHA-256 response and requests S3 encryption. The current object expiry rule is 30 days. Noncurrent versions expire after one more day. This is a lifecycle policy, not a legal hold.
+- Run the export, then start the [verifier](../../infrastructure/billing-recovery/verify.py) on the new archives. After both tests pass enable the daily rule. Railway exports at 02:20 SAST and AWS verifies at 02:50 SAST. Both are UTC cron schedules. The verifier accepts a new object up to six hours old, limits each payload to 64 MiB and fails a truncated listing. Review this development size limit as usage grows. A daily full export incurs network, storage, encryption and build charges.
+- The verifier has no Railway credentials. It can decrypt billing archives, read the development billing bucket and write two status files to the existing reporting bucket. The only additional grants for the development API reader are GetObject on `state/billing-offsite.json` and `state/redis-offsite.json`. There is no archive access for the console. Set `BACKUP_BILLING_OFFSITE=enabled` on the development API only. No schema change is required.
+
+### Evidence and operation
+
+Every 15 minutes the existing billing and redis source checks read [bounded status receipts](../../backend/core/backup_billing.py). The collector binds target, version, timestamp, stage and point before accepting results. The approved status projection includes the point time, copy time, restore time, opaque run reference, aggregate row or key counts, and optional native inventory and location. Provider responses, row values, queue contents and connection data stay out of the journal. The two paths replace the native destinations on the map in this mode. Volume counts remain visible separately. Native retry is disabled. The original Railway age limits still apply to the capture point. A new test of an older point never renews its age.
+
+The verifier runs disposable database engines without a network, application processes or credential mounts. PostgreSQL restores the archive in one transaction, checks the application schema, then compares the multiset of row hashes for every exported COPY section with a new dump. Redis checks the RDB checksum, starts an isolated server and reconciles the loaded and expired counts against the snapshot. A healthy receipt requires a completed restore. This does not exercise invoices, connected applications, email delivery or queue replay.
+
+No fresh archive produces a failed copy receipt. A failed decryption or reload preserves the capture entry and records a failed restore. Missing or malformed reports remain unavailable. A verifier that fails before reporting leaves the last point ageing towards the configured thresholds. Inspect the private export logs and AWS build status first. Preserve the previous verified point. To retest after the six-hour window, run a fresh export followed by the verifier. Check both journal entries and the incident lifecycle. See [collector tests](../../backend/tests_docstore/test_backup_billing.py) and [route tests](../../mobile/__tests__/backupRoutes.test.ts).
+
+For manual recovery, fence the billing writers, workers and external integrations. Select each verified point separately. An authorised recovery operator must fetch the exact encrypted object and use its original bucket, path and wrapping key. Restore into disconnected replacement engines using the same versions and checks as the verifier. Restore roles, connection settings and application keys separately. Reconcile the invoice ledger, queued work, expired keys and already completed actions before any manual cutover. Never attach a restored queue to running workers automatically.
+
+To roll back the display, unset the development switch and redeploy the reviewed API. To suspend protection, disable the two schedules, revoke the deposit credential and remove the two receipt grants. Preserve the private bucket and key while any retained points are needed. Neither action changes a source volume.

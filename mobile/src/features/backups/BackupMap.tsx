@@ -306,13 +306,17 @@ export function RouteDetails({
   const proof = data?.recovery;
   const finding = s.alerts.find((item) => item.source === key);
   const amount =
-    id === "media" && proof?.objects != null
-      ? proof.objects.toLocaleString() + " archived · " + (proof.mirrored ?? "—") + " on standby"
-      : id === "vault" && proof?.rows != null
-        ? proof.rows.toLocaleString() + " rows · " + proof.tables + " tables"
-        : data?.count != null
-          ? data.count + (id === "web" ? " releases" : " snapshots")
-          : undefined;
+    data?.offsite && data.loaded != null
+      ? data.loaded.toLocaleString() + " loaded · " + data.expired + " expired"
+      : data?.offsite && data.rows != null
+        ? data.rows.toLocaleString() + " rows · " + data.tables + " tables"
+        : id === "media" && proof?.objects != null
+          ? proof.objects.toLocaleString() + " archived · " + (proof.mirrored ?? "—") + " on standby"
+          : id === "vault" && proof?.rows != null
+            ? proof.rows.toLocaleString() + " rows · " + proof.tables + " tables"
+            : data?.count != null
+              ? data.count + (id === "web" ? " releases" : " snapshots")
+              : undefined;
   return (
     <>
       <div className="spread">
@@ -365,13 +369,23 @@ export function RouteDetails({
               <b>{when(r.proof)} SAST</b>
             </div>
           )}
+          {data?.offsite && (
+            <div className="spread">
+              <small>Railway volume snapshots</small>
+              <b>{data.native_count ?? "Unknown"}</b>
+            </div>
+          )}
           <div className="bm-note">
             <b>{isCurrent(r) ? "Recovery evidence" : "What to check"}</b>
             <p>
               {finding?.action ??
-                (id === "media"
-                  ? "The encrypted archive includes brand assets. Only photos and documents go to standby."
-                  : systems.find((w) => w.id === id)?.advice)}
+                (data?.offsite
+                  ? id === "redis"
+                    ? "A disposable Redis instance loads the archive with no queue workers. Reconcile pending jobs before replay."
+                    : "A disconnected PostgreSQL instance restores the database and compares the exported rows in every table."
+                  : id === "media"
+                    ? "The encrypted archive includes brand assets. Only photos and documents go to standby."
+                    : systems.find((w) => w.id === id)?.advice)}
             </p>
           </div>
           <details className="bm-evidence">

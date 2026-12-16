@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from core import backup_aws, backup_providers as providers, backup_store as db
+from core import backup_aws, backup_billing, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "vercel": 900, "kit": 3600, "spend": 21600}
@@ -61,6 +61,13 @@ def issues(values, now, *, include_drills=True):
             elif info.get("point"):
                 measure(key, (now-info["point"])/3600, "age", "Recovery point is ageing",
                         "Check the copy task and confirm the verifier has run on the newest point.")
+        elif key in ("billing", "redis") and data.get("offsite"):
+            if data.get("status") != "passed" or not data.get("restored"):
+                add(key, "Billing backup unavailable" if data.get("stage") == "inventory" else "Billing restore failed",
+                    "Inspect the private export and Cape Town restore job. Preserve the previous verified archive.")
+            else:
+                measure(key, (now-data["point"])/3600, "railway", "Offsite billing backup overdue",
+                        "Check the billing export and scheduled isolated restore. Rechecking an old copy cannot refresh it.")
         elif key in ("db", "ops", "billing", "redis", "kit"):
             if key in ("db", "ops") and not data["history"]:
                 add(key, "No point-in-time history", "Review the project recovery window and independent snapshot policy.")
@@ -196,11 +203,27 @@ def signals(values, now):
     return result
 
 
+async def offsite_billing(key, now):
+    # Read the two engines independently. No native snapshot can substitute for a failed restore.
+    data, events = await asyncio.to_thread(backup_billing.receipt, key, now)
+    try:
+        async with asyncio.timeout(12):
+            native, _ = await providers.railway(key, now)
+        data.update(native_count=native["count"], native_schedules=native["schedules"])
+        if native.get("location"):
+            data["location"] = native["location"]
+    except Exception:
+        _log.warning("Native volume inventory unavailable for %s. Offsite proof is independent.", key)
+    return data, events
+
+
 async def capture(key, now, previous):
     if ((key == "spend" and os.getenv("BACKUP_AWS_BILLING") != "enabled")
             or (key == "kit" and os.getenv("BACKUP_KIT_REPORT") != "enabled")
             or (key == "requests" and not os.getenv("BACKUP_S3_FILTER_ID"))):
         raise providers.Missing()
+    if key in ("billing", "redis") and backup_billing.enabled():
+        return await offsite_billing(key, now)
     if key in ("db", "ops"):
         return await providers.neon(key, now)
     if key in ("billing", "redis"):

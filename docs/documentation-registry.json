@@ -5,6 +5,7 @@
       "id": "backup-noc",
       "doc": "docs/modules/backup-noc.md",
       "globs": [
+        "infrastructure/billing-recovery/**",
         "backend/backup_schema.sql",
         "backend/core/backup_*.py",
         "backend/routes/backup_noc.py",
