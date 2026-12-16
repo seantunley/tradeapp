@@ -17,7 +17,7 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
-from core.deals import _compute_deal_profit, _sanitise_deal_int
+from core.deals import _sanitise_deal_int
 
 router = APIRouter()
 
@@ -31,7 +31,7 @@ async def update_submission_deal(
     """Deal-tracking updates. Accepts (any subset of):
       { "dealer_offer_zar": int,       # dealer's own pre-purchase offer
         "done": bool|null,             # Stage 1 answer
-        "purchase_price_zar": int,     # required when done=True
+        "purchase_price_zar": int,     # historic buy-in, kept for compatibility (#819); no longer used
         "sold": bool|null,             # Stage 2 answer
         "recon_cost_zar": int,         # required when sold=True (can be 0)
         "sale_price_zar": int }        # required when sold=True
@@ -96,9 +96,8 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     # ------- Dealer's own offer (new Stage 0) -------
     # Dealers set this BEFORE the seller has accepted. Storing it lets
-    # the P&L show three anchors: what we offered, what we actually
-    # paid, and what we sold it for. Also unlocks the rest of the
-    # deal-tracking flow (Stage 1/2) on the UI.
+    # the dealership look back at what it offered. (There is no profit: the buy-in is retired, #819, #833.)
+    # Also unlocks the rest of the deal-tracking flow (Stage 1/2) on the UI.
     #
     # We ALSO keep a running audit history in `deal.dealer_offer_history`
     # — one entry per genuine change — so the dealership can look back
@@ -159,7 +158,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     if "purchase_price_zar" in payload:
         buy_in = _sanitise_deal_int(payload.get("purchase_price_zar"), "purchase_price_zar")
-        # A done deal locks the buy-in it was recorded with, so the profit on the sale can't be changed after the
+        # A done deal locks the historic buy-in it was recorded with, so it can't be changed after the
         # fact (#463). One not yet entered can still be added; changing the outcome ("Change outcome") unlocks it.
         if (prev.get("done") is True and deal.get("done") is True and prev.get("purchase_price_zar") is not None
                 and buy_in != prev.get("purchase_price_zar")):
@@ -228,8 +227,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
             buyer_kind=(deal.get("buyer") or {}).get("kind"), cover_id=(deal.get("buyer") or {}).get("cover_id"),
             no_deal_reason=deal.get("no_deal_reason"), purchase_price_zar=deal.get("purchase_price_zar"),
             sale_price_zar=deal.get("sale_price_zar"))
-    profit = _compute_deal_profit(deal)
-    return {"ok": True, "deal": deal, "profit": profit}
+    return {"ok": True, "deal": deal}
 
 
 # ─── Recording an outcome (dealer portal redesign, #211; README §5) ──

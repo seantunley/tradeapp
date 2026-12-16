@@ -817,3 +817,4 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 | 2026-12-16 | 3.110 | Home worklist error in plain words (#407), not-found page (#415), Scan camera wording (#417). Only that section was checked. |
 | 2026-12-16 | 3.111 | Reveal turns back smoothly when reversed (#1214); a partial disc scan never pairs two cars in the TransUnion value lookup (#1231). Only those two paragraphs were checked. |
 | 2026-12-14 | 3.112 | Adding a dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-16 | 3.113 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |

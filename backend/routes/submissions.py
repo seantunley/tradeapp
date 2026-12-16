@@ -25,7 +25,7 @@ from core.dealerships import _can_access_submission, _get_user_dealership_id, ne
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
-from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
+from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
@@ -977,11 +977,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         sub = _sanitise_sub_for_pricing_agent(sub, current.get("id"))  # price, owner's data, other covers
     else:
         # Non-pricing-agent path (owner dealership member OR admin).
-        # Attach a derived profit block so the client can render the P&L
-        # without re-computing on every field change.
-        if isinstance(sub.get("deal"), dict):
-            sub["deal_profit"] = _compute_deal_profit(sub["deal"])
-        # Also enrich with the aggregate cover metrics + hoist
+        # Enrich with the aggregate cover metrics + hoist
         # deal.dealer_offer_zar to top level so the single-sub view is
         # consistent with /submissions/my and /admin/submissions. Without
         # this call `sub.highest_cover_zar` was None on the vehicle

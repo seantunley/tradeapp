@@ -22,7 +22,6 @@ export type DealOutcomes = {
     no_deal: number;
     sold: number;
     total: number;
-    gross_profit_zar: number;
   };
 
 export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };

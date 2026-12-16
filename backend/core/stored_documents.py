@@ -4,10 +4,11 @@ Off (the default), every PDF is built fresh and served, and nothing is stored, e
 development for the owner's testing (6 December 2026); the bytes stay in the database (base64, Neon) until private
 storage (#148) exists, when they move there (owner, 6 December 2026). Retention: #364.
 
-On, every PDF built for a submission (the valuation, a report, the reconditioning sheet, the profit analysis) is
+On, every PDF built for a submission (the valuation, a report, the reconditioning sheet) is
 stored as a version in `stored_documents`, never in the submission's own row:
 
-- `kind`: what it is ("valuation", "report:<type>", "reconditioning", "profit");
+- `kind`: what it is ("valuation", "report:<type>", "reconditioning"). The profit analysis (kind "profit") is retired (#833):
+  rows stored before stay as they are, and nothing builds or serves them;
 - `audience`: whose view it was built from: "owner" (the owning dealership's full view) or "agent:<id>" (a cover
   agent's allowlisted view, core/cover_view). Copies for different audiences are never served to each other;
 - `fingerprint`: a hash of exactly the inputs the builder is given, and of the builders' own code (BUILDER_CODE). A
@@ -54,7 +55,7 @@ from core.util import now_utc
 
 MAX_PDF_BYTES = int(os.environ.get("STORED_DOCUMENTS_MAX_BYTES") or 10 * 1024 * 1024)
 MAX_VERSIONS = max(1, int(os.environ.get("STORED_DOCUMENTS_MAX_VERSIONS") or 5))
-# Every kind (valuation, profit, reconditioning, five report types) for the owner and one cover agent's view.
+# Every kind (valuation, reconditioning, five report types) for the owner and one cover agent's view.
 MAX_PER_CAR = max(MAX_VERSIONS, int(os.environ.get("STORED_DOCUMENTS_MAX_PER_CAR") or MAX_VERSIONS * 8 * 2))
 MAX_CAR_BYTES = max(MAX_PDF_BYTES, int(os.environ.get("STORED_DOCUMENTS_MAX_CAR_BYTES") or 50 * 1024 * 1024))
 # Every car's stored PDFs together: 2 GB in the database, 20 GB once they go to R2 (owner, 8 December 2026, #148).
@@ -74,7 +75,7 @@ _BACKEND = Path(__file__).resolve().parent.parent
 # The artwork the builders draw counts too (#445 review): a new logo rebuilds every stored copy. The valuation PDF's
 # header draws the logo (pdf_valuation/render.py; the image ships beside the backend, backend/Dockerfile).
 LOGO = _BACKEND.parent / "mobile" / "assets" / "images" / "logo-tradeapp.png"
-LOGO_LIGHT = LOGO.with_name("logo-tradeapp-on-light.png")  # the profit PDF's (#677)
+LOGO_LIGHT = LOGO.with_name("logo-tradeapp-on-light.png")
 BUILDER_FILES = sorted([
     *(_BACKEND / "pdf_valuation").glob("*.py"), *(_BACKEND / "pdf_documents").glob("*.py"),
     _BACKEND / "core" / "pdf_support.py", _BACKEND / "core" / "pdf_seal.py", _BACKEND / "core" / "sast.py", _BACKEND / "core" / "report_catalog.py",

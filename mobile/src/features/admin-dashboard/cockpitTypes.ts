@@ -31,6 +31,5 @@ export type DealerOutcome = {
     deal_done: number;
     no_deal: number;
     sold: number;
-    gross_profit_zar: number;
     total: number;
   };
