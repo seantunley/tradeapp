@@ -16,7 +16,6 @@ import {
   systems,
   metricsAdvice,
   metricsMessage,
-  coverageProgress,
   coverageSystems,
   statusSystems,
   evidence,
@@ -24,6 +23,7 @@ import {
   trail,
   access,
 } from "./model";
+import { attentionFinding, type overviewProgress } from "./overview";
 
 export type Nav = {
   logs: (f?: Filters) => void;
@@ -97,8 +97,8 @@ function Spark({ values, color }: { values: number[]; color: string }) {
     </span>
   );
 }
-export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
-  const { count, total, percent } = coverageProgress(s);
+export function Metrics({ s, nav, progress }: { s: Summary; nav: Nav; progress: ReturnType<typeof overviewProgress> }) {
+  const { count, total, percent, note, color } = progress;
   const vault = s.sources.vault,
     r = vault?.data.recovery,
     eff = r?.efficiency;
@@ -120,15 +120,11 @@ export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
             <span>/ {total}</span>
           </>
         }
-        note={
-          count === total
-            ? "All current"
-            : "Check " + (total - count) + (total - count === 1 ? " workload" : " workloads")
-        }
-        color="green"
+        note={note}
+        color={color}
         onClick={() => nav.category("all")}
         visual={
-          <span className="trend ring green">
+          <span className={"trend ring " + color}>
             <svg viewBox="0 0 70 70">
               <circle cx="35" cy="35" r="29" fill="none" stroke="#333d46" strokeWidth="6" strokeDasharray="8.7 1.43" />
               <circle
@@ -299,12 +295,12 @@ export function Coverage({ s, nav }: { s: Summary; nav: Nav }) {
   );
 }
 
-export function Attention({ s, nav }: { s: Summary; nav: Nav }) {
-  const item = s.alerts.find((a) => !a.ack) ?? s.alerts[0];
+export function Attention({ s, nav, viewFindings }: { s: Summary; nav: Nav; viewFindings?: () => void }) {
+  const item = attentionFinding(s.alerts);
   if (!item)
     return (
       <section className="panel attention">
-        <h2>All monitored checks are current</h2>
+        <h2>No open findings</h2>
         <p>Check recovery evidence before a failover.</p>
         <button className="btn" onClick={nav.points}>
           Recovery points
@@ -329,7 +325,9 @@ export function Attention({ s, nav }: { s: Summary; nav: Nav }) {
         pairs={[
           ["Last check", when(row?.at)],
           ["Last successful check", when(row?.success)],
-          ["Open findings", s.alerts.length],
+          ["Open findings", viewFindings ? (
+            <button className="link" onClick={viewFindings}>View findings ({s.alerts.length})</button>
+          ) : s.alerts.length],
         ]}
       />
       <div className="callout">

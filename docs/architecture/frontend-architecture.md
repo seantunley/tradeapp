@@ -485,7 +485,9 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 
 The header reflects the highest severity across affected dealer workflows. A detail response omits workflow rows, so the header switches to a neutral service-only reading. A fresh Overview needs at least one assessed workflow before it can show a healthy result. If a client sample is unavailable, the console still shows the server checks. The original investigation stays visible independently of this status.
 
-`mobile/app/operations.tsx` mounts the console only for a focused administrator and keys it to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
+[Operations](../../mobile/app/operations.tsx) and [Backups](../../mobile/app/backups.tsx) require a focused administrator and a [supported screen](../../mobile/src/features/admin-shell/nocLayout.ts). Phone browsers, installed phone PWAs and native phones return to Home before either monitoring host mounts. The web check uses phone identifiers and a screen short edge of at least 600 CSS pixels for supported displays. Native uses the window's shorter edge in logical units. The sidebar hides both destinations on phones. Operations contains the Operations, Security and Billing NOCs and Running costs. The ordinary Billing view is separate. This presentation rule leaves API authorisation unchanged.
+
+The Operations console is keyed to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.
 
@@ -784,4 +786,5 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 | 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
 | 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
 | 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |
-| 2026-12-16 | 3.107 | Updated the web build and media origin (#1174). |
+| 2026-12-16 | 3.107 | Backup overview layout (#1243) and phone navigation and direct entry to monitoring consoles (#1244). |
+| 2026-12-16 | 3.108 | Updated the web build and media origin (#1174). |
