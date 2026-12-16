@@ -24,7 +24,7 @@ import {
   resolveWbcMake,
   guessWbcModel,
 } from "@/src/data/webuycarsCatalogue";
-import { reportCaught } from "@/src/utils/reportError";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 // Brand logo image bundled with the app. Kept in assets/images/logos
 // so it ships with the JS bundle (no network round-trip needed).
@@ -320,7 +320,7 @@ async function open(url: string) {
       }
     }
     await Linking.openURL(url);
-  } catch (caught) { reportCaught("open a listing")(caught); }
+  } catch (caught) { reportCaughtWithoutDetail("open a listing")(caught); }
 }
 
 export default function WeBuyCarsListingsCard(props: Props) {

@@ -4,7 +4,7 @@ import { Linking, StyleSheet, Text, useWindowDimensions, View } from "react-nati
 import { BLOCKS, type Block, tokenizeInline } from "@/src/features/legal/privacyPolicy";
 import { body, heading, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { reportCaught } from "@/src/utils/reportError";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 type Section = { title: string; blocks: Block[] };
 
@@ -31,7 +31,7 @@ function Inline({ src, style }: { src: string; style: any }) {
             : x.kind === "code" ? <Text key={i} style={{ fontFamily: heading(400).fontFamily, letterSpacing: 0.6 }}>{x.value}</Text>
             : x.kind === "link" ? (
               <Text key={i} accessibilityRole="link" style={{ color: C.white, textDecorationLine: "underline", textDecorationColor: C.fog }}
-                onPress={() => Linking.openURL(x.value).catch(reportCaught("open a policy link"))}>{x.value}</Text>
+                onPress={() => Linking.openURL(x.value).catch(reportCaughtWithoutDetail("open a policy link"))}>{x.value}</Text>
             ) : <Text key={i}>{x.value}</Text>)}
         </React.Fragment>
       ))}

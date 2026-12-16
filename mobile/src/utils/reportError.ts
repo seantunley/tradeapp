@@ -199,6 +199,16 @@ export function reportCaught<T = undefined>(action: string, fallback?: T): (erro
   };
 }
 
+/** `reportCaught` for a step that holds something private (#323 review): a link with a set-up secret or a sign-in
+ * code. Only the fixed words "Could not <action>" are sent; the error's message and stack never are, because an
+ * operating system's "can't open" error quotes the link it was given. Use it wherever a link is opened. */
+export function reportCaughtWithoutDetail<T = undefined>(action: string, fallback?: T): (error: unknown) => T {
+  return () => {
+    reportError("unhandled", `Could not ${action}`, { action });
+    return fallback as T;
+  };
+}
+
 /** Report uncaught errors and unhandled promise rejections: the browser's events, and React Native's global handler
  * (which keeps calling whatever handler was there before). Once. */
 export function installGlobalErrorReports() {
