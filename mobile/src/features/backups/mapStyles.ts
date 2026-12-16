@@ -19,6 +19,13 @@ export const mapStyles = `
 .backup-noc .bm-choice{padding:14px 0;border-bottom:1px solid var(--edge);width:100%;font-weight:bold}
 .backup-noc .bm-choice small{display:block;margin-top:4px;font-weight:400}
 .backup-noc .bm-overview{gap:0}
+.backup-noc .bm-finding>div{min-width:0;overflow-wrap:anywhere}
+.backup-noc .bm-finding .link{flex-shrink:0}
+.backup-noc.wall .bm-finding p{font-size:15px}
+@media(max-width:610px){
+.backup-noc .bm-finding>div{flex-basis:calc(100% - 32px)}
+.backup-noc .bm-finding{flex-wrap:wrap}
+}
 .backup-noc .bm-panel{margin-top:14px}
 .backup-noc .bm-panel summary{padding:14px 20px;cursor:pointer;font-weight:700}
 .backup-noc .bm-panel>.stack{padding:12px}
