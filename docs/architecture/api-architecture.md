@@ -273,7 +273,7 @@ The existing `summary` and event pagination contracts stay unchanged.
 Both routes are admin only (`require_admin`) and live in [admin_submissions.py](../../backend/routes/admin_submissions.py). The queue no longer speaks of "waiting for a price" (TradeAPP stopped pricing in #331).
 
 - `GET /api/admin/submissions` takes `state=live|no_outcome|done|nodeal|archived|attention` beside the older `bucket=`, which works as before; both given means both must match. Each row also carries `state`, `attention`, `dealership_name`, `submitter_name` and `outcome` (`done`, `buyer_kind`, `no_deal_reason`), with the cover figures and `feed_until` the list already had. `GET /api/admin/submissions/counts` and the list return `state_counts` beside `counts` (which is unchanged). Both count the newest 4,000 cars, as before; the states are worked out in the application from a small read of each car (the date fields, `deal.done`, `tu_values_trade`, and the last answer's time and prices with the valuation's time), the covers of one page in a single read. `attention` means no outcome and either declined or no current TransUnion value: no trade value, or a newer answer without a price over the older valuation (`core.value_estimate.latest_no_price`, the app's rule). The counts and every page read use the same fields.
-- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
+- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). A lookup's `by` is `mm_code` or `vin` only when its record says how it asked (`mm_used`, from #1122; a failure from #1182); a lookup from before that has `by` null, never an assumed `vin` (#1182). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
 
 ### Pricing agent cover history
 
@@ -639,9 +639,11 @@ The direct form also accepts an optional `mm_code`: the car's M&M code, used onl
 ("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
 returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
 it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries
-`mm_used`: the code the answer was asked by, or null for the VIN. A car's record keeps `tu_values_found_by`
+`mm_used`: the code the answer was asked by, or null for the VIN. A reused answer or quote stored before that was
+recorded leaves `mm_used` out, so it reads as unknown (#1182). A car's record keeps `tu_values_found_by`
 (`mm_code` or `vin`) with its last good valuation, set on submission from the accepted quote and on each priced
-lookup; a car valued earlier has no such field.
+lookup; a car valued earlier has no such field. Submission also sets `price_found_by`, how the quote behind the
+car's set valuation (`price`) was found; a later lookup never changes it (#1182).
 
 ## Notification cockpit routes (#866, stage 1)
 
@@ -889,6 +891,7 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 | 2026-12-15 | 3.65 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
 
 ## Private cost dashboard · #1169
 

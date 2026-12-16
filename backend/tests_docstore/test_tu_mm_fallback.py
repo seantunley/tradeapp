@@ -2,6 +2,7 @@
 code, which it values instead of the VIN's match. The supplier is a fake that records what it was asked by: no live or
 paid call is made."""
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 
 from test_api_core import auth, pytestmark, run  # noqa: F401  # pyflakes: ignore (pytestmark: skip without a database)
 from test_paid_lookups import MSG039, PRICED, VIN, car, lookup
@@ -406,3 +407,73 @@ def test_a_failed_code_lookup_never_pays_for_the_vin_again(monkeypatch):
     assert retry["trade"] == 658200
     assert direct_failed.status_code == 502 and direct_retry["trade"] == 658200
     assert asked == [None, MM, MM, None, MM, MM]  # per form: the VIN once, the failed code call, the code again
+
+
+# #1182: where how TransUnion found a car was never recorded, nothing says "VIN".
+def test_an_older_answer_reused_says_nothing_about_how_the_car_was_found(monkeypatch):
+    from test_paid_lookups import ago
+    asked = supplier(monkeypatch, PRICED)
+    old = {"at": ago(seconds=30), "trade": 250000.0, "retail": 290000.0, "list_price": None, "mm_code": "12345678",
+           "result_code": "MSG000"}  # stored before mm_used was recorded
+
+    async def scenario(api, tokens, db):
+        from routes.market_values import _tu_key, _submission_inputs, TUValuesRequest
+        await car(db, "u1")
+        sub = await db.submissions.find_one({"id": "u1"})
+        vin, reg, mileage, year = _submission_inputs(sub)
+        key = _tu_key(vin, reg, mileage, year, "G", TUValuesRequest(submission_id="u1"))
+        await db.submissions.update_one({"id": "u1"}, {"$set": {"tu_values_attempt": {**old, "key": key},
+                                                               "tu_values_trade": 250000.0}})
+        reply = (await lookup(api, tokens, "u1")(auto=True)).json()
+        await db.submissions.update_one({"id": "u1"}, {"$set": {"tu_values_attempt.mm_used": None}})
+        recorded = (await lookup(api, tokens, "u1")(auto=True)).json()
+        # A pre-submit quote logged before mm_used was recorded, reused.
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=BODY)).json()
+        await db.tu_lookup_log.update_one({"id": quote["quote_id"]}, {"$unset": {"mm_used": ""}})
+        reused_quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=BODY)).json()
+        return reply, recorded, quote, reused_quote
+
+    reply, recorded, quote, reused_quote = run(monkeypatch, scenario)
+    assert reply["reused"] and reply["trade"] == 250000 and "mm_used" not in reply   # unknown: left out
+    assert recorded["reused"] and recorded["mm_used"] is None                      # recorded as by the VIN
+    assert quote["mm_used"] is None
+    assert reused_quote["reused"] and reused_quote["quote_id"] == quote["quote_id"] and "mm_used" not in reused_quote
+    assert asked == [None]  # the pre-submit quote; both car opens reused the stored answer
+
+
+def test_a_failure_records_how_it_asked_and_the_set_valuation_keeps_its_own_way(monkeypatch):
+    from test_lifecycle import CAR
+    replies = [RuntimeError("offline")]
+    supplier(monkeypatch, MSG039, coded=lambda code: replies.pop(0) if replies else by_code(code))
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await car(db, "f1", mm_code=MM)
+        assert (await lookup(api, tokens, "f1")()).status_code == 502          # the VIN missed; the code call failed
+        failure = (await db.submissions.find_one({"id": "f1"}))["tu_values_failure"]
+        rows = (await api.get("/api/admin/submissions/f1/records", headers=admin)).json()["tu_lookups"]
+        # A car valued by the VIN at submission, then refreshed by the code: its set valuation still says VIN.
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        await db.tu_lookup_log.insert_one({
+            "id": "qv", "user_id": "ua", "dealership_id": "DA", "vin": VIN, "plate": "CA123456", "mileage": 50000,
+            "manufacture_year": 2020, "condition": "G", "guide_year": None, "guide_month": None, "trade": 240000,
+            "retail": 280000, "mm_code": MM, "result_code": "MSG000", "mm_used": None, "source": "tu-values-guide",
+            "fetched_at": datetime.now(timezone.utc).isoformat(), "timestamp": datetime.now(timezone.utc)})
+        sent = await api.post("/api/submissions", headers=a, json={
+            **CAR, "vin": VIN, "license_number": "CA 123456", "tu_quote_id": "qv"})
+        assert sent.status_code == 200, sent.text
+        sid = sent.json()["id"]
+        valued = await db.submissions.find_one({"id": sid})
+        await db.submissions.update_one({"id": sid}, {"$set": {"mm_code": MM}})
+        await api.post("/api/kredo/tu-values", headers=admin, json={"submission_id": sid})  # VIN misses; the code prices
+        refreshed = await db.submissions.find_one({"id": sid})
+        return failure, rows, valued, refreshed
+
+    failure, rows, valued, refreshed = run(monkeypatch, scenario)
+    assert failure["mm_used"] == MM                                     # the failed call was the one by the code
+    assert [(r["result"], r["by"], r["mm_used"]) for r in rows if r["result"] == "error"] == [("error", "mm_code", MM)]
+    assert valued["price"] == 240000 and valued["price_found_by"] == "vin" and valued["tu_values_found_by"] == "vin"
+    assert refreshed["tu_values_found_by"] == "mm_code" and refreshed["tu_values_trade"] == 658200
+    assert refreshed["price"] == 240000 and refreshed["price_found_by"] == "vin"  # the set valuation keeps its own

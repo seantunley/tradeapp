@@ -212,7 +212,10 @@ def _stored_tu_reply(attempt: dict) -> dict:
     """A stored TransUnion answer (`tu_values_attempt`), in the lookup's reply shape, exactly as it came: its own
     prices (None when TransUnion gave none) and time, never the car's last good valuation. Reused, not paid for again."""
     return {**{k: attempt.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
-                                           "result_description", "mm_used")},
+                                           "result_description")},
+            # How it was asked, only when recorded (#1122): an older answer leaves it out, so it reads as unknown, not
+            # as the VIN (#1182).
+            **({"mm_used": attempt["mm_used"]} if "mm_used" in attempt else {}),
             "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
             "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"), "key": attempt.get("key"),
             "quote_id": None, "dealership_id": None, "reused": True}
@@ -371,15 +374,17 @@ async def _tu_answer_or_claim(sub_id: str, key: str, auto: bool, token: str,
     raise HTTPException(503, "TransUnion values are still being looked up. Try again in a moment.")
 
 
-async def _tu_failed(sub_id: Optional[str], state: dict, key: str, token: Optional[str]) -> HTTPException:
+async def _tu_failed(sub_id: Optional[str], state: dict, key: str, token: Optional[str],
+                     mm_used: Optional[str] = None) -> HTTPException:
     """Record a failed lookup on the car (for the back-off above), only while this request still holds the claim, and
-    let the claim go; return the plain error to raise."""
+    let the claim go; return the plain error to raise. `mm_used`: the M&M code the failed call asked by, None for the
+    VIN (the admin's lookup history, #1182)."""
     if sub_id:
         prev = state.get("tu_values_failure") or {}
         count = int(prev.get("count") or 0) + 1 if prev.get("key") == key else 1
         await db.submissions.update_one(
             {"id": sub_id, "tu_values_claim.by": token},
-            {"$set": {"tu_values_failure": {"at": now_utc(), "key": key, "count": count}},
+            {"$set": {"tu_values_failure": {"at": now_utc(), "key": key, "count": count, "mm_used": mm_used}},
              "$unset": {"tu_values_claim": ""}})
     return HTTPException(status_code=502, detail=TU_DOWN)
 
@@ -493,8 +498,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         reused = next((q for q in quotes if not _misfits(q, hint)), None)
         if reused:
             return {**{k: reused.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
-                                                   "result_description", "make", "model", "derivative", "year",
-                                                   "mm_used")},
+                                                   "result_description", "make", "model", "derivative", "year")},
+                    **({"mm_used": reused["mm_used"]} if "mm_used" in reused else {}),  # unknown when not recorded
                     "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
                     "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
         earlier = next((q for q in quotes if q.get("mm_used") or _vin_missed(q)), None)
@@ -532,14 +537,14 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         # Dealers call this: the reply never carries the supplier's text; the log keeps only bounded metadata (#511).
         except KredoAPIError as e:
             log_supplier_failure("tu_values", e.upstream_status, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token) from None
+            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm) from None
         except Exception:
             log_supplier_failure("tu_values_unexpected", 0, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token) from None
+            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm) from None
         upstream_code = envelope.get("code")
         if upstream_code not in (0, "0"):
             log_supplier_failure("tu_values_refused", upstream_code, payload.submission_id)
-            raise await _tu_failed(payload.submission_id, state, key, claim_token)
+            raise await _tu_failed(payload.submission_id, state, key, claim_token, mm)
         data = envelope.get("data") or {}
         return data, ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
 

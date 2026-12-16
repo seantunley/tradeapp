@@ -2,7 +2,7 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   coverEarlier, coverFacts, coverStatus, documentOpen, feedFacts, headerState, mmBadge, offerInfo, outcomeOf, readRecords,
-  reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult, tuLookupPatch, tuLookupOutcome, panelRows,
+  reportRows, tuCard, valuationInfo, compareRows, marketGuide, eventText, lookupResult, lookupWay, tuLookupPatch, tuLookupOutcome, panelRows,
 } from "@/src/features/admin-dashboard/sections/car/model";
 
 const market = { trade_price_zar: 800166, retail_price_zar: 874242, new_list_price_zar: 1_000_000, mm_code: "99999999", fetched_at: "2026-12-15T10:20:00Z" };
@@ -193,7 +193,7 @@ describe("panels (#1126 review)", () => {
 
 describe("values panel", () => {
   it("valuation: its figure, its source and its newest change", () => {
-    const v = valuationInfo({ price: 658200, price_source: "transunion", tu_values_trade: 658200, tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "1" }, priced_at: "2026-12-15T12:38:00Z",
+    const v = valuationInfo({ price: 658200, price_source: "transunion", tu_values_trade: 658200, price_found_by: "mm_code", tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "1" }, priced_at: "2026-12-15T12:38:00Z",
       price_history: [{ new_price: 650000, previous_price: null, at: "2026-12-14T10:00:00Z" }, { new_price: 658200, previous_price: 650000, at: "2026-12-15T12:38:00Z" }] });
     expect(v.price).toBe(658200);
     expect(v.source).toBe("TransUnion trade, found by M&M code");
@@ -279,5 +279,28 @@ describe("History and lookups in words", () => {
   it("a TransUnion lookup result is a word, never the route's code", () => {
     expect([lookupResult("found"), lookupResult("no_match"), lookupResult("no_price"), lookupResult("error"), lookupResult(null)])
       .toEqual(["Found", "No car found", "No trade or retail value", "Failed", "No answer"]);
+  });
+});
+
+describe("how TransUnion found the car, where it was never recorded (#1182)", () => {
+  it("the set valuation says how its own quote was found, not the latest refresh's, and nothing when unknown", () => {
+    const base = { price: 240000, price_source: "transunion", tu_values_trade: 658200 };
+    expect(valuationInfo({ ...base, price_found_by: "vin", tu_values_found_by: "mm_code" }).source).toBe("TransUnion trade, found by VIN");
+    expect(valuationInfo({ ...base, price_found_by: "mm_code", tu_values_found_by: "vin" }).source).toBe("TransUnion trade, found by M&M code");
+    expect(valuationInfo({ ...base, tu_values_found_by: "mm_code" }).source).toBe("TransUnion trade");
+  });
+
+  it("a lookup row says how it asked only when the record does", () => {
+    expect(lookupWay({ by: "mm_code", mm_used: "29035470" })).toBe("by M&M code 29035470");
+    expect(lookupWay({ by: "vin", mm_used: null })).toBe("by VIN");
+    expect(lookupWay({ by: null, mm_used: null })).toBeNull();
+    expect(lookupWay({})).toBeNull();
+  });
+
+  it("a reused older answer without mm_used leaves the valuation's way unknown", () => {
+    const patch = tuLookupPatch({ trade: 250000, mm_code: "12345678", reused: true });
+    expect(patch.tu_values_found_by).toBeNull();
+    expect(patch.tu_values_attempt).not.toHaveProperty("mm_used");
+    expect(tuCard(patch).foundBy).toBeNull();
   });
 });

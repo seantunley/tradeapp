@@ -172,6 +172,10 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
         if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
             fields["tu_values_found_by"] = found_by(q["mm_used"])
+            if trade:
+                # The valuation set on the car (`price`) keeps how its own quote was found: a later refresh changes
+                # tu_values_found_by but never the set valuation (#1182).
+                fields["price_found_by"] = found_by(q["mm_used"])
     return fields
 
 
