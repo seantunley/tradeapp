@@ -328,7 +328,13 @@ app.include_router(admin_secrets_router)
 # and even an error response carries the CORS headers the browser needs to read it.
 # Threat detection runs inside the governance middleware (added first = inner), so it sees the request context.
 from core.threat import ThreatMiddleware  # noqa: E402
-app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
+# Build the exact method/path pairs once from the mounted console, without exempting an entire prefix.
+app.add_middleware(
+    ThreatMiddleware,
+    db_getter=lambda: __import__("core.db", fromlist=["db"]).db,
+    backup_routes=frozenset((method, api_router.prefix + route.path)
+                            for route in backup_router.routes for method in route.methods),
+)
 app.add_middleware(governance.GovernanceMiddleware)
 # Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
 # cookie's CSRF check (SEC-11) use this one list.

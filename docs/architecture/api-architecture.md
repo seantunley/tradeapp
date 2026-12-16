@@ -161,7 +161,8 @@ flowchart TD
   C --> S[SessionCookieMiddleware]
   S --> U[GovernanceMiddleware]
   U --> T[ThreatMiddleware]
-  T --> R[FastAPI routing and dependency validation]
+  T -->|Registered console request or other normal traffic| R[FastAPI routing and dependency validation]
+  T -->|Decoy request| D[Record finding and return 404]
   R --> H[Handler and domain services]
 ```
 
@@ -177,7 +178,7 @@ flowchart TD
 | CORSMiddleware | exact origins, allow credentials, GET/POST/PUT/PATCH/DELETE, explicitly allowed Authorization, Content-Type, Idempotency-Key, X-Dealership-Id, X-Session-Transport |
 | SessionCookieMiddleware | Optional host-only cookie to Authorization conversion; cookie-authenticated writes require trusted Origin and transport header |
 | GovernanceMiddleware | Request correlation, actor attribution, audit, logged failures |
-| ThreatMiddleware | Detection inside governance context; not managed Cloudflare WAF |
+| ThreatMiddleware | Detection inside the governance context. [Server setup](../../backend/server.py) passes the exact Backup NOC methods and paths to [the detector](../../backend/core/threat.py) at startup. These requests still pass through the normal identity and access checks (#1185). |
 | FastAPI routes | Path, query, typed body/dependency validation then business logic; explicit error mapping |
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
@@ -273,7 +274,7 @@ The existing `summary` and event pagination contracts stay unchanged.
 Both routes are admin only (`require_admin`) and live in [admin_submissions.py](../../backend/routes/admin_submissions.py). The queue no longer speaks of "waiting for a price" (TradeAPP stopped pricing in #331).
 
 - `GET /api/admin/submissions` takes `state=live|no_outcome|done|nodeal|archived|attention` beside the older `bucket=`, which works as before; both given means both must match. Each row also carries `state`, `attention`, `dealership_name`, `submitter_name` and `outcome` (`done`, `buyer_kind`, `no_deal_reason`), with the cover figures and `feed_until` the list already had. `GET /api/admin/submissions/counts` and the list return `state_counts` beside `counts` (which is unchanged). Both count the newest 4,000 cars, as before; the states are worked out in the application from a small read of each car (the date fields, `deal.done`, `tu_values_trade`, and the last answer's time and prices with the valuation's time), the covers of one page in a single read. `attention` means no outcome and either declined or no current TransUnion value: no trade value, or a newer answer without a price over the older valuation (`core.value_estimate.latest_no_price`, the app's rule). The counts and every page read use the same fields.
-- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). A lookup's `by` is `mm_code` or `vin` only when its record says how it asked (`mm_used`, from #1122; a failure from #1182); a lookup from before that has `by` null, never an assumed `vin` (#1182). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
+- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). A lookup's `by` is `mm_code` or `vin` only when its record says how it asked (`mm_used`, from #1122; a failure from #1182); a lookup from before that has `by` null, never an assumed `vin` (#1182). The row added for the car's valuation, when its lookup isn't otherwise listed, takes `by` from the car's `tu_values_found_by` when that is `mm_code` or `vin`, and stays null otherwise (#1184). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
 
 ### Pricing agent cover history
 
@@ -892,6 +893,8 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 | 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
+| 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
+| 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -188,6 +188,27 @@ def test_a_car_valued_before_answers_were_kept_still_lists_its_lookup(monkeypatc
         ("2026-12-03T18:45:00+00:00", "found", 493510, None)]  # how it was found was never recorded (#1182)
 
 
+def test_the_valuations_own_row_takes_the_way_the_car_records(monkeypatch):
+    """#1184: the row added for a valuation whose lookup isn't in the log says how it was found when the car records it
+    (`tu_values_found_by`), and stays unknown when it doesn't or holds something else."""
+    async def scenario(api, tokens, db):
+        base = {"dealership_id": "DA", "dealer_id": "ua", "created_at": RECENT, "tu_values_trade": 493510,
+                "tu_values_fetched_at": "2026-12-03T18:45:00+00:00"}
+        await db.submissions.insert_many([
+            {**base, "id": "w-code", "vin": "AHTKB3CD702600011", "tu_values_found_by": "mm_code"},
+            {**base, "id": "w-vin", "vin": "AHTKB3CD702600012", "tu_values_found_by": "vin"},
+            {**base, "id": "w-odd", "vin": "AHTKB3CD702600013", "tu_values_found_by": "guess"},
+            {**base, "id": "w-none", "vin": "AHTKB3CD702600014"}])
+        headers = auth(tokens["admin"])
+        return {i: (await api.get(f"/api/admin/submissions/{i}/records", headers=headers)).json()["tu_lookups"]
+                for i in ("w-code", "w-vin", "w-odd", "w-none")}
+
+    got = run(monkeypatch, scenario)
+    assert {i: [(x["by"], x["mm_used"], x["trade_zar"]) for x in rows] for i, rows in got.items()} == {
+        "w-code": [("mm_code", None, 493510)], "w-vin": [("vin", None, 493510)],
+        "w-odd": [(None, None, 493510)], "w-none": [(None, None, 493510)]}
+
+
 def test_a_newer_answer_without_a_price_needs_attention_in_the_list_and_the_counts(monkeypatch):
     """Review of ff0dc0aa: the older R215,000 is kept by design, but a newer MSG039 means no current TransUnion value."""
     async def scenario(api, tokens, db):
