@@ -168,21 +168,49 @@ async def emit_paid(event: str, summary: str, collection: str, entity_id: Option
                     dealership_id: Optional[str] = None, **details) -> None:
     """`emit` for a change that stores a paid supplier's answer, inside `change()` (#326 review). The event commits
     with the change when it can. If its own write fails, the paid answer is kept anyway: rolling it back would lose
-    what the supplier was paid for, and a retry would pay again. The event is then written straight after the commit
-    through the counted, retried queue (governance.record outside a transaction), and the failure is logged."""
+    what the supplier was paid for, and a retry would pay again. The event is then owed, durably (#326 review 2): its
+    entry, with its unique id, goes into the outbox (core.notify_outbox) in the same transaction as the answer, and
+    the outbox worker writes it to the trail after the commit, also after a restart. A repeat finds the id already on
+    the trail and is a no-op, so an owed event is written once."""
     import governance
     try:
         async with docstore.transaction(db):  # a savepoint: a failed insert rolls back only itself
             await emit(event, summary, collection, entity_id, dealership_id=dealership_id, **details)
-    except Exception as exc:  # noqa: BLE001  the paid answer must stay; the event is queued, never dropped
-        logger.error("Audit event %s could not be written with its paid change (%s); kept to write after the commit",
+        return
+    except Exception as exc:  # noqa: BLE001  the paid answer must stay; the event is owed, never dropped
+        logger.error("Audit event %s could not be written with its paid change (%s); owed through the outbox",
                      event, type(exc).__name__)
+    entry = governance.event_entry(event, summary[:300], entity_type=collection, entity_id=entity_id,
+                                   dealership_id=dealership_id, details={**details, "written_after_commit": True})
+    from core import notify_outbox
+    try:
+        await notify_outbox.enqueue(f"audit-event:{entry['id']}", OWED_CHANNEL, None, {"entry": entry})
+    except Exception as exc:  # noqa: BLE001  the outbox can't take it either: never at the cost of the paid answer
+        logger.error("Owed audit event %s could not be queued in the outbox (%s); kept in memory instead",
+                     event, type(exc).__name__)
+        docstore.after_commit(lambda: governance.write_entry(entry, event))
 
-        async def after():
-            await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,
-                                    dealership_id=dealership_id, details={**details, "written_after_commit": True},
-                                    db=db)
-        docstore.after_commit(after)
+
+OWED_CHANNEL = "audit_event"
+
+
+async def _write_owed(_to, payload: dict) -> bool:
+    """The outbox's sender for an owed event: write its entry to the trail. Already there (its unique id) is done."""
+    from pymongo.errors import DuplicateKeyError
+    import governance
+    try:
+        await db[governance.AUDIT_COLLECTION].insert_one(dict(payload["entry"]))
+    except DuplicateKeyError:
+        pass  # written before; only the outbox's own "sent" mark was lost
+    return True
+
+
+def _register_owed_sender() -> None:
+    from core import notify_outbox
+    notify_outbox.SENDERS[OWED_CHANNEL] = _write_owed
+
+
+_register_owed_sender()  # on import, on every worker, as the other outbox channels are
 
 
 def view_key(actor_id: Optional[str], event: str, collection: str, entity_id: Optional[str], view: Optional[dict],

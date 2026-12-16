@@ -1,22 +1,36 @@
-"""#326 review: once the supplier has accepted an ownership order, nothing that fails afterwards may make it orderable
-(and payable) again. A failed event write keeps the order and writes the event after the commit; a failed write of
-the order itself keeps it as pending with a `reconcile` mark, which the 24-hour re-order never passes. The supplier is
-a fake: no paid or live call is made."""
+"""#326 review: once an ownership order may have reached the supplier, nothing that fails afterwards may make it
+orderable (and payable) again, and its named event is written exactly once.
+
+- The claim records `dispatched_at` before the supplier is called; a claim with it is never released by the 5-minute
+  expiry, and an order whose outcome is unknown is kept for staff to reconcile.
+- A failed event write keeps the answer and owes the event durably, through the outbox, written once.
+- A failed order write after acceptance keeps the order as pending with a `reconcile` mark, which the 24-hour re-order
+  never passes; a repeat of that recovery (a lost commit answer) writes nothing more.
+
+The supplier is a fake that counts calls: no paid or live call is made."""
+import contextlib
 from datetime import datetime, timedelta, timezone
 
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_business_events import _with_trail
 
 RECENT = datetime.now(timezone.utc).isoformat()
-DAY_AND_MORE_AGO = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+VIN = "WVWZZZ6RZEY000321"
 
 
-def _supplier(monkeypatch, calls: list):
+def _ago(**kw) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**kw)).isoformat()
+
+
+def _supplier(monkeypatch, calls: list, fail=None):
+    """`fail(n)` may raise on the n-th call (counted from 1) instead of accepting it."""
     from routes import cartrust
 
     class Supplier:
         async def order_cartrust_pdf(self, **kw):
             calls.append(kw["vin"])
+            if fail:
+                fail(len(calls))
             return {"client_guid": f"guid-{len(calls)}"}
 
     monkeypatch.setattr(cartrust, "get_kredo_client", Supplier)
@@ -24,22 +38,29 @@ def _supplier(monkeypatch, calls: list):
 
 async def _car(db, sub_id: str):
     await db.submissions.insert_one({"id": sub_id, "dealership_id": "DA", "dealer_id": "ua", "status": "priced",
-                                     "vin": "WVWZZZ6RZEY000321", "make_name": "VW", "license_plate": "CA123456",
-                                     "created_at": RECENT})
+                                     "vin": VIN, "make_name": "VW", "license_plate": "CA123456", "created_at": RECENT})
 
 
 async def _report(db, sub_id: str) -> dict:
     return ((await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports": 1}) or {}).get("reports") or {}).get("kredo_cartrust") or {}
 
 
-def test_a_failed_event_after_the_supplier_accepted_keeps_the_order_and_never_pays_twice(monkeypatch):
-    import governance
+async def _events(db, sub_id: str) -> list:
+    return await db.audit_events.find({"event": "report.ordered", "entity_id": sub_id}, {"_id": 0}).to_list(None)
+
+
+def _order(api, a, sub_id):
+    return api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": sub_id})
+
+
+def test_a_failed_event_keeps_the_order_and_owes_its_event_durably_written_once(monkeypatch):
     calls: list = []
     _supplier(monkeypatch, calls)
 
     async def scenario(api, tokens, db):
+        import governance
+        from core import business_events, notify_outbox
         a = auth(tokens["a"])
-        governance._pending.clear()  # only this scenario's events
         await _car(db, "ct-event")
         audit = db["audit_events"]
         real = audit.insert_one
@@ -49,24 +70,31 @@ def test_a_failed_event_after_the_supplier_accepted_keeps_the_order_and_never_pa
                 raise ConnectionError("audit table unreachable")
             return await real(doc, *args, **kw)
         monkeypatch.setattr(audit, "insert_one", refuse)
-        first = await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "ct-event"})
-        again = await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "ct-event"})
+        first = await _order(api, a, "ct-event")
+        again = await _order(api, a, "ct-event")
+        owed = await db.notify_outbox.find({"channel": business_events.OWED_CHANNEL}, {"_id": 0}).to_list(None)
+        undelivered = await notify_outbox.drain()  # the trail still refuses: it stays owed, nothing is lost
+        # A restart: whatever this process kept in memory is gone. The owed event is on the outbox row.
+        governance._pending.clear()
         monkeypatch.setattr(audit, "insert_one", real)
-        kept = await _report(db, "ct-event")
-        waiting = [e for _, e in governance._pending if e.get("event") == "report.ordered" and e.get("entity_id") == "ct-event"]
-        await governance.retry_pending()  # the audit table is back: the queued event lands
-        written = await db.audit_events.find({"event": "report.ordered", "entity_id": "ct-event"}, {"_id": 0}).to_list(None)
-        return first.status_code, first.json().get("status"), again.status_code, kept, waiting, written
+        await db.notify_outbox.update_many({"channel": business_events.OWED_CHANNEL},
+                                           {"$set": {"next_at": _ago(minutes=1), "lease_until": None}})
+        delivered = await notify_outbox.drain()  # the fresh worker's outbox pass
+        # A delivery whose "sent" mark was lost runs again: the entry's unique id makes it a no-op.
+        await business_events._write_owed(None, owed[0]["payload"])
+        return (first.status_code, first.json().get("status"), again.status_code, await _report(db, "ct-event"),
+                owed, undelivered, delivered, await _events(db, "ct-event"))
 
-    first, status, again, kept, waiting, written = run(monkeypatch, _with_trail(scenario))
+    first, status, again, kept, owed, undelivered, delivered, written = run(monkeypatch, _with_trail(scenario))
     assert (first, status, again) == (200, "pending", 200)
-    assert calls == ["WVWZZZ6RZEY000321"]  # one supplier call, never a second
+    assert calls == [VIN]  # one supplier call, never a second
     assert kept["status"] == "pending" and kept["ack"]["client_guid"] == "guid-1" and "reconcile" not in kept
-    assert len(waiting) == 1 and waiting[0]["details"]["written_after_commit"] is True
+    assert len(owed) == 1 and owed[0]["payload"]["entry"]["details"]["written_after_commit"] is True
+    assert (undelivered, delivered) == (0, 1)
     assert len(written) == 1 and written[0]["details"]["written_after_commit"] is True
 
 
-def test_a_failed_order_write_after_the_supplier_accepted_is_kept_to_reconcile_and_never_sent_again(monkeypatch):
+def test_a_failed_order_write_after_acceptance_is_kept_to_reconcile_and_never_sent_again(monkeypatch):
     calls: list = []
     _supplier(monkeypatch, calls)
 
@@ -84,24 +112,123 @@ def test_a_failed_order_write_after_the_supplier_accepted_is_kept_to_reconcile_a
                 raise ConnectionError("database connection lost")
             return await real(query, update, *args, **kw)
         monkeypatch.setattr(subs, "update_one", refuse_first_store)
-        first = await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "ct-write"})
+        first = await _order(api, a, "ct-write")
         monkeypatch.setattr(subs, "update_one", real)
         kept = await _report(db, "ct-write")
         # A day later the supplier still hasn't called back: an ordinary pending order may be re-ordered, this one not.
-        await subs.update_one({"id": "ct-write"}, {"$set": {"reports.kredo_cartrust.ordered_at": DAY_AND_MORE_AGO}})
-        later = await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "ct-write"})
+        await subs.update_one({"id": "ct-write"}, {"$set": {"reports.kredo_cartrust.ordered_at": _ago(hours=25)}})
+        later = await _order(api, a, "ct-write")
         paid_before_control = list(calls)
-        events = await db.audit_events.find({"event": "report.ordered", "entity_id": "ct-write"}, {"_id": 0}).to_list(None)
+        events = await _events(db, "ct-write")
         # The control: the same aged pending order without the mark is ordered again (Kredo never called back).
         await subs.update_one({"id": "ct-write"}, {"$unset": {"reports.kredo_cartrust.reconcile": ""}})
-        control = await api.post("/api/kredo/cartrust/order", headers=a, json={"submission_id": "ct-write"})
+        control = await _order(api, a, "ct-write")
         return failed, first.status_code, first.json(), kept, later.status_code, paid_before_control, events, control.status_code
 
-    failed, code, body, kept, later, calls_before_control, events, control = run(monkeypatch, _with_trail(scenario))
+    failed, code, body, kept, later, paid_before_control, events, control = run(monkeypatch, _with_trail(scenario))
     assert failed == [1] and code == 200 and body["status"] == "pending"
     assert "reconcile" not in body["report"]  # the dealer's view stays the allowlisted one
     assert kept["status"] == "pending" and kept["ack"]["client_guid"] == "guid-1"
     assert kept["reconcile"]["error"] == "ConnectionError"
-    assert later == 200 and calls_before_control == ["WVWZZZ6RZEY000321"]  # the retry pays nothing
+    assert later == 200 and paid_before_control == [VIN]  # the retry pays nothing
     assert len(events) == 1 and events[0]["details"]["reconcile"] is True
     assert control == 200 and len(calls) == 2
+
+
+def test_a_lost_commit_answer_writes_nothing_more_and_one_event(monkeypatch):
+    """The first store commits, then its answer is lost (the connection drops after COMMIT). Recovery finds this
+    order's acknowledgement already stored and writes nothing: one event, no reconcile mark."""
+    calls: list = []
+    _supplier(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        from core import business_events
+        a = auth(tokens["a"])
+        await _car(db, "ct-lost")
+        real = business_events.change
+        lost = []
+
+        @contextlib.asynccontextmanager
+        async def commit_then_lose_the_answer():
+            async with real():
+                yield
+            if not lost:
+                lost.append(1)
+                raise ConnectionError("connection lost after COMMIT")
+        monkeypatch.setattr(business_events, "change", commit_then_lose_the_answer)
+        first = await _order(api, a, "ct-lost")
+        monkeypatch.setattr(business_events, "change", real)
+        return lost, first.status_code, first.json(), await _report(db, "ct-lost"), await _events(db, "ct-lost")
+
+    lost, code, body, kept, events = run(monkeypatch, _with_trail(scenario))
+    assert lost == [1] and code == 200 and body["status"] == "pending" and calls == [VIN]
+    assert kept["status"] == "pending" and kept["ack"]["client_guid"] == "guid-1" and "reconcile" not in kept
+    assert len(events) == 1 and "reconcile" not in events[0]["details"]
+
+
+def test_a_sent_order_is_never_released_even_when_every_later_write_fails(monkeypatch):
+    """The supplier accepts, then the first store and all three reconciliation writes fail. The claim keeps its
+    `dispatched_at`, written before the call, so a fresh request six minutes later sends nothing."""
+    calls: list = []
+    _supplier(monkeypatch, calls)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _car(db, "ct-all")
+        subs = db.submissions
+        real = subs.update_one
+        refused = []
+
+        async def refuse_every_store(query, update, *args, **kw):
+            stored = (update.get("$set") or {}).get("reports.kredo_cartrust")
+            if isinstance(stored, dict) and stored.get("status") == "pending":
+                refused.append(1)
+                raise ConnectionError("database connection lost")
+            return await real(query, update, *args, **kw)
+        monkeypatch.setattr(subs, "update_one", refuse_every_store)
+        first = await _order(api, a, "ct-all")
+        monkeypatch.setattr(subs, "update_one", real)
+        left = await _report(db, "ct-all")
+        await subs.update_one({"id": "ct-all"}, {"$set": {"reports.kredo_cartrust.ordered_at": _ago(minutes=6)}})
+        later = await _order(api, a, "ct-all")
+        return len(refused), first.status_code, left, later.status_code, later.json(), await _events(db, "ct-all")
+
+    refused, code, left, later, body, events = run(monkeypatch, _with_trail(scenario))
+    assert refused == 4 and code == 200
+    assert left["status"] == "ordering" and left.get("dispatched_at")
+    assert later == 200 and body["status"] == "ordering" and calls == [VIN]  # supplier call one only
+    assert events == []  # nothing was stored, so nothing is named; the error log tells staff
+
+
+def test_an_unknown_outcome_is_kept_and_a_refusal_is_released(monkeypatch):
+    """After the call goes out: a timeout or a supplier error may have been accepted, so the order is kept for staff
+    and never sent again; a refusal (4xx) provably wasn't, so the order may be placed again."""
+    from services.kredo_client import KredoAPIError
+    calls: list = []
+
+    def fail(n):
+        if n == 1:
+            raise KredoAPIError("timed out", upstream_status=0)
+        if n == 2:
+            raise KredoAPIError("bad request", upstream_status=422)
+    _supplier(monkeypatch, calls, fail)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _car(db, "ct-unknown")
+        await _car(db, "ct-refused")
+        unknown = await _order(api, a, "ct-unknown")
+        kept = await _report(db, "ct-unknown")
+        await db.submissions.update_one({"id": "ct-unknown"}, {"$set": {"reports.kredo_cartrust.ordered_at": _ago(minutes=6)}})
+        unknown_later = await _order(api, a, "ct-unknown")
+        refused = await _order(api, a, "ct-refused")
+        released = await _report(db, "ct-refused")
+        refused_again = await _order(api, a, "ct-refused")
+        return unknown.status_code, kept, unknown_later.status_code, refused.status_code, released, refused_again.status_code
+
+    unknown, kept, unknown_later, refused, released, refused_again = run(monkeypatch, _with_trail(scenario))
+    assert unknown == 502 and kept["status"] == "ordering" and kept.get("dispatched_at")
+    assert kept["reconcile"]["reason"] == "sent, outcome unknown"
+    assert unknown_later == 200  # answered with the report as it is, nothing sent
+    assert refused == 502 and released == {} and refused_again == 200
+    assert calls == [VIN, VIN, VIN]  # the unknown one once; the refused one, then its retry
