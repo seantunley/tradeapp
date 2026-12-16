@@ -41,7 +41,7 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         monkeypatch.setattr(governance, "_db", db)
         monkeypatch.setattr(core_auth, "MFA_TEST_OFF", True)
         monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"admin@example.com"}))
-        monkeypatch.setitem(core_auth.MFA_TEST, "since", 0.0)
+        monkeypatch.setitem(core_auth.MFA_TEST, "accounts", {})
         await core_auth.load_mfa_test_since()
         r = {}
         signed = (await login(api, "admin@example.com")).json()
@@ -63,6 +63,10 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         relisted = (await login(api, "admin@example.com")).json()["token"]
         await core_auth.load_mfa_test_since()  # a restart with the same settings keeps sessions
         r["same_settings"] = (await api.get("/api/auth/me", headers=auth(relisted))).status_code
+        # Someone else added to the list (a restart with the new settings): this account's session goes on (#1129).
+        monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"admin@example.com", "new@tester.co"}))
+        await core_auth.load_mfa_test_since()
+        r["other_added"] = (await api.get("/api/auth/me", headers=auth(relisted))).status_code
         tok = relisted
         monkeypatch.setattr(core_auth, "MFA_TEST_OFF", False)  # turned off (a restart records it)
         await core_auth.load_mfa_test_since()
@@ -81,5 +85,29 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
     assert r["me"] == 200 and r["strong"] and r["ops_strong"] and r["dealer_untagged"]
     assert r["delisted"] == 401 and not r["delisted_login"]
     assert r["relisted"] == 401 and r["same_settings"] == 200  # re-adding doesn't revive; a plain restart keeps it
+    assert r["other_added"] == 200
     assert r["off"] == 401 and not r["off_strong"]
     assert r["revived"] == 401 and r["fresh"] == 200
+
+
+def test_the_record_from_before_1129_keeps_its_time(monkeypatch):
+    """The single time stored before #1129 carries over to each listed account when the list is the same, so the release
+    itself signs no one out; a different list starts from now."""
+    async def scenario(api, tokens, db):
+        import hashlib
+        from core import auth as core_auth
+        listed = frozenset({"admin@example.com", "b@x.co"})
+        monkeypatch.setattr(core_auth, "MFA_TEST_OFF", True)
+        monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", listed)
+        old = {"on": True, "since": 1000.0, "listed": hashlib.sha256(",".join(sorted(listed)).encode()).hexdigest()}
+        await db.operations_settings.update_one({"_id": "mfa_test_off"}, {"$set": old}, upsert=True)
+        await core_auth.load_mfa_test_since()
+        same = dict(core_auth.MFA_TEST["accounts"])
+        await db.operations_settings.update_one({"_id": "mfa_test_off"}, {"$set": old, "$unset": {"accounts": ""}})
+        monkeypatch.setattr(core_auth, "MFA_TEST_OFF_EMAILS", frozenset({"admin@example.com"}))
+        await core_auth.load_mfa_test_since()
+        return same, dict(core_auth.MFA_TEST["accounts"])
+
+    same, changed = run(monkeypatch, scenario)
+    assert len(same) == 2 and set(same.values()) == {1000.0}
+    assert len(changed) == 1 and list(changed.values())[0] > 1000.0

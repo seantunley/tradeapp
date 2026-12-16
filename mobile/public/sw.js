@@ -1,14 +1,7 @@
-/* TradeAPP service worker (PWA). Its job: open fast, open offline, never hold anyone's data.
- *
- * - Only same-origin GETs are handled. The API is another origin, so every request carrying a session, every
- *   upload and every Turnstile or font request goes straight to the network: nothing personal is ever cached.
- * - Pages (navigations): network first, so a new release shows at once; the cached app shell only when the
- *   network fails or takes longer than NAV_TIMEOUT_MS, then the offline page. The shell holds no user data.
- * - /_expo/static/: hashed file names never change content, so cache first (capped at STATIC_LIMIT entries).
- * - Icons, images, manifest: the cached copy at once, refreshed in the background.
- * - Push (#178): shows the generic notification; a tap opens or focuses the app with the event id.
- * Change VERSION when this file's behaviour changes: the old caches are deleted on activation. */
-const VERSION = "v2"; // v2: the green brand icons (8 Dec 2026)
+/* TradeAPP PWA. Same-origin public assets and an offline HTML shell only.
+ * The gateway also serves the API. Never intercept it, including navigations.
+ * Change VERSION when the stored format or eligibility changes. */
+const VERSION = "v3";
 const SHELL = `tradeapp-shell-${VERSION}`;
 const STATIC = `tradeapp-static-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -17,66 +10,67 @@ const STATIC_LIMIT = 150;
 const NAV_TIMEOUT_MS = 4000;
 
 function strategyFor(url, method, mode, origin) {
-  if (method !== "GET" || url.origin !== origin || url.pathname.startsWith("/api/")) return "network";
+  if (method !== "GET" || url.origin !== origin || /^\/api(?:\/|$)/i.test(url.pathname)) return "network";
   if (mode === "navigate") return "page";
-  if (url.pathname.startsWith("/_expo/static/")) return "immutable";
+  if (url.search || /\.mp4$/i.test(url.pathname)) return "network";
+  if (/^\/_expo\/static\/.+-[a-f0-9]{32}\.(?:js|css)$/i.test(url.pathname) ||
+      /^\/assets\/.+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg)$/i.test(url.pathname)) {
+    return "immutable";
+  }
   if (/^\/(assets|icons)\//.test(url.pathname) || url.pathname === "/favicon.ico" || url.pathname === "/manifest.webmanifest") {
     return "refresh";
   }
   return "network";
 }
 
-function storable(res) {  // a complete, same-origin, cacheable answer only
-  return res && res.ok && res.type === "basic" && !/no-store/i.test(res.headers.get("Cache-Control") || "");
+function storable(res) {
+  return res && res.status === 200 && res.type === "basic" && !res.redirected &&
+    !/(?:private|no-store)/i.test(res.headers.get("Cache-Control") || "");
 }
 
-async function trim(cacheName, limit) {
-  const cache = await caches.open(cacheName);
-  const keys = await cache.keys();
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map((k) => cache.delete(k)));
+async function lookup(name, key) {
+  try { return await (await caches.open(name)).match(key); }
+  catch { return undefined; }  // storage may be disabled
 }
 
-async function page(request) {
-  const cache = await caches.open(SHELL);
-  const network = fetch(request).then(async (res) => {
-    if (storable(res)) await cache.put("/", res.clone());
-    return res;
-  });
-  network.catch(() => undefined);  // a late failure after the timeout is not an error: the shell was shown
-  const timeout = new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS, null));
+// Register while the fetch is still pending. Copy the stream before the browser consumes it.
+// Neither a slow write nor quota exhaustion should delay or replace a successful network response.
+function download(request, event, shell) {
+  const network = fetch(request);
+  event.waitUntil(network.then(async (res) => {
+    if (!storable(res)) return;
+    const type = res.headers.get("Content-Type") || "";
+    if (shell ? !/^text\/html(?:;|$)/i.test(type) : /^text\/html/i.test(type)) return;
+    const copy = res.clone();
+    const cache = await caches.open(shell ? SHELL : STATIC);
+    await cache.put(shell ? "/" : request, copy);
+    if (!shell) {
+      const keys = await cache.keys();
+      await Promise.all(keys.slice(0, Math.max(0, keys.length - STATIC_LIMIT)).map((k) => cache.delete(k)));
+    }
+  }).catch(() => undefined));
+  return network;
+}
+
+async function page(request, event) {
+  const network = download(request, event, true);
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, NAV_TIMEOUT_MS, null); });
   try {
     const res = await Promise.race([network, timeout]);
     if (res) return res;
   } catch { /* offline: fall through to the cached shell */ }
-  const shell = await cache.match("/");
+  finally { clearTimeout(timer); }
+  const shell = await lookup(SHELL, "/");
   if (shell) return shell;
-  try { return await network; } catch { return (await cache.match(OFFLINE_URL)) || Response.error(); }
+  try { return await network; } catch { return (await lookup(SHELL, OFFLINE_URL)) || Response.error(); }
 }
 
-async function immutable(request) {
-  const cache = await caches.open(STATIC);
-  const hit = await cache.match(request);
-  if (hit) return hit;
-  const res = await fetch(request);
-  if (storable(res)) {
-    await cache.put(request, res.clone());
-    trim(STATIC, STATIC_LIMIT);
-  }
-  return res;
-}
-
-async function refresh(request, event) {
-  const cache = await caches.open(STATIC);
-  const hit = await cache.match(request);
-  const network = fetch(request).then((res) => {
-    if (storable(res)) cache.put(request, res.clone());
-    return res;
-  });
-  if (hit) {
-    event.waitUntil(network.catch(() => undefined));
-    return hit;
-  }
-  return network;
+async function asset(request, event, refresh) {
+  const hit = await lookup(STATIC, request);
+  if (!hit) return download(request, event, false);
+  if (refresh) download(request, event, false);
+  return hit;
 }
 
 /* Web push (#178). The payload is the server's generic message and an event id, never the update itself: the app
@@ -128,9 +122,9 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
   self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
     const how = strategyFor(url, event.request.method, event.request.mode, self.location.origin);
-    if (how === "page") event.respondWith(page(event.request));
-    else if (how === "immutable") event.respondWith(immutable(event.request));
-    else if (how === "refresh") event.respondWith(refresh(event.request, event));
+    if (event.request.headers.has("Authorization") || event.request.headers.has("Range")) return;
+    if (how === "page") event.respondWith(page(event.request, event));
+    else if (how === "immutable" || how === "refresh") event.respondWith(asset(event.request, event, how === "refresh"));
     // "network": not intercepted at all; the browser handles it as if there were no service worker.
   });
 }

@@ -226,6 +226,20 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible: owner, deal still open (#1117), reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
+### Admin queue states (#1126, in review)
+
+The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, from the dealer app's model and the rules above; a car withdrawn for an edit has none.
+
+| State | A car is in it when |
+| --- | --- |
+| `archived` | `compute_bucket` is archived |
+| `done` / `nodeal` | not archived, and `deal.done` is true / false |
+| `live` | not archived, no outcome, and `open_for_cover` (inside its days in the live feed) |
+| `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
+| `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
+
+Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
+
 ### Last cover activity on the owner's list
 
 Get cover on a computer shows what last happened to each of the dealer's open cars. [deals.py](../../backend/core/deals.py) `_cover_activity` describes only the latest cover event:
@@ -441,6 +455,9 @@ A completed deal and its accepted cover keep their outcome. The original submiss
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
 Managers open that log on a computer from the Deal log row under the car page's valuation timeline (#1101); the phone
 car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
+The log gives no line of its own to bookkeeping fields that travel with a TransUnion value, such as when it was
+fetched, its M&M code and, from #1120, how the car was found (`tu_values_found_by`, and from #1182
+`price_found_by` for the set valuation): the value's own line covers them.
 
 ## Opening photos on repair lines (#609, in review)
 
@@ -505,6 +522,28 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+## Admin looking at one car (#1126, in review)
+
+```mermaid
+flowchart TD
+  L[Submissions list] --> C[Car page: one detail read]
+  C --> T[Summary, Vehicle, Photos, Reports, Covers: from that read]
+  C --> D[Documents: read when opened]
+  C --> H[History: read when opened]
+  C --> E[Earlier valuations card, on request]
+  E --> C
+```
+
+Staff open a car, see its values by source, and move between tabs without reloading. The TransUnion lookups list says how each lookup asked (by VIN or by M&M code) only where that was recorded; for the car's own valuation it uses the way the car keeps with that value, and otherwise says nothing (#1182, #1184). Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
+
+## Investigating an Operations job (#1192)
+
+Open Operations → Incidents and select the job. For a current failure, compare its latest error with the affected queue. For a previous server, compare the handover and the replacement’s last successful run. An acknowledgement records who is investigating. It leaves the recovery check active. Once confirmed, the incident moves to resolved history. The operator can inspect the original reason without replaying a billing or notification action.
+
+## Home and Give cover counters (#1196)
+
+[List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
+
 ## Give cover personalisation (#1159, in review)
 
 Setup orders the entire eligible catalogue by frequency in the loaded list at opening, then by name. The user can search or swipe the pager without losing earlier picks. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
@@ -559,3 +598,10 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-15 | 3.32 | Edit and re-submit: one final transaction, the claim held against deal writes, stale claims released (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Stock transfer, untransfer, sale and edit take the dealership and car locks and refuse a car being replaced; the edit trashes only its car's unsold, locked stock row (#1117 second review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |
+| 2026-12-15 | 3.35 | Admin queue states (#1126, in review). Only this section was checked. |
+| 2026-12-15 | 3.36 | Admin looking at one car (#1126). Only this change was reviewed. |
+| 2026-12-16 | 3.37 | The deal log gives how a TransUnion value was found no line of its own (#1120, third review of PR 1122). Only this sentence was checked. |
+| 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
+| 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
+| 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
+| 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |

@@ -100,7 +100,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PDF_SEAL_ALLOW_UNSIGNED` | Review classification | Private | Blank | A hosted server with no certificate refuses to build the report (it must never issue an unsealed one by accident). true allows unsealed reports on a hosted server that is not the commercial service (APP_STAGE=development), until its certificate is installed. Ignored on the commercial service. Local development and tests need neither. |
 | `MARKET_LISTINGS_STORE` | Review classification | Private | Blank | Keep the listings live listings read in TradeAPP's vehicle market database, and re-check cars open for cover (#345): true or false. OFF unless set to true, everywhere: keeping the sites' data needs its own permission, separate from reading them on demand. Never on while LIVE_LISTINGS_ENABLED is off. |
 | `KREDO_API_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). |
+| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). Asking again by the car's M&M code after the VIN found no car is a second lookup and counts against this limit (#1120). A failed lookup now records whether it asked by the code (#1182); that changes only the admin's lookup history, not the limit or when a lookup may be retried. |
 | `KREDO_USERNAME` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `KREDO_CARTRUST_HMAC_HEADER` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -276,7 +276,7 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 
 ## Operations Worker analytics (#1043)
 
-The server reads these settings only for the administrator's Worker panel. All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
+The server reads these settings for administrator Worker metrics and, in development, the [Security NOC](../modules/security-noc.md). All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
 
 | Backend name | Accepted value | Handling |
 |---|---|---|
@@ -289,6 +289,13 @@ Leaving a field blank produces `not_configured` without an outbound request. Inv
 ## Days in the live feed (#1063)
 
 `COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
+
+## Test Worker counters (#1155)
+
+`TRADEAPP_DEV_SIGNALS` is an Analytics Engine binding on the development Worker only. It writes fixed decision categories to `tradeapp_test_decisions_v1`. The API reuses the read-only Worker account analytics credential above. Check GraphQL and Analytics Engine access independently. Do not grant deploy privileges. There is no new Railway secret.
+
+The fallback requires `APP_STAGE=development`, `OPS_CF_WORKER=tradeapp-test` and all three zone settings absent. Production defaults to the hostname feed. Omit the development binding and test script from production. Follow the [production checklist](deployment-and-release.md).
+
 ## Optional Cloudflare security analytics (#1053, in review)
 
 These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
@@ -307,10 +314,110 @@ See the [Security NOC implementation and activation guide](../modules/security-n
 
 No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/cartrust_ownership.py`) moved to 5, so the start-up worker derives each stored ownership report again, once, from its stored PDF. `MAX_OWNERS` (rows kept from one PDF) is 100, for owners and title holders together.
 
+## Secrets register (#1163)
+
+Today, on this branch: a catalogue of every secret, credential and outside account the deployment depends on lives in
+[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under System,
+Secrets register ([admin-secrets](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx)). It records what
+each one is for, where its value lives (a Railway variable, a key installed in the cockpit, a Cloudflare Worker
+secret, a GitHub Actions secret, or the provider's own account) and how to change it. It never holds a value. The
+values stay in the hosting provider's variables, the sealed cockpit settings and the owner's password manager.
+
+```mermaid
+flowchart LR
+  Code[Catalogue in the code] --> View[Admin API view]
+  Row[One settings row: owner, date, where the copy is kept, notes, added accounts] --> View
+  Env[Is each setting set on this server: yes or no] --> View
+  Installed[Install dates of cockpit keys] --> View
+  View --> Screen[Cockpit: Secrets register]
+  Screen -->|text checked, value-like text refused| Row
+```
+
+| Part | Where | Behaviour |
+| --- | --- | --- |
+| Catalogue | `ENTRIES` in the module | 70 entries at this change, backfilled from `.env.example`, the sealed cockpit credentials, the workflow and Worker secrets and these documents. Six outside accounts the repository does not fully name are marked "To confirm". |
+| Not secret | `NOT_SECRET` | Every other setting in `.env.example`. The two lists are an exact partition of that file. |
+| Admin details | `operations_settings` row `secrets_register` | Owner, the day the value last changed, where the backup copy is kept, notes, and accounts an admin added. Unrecorded details stay blank. No new table or index. |
+| API | [routes/admin_secrets.py](../../backend/routes/admin_secrets.py) | `GET /api/admin/secrets-register` and four writes, admin only, revision compared (409), audited in the same transaction. No step-up: nothing here is a credential. |
+| Refusal | `looks_secret` | Text shaped like a key, a token, a connection string with a password, or "password: ..." is answered 422. Best effort: it cannot recognise every password, and the screen says never to type one. |
+
+**Kept current: what CI checks and what the reviewer checks.** A pull request that introduces a secret, a credential
+or an outside account registers it in the same pull request.
+
+| Checked automatically by [test_secrets_register.py](../../backend/tests_docstore/test_secrets_register.py) | Checked by the reviewer |
+| --- | --- |
+| Every setting in `.env.example` is in exactly one entry or in `NOT_SECRET`. | A new outside account that has no setting in the code (a registrar, a store account, a supplier portal) has an entry. Nothing in the source can reveal it. |
+| A setting named like a secret is registered as one, or has its reason in `LOOKS_SECRET_BUT_IS_NOT`. | The entry's purpose, where the value lives and the rotation notes are true for the change. |
+| Every notification provider's sealed key has an entry. | A credential kept somewhere the checks do not read (a new host, a build machine) is registered. |
+| Every sealed credential field (`..._enc` named like a key, token, password or secret) is registered by its full path, such as `anthropic.api_key_enc`. A literal nested write, such as `{"anthropic": {"api_key_enc": ...}}`, is read from the Python syntax tree and checked as provider and field together, in whichever file it is, so a new provider saved through a route that already saves another one fails. A bare reference whose provider can't be read from the source is mapped to one credential and to the files that handle it (`SEALED_BARE_FIELDS`). | |
+| Every workflow secret and Worker binding is registered. | |
+
+**Speed and cost.** The catalogue costs no database read. Opening the screen reads three small settings rows once
+(the two that also hold sealed keys through a projection of their install dates only). Nothing is polled and no
+supplier is called.
+
+**What the server discloses about a value:** whether a setting is set on this server, and when a cockpit key was
+installed. Never the value, its length or any part of it. No environment was inspected or changed for this
+document; whether each hosted variable is set shows on the screen of that environment.
+
+## Vercel build skip (#1171, in review)
+
+`mobile/vercel.json` sets `ignoreCommand`. It reads two variables Vercel supplies to every build; neither is set by hand and neither is a secret.
+
+| Variable | Set by | Used for |
+| --- | --- | --- |
+| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. A named branch other than `main` is skipped. Blank: Vercel builds. |
+| `VERCEL_GIT_PREVIOUS_SHA` | Vercel | The last commit deployed for the branch. On `main` the build is skipped when `mobile/` is unchanged since it. Blank or unreachable: Vercel builds. |
+
+Vercel supplies both only while the project setting "Automatically expose System Environment Variables" is on (Project, Settings, Environment Variables). With it off both are blank and every push builds, on every branch: nothing breaks, but the saving is lost. Keep it on.
+
+See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
+
+## Development web deployment (#1174)
+
+The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
+
+| Name | Source | Behavior |
+| --- | --- | --- |
+| `EXPO_PUBLIC_BACKEND_URL` | GitHub variable | Defaults to the existing tradeapp-test Worker address. The deploy gate requires the approved address and checks that the bundle includes it. Update the CSP and gate together if the address moves. |
+| `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | GitHub variable | Public site key of the development widget registered for the gateway. Required for retention. Never use the verification secret. |
+| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Match the development client setting. A change requires a fresh export. |
+| `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
+| `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
+| `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |
+| `WEB_DEV` | Development gateway service binding | Bound to `tradeapp-web-dev` on development gateway v14 on 16 December 2026. Removing it selects the retained Vercel fallback. |
+
+Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
+
+## Development frontend recovery (#1176)
+
+The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. The separate Backup NOC change introduces its own optional backend bucket name when that reader lands. Its report policy grants no access to builds.
+
+## Recovery configuration (#1158, in review)
+
+The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
+
+The proposed format 2 stack in #1162 adds a third scheduled task. The non-secret CloudFormation string `Reclaim` defaults to `report`. The template applies it to the collector role tag and the collector's `RECLAIM` variable. Only the exact value `apply` permits conditional deletion of unreachable content. No application setting can enable it. The collector receives neither source nor field credentials. `ScheduleState` defaults to `DISABLED` for all three tasks. Review stack changes and a restore drill before changing either control.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
+
+## Backup NOC environment · #1168
+
+The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the existing Vercel project. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. The [server example](../../backend/.env.example) lists all switches and leaves them off. See the module table for exact server variables. No hosted values are asserted.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Backup NOC release receipts (#1176)
+
+Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the development collector only. This is a non-secret identifier. The existing recovery reader needs prefix-limited listing and read permission for three fixed reports. Missing configuration appears as a coverage gap.
+
+The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -333,3 +440,22 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 | 2026-12-15 | 2.16 | Year-long immutable cache header for content-hashed public media (#1109). Only this change was reviewed. |
 | 2026-12-15 | 2.17 | Registered development evidence settings (#641). Review limited to this change. |
 | 2026-12-15 | 2.18 | Documented the platform environment check for audit storage (#641). |
+| 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |
+| 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
+| 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
+| 2026-12-16 | 2.22 | Vercel build skip: the two Vercel-supplied variables `ignoreCommand` reads (#1171). Only this section was reviewed. |
+| 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 2.24 | Registered the GitHub deployment credential, controls and optional development service binding (#1174). Review limited to this section. |
+| 2026-12-16 | 2.25 | Registered the development counter and verified WEB_DEV and the main-only publishing environment (#1155, #1174). |
+| 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
+| 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
+| 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
+| 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
+| 2026-12-16 | 2.30 | Register the web archive bucket as a non-secret reader setting (#1176). |
+| 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
+| 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
+
+
+## Private cost dashboard · #1169
+
+Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

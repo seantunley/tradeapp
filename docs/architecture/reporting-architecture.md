@@ -194,6 +194,20 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
+## Ownership in the covering dealer's Trust Report (#1124, in review)
+
+`GET /api/cover/submissions/{sub_id}/trust-report.pdf` builds the covering dealer's copy from the allowlisted cover view, which keeps only the ownership report's status. [The route](../../backend/routes/submission_pdfs.py) now passes the car's stored `reports.kredo_cartrust` to the builder, so the copy prints the same Ownership history table and Ownership report pages as the loading dealer's copy, through the same cleaner: names, dates and status shown; identifiers and contact details hidden; no links; the supplier's PDF never appended (owner, 15 Dec 2026). The record also feeds the copy's fingerprint, so a stored copy made before the report arrived is rebuilt. The cover detail response and shared links are unchanged. Speed and cost: no extra read (the route already reads the whole record) and no supplier call.
+
+## Recovery of stored reports (#1158, in review)
+
+A stored PDF is eligible for mirror reads only under its complete content hash. The verifier authenticates the named object, checks its size and SHA-256, and validates its association with the restored submission. The API reopens the sealed bytes under the same name and checks the PDF signature and digest. Existing document authorisation remains in force. Report creation, signing and storage stay on the normal write path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Report inputs and display cache isolation (#1196)
+
+The [display copy reader](../../backend/core/photo_store.py) coalesces concurrent display_bytes calls only. Building a report still resolves its own input manifest and content fingerprint. The original file reads, stored report audience checks and the cover report allowlist remain independent. For verification, warm the display URL, replace a photo and check that the next report uses the changed input fingerprint even when the earlier display bytes remain in memory.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -215,3 +229,6 @@ The Trust Report's ownership table lists owners and title holders, newest first,
 | 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |
 | 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
+| 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
+| 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |

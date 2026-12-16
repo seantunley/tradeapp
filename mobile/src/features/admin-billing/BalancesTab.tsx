@@ -1,0 +1,188 @@
+/** Billing > Balances (#1188): what each paying client owes now. Unpaid on issued invoices (and the overdue part), plus an
+ *  estimate of this month so far from what Lago has received (the subscription's days so far and each charged item, with
+ *  VAT). A month that couldn't be read is never shown as a zero: its total shows as unknown and the totals say how many
+ *  clients they leave out. Picking a row shows the month's lines. Lago's figures are kept a few minutes on the server;
+ *  "Read Lago again" asks for fresh ones. */
+import React, { useState } from "react";
+import { Text, View } from "react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Wallet from "lucide-react-native/icons/wallet";
+import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
+import { useBillingRead, type Balance, type Balances } from "./api";
+import { day, formatCents, when } from "./money";
+
+const MONTH_LABEL: Record<string, string> = {
+  unavailable: "Lago didn't answer",
+  not_in_lago: "Not set up in Lago yet",
+  final_invoice_due: "Final invoice on its way",
+};
+const MONTH_DETAIL: Record<string, string> = {
+  unavailable: "Lago didn't answer for this client, or sent something unreadable. Try Read Lago again shortly.",
+  not_in_lago: "TradeAPP bills this client, but Lago isn't running its subscription yet: the sync hasn't set it up, or charges were recorded that Lago hasn't received.",
+  final_invoice_due: "This subscription has ended (billing stopped, or who pays changed). The final invoice for the days used hasn't arrived from Lago yet.",
+  none: "No running subscription this month.",
+};
+
+const monthSort = (r: Balance) => (r.month.state === "ok" ? r.month.total_cents : -1);
+
+function Month({ r }: { r: Balance }) {
+  const { s } = useAdminUi();
+  if (r.month.state === "ok") return <Text style={s.td}>{formatCents(r.month.total_cents)}</Text>;
+  const label = MONTH_LABEL[r.month.state];
+  return label ? <Badge label={label} tone="warn" /> : <Text style={s.td}>—</Text>;
+}
+
+/** A total that leaves something out says so: "R 70.00 + unknown" (the month couldn't be read, or a final invoice
+ *  hasn't arrived), "R 70.00 + unsent charges" (charges not in Lago yet). */
+const totalText = (r: Balance) =>
+  r.total_cents == null ? `${formatCents(r.known_cents)} + unknown`
+    : r.charges_waiting ? `${formatCents(r.total_cents)} + unsent charges` : formatCents(r.total_cents);
+
+const finalsText = (n: number) =>
+  `${n} final invoice${n === 1 ? "" : "s"} for ended subscriptions ${n === 1 ? "hasn't" : "haven't"} arrived from Lago yet`;
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  const { c } = useAdminUi();
+  return (
+    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 3, gap: 16 }}>
+      <Text style={{ color: c.textSecondary }}>{label}</Text>
+      <Text style={{ color: c.text, fontWeight: strong ? "700" : "400" }}>{value}</Text>
+    </View>
+  );
+}
+
+function Notes({ r }: { r: Balance }) {
+  const { c } = useAdminUi();
+  const notes = [
+    r.price_change_pending ? "A price change hasn't reached Lago yet. This estimate uses the price Lago has now." : null,
+    r.charges_waiting ? `${r.charges_waiting} charge${r.charges_waiting === 1 ? " hasn't" : "s haven't"} reached Lago yet and ${r.charges_waiting === 1 ? "is" : "are"} not in this estimate.` : null,
+    r.final_invoices_due ? `${finalsText(r.final_invoices_due)}, so this total is incomplete.` : null,
+  ].filter(Boolean) as string[];
+  return notes.length ? (
+    <View style={{ gap: 4 }}>
+      {notes.map((n) => <Text key={n} style={{ color: c.warn, fontSize: 13 }}>{n}</Text>)}
+    </View>
+  ) : null;
+}
+
+function BalancePanel({ r }: { r: Balance }) {
+  const { c, s } = useAdminUi();
+  const m = r.month;
+  return (
+    <Card testID="billing-balance-panel" title={r.name}
+      description={m.state === "ok" ? `Estimate of this month so far, ${day(m.from)} to today, from what Lago has received. Lago invoices it on the 1st.` : undefined}>
+      <View style={{ gap: 14 }}>
+        {m.state === "ok" ? (
+          <View>
+            <View style={s.th}>
+              <Text style={[s.thText, { flex: 3 }]}>Item</Text>
+              <Text style={[s.thText, { flex: 1, textAlign: "right" }]}>Units</Text>
+              <Text style={[s.thText, { flex: 1.4, textAlign: "right" }]}>Amount</Text>
+            </View>
+            {m.lines.map((l, i) => (
+              <View key={i} style={[s.tr, { minHeight: 36 }]}>
+                <Text style={[s.td, { flex: 3 }]}>{l.name}</Text>
+                <Text style={[s.td, { flex: 1, textAlign: "right" }]}>{l.units}</Text>
+                <Text style={[s.td, { flex: 1.4, textAlign: "right" }]}>{formatCents(l.amount_cents)}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text testID="billing-balance-month-note" style={{ color: c.textSecondary, fontSize: 13 }}>{MONTH_DETAIL[m.state]}</Text>
+        )}
+        <Notes r={r} />
+        <View style={{ alignSelf: "flex-end", minWidth: 300 }}>
+          {m.state === "ok" ? (
+            <>
+              <Row label="This month, excl. VAT (estimate)" value={formatCents(m.subtotal_cents)} />
+              <Row label="VAT" value={formatCents(m.vat_cents)} />
+              <Row label="This month so far (estimate)" value={formatCents(m.total_cents)} strong />
+            </>
+          ) : null}
+          <Row label={`Unpaid on ${r.open_invoices} issued invoice${r.open_invoices === 1 ? "" : "s"}`} value={formatCents(r.unpaid_cents)} />
+          <Row label="of which overdue" value={formatCents(r.overdue_cents)} />
+          <Row label="Total" value={totalText(r)} strong />
+        </View>
+      </View>
+    </Card>
+  );
+}
+
+export function BalancesTab() {
+  const { c, s } = useAdminUi();
+  const [fresh, setFresh] = useState(false);
+  const { data, error, loading, reload } = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances");
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const rows = data?.payers ?? [];
+
+  const columns: Column<Balance>[] = [
+    { key: "name", label: "Client", flex: 1.8, sortValue: (r) => r.name.toLowerCase(), render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.name}</Text> },
+    { key: "unpaid", label: "Unpaid", flex: 1.2, align: "right", sortValue: (r) => r.unpaid_cents, render: (r) => <Text style={s.td}>{formatCents(r.unpaid_cents)}</Text> },
+    { key: "overdue", label: "Overdue", flex: 1.2, align: "right", sortValue: (r) => r.overdue_cents, render: (r) => (
+      <Text style={[s.td, r.overdue_cents ? { color: c.danger } : null]}>{formatCents(r.overdue_cents)}</Text>) },
+    { key: "month", label: "This month (estimate)", flex: 1.5, align: "right", sortValue: monthSort, render: (r) => <Month r={r} /> },
+    { key: "total", label: "Total", flex: 1.4, align: "right", sortValue: (r) => r.known_cents, render: (r) => (
+      <Text testID={`billing-balance-total-${r.payer}`} style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{totalText(r)}</Text>) },
+  ];
+  const picked = rows.find((r) => r.payer === selected);
+
+  if (!data) {
+    return <Card><EmptyState icon={Wallet} title={error ? "Couldn't load the balances" : "Loading balances…"} detail={error?.message} /></Card>;
+  }
+  const sum = data.summary;
+  const plus = sum.months_unknown || sum.final_invoices_due ? " + unknown" : sum.charges_waiting ? " + unsent charges" : "";
+  return (
+    <View style={{ gap: 16 }}>
+      <Card>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 32, alignItems: "center" }}>
+          {([["Unpaid", formatCents(sum.unpaid_cents)], ["Overdue", formatCents(sum.overdue_cents)],
+            ["This month so far (estimate)", formatCents(sum.month_known_cents) + plus],
+            ["Total", formatCents(sum.known_cents) + plus]] as const).map(([label, value]) => (
+            <View key={label} style={{ gap: 2 }}>
+              <Text style={s.label}>{label}</Text>
+              <Text testID={`billing-balances-sum-${label}`} style={{ color: c.text, fontSize: 18, fontWeight: "700" }}>{value}</Text>
+            </View>
+          ))}
+          <View style={{ flex: 1 }} />
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>Amounts include VAT. As of {day(data.as_of)}.</Text>
+          <Button testID="billing-balances-refresh" icon={RefreshCw} size="small" label="Read Lago again" loading={loading}
+            onPress={() => (fresh ? reload() : setFresh(true))} />
+        </View>
+        <View style={{ gap: 4, marginTop: 10 }}>
+          {sum.months_unknown ? (
+            <Text testID="billing-balances-incomplete" style={{ color: c.danger, fontSize: 13 }}>
+              {`${sum.months_unknown} client${sum.months_unknown === 1 ? "'s month" : "s' months"} couldn't be read, so these totals are incomplete.`}
+            </Text>
+          ) : null}
+          {sum.final_invoices_due ? (
+            <Text testID="billing-balances-finals" style={{ color: c.danger, fontSize: 13 }}>
+              {`${finalsText(sum.final_invoices_due)}, so these totals are incomplete.`}
+            </Text>
+          ) : null}
+          {sum.charges_waiting ? (
+            <Text testID="billing-balances-waiting" style={{ color: c.textSecondary, fontSize: 13 }}>
+              {`${sum.charges_waiting} charge${sum.charges_waiting === 1 ? " hasn't" : "s haven't"} reached Lago yet and ${sum.charges_waiting === 1 ? "is" : "are"} not in the estimate.`}
+            </Text>
+          ) : null}
+          <Text style={{ color: c.textSecondary, fontSize: 12 }}>
+            {`Last sync to Lago: ${when(sum.last_sync_done_at)}${sum.last_sync_ok === false ? " (failed)" : ""}.`}
+          </Text>
+        </View>
+      </Card>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+        <Card flush style={{ flex: 3, minWidth: 720 }}>
+          {rows.length ? (
+            <Table columns={columns} rows={sortRows(rows, columns, sort)} rowKey={(r) => r.payer} sort={sort} onSort={setSort}
+              onRowPress={(r) => setSelected(r.payer)} selectedKey={selected} rowTestID={(r) => `billing-balance-row-${r.payer}`} />
+          ) : <EmptyState icon={Wallet} title="Nobody owes anything" detail="Clients show here once billing starts for them." />}
+        </Card>
+        <View style={{ flex: 2, minWidth: 380 }}>
+          {picked ? <BalancePanel r={picked} /> : (
+            <Card><EmptyState icon={Wallet} title="Select a client" detail="Pick one to see this month's lines so far." /></Card>
+          )}
+        </View>
+      </View>
+    </View>
+  );
+}

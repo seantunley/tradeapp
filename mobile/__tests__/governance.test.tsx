@@ -97,6 +97,17 @@ describe("Audit and logs", () => {
     jest.clearAllMocks();
   });
 
+  test("clearing a Security NOC link returns the register to open findings", async () => {
+    mockParams = { tab: "findings", rule: "trail_tampered", seen: String(Date.parse(FINDING().first_seen) / 1000) };
+    await render(<GovernanceScreen />);
+    expect(await screen.findByText("Matches NOC time")).toBeTruthy();
+    const readings = () => mockCalls.filter(c => c.path.startsWith("/api/admin/findings?")).map(c => c.path);
+    expect(readings().some(p => p.includes("rule=trail_tampered") && p.includes("status=all"))).toBe(true);
+    await fireEvent.press(screen.getByText("Clear rule filter"));
+    await waitFor(() => expect(readings().some(p => !p.includes("rule=") && p.includes("status=open"))).toBe(true));
+    expect(screen.queryByText("Matches NOC time")).toBeNull();
+  });
+
   test("a finding is shown open, needs a note, and is acknowledged with it", async () => {
     await render(<GovernanceScreen />);
     expect(await screen.findByText("Audit trail verification failed")).toBeTruthy();

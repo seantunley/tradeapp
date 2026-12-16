@@ -21,6 +21,53 @@
       ]
     },
     {
+      "id": "backup-noc",
+      "doc": "docs/modules/backup-noc.md",
+      "globs": [
+        "backend/backup_schema.sql",
+        "backend/core/backup_*.py",
+        "backend/routes/backup_noc.py",
+        "mobile/app/backups.tsx",
+        "mobile/src/features/backups/**"
+      ]
+    },
+    {
+      "id": "backup-deduplication",
+      "doc": "docs/modules/backup-deduplication.md",
+      "globs": [
+        "infrastructure/recovery/incremental.py",
+        "infrastructure/recovery/maintenance.py",
+        "infrastructure/recovery/vault.py"
+      ]
+    },
+    {
+      "id": "development-recovery",
+      "doc": "docs/modules/development-recovery.md",
+      "globs": [
+        "backend/core/recovery_status.py",
+        "backend/core/standby.py",
+        "infrastructure/recovery/access.sql",
+        "infrastructure/recovery/archive.py",
+        "infrastructure/recovery/database.py",
+        "infrastructure/recovery/Dockerfile",
+        "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/run.py",
+        "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_recovery.py",
+        "infrastructure/cloudflare/failover.test.mjs",
+        "infrastructure/cloudflare/worker.mjs"
+      ]
+    },
+    {
+      "id": "running-costs",
+      "doc": "docs/modules/running-costs.md",
+      "globs": [
+        "backend/core/running_costs/**",
+        "backend/routes/running_costs.py",
+        "mobile/src/features/operations/costs/**"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
@@ -33,6 +80,8 @@
       "id": "ai-processing-architecture",
       "doc": "docs/architecture/ai-processing-architecture.md",
       "globs": [
+        "backend/llm_compat.py",
+        "backend/services/anthropic_client.py",
         "backend/routes/admin_ai.py",
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",
@@ -117,10 +166,13 @@
       "globs": [
         "backend/.env.example",
         "backend/core/config.py",
+        "backend/core/secrets_register.py",
+        "backend/routes/admin_secrets.py",
         "backend/services/*.py",
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app.json",
         "mobile/eas.json",
+        "mobile/src/features/admin-secrets/**",
         "mobile/vercel.json"
       ]
     },
@@ -198,6 +250,7 @@
       "id": "deployment-and-release",
       "doc": "docs/architecture/deployment-and-release.md",
       "globs": [
+        "infrastructure/cloudflare/web/**",
         ".dockerignore",
         ".githooks/pre-commit",
         ".github/dependabot.yml",
@@ -264,6 +317,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
         "mobile/vercel.json",
         "mobile/yarn.lock",
@@ -527,6 +581,7 @@
         "mobile/src/utils/coverFeed.ts",
         "mobile/src/utils/dataSources.ts",
         "mobile/src/utils/features.ts",
+        "mobile/src/utils/focusFrame.ts",
         "mobile/src/utils/format.ts",
         "mobile/src/utils/haptic_codemod.py",
         "mobile/src/utils/haptics.ts",
@@ -819,6 +874,7 @@
       "globs": [
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
+        "backend/core/security_worker.py",
         "backend/routes/security_ops.py",
         "mobile/src/features/operations/securityWall/**"
       ]
@@ -853,6 +909,10 @@
       "id": "testing-and-quality",
       "doc": "docs/architecture/testing-and-quality.md",
       "globs": [
+        "infrastructure/cloudflare/web/origin.test.mjs",
+        "infrastructure/cloudflare/web/validate.mjs",
+        ".github/scripts/web-export-needed.sh",
+        ".github/scripts/web-export-needed.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
@@ -930,6 +990,14 @@
         "mobile/src/redesign/vehicle/ConditionEditor.tsx",
         "mobile/src/redesign/vehicle/DealLog.tsx",
         "mobile/src/redesign/vehicle/useConditionEdit.ts"
+      ]
+    },
+    {
+      "id": "web-recovery",
+      "doc": "docs/modules/web-recovery.md",
+      "globs": [
+        "infrastructure/web-recovery/**",
+        ".github/workflows/web-recovery.yml"
       ]
     }
   ]

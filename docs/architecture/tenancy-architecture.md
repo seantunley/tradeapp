@@ -201,6 +201,14 @@ An [onboarding application](../modules/dealer-onboarding.md) belongs to no activ
 
 Application documents (#728) carry no dealer rights either: the capability reaches only its own open draft, and only platform admins read a file. On acceptance the files join the chosen dealership's `verification_documents`; dealers never see them.
 
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
+## Sharing bytes across requests (#1196)
+
+The [display reader](../../backend/core/photo_store.py) can share identical immutable content after the requesting viewer passes the route's own dealership, grant and current-photo checks. A shared task cannot stand in for a scope check. [Cover list enrichment](../../backend/routes/cover.py) receives only cars already selected by the list's ownership and visibility rules. PostgreSQL returns standing counts by ID. The client receives no other agent's price or identity from this calculation.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -224,3 +232,5 @@ Application documents (#728) carry no dealer rights either: the capability reach
 | 2026-12-15 | 3.13 | The person page reads one dealer by id instead of the dealership roster (#1086). Only that paragraph was checked. |
 | 2026-12-15 | 3.14 | Full dealer applications are reviewed from Cockpit > Accounts > Applications (#968). Only the pre-membership paragraph was checked. |
 | 2026-12-15 | 3.15 | Accepting an application emails the new dealer; declining emails the applicant by application reference (#1130). Only the pre-membership paragraph was checked. |
+| 2026-12-15 | 3.16 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+| 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |

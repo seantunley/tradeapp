@@ -129,6 +129,59 @@ answer without a price. A figure that is not a finite positive number counts as 
 is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
 
+## TransUnion by M&M code (#1120, in review)
+
+TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
+[lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
+field, alongside the VIN and registration. Paid tests on development (15 December 2026) found:
+
+- `mm_code` is the field name TransUnion reads.
+- TransUnion values the code it is sent, even when the VIN matches another car. The code is therefore sent only after
+  the VIN found no car, never with every lookup. On development, 4 of 20 valued cars had a chosen derivative different
+  from TransUnion's VIN match.
+- TransUnion's codes are 8 digits. The catalogue stores some without their leading zeros, which TransUnion doesn't
+  recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)). A code is 6 to 8
+  digits and nothing else: all 53,999 codes in the catalogue are (115 of 6 digits, 12,315 of 7 and 41,569 of 8,
+  measured on the local copy on 16 December 2026).
+
+"No car" means a confirmed MSG039 with no trade or retail price, read from either reply shape (`_vin_missed`). A priced
+reply without its code, or an empty reply, keeps what the VIN gave and is never asked again by the code.
+
+Cost: a second paid call only for a car whose VIN finds no car and that has a code. A VIN already answered "no car" for
+the same inputs goes straight to the code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
+fits only a car with exactly that code: not another code, and not none, so removing the code (manual entry) asks the VIN
+again rather than reusing the code's price (`_misfits`). A quote by code values only a car with that code. A car's
+earlier "no car" answer, from before it had a code, is asked again once by the code.
+
+Concurrency: the pre-submit lock is by the VIN inputs, not the code, so requests naming equivalent codes, or one with
+a code beside one without, take turns and reuse each other's answers. When the VIN missed and the code was asked, the
+quote log keeps both paid answers, so a later request without a code reuses the VIN's "no car". A car's lookup checks
+the car's code again after waiting on another lookup's claim, and saves the answer only while the car still has the
+code it was asked for; otherwise it replies "details changed" (409).
+
+The returned code is checked. TransUnion values the vehicle it resolves, so a reply asked by a code counts only
+when its own `VehicleCode`, padded the same way, is the code asked (`answers_its_code`, `_for_its_code`). A reply
+naming another code, or none, has its prices and code dropped before anything is shown, stored or logged as a
+quote. It is kept as an answer without a price, so it is not paid for again, and the car's last good valuation is
+left alone. Only a bounded log line records it, with no figures or codes. Quote acceptance and reuse apply the
+same rule to stored rows (`quote_problem`, `_misfits`). A lookup by the VIN is unchanged.
+
+How the car was found is kept with its value: `tu_values_found_by` is `mm_code` or `vin`
+([`found_by`](../../backend/services/tu_valuation.py)), written with the last good valuation by a priced lookup
+and by submission with an accepted quote. An answer without a price leaves it alone, like the figures. A quote
+logged before the code was recorded doesn't say, so the field is left unset. No supplier call is added.
+
+Where it was never recorded, nothing says "VIN" (#1182). Submission also keeps `price_found_by` with the
+car's set valuation, which later lookups don't change. A reused stored answer or quote from before `mm_used` was
+recorded leaves `mm_used` out of the reply. A failed lookup records the code it asked by (`tu_values_failure.
+mm_used`, null for the VIN), so the admin's lookup history can say which call failed.
+
+The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
+the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
+the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
+VIN is not paid for twice. See
+[the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
+
 ## Dedicated module contracts
 
 [AI provider controls](ai-processing-architecture.md); [Licence-disc scanning](licence-disc-scanning-architecture.md). See these source-depth references for module-specific configuration, state, APIs, concurrency and acceptance conditions.
@@ -173,6 +226,14 @@ No supplier call is added or changed. The days are chosen beside the TransUnion 
 
 The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped. Title holders alone are not owner evidence: such a delivery keeps the status it would have had without them (populated only from owners in the PDF or JSON), so the owner-details wait (#838) and billing are unchanged, and it never replaces owners already stored. Policy: once owners are on record, a later delivery that lists no owner (title holders alone, or owners only in its JSON) keeps the stored owners, their count and last change, and adds its title holders. The callback leaves such a delivery to the background worker, which reads the stored summary and merges. A delivery listing owners replaces the summary as before; one carrying nothing keeps the existing authoritative no-record rule.
 
+## The TransUnion lookup's estimate (#1126)
+
+A car's TransUnion lookup (`POST /api/kredo/tu-values` with `submission_id`) also answers with `value_estimate`, the
+estimate dealers see, worked out from the car after the answer by `core.value_estimate.estimate`. The admin car page's
+Look up again takes it from the answer instead of reading the car again: that read can start the market guide's own
+supplier fetch when a retry is due. No supplier call is added: one small projected read of the car, after the claim is
+let go, for a fresh or a reused answer.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -192,3 +253,13 @@ The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or f
 | 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
+| 2026-12-15 | 3.11 | The TransUnion lookup answers with the dealer estimate; no supplier call added (#1126). Only that section was checked. |
+| 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
+| 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.16 | “TransUnion by M&M code”: unknown is never the VIN; a failure records how it asked (#1182). Only that section was checked. |
+
+## Private cost dashboard · #1169
+
+[Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

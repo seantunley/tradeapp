@@ -374,6 +374,12 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
 
+## TransUnion lookups by M&M code (#1120, #1121, in review)
+
+The submit wizard's quote ([useTuQuote.ts](../../mobile/src/features/submit/useTuQuote.ts)) adds the chosen derivative's M&M code to its key and sends it as `mm_code`. Cars typed in by hand send no code. The server uses the code only when TransUnion finds no car for the VIN. A change of derivative therefore makes a new request, but the server reuses its paid answer unless that answer was by code.
+
+The admin car page's TransUnion card (`tuCard` in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts), from #1126) reads the car's TransUnion fields (`tu_values_*` and the latest answer, as the dealer screens do through [tuAnswer.ts](../../mobile/src/features/vehicle/tuAnswer.ts)) and says whether the value was found by the VIN or by the M&M code. It reads `tu_values_found_by`, which the server keeps with the last good valuation on submission and on every priced lookup, so the label is right straight after submission and after Look up again (`tuLookupPatch` sets it from the reply's `mm_used`, fresh or reused). A car valued before the field was kept shows no "Found by" row: the VIN is never assumed. The same holds elsewhere on the page (#1182): the Valuation card says how the set valuation's own quote was found (`price_found_by`), not the latest refresh, and says nothing when unknown; a lookup in the TransUnion card's list says "by VIN" or "by M&M code" only from the record's `by` (`lookupWay`); and a reused older answer without `mm_used` leaves the card's "Found by" unknown. The submit wizard and the card's code comparison read a code as 6 to 8 digits, as the server does. The earlier right rail, which showed the market guide's figures under TransUnion's logo (#1121), was removed by #1126, so this change adds no admin screen code.
+
 ## Vehicle step: a car the list can't complete (#1019)
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
@@ -537,6 +543,70 @@ The public [six-step onboarding flow](../modules/dealer-onboarding.md) uses the 
 
 The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboarding/DocumentsStep.tsx), #728) uploads each file on its own as a Blob with the draft capability in a header. Phones can choose a file or take a photo; images are shrunk to 2400 px JPEG on the device first. Navigation and Submit wait while a file uploads. Without server storage the step shows the preparation checklist only. In the cockpit, an application's review lists its documents with Open, and a dealership's Verification documents dialog lists what is on file with Open and Remove ([VerificationDocuments](../../mobile/src/features/admin-users/VerificationDocuments.tsx)). `openAuthedPdf` takes a MIME type so images open the same way.
 
+## Admin car page (#1126, in review)
+
+Opening a car from Admin Submissions replaces the old stack of detail sections with one page, built from the [car page parts](../../mobile/src/features/admin-dashboard/sections/car/CarPage.tsx). A header (car, badges, facts, Earlier valuations, Open Trust Report, Delete, and the dealer line with Call, WhatsApp and Go to Accounts, which opens the Accounts screen, not this dealer) sits over seven tabs: Summary, Vehicle, Photos, Reports, Covers, Documents and History. A sticky values panel on the right (above the tabs on narrow widths) shows the TransUnion values, the valuation, My Offer and the market guide, each under its true source. The market guide never fills the TransUnion card. Earlier valuations open as a card on the page, and closing it keeps the car open; the compare card no longer opens on its own. The page shows nothing about purchase price, buy-in or profit. All times are SAST.
+
+The page makes one read on opening. The Documents tab reads `/api/admin/submissions/{id}/records` and the History tab reads `/api/admin/audit?collection=submissions&entity_id={id}` only when opened, once per car, with no polling. Photos reads panel photos the same way, and shows that read's loading and failure (with a retry) on their own, whatever the other tiles; the tab's count follows the panel photos once read.
+
+**Review round (PR 1136).** The TransUnion card shows what dealers see, by their own rule ([tuAnswer.tuFigures](../../mobile/src/features/vehicle/tuAnswer.ts) on the server's `value_estimate`): a price that a newer no-price answer superseded appears only as a labelled earlier figure, and the estimate dealers see instead is shown as one. The market guide card says whether dealers see its figures. The card's Lookups list is read on its first press or when Documents opens, one read for both. Look up again asks first, then calls the dealer's guarded lookup (`POST /api/kredo/tu-values` with the car's id: a claim on the car so two clicks never both pay, the same answer reused for 10 minutes, the hourly cap, no billing charge); it changes TransUnion's figures, never the valuation, and the card, lookups and history read again. The lookup's answer carries the estimate dealers see (`value_estimate`, set or null, worked out by the server with that answer), and the page takes it with the TransUnion figures, so the car is not read again (that read can start the market guide's own supplier fetch). A lookup reads "No car found" only for TransUnion's confirmed MSG039 and "No trade or retail value" for a car it answered for without one (`no_price`). The M&M codes are compared padded to eight digits, as the server sends them (#1120), so a catalogue code stored without its leading zero matches; placeholders (`FREETEXT`, `0`, `[]`) are no code. Covers are kept per car as loading, failed (with a retry) or ready, never shown as none while loading or after a failure, and count the whole book from the server's `counts`, with a note when the list stops at 100. A car that takes no covers now (`can_place_cover` false) shows Closed rather than days left in the feed. Body panels show the recon amount entered on the panel (`recon_zar`; the server mirrors it as a recon line, so totals use the lines only) and a paint reading only where an older record has one.
+
+Pure logic (values, outcome wording, cover status, report rows) is in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts) and covered by [adminCarPage.test.ts](../../mobile/__tests__/adminCarPage.test.ts) and [adminCarPageRender.test.tsx](../../mobile/__tests__/adminCarPageRender.test.tsx).
+
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Cockpit secrets register (#1163, in review)
+
+System contains "Secrets register" ([nav.ts](../../mobile/src/features/admin-shell/nav.ts), cockpit view `secrets`), rendered by [SecretsRegisterScreen](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx). The screen uses the shared cockpit blocks (`AdminPage`, `PageHeader`, `Card`, `Table`) and fills the page width: four count tiles, filter chips with a search box, then one table card per group.
+
+A row opens [EntrySheet](../../mobile/src/features/admin-secrets/EntrySheet.tsx), the right-hand panel used by Notifications. It shows where the value lives, the settings that carry it with "Set on this server" or "Not set on this server", and how to change it, above four inputs: owner, value last changed, where the backup copy is kept, and notes. There is no input for a value, and a dashed note says never to type one. The server's refusal of value-like text shows in the panel. "Add an account" opens the same panel for an outside account, which can later be removed.
+
+One read when the screen opens; each save is one request and returns the whole register, so nothing is read again. Filtering and search run on the device.
+
+A draft in the panel belongs to the register as it was when the panel opened: every save sends that revision, kept in a ref that a refreshed list never moves. After a 409 the screen reads the register again and the panel stops saving: Save and Remove are replaced by Close, and the message says nothing was saved and to open the entry again. The panel still holds the admin's older fields, so letting it retry would send them over the other admin's change. Reopening starts a new draft from the current entry and revision. If the re-read fails, the panel says so and the list shows a "may be out of date" note with "Read it again". The date field accepts only a real day, and an added account goes to the server with its details in a single request. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
+
+## Admin backup console · #1168
+
+The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and current administrator identity control the host lifetime. A slim heartbeat drives overview refresh. Cursor pages load when the operator selects filters. The web host supports an audited CSV download. Native users can inspect events without passing a provider credential into the view.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Desktop administration (#1193, in review)
+
+Scope checked against main `50be7158` and the #1193 changes on 16 December 2026. This section covers source and synthetic desktop renders. It makes no claim about the deployed version.
+
+[AdminShell](../../mobile/src/features/admin-shell/AdminShell.tsx) owns routing, the remembered rail and the existing open-findings refresh. [Navigation](../../mobile/src/features/admin-shell/nav.ts) groups the cockpit into Workspace, Configuration, System and Labs. Labs marks Dealer rating and Advertising as Beta in both the expanded menu and the collapsed accessible label. These labels confer no access. Rewards still follows the feature response. The separate Operations and Backup routes retain their own chrome. The breadcrumb uses the group and active page from the same navigation entries. A disabled Rewards link falls back to Overview before the dashboard selects its data reads.
+
+[AdminText](../../mobile/src/features/admin-shell/AdminText.tsx) gives desktop text a default font before applying each component’s own styles. The bar registers the local font while mounted. There is no descendant font override. The car header and vehicle identifiers use the monospaced token. Price figures use the numeric token with tabular digits.
+
+[Overview](../../mobile/src/features/admin-overview/Overview.tsx) shows the incoming count and up to four recent cars. Opening a car clears prior search and restores the incoming bucket. A failed list read has a retry, a successful empty read describes the pricing queue alone, and voucher status is separate when Rewards is enabled. Refresh repeats the list and month reads and the enabled voucher read. There is no extra polling or billing query. The local clock updates waiting times without fetching submissions.
+
+[Activity](../../mobile/src/features/admin-overview/Activity.tsx) uses the SAST start instant from [home-mtd](../../backend/routes/stats.py). The “Cover offers” count and “Value of cover offers” aggregate cover offers, so multiple offers on one vehicle contribute independently. The report chart uses the first three report types in server order and groups the remainder by count. Missing or failed month responses show unavailable figures. The CSV action still exports submissions through the existing handler.
+
+[Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
+
+## Web startup through the bound origin (#1196)
+
+The gateway supplies only public headers to the [web origin](../../infrastructure/cloudflare/web/origin.mjs). It now passes the browser's validators through to the asset binding and retains the security headers on a conditional 304. The [installed client](../../mobile/public/sw.js) returns successful HTML and bundle responses while local storage writes finish. A full cache therefore no longer turns a working online navigation into an offline fallback. See the [PWA contract](pwa-architecture.md) for upgrade and bypass behaviour.
+
+## Desktop admin badge refresh (#1199)
+
+[AdminShell](../../mobile/src/features/admin-shell/AdminShell.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
+
+```mermaid
+flowchart TD
+  N[Admin navigation] --> Q{Same login started a read within five seconds}
+  Q -->|No| R[Fetch open count]
+  Q -->|Yes| T[Wait for remainder of window]
+  T -->|Screen remains mounted| R
+  T -->|Screen replaced| C[Cancel timer]
+  R --> S{Current login and screen}
+  S -->|Yes| B[Update badge]
+  S -->|No| D[Discard response]
+```
+
 ## Give cover personalisation (#1159, in review)
 
 [MakePicker](../../mobile/src/redesign/give/MakePicker.tsx) shows ten choices per page from the dealer catalogue. Search finds aliases. Labels remain visible without artwork. The sound toggle persists on the device and applies to all three steps. Playback is limited to a choice changing.
@@ -641,3 +711,20 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-15 | 3.81 | Profile notification choices per channel (#1130). Only this row was reviewed. |
 | 2026-12-15 | 3.82 | Following email switches in Profile (review of PR 1140). Only this row was reviewed. |
 | 2026-12-15 | 3.83 | Profile switch replies taken per switch; a failed email change follows push again (re-review of PR 1140). Only this row was reviewed. |
+| 2026-12-15 | 3.85 | Admin car page: one page with seven tabs and a values panel, lazy Documents and History (#1126). Only this change was reviewed. |
+| 2026-12-15 | 3.86 | Admin car page review round: the dealers' TransUnion rule, Look up again, lookups on demand, cover and panel-photo states, closed feed, panel recon (review of PR 1136). Only the car page section was reviewed. |
+| 2026-12-15 | 3.87 | Admin car page second review round: the car read again after Look up again, `no_price`, padded M&M codes (review of PR 1136). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.88 | Look up again takes the estimate dealers see from the answer, not a car read (third review of PR 1136). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.89 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.90 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.91 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
+| 2026-12-15 | 3.92 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |
+| 2026-12-15 | 3.93 | Admin backup console (#1168, scoped review). |
+| 2026-12-15 | 3.94 | Added “TransUnion lookups by M&M code” (#1120, #1121). Only that section was checked. |
+| 2026-12-16 | 3.95 | “TransUnion lookups by M&M code”: the admin card is #1126's `tuCard`; the old right rail is gone (second review of PR 1122). Only that paragraph was checked. |
+| 2026-12-16 | 3.96 | “TransUnion lookups by M&M code”: “Found by” from `tu_values_found_by`, unknown for older cars; codes are 6 to 8 digits in the app (third review of PR 1122). Only that paragraph was checked. |
+| 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
+| 2026-12-16 | 3.98 | Desktop admin navigation, queue, month data and read-only rating filters (#1193). |
+| 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
+| 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |
+| 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |

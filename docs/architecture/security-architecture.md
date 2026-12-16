@@ -112,6 +112,14 @@ Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound se
 
 ## 4. Assurance and incident response
 
+### Backup console classification (#1185)
+
+[Threat detection](../../backend/core/threat.py) compares the request method and decoded path against the
+[registered console routes](../../backend/routes/backup_noc.py). Only exact pairs skip the backup decoy match.
+Query strings do not change the route. The normal block check, read budget, request accounting, admin checks
+and operator requirements still apply. Unknown paths and unexpected methods retain the decoy response.
+[Enforcement tests](../../backend/tests_docstore/test_threat.py) cover both outcomes.
+
 ### Mobile dependencies under review
 
 The 14 December 2026 [lockfile](../../mobile/yarn.lock) resolves `react-native-svg` 15.15.4 through `css-select` 5.2.2
@@ -224,7 +232,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | Variable | Where | Default or dependency |
 | --- | --- | --- |
 | APP_ENV / APP_STAGE | Railway | production default; hosted development distinct |
-| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused |
+| MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused; each listed account keeps its own start time, so adding or removing another account ends no one else's test sessions, while turning the switch on or listing an account again starts from that restart (#1129) |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
 | WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
 | APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
@@ -295,6 +303,10 @@ The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the n
 
 The [submission route](../../backend/routes/submissions.py) accepts an upload reference on a reconditioning line under the same checks as a car photo. It must belong to the signed-in user and the same dealership, be unused and be within its time limit. Any other reference refuses the whole submission with a 400, and the answer does not say why. Only `upload://` and a 32-character ID is read as a reference there; any other address is still refused as a link. The claim runs again inside the write. A reference is never stored on a record or returned to a client. [Tests](../../backend/tests_docstore/test_photo_uploads.py) cover another dealer's reference, an unknown one, a used one and one that expires before the write.
 
+## Development Worker privacy and access (#1155)
+
+The [development Worker](../../infrastructure/cloudflare/worker.mjs) source sends a constant index and one of eight fixed decision labels to the optional test counter. This channel carries no URL, address, identifier, header, body or credential. A failed write cannot change the limiter decision. Restrict the API’s credential to account analytics reads. Its presence does not authorise any write to a Worker or a DNS record. The [administrator reader](../../backend/core/security_worker.py) accepts only expected categories, counts and timestamps from the two fixed aggregate queries. It never requests raw Worker logs. An incomplete zone setup remains visible. Production excludes this fallback even if the test variables are present.
+
 ## Operations controls and external reads (#1043)
 
 The aggregate Worker read is admin-only. The backend chooses the account, script, query and HTTPS address. It disallows redirects and environment proxies, imposes a deadline, returns only validated numeric aggregates and suppresses upstream error text. Missing credentials disable that read. The client never handles credentials. The account-wide view is independent of dealer permissions and cannot be filtered by dealer, VIN or IP.
@@ -347,6 +359,36 @@ An admin may change only the wording of a dealer email (subject, heading, messag
 
 A dealer's choices only stop messages to themselves: the preferences route writes the caller's own `notification_preferences` and `notification_email`, only keys in the catalogue, only booleans. No choice can add a recipient, change an address or switch on a channel an item doesn't use. Security notices and other required messages have no switch.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
+## Development frontend boundary (#1174)
+
+The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The WEB_DEV service binding was enabled on development gateway v14 on 16 December 2026. A passed screening decision counts once even if the web service subsequently fails. The asset Worker records no second screening decision. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
+
+Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
+
+## Separate recovery authorities (#1158, in review)
+
+The archive writer can request a data key and create an archive without decrypting prior backups. Only the isolated verifier receives historical field keys and a KMS decrypt grant. The API receives read-only access to state and mirror objects. Its normal access checks still govern file delivery. The standby proves control of an independently keyed secret bound to its hostname, release and a one-time challenge before the Worker sends user credentials. No owner credentials belong in any service.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Recovery permissions and audit · #1168
+
+Admin reads use the ordinary server session. State-changing commands require the security operator grant and a recent strong sign-in, with a locked account recheck. Only validated point IDs or configured volume labels reach a fixed command. The journal records attempts, reasons and results. Its restricted role and recent hash-link checks help expose changes. They cannot protect against a privileged owner rewriting history without an independent anchor.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Session and cache boundaries (#1196)
+
+The [login guard](../../backend/core/login_guard.py) removes completed password and MFA failures for the verified user together. Other users and concurrent pending attempts retain their counters. Token issuance, account state checks and the signed audit event remain on the sign-in path. The public web service forwards only cache validators into its asset binding. Neither the PWA cache nor the display byte cache grants access to an API resource. Validate the private photo policy separately on the public gateway, including revocation and licence disc refusal to cache.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -391,3 +433,12 @@ A dealer's choices only stop messages to themselves: the preferences route write
 | 2026-12-15 | 3.30 | Notification template editing (#1130). Only this section was reviewed. |
 | 2026-12-15 | 3.31 | Welcome link notice fixed and its button locked; button labels take no values; one shared test budget (review of PR 1139). Only this row was reviewed. |
 | 2026-12-15 | 3.32 | Dealer notification choices (#1130). Only this section was reviewed. |
+| 2026-12-15 | 3.34 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.35 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.36 | Test switch start time per account (#1129). Only that row was reviewed. |
+| 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
+| 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |
+| 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
+| 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
+| 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
+| 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |

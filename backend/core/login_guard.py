@@ -148,6 +148,11 @@ async def done(attempt: str) -> None:
     await db.login_failures.delete_one({"id": attempt})
 
 
+async def clear_sign_in(email: str, user_id: str) -> None:
+    """After successful issuance clear both failure buckets in one write, preserving concurrent attempts."""
+    await db.login_failures.delete_many({"email": {"$in": [email, f"mfa:{user_id}"]}, "state": {"$ne": "pending"}})
+
+
 async def clear(key: str, attempt: str | None = None) -> None:
     """The key's failures, and the caller's own attempt. Other attempts still in flight keep counting."""
     await db.login_failures.delete_many({"email": key, "state": {"$ne": "pending"}})

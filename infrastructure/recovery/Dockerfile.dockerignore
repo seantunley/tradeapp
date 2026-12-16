@@ -1,0 +1,9 @@
+**
+!backend/
+!backend/core/
+!backend/core/media_refs.py
+!backend/core/recovery_check.py
+!infrastructure/
+!infrastructure/recovery/
+!infrastructure/recovery/*.py
+!infrastructure/recovery/access.sql

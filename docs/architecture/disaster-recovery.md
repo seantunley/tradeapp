@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Verify monitoring settings after restoration (#1166)
+
+On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -194,6 +198,12 @@ Check the timestamp and server identity before using a [wall reading](../../mobi
 
 Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
 
+## Restoring development Worker monitoring (#1155)
+
+After replacing a development API, confirm the intended stage before restoring the test script and read-only analytics configuration. Compare one completed minute of traffic and screening decisions after benign activity. Early gaps may reflect reporting delay or the restart. These optional counters carry no customer state and require no database restore. If a release affects traffic, roll back the Worker separately using its deployment history and check both health responses. Record the time range of any gap.
+
+For commercial recovery, keep the development binding out of the replacement. Restore the approved hostname and verify zone analytics through the [production checklist](deployment-and-release.md). Never treat the test counters as proof that firewall protection recovered.
+
 ## Recovering security monitoring (#1053, in review)
 
 Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
@@ -214,10 +224,43 @@ Recover the business ledger through the existing recovery process. Compare an in
 
 Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
 
+## Development frontend recovery (#1176)
+
+For a development web outage, [select and test a retained export](../modules/web-recovery.md) by digest. Check the independent API path, allowed web origin, cookies, challenge and media before moving users. A successful ZIP check only proves recoverability of static assets. Restore a previous release through the same workflow if the new site fails acceptance. Keep the original gateway intact for failback.
+
+## Rehearsal of an encrypted recovery point (#1158, in review)
+
+The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
+
+The second storage format in #1162 keeps a complete encrypted manifest for every logical dump. Verification needs that manifest, its referenced data and the relevant keys. Earlier manifests and the source inventory cache are unnecessary. Losing a shared block can affect multiple points. Suspend cleanup on an integrity error, preserve version history and identify affected points before recovery. Rehearse an older point with the same verifier. Only the current successful restore may select a media generation. The old single-archive reader stays available during the transition.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
+
+## Historical restore control · #1168
+
+The Backup NOC offers only currently listed points from a fresh scan. An operator can request historical verification through a fixed launcher. It cannot inject a command or change the active standby pointer. Check task logs and the isolated comparison before considering recovery. A failed attempt stays visible after a retry. An earlier web deployment is separate evidence and carries no database or file recovery assurance.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Backup NOC release receipts (#1176)
+
+Use the Backup NOC frontend details to compare the latest reported archive with its independent test and the last deployment attempt. A missing or older receipt requires reconciliation in GitHub Actions. A passed archive test confirms file integrity only. Validate login, media and the approved API origin before moving development users.
+
+Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
+
+## Verifying jobs on replacement hosts (#1192)
+
+After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
+
+## Recovery with cold display caches (#1196)
+
+After restoring or switching object stores, start a fresh API process for the recovery drill. The in-process display cache can otherwise mask missing objects. Use an authorised, uncached full request and compare its bytes with the expected display digest. A conditional 304 checks access but never reads the restored object. Overlapping readers can share a single read, so repeat the check after clearing the drill process between independent store tests.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.23.1 | Add the independent development frontend recovery procedure (#1176). |
 | 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
@@ -245,3 +288,15 @@ Check the responding instance and wait for its next authorised send. The local E
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
+| 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
+| 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+| 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+| 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
+| 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
+| 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
+| 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
+
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

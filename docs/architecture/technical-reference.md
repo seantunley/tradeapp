@@ -40,6 +40,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [API architecture and contracts](api-architecture.md)
 - [Disaster recovery and restoration runbook](disaster-recovery.md)
 - [Deployment, CI/CD and release management](deployment-and-release.md)
+  - [Development web origin, release and rollback](deployment-and-release.md#cloudflare-development-web-origin-1174)
 - [Performance and capacity architecture](performance-architecture.md)
 - [External integrations and failure handling](integrations-architecture.md)
 - [File and media architecture](media-architecture.md)
@@ -54,6 +55,10 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Technical debt, decisions and roadmap](technical-roadmap.md)
 
 ## Dedicated module references
+
+- [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
+- [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
 
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
@@ -125,14 +130,25 @@ Every relevant PR must identify affected docs, update diagrams and explanations 
 Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. This PR adds a checklist, not an automated blocking CI policy.
 
 
+## Development frontend recovery (#1176)
+
+The [frontend recovery runbook](../modules/web-recovery.md) covers publication evidence, portable exports, Cape Town retention, the independent AWS hostname and checks required before directing development users to a restored site.
+
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Backup monitoring scope · #1168
+
+The independent console records backup events outside the business database. Its status summary remains distinct from provider availability. The development implementation separates a retained copy, a checked restore, an active deployment and an earlier release. A successful journal entry must be interpreted according to its category.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.9.1 | Index the frontend release archive and restore procedure (#1176). |
 | 2026-12-09 | 1.0 | Initial technical library and maintenance contract |
 | 2026-12-09 | 2.0 | Expanded all engineering references; added configuration register, collection inventory and provider snapshot |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -144,3 +160,11 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
 | 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
 | 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
+| 2026-12-16 | 3.8 | Indexed the development web migration and rollback instructions (#1174). |
+| 2026-12-15 | 3.9 | Added the storage and retention reference for #1162. Scoped review. |
+| 2026-12-15 | 3.10 | Backup monitoring scope (#1168, scoped review). |
+
+
+## Private running costs
+
+[Running costs](../modules/running-costs.md) covers the owner dashboard, daily collection, project allocation, API token measurements, the production forecast and credential setup. Customer invoices remain in Billing.

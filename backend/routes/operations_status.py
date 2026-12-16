@@ -42,10 +42,14 @@ async def _from_store(read):
 
 
 @router.get("/ready", include_in_schema=False)
-async def ready(response: Response):
+async def ready(response: Response, x_tradeapp_challenge: Optional[str] = Header(None)):
     response.headers["Cache-Control"] = "no-store"
     result = await ops_readiness.check()
     response.status_code = 200 if result["ready"] else 503
+    if result["ready"] and isinstance(x_tradeapp_challenge, str):
+        from core.standby import proof
+        if signature := proof(x_tradeapp_challenge):
+            response.headers["X-TradeApp-Standby-Proof"] = signature
     return {"status": "ready" if result["ready"] else "not_ready", "checks": result["checks"]}
 
 
@@ -58,7 +62,16 @@ async def status(response: Response, authorization: Optional[str] = Header(None)
     if not hmac.compare_digest(given.encode(), token.encode()):
         raise HTTPException(401, "Not authorised")
     response.headers["Cache-Control"] = "no-store"
-    return await _from_store(ops_reads.status(store))
+    report = await _from_store(ops_reads.status(store))
+    from core import backup_monitor, backup_store
+    if backup_monitor.enabled():
+        import time
+        try:
+            async with backup_store.connection() as conn:
+                report["backups"] = backup_monitor.summary(await backup_store.states(conn), int(time.time()))
+        except Exception:  # silent-ok: preserve independent outage reporting if the optional backup store is down
+            report["backups"] = {"status": "unavailable"}
+    return report
 
 
 @router.get("/incidents")
