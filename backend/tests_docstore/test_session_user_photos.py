@@ -98,15 +98,20 @@ def test_sign_in_timings_have_no_account_dimensions_and_require_operator_opt_in(
         opt_in = path + "?sign_in_timings=1"
         assert (await api.get(opt_in, headers=auth(tokens["a"]))).status_code == 403
         admin = auth(tokens["admin"])
+        wall = "/api/operations/snapshot?wall=true"
+        assert "sign_in_timings" not in (await api.get(wall, headers=admin)).json()
         assert "sign_in_timings" not in (await api.get(opt_in, headers=admin)).json()
         await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
         assert "sign_in_timings" not in (await api.get(path, headers=admin)).json()
         result = await api.get(opt_in, headers=admin)
         assert "no-store" in result.headers["Cache-Control"]
         rows = result.json()["sign_in_timings"]
-        assert {r["key"] for r in rows} == {"admission", "account_read", "password_check", "account_status",
+        assert {r["key"] for r in rows} == {"turnstile", "admission", "account_read", "password_check", "release_attempt", "account_status",
                                              "issue", "audit", "profile"}
         assert all(r["requests"] == 1 for r in rows)
         assert "a@example.com" not in str(rows)
+        wall_rows = (await api.get(wall, headers=admin)).json()["sign_in_timings"]
+        assert {r["key"] for r in wall_rows} == {r["key"] for r in rows}
+        assert all(set(r) == {"key", "requests", "p95_ms"} for r in wall_rows)
 
     run(monkeypatch, scenario)

@@ -168,7 +168,7 @@ No list is capped, so no payer is dropped.
 - **Also shown:** a price change still waiting to reach Lago, and the last sync time.
 - **Total** is unpaid plus this month so far, when the month is known and no final invoice is missing.
 - **Speed and cost.** Lago is TradeAPP's own server, so a read has no supplier cost.
-  - Each payer's Lago answers (current usage and plan) are kept 5 minutes on the API server, keyed by the SAST day and the client's last set-up in Lago. So a new day or a re-provisioned subscription reads again, and reopening the tab makes no Lago call.
+  - Each checked estimate can be reused for up to five minutes, including after a restart. A new UTC or SAST day or a re-provisioned subscription requires another read.
   - "Read Lago again" reads fresh figures, at most once every 10 seconds.
   - One read of Lago runs at a time on the server, for at most 6 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
   - The database reads are small projected ones: clients (with their recorded endings), prices, open invoices, unsent charges, the subscription invoices of ended payers, and payer names.
@@ -181,10 +181,17 @@ Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/625
 
 The ownership report is charged once, with its first completion, as in the table above. The system's one automatic re-order of a car's report without an ownership section (`routes/cartrust_reorder.py`) adds no charge. Its callbacks, and any late callback of the first order, are matched to the same report by either order's client GUID and take the existing path for a report that is already completed, which never calls billing capture. The re-order is placed as the dealer who ordered the report, only after that dealer, their access to the car and the car's VIN are checked again, and it is counted against `KREDO_AUTO_REORDER_PER_HOUR`.
 
+## Balances after a restart (#1255)
+
+`GET /api/admin/billing/balances?defer=true` returns invoice figures immediately after local reads. A missing estimate is `loading`, with `month_known=false`, a null row total and an incomplete summary. While `refreshing` is true, the tab rechecks after 1.5, 3, 4.5 and 6 seconds, stopping on completion, error, manual refresh or unmount. The original blocking read remains available. `fresh=true` keeps the ten-second guard and waits for the result.
+
+`backend/billing/balances.py` stores one bounded snapshot (`balance-estimates-v1` in `billing_state`, up to 512 KiB of entries). It includes checked period, currency, charge lines, tax, monthly price and original read time. The key binds the Lago configuration and payer plan to the sync timestamp and both UTC and SAST days. Restore rechecks the period, units, amounts and remaining lifetime. A missing or invalid entry triggers a live read. Errors and absent subscriptions do not enter the snapshot. Only demand starts a batch. Unpaid invoices and unsent charges always come from local records. An estimate covers only usage Lago has received.
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Explain deferred estimates, restart expiry and incomplete totals. |
 | 2026-12-16 | #1114 | Ownership re-order: the callback matches both orders of a car; no second charge. Review limited to this change. |
 | 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |

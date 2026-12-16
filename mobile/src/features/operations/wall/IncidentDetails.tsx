@@ -137,7 +137,7 @@ export function IncidentDetails(props: DetailProps) {
   }
   const ack = f.operator && !!i.incidentId && !i.acknowledged && w.live;
   const stored = f.incidents.find((x) => x.id === i.incidentId);
-  const related = w.sameServer(i);
+  const related = !i.handedOver && w.sameServer(i);
   const jobReading = i.jobId && (related || i.handedOver) ? f.jobs.find(job => job.id === i.jobId) : undefined;
   const guide = runbookFor(i.service);
   const view = guide.view === "security" ? null : guide.view;
@@ -158,7 +158,7 @@ export function IncidentDetails(props: DetailProps) {
   const destination = provider ? "flow:" + provider : i.service === "background_jobs" ? "jobs"
     : i.service === "database_tls" ? "tls" : i.service.startsWith("database") ? "database"
     : api ? "api" : w.node(i.service) ? "node:" + i.service : "services";
-  const recovery = i.jobState === "historical" ? "Previous server" : i.jobState === "pending" ? "Recovery unconfirmed" : "";
+  const recovery = i.jobState === "historical" || (api && i.handedOver) ? "Previous server" : i.jobState === "pending" ? "Recovery unconfirmed" : "";
   const status = [recovery, i.acknowledged ? "Acknowledged" : ""].filter(Boolean).join(" · ")
     || (i.incidentId ? "Open" : "Live observation");
   return (

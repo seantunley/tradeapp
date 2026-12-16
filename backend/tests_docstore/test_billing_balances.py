@@ -4,6 +4,7 @@ out. Never a silent zero: a month that can't be read, isn't for today's period o
 unknown and the summary incomplete; "no subscription" is only Lago's own code, and an ended subscription waits for a
 final invoice that really covers it. Every payer with charges is listed. Lago's answers are kept a few minutes per payer
 and day (a failure or a malformed answer is not); admins only. Lago is faked at the HTTP layer."""
+import asyncio
 import calendar
 import os
 from datetime import datetime, timedelta, timezone
@@ -220,6 +221,41 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
         again = (await get()).json()
         out["reads"].append(fake.reads())
         out["cooling"] = {r["payer"]: r["month"]["state"] for r in again["payers"]}
+        # Restart with a mix of current and failed estimates. Hold Lago back to prove the first screen
+        # can show invoices immediately and repeated opens share the same pending batch.
+        balances.forget()
+        gate = asyncio.Event()
+        read = balances._read
+
+        async def held(*args):
+            await gate.wait()
+            return await read(*args)
+
+        monkeypatch.setattr(balances, "_read", held)
+        preview = (await asyncio.wait_for(get("?defer=true"), 3)).json()
+        by_id = {r["payer"]: r for r in preview["payers"]}
+        assert preview["refreshing"] and not preview["summary"]["complete"]
+        assert by_id["grp-G1"]["month"]["state"] == "ok"
+        assert by_id["dlr-DB"]["month"]["state"] == "loading"
+        assert by_id["dlr-DB"]["total_cents"] is None
+        assert preview["summary"]["unpaid_cents"] == again["summary"]["unpaid_cents"]
+        task = balances._task
+        try:
+            assert (await get("?defer=true")).json()["refreshing"]
+            assert balances._task is task
+        finally:
+            gate.set()
+            await task
+        assert not (await get("?defer=true")).json()["refreshing"]
+        saved = await db[balances.sync.STATE].find_one({"id": balances.SNAPSHOT})
+        assert "grp-G1" not in str(saved) and "billable_metric" not in str(saved)
+        for v in saved["entries"].values():
+            v[0] -= balances.CACHE_S + 1
+        await db[balances.sync.STATE].update_one({"id": balances.SNAPSHOT}, {"$set": {"entries": saved["entries"]}})
+        balances.forget()
+        expired = (await get("?defer=true")).json()
+        await balances._task
+        assert next(r for r in expired["payers"] if r["payer"] == "grp-G1")["month"]["state"] == "loading"
         return out
 
     out = _admin_app_scenario(monkeypatch, scenario)

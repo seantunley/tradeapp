@@ -114,8 +114,9 @@ def _phase(key: str):
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request, startup: bool = False):
     import governance
-    with _phase("admission"):
+    with _phase("turnstile"):
         await turnstile.require_for_web(request, turnstile.ACTION_LOGIN)  # the web app only: the phone app can't make a token
+    with _phase("admission"):
         email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
         attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     with _phase("account_read"):
@@ -133,7 +134,8 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
         raise HTTPException(401, WRONG_DETAILS)
-    await login_guard.done(attempt)  # the right password: not a guess to count (failures clear at issue_session)
+    with _phase("release_attempt"):
+        await login_guard.done(attempt)  # failures clear only at issue_session
     if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
         try:
             async with login_guard.hashing():
@@ -145,10 +147,12 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                 user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
-    with _phase("account_status"):
-        await check_can_sign_in(user)
-    if mfa.required(user):  # admins and managers: a password alone never gives a session
+    if mfa.required(user):
+        with _phase("account_status"):
+            await check_can_sign_in(user)
         return await mfa.second_step(user)
+    # The password path enters issue_session directly. It checks status both
+    # before issuance and on the locked re-read, without a duplicate lookup.
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
     return await issue_session(user, "password_test" if role_requires_mfa(user) else "password", startup=startup)
 
@@ -191,8 +195,9 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
     per-user lock and binds the token to them."""
     import governance
-    with _phase("issue"):
+    with _phase("account_status"):
         await check_can_sign_in(user)
+    with _phase("issue"):
         token, user = await mfa.issue_token(
             user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
             pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
