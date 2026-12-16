@@ -97,6 +97,8 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
+| application.info_received | Users and dealers | A dealer applicant replied with the information asked for (#724) | Yes |
 | dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
 | partner.client_created | Partner API | A partner API client was created | Yes |
 | partner.key_rotated | Partner API | A partner API key was replaced | Yes |
@@ -436,3 +438,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-16 | 3.14 | Review 2 of #326: an owed paid event is kept in the outbox, written once; ownership orders record `dispatched_at` before sending and a sent order is never released on its own; recovery from a lost commit answer writes nothing more. Only the named-events paragraphs and the failure table were checked. |
 | 2026-12-16 | 3.15 | Review 3 of #326: change() opens every table its block writes, billing included, before the transaction, and paid routes before the supplier call; the limits of the owed-event guarantee are stated; the automatic re-order keeps an accepted guid when storing it fails. Only those paragraphs and the failure table were checked. |
 | 2026-12-16 | 3.16 | Review 4 of #326: the automatic re-order's recovery of an accepted guid is logged at once, retried as a whole and survives a cancellation. Only the failure table was checked. |
+| 2026-12-16 | 3.17 | Added `application.info_requested` and `application.info_received` to the event table (#724). Only those rows were checked. |

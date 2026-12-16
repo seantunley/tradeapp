@@ -261,6 +261,7 @@
         "backend/routes/access_requests.py",
         "backend/routes/onboarding.py",
         "mobile/app/(auth)/onboarding.tsx",
+        "mobile/app/(auth)/application-reply.tsx",
         "mobile/assets/images/stock/onboarding-showroom.jpg",
         "mobile/src/redesign/onboarding/**"
       ]

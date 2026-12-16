@@ -213,6 +213,8 @@ An [onboarding application](../modules/dealer-onboarding.md) belongs to no activ
 
 Application documents (#728) carry no dealer rights either: the capability reaches only its own open draft, and only platform admins read a file. On acceptance the files join the chosen dealership's `verification_documents`; dealers never see them.
 
+A reply link (#724) and a resume link (#727) carry no dealer rights. A reply link's secret reaches only the question and answer of its own application while it waits for information; a resume link only moves its own open draft. Both are made when the email goes out, kept only as hashes and end on use or decision. Only admins ask questions and read answers.
+
 ## Two-factor test switch: start time per account (#1129, in review)
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
@@ -291,3 +293,4 @@ The initial home dealership determines lock order only. The locked user row must
 | 2026-12-16 | 3.24 | Route tenant filter review, runtime privileges and the row-level security evaluation (#365). Only that section was checked. |
 | 2026-12-16 | 3.25 | A first dealership is not linked when an identity value fails verification; every identity field is matched (#363 review). Only the record identity section was checked. |
 | 2026-12-16 | 3.26 | write_guard opens the audit table for named events (#326). Only this section was checked. |
+| 2026-12-16 | 3.27 | Reply and resume links carry no dealer rights (#724, #727). Only that paragraph was checked. |

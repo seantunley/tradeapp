@@ -223,6 +223,66 @@ function DeclineForm({ applicant, close, hold, onDone }:
   );
 }
 
+/** "Needs information" (#724): ask the applicant a question. Their email (when email is set up) carries only a link
+ * to a page with the question, where they answer once and may add documents. The application stays decidable. */
+export function openRequestInfo(d: Dialog, applicant: Applicant, onDone: () => void) {
+  return d.open<void>("Ask for information", (close, hold) => (
+    <RequestInfoForm applicant={applicant} close={() => close()} hold={hold} onDone={onDone} />
+  ), undefined);
+}
+
+function RequestInfoForm({ applicant, close, hold, onDone }:
+  { applicant: Applicant; close: () => void; hold: (on: boolean) => void; onDone: () => void }) {
+  const c = useThemeColors();
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const flight = useRef(false);
+
+  const send = async () => {
+    if (flight.current) return;
+    if (!message.trim()) { setError("Write what you need from them."); return; }
+    flight.current = true;
+    setBusy(true);
+    setError(null);
+    hold(true);
+    const asked = authGeneration();
+    try {
+      const res: { applicant_emailed?: boolean } = await apiFetch(
+        `/api/admin/onboarding/${encodeURIComponent(applicant.id)}/request-info`,
+        { method: "POST", generation: asked, body: JSON.stringify({ message: message.trim() }) });
+      if (asked !== authGeneration()) return;
+      onDone();
+      toast.success("Marked as needing information", res?.applicant_emailed
+        ? `${fullName(applicant)} gets an email with a link to your question. Their answer appears on the application.`
+        : "Email isn't set up, so contact them yourself. The application shows as waiting for information.");
+      close();
+    } catch (e: any) {
+      if (asked === authGeneration()) setError(e?.message || "Couldn't send the question. Try again.");
+    } finally {
+      flight.current = false;
+      setBusy(false);
+      hold(false);
+    }
+  };
+
+  return (
+    <DialogFrame title="Ask for information"
+      message={`Asks ${fullName(applicant)} (${applicant.dealership}) for more information. They read your question on a ` +
+        "private page from the emailed link, answer once and can add documents. You can still accept or decline meanwhile."}
+      actions={<>
+        <DialogButton label="Cancel" kind="cancel" onPress={close} disabled={busy} testID="info-cancel" />
+        <DialogButton label={busy ? "Sending…" : "Send question"} kind="default" onPress={() => { void send(); }} disabled={busy}
+          testID="info-confirm" />
+      </>}>
+      <DialogField label="What do you need?" value={message} maxLength={1000} editable={!busy} autoFocus multiline numberOfLines={4}
+        autoCapitalize="sentences" onChangeText={(v) => { setMessage(v.replace(/[<>]/g, "")); setError(null); }}
+        testID="info-message" />
+      {error ? <Text style={[s.note, { color: c.danger }]} role="alert" testID="info-error">{error}</Text> : null}
+    </DialogFrame>
+  );
+}
+
 const s = StyleSheet.create({
   note: { fontSize: 13, lineHeight: 19 },
   toggle: { flexDirection: "row", alignItems: "center", gap: 12 },

@@ -365,6 +365,8 @@ Deploy the API supporting draft commands before exposing the new registration li
 
 Supporting documents (#728) need the R2 settings and FIELD_ENCRYPTION_KEY already used for media; without R2 the wizard's step stays informational. The CORS list now allows `X-Draft-Token`. No migration: the file lists are JSON fields on existing rows. Rolling back leaves sealed files in R2 that the older code never reads; the next release's retention job removes unnamed ones.
 
+Needs information and the applicant emails (#724, #727): no migration (JSON fields on `access_requests`). The CORS list now also allows `X-Reply-Token`. Receipts, question emails and resume links go out only when notification email is ready and `APP_BASE_URL` is https; the web app must serve `/application-reply` and keep the URL fragment on `/onboarding`. `ONBOARDING_EMAIL_VERIFICATION` stays unset (off) until the owner asks; switch it on only with email working, and test a code end to end first.
+
 ## Postmark email rollout (#1127, in review)
 
 No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
@@ -541,6 +543,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | 2026-12-16 | #1103 | Add the restricted API boot rehearsal to container CI. |
 | 2026-12-16 | #1159 | Recorded native audio build compatibility. |
 | 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
+| 2026-12-16 | 3.44.2 | Release notes for needs information and the applicant emails (#724, #727). Only that paragraph was checked. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

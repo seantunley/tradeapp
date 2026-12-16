@@ -162,6 +162,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `OPS_STATUS_TOKEN` | Yes / protect | Private | Secret / withheld | On-call status during an outage (GET /api/operations/status, Bearer token): read from the operations store only, so it answers while the business database is down. 24+ random characters; empty switches it off (404). |
 | `APP_VERSION` | Review classification | Private | Blank | The build shown on each server in the console (Railway sets RAILWAY_GIT_COMMIT_SHA itself; this is the fallback). |
 | `OPS_EXPECTED_INSTANCES` | Review classification | Private | Blank | How many API servers should be reporting; fewer raises a capacity incident (unset: not checked) |
+| `ONBOARDING_EMAIL_VERIFICATION` | No | Private | Blank | Dealer applications (#727): true makes an applicant confirm their email address with an emailed code before a full application can be sent. Needs notification email working. Unset or false (the default, owner 16 Dec 2026): off. |
 | `OPS_HA_ENABLED` | Review classification | Private | Blank | Service catalogue switches (core/operations_catalogue.py): a service shows as planned until its switch is set (OPS_HA_ENABLED: 1, true, yes or on; anything else is off) |
 | `OPS_BACKUP_STATUS_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `OPS_EXTERNAL_MONITOR_URL` | Review classification | Private | Blank | See source and feature-specific reference. |

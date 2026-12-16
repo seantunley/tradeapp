@@ -100,12 +100,55 @@ class DraftFields(OnboardingDetails):
 
 
 class DraftCommand(BaseModel):
+    """`send_link` emails a one-time link to continue on another device and `resume` uses one (`grant`, with no
+    token); `send_code` emails a code to the draft's address and `verify_email` checks it (`code`) (#727)."""
     model_config = ConfigDict(extra="forbid")
-    action: Literal["start", "read", "save", "discard"]
+    action: Literal["start", "read", "save", "discard", "send_link", "resume", "send_code", "verify_email"]
     token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     revision: int = Field(default=0, ge=0, le=10000)
     step: int = Field(default=0, ge=0, le=5)
     data: Optional[DraftFields] = None
+    grant: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    code: Optional[str] = Field(default=None, pattern=r"^[0-9]{6}$")
+
+
+def _plain(value: str, lines: bool) -> str:
+    if any(c in value for c in "\x00<>") or (not lines and any(c in value for c in "\r\n")):
+        raise ValueError("Use plain text." if lines else "Use plain text on one line.")
+    return value
+
+
+class InfoRequest(BaseModel):
+    """An admin asks the applicant for more information (#724). The applicant reads it from the emailed link."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    message: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("message")
+    @classmethod
+    def plain(cls, value):
+        return _plain(value, lines=True)
+
+
+class InfoReply(BaseModel):
+    """The applicant's answer, sent once with the reply link's secret; `document_ids` names the files they saw."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["read", "send"]
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    message: str = Field(default="", max_length=2000)
+    document_ids: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("message")
+    @classmethod
+    def plain(cls, value):
+        return _plain(value, lines=True)
+
+    @field_validator("document_ids")
+    @classmethod
+    def ids(cls, value):
+        import re
+        if any(not re.fullmatch(r"[a-f0-9]{32}", v) for v in value):
+            raise ValueError("Unknown document.")
+        return value
 
 
 class DocumentRemoval(BaseModel):

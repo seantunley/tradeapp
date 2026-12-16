@@ -32,6 +32,9 @@ CHANNEL = "notify.v1"
 WAIT_S = 900  # how long a waiting message sleeps before it is looked at again (a fixed setting wakes it sooner)
 ADAPTERS = {"postmark": postmark, "smtp": smtp, "bulksms": bulksms}
 _SAFE_PATH = re.compile(r"/[A-Za-z0-9/_?=&.-]{0,200}")  # an app screen: no scheme, host or quotes
+# An applicant's link kinds: (the grant in core/onboarding, the app page, the fragment's name).
+APPLICANT_LINKS = {"draft_resume": ("resume", "/onboarding", "resume"),
+                   "application_reply": ("reply", "/application-reply", "token")}
 
 
 def _expired(row: dict) -> bool:
@@ -87,6 +90,16 @@ async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
             await deliveries.move(row, "skipped", reason="unknown_event")
             raise Failed("bad_path")
         return base + path
+    if kind in APPLICANT_LINKS and to.get("application"):
+        # An applicant's one-time link (#724, #727): its secret is made now and only its hash kept on the application.
+        from core import onboarding
+        grant = await onboarding.issue_link(to["application"], dest, APPLICANT_LINKS[kind][0],
+                                            str(data.get("request") or ""), row["id"])
+        if not grant:
+            await deliveries.move(row, "skipped", reason="no_longer_needed")
+            raise Failed("skipped: no_longer_needed")
+        # In the fragment, which a browser never sends to a server, so no log or proxy sees it.
+        return f"{base}{APPLICANT_LINKS[kind][1]}#{APPLICANT_LINKS[kind][2]}={grant}"
     if kind != "password_setup" or not to.get("user"):
         await deliveries.move(row, "skipped", reason="unknown_event")
         raise Failed("unknown_event")
@@ -176,6 +189,14 @@ async def handle(to, payload: dict) -> bool:
     else:
         if spec.get("link"):
             data["link"] = await _link(row, spec["link"], to or {}, dest, data)
+        if spec.get("secret") == "email_code":  # made now, so the queue never holds a working code (#727)
+            from core import onboarding
+            code = (to or {}).get("application") and await onboarding.issue_code(
+                to["application"], dest, str(data.get("request") or ""), row["id"])
+            if not code:
+                await deliveries.move(row, "skipped", reason="no_longer_needed")
+                raise Failed("skipped: no_longer_needed")
+            data["code"] = code
         # An admin's published wording (#1130 part D), read when the message goes, else the code's.
         content = catalogue.render(row["event"], row["channel"], data,
                                    await templates.published(row["event"], row["channel"]))

@@ -40,6 +40,8 @@ Dealer applications (#724, in review): accepting one copies only the fields in t
 
 Dealer application documents (#728): optional verification files are sealed in the private R2 `applications` namespace; the application row keeps only a short list. Images are re-encoded (metadata dropped) and active PDFs refused. A discarded draft's files go at once and a declined or undecided application's at its 180-day purge. Accepted dealerships keep theirs on the dealership's file until an admin removes one (owner, 15 December 2026), recorded as `dealership.document_removed`; every admin read is recorded as `onboarding.document_viewed`. The daily retention job deletes any file no application or dealership names.
 
+Dealer application questions and the applicant's emails (#724, #727, in review): an admin's question and the applicant's answer are sealed on the application (`info_requests`) and go with it at the 180-day purge; files added to an answer follow the application's document rules. An open draft keeps the address its applicant asked to be emailed at sealed (`contact_email_enc`) only until it is sent or discarded. For the daily limits each email sent is logged on the application with its time, a keyed fingerprint of the address and the caller's IP (`email_send_log`, at most five a day); when the application is purged, entries from the last 24 hours move to a row holding nothing else, deleted a day after its last entry. One-time links and codes are never stored: only their hashes, made when the email goes out; the links carry their secret in the URL fragment, which no server log sees. The receipt carries only the AP- reference. `email_verified_fp` is a keyed fingerprint showing the address was confirmed.
+
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
 ## 2. Governance capture and accountability
@@ -299,3 +301,4 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 | 2026-12-16 | 3.25 | Retired business events kept in the action filter (#638). Only that section was checked. |
 | 2026-12-16 | 3.26 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |
 | 2026-12-16 | 3.27 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
+| 2026-12-16 | 3.28 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |

@@ -243,7 +243,7 @@ async def sweep(db) -> int:
     gone = []
     for app_id, doc_ids in by_app.items():
         row = rows.get(app_id)
-        if row and row.get("status") == "draft":
+        if row and row.get("status") in ("draft", "needs_info"):  # an upload to a draft or an answer may be in flight
             continue
         named = {d.get("id") for d in (row or {}).get("documents") or []} | filed.get(app_id, set())
         gone += [object_key(app_id, d) for d in doc_ids - named]

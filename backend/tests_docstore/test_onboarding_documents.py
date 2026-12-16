@@ -127,7 +127,9 @@ async def _submit(api, token, ids, revision=0):
     sent = await api.post("/api/access-requests", json={**APPLICATION, "draft_token": token, "draft_revision": revision,
                                                          "document_ids": ids})
     assert sent.status_code == 201, sent.text
-    return sent.json()["reference"]
+    from core.db import db
+    from core.onboarding import token_hash
+    return (await db.access_requests.find_one({"draft_token_hash": token_hash(token)}, {"_id": 0, "id": 1}))["id"]
 
 
 @needs_db
@@ -236,7 +238,7 @@ def test_accepted_dealers_keep_their_documents_and_the_rest_go_with_the_applicat
             sent = await api.post("/api/access-requests", json={**payload, "draft_token": start["token"], "draft_revision": 0,
                                                                 "document_ids": [filed.json()["document"]["id"]]})
             assert sent.status_code == 201, sent.text
-            refs[who] = sent.json()["reference"]
+            refs[who] = (await db.access_requests.find_one({"email": f"{who}@example.com"}, {"_id": 0, "id": 1}))["id"]
         accepted = await api.post(f"/api/admin/onboarding/{refs['accepted']}/accept", headers=admin, json={})
         assert accepted.status_code == 200, accepted.text
         site_id = accepted.json()["dealership"]["id"]
@@ -311,7 +313,7 @@ def test_a_document_is_never_sent_without_its_view_record(monkeypatch, fake):  #
             sent = await api.post("/api/access-requests", json={**APPLICATION, "email": f"d{i}@example.com",
                                                                 "dealership": f"Dealer {i} Motors", "draft_token": s["token"],
                                                                 "draft_revision": 0, "document_ids": [doc_ids[i]]})
-            refs.append(sent.json()["reference"])
+            refs.append((await db.access_requests.find_one({"email": f"d{i}@example.com"}, {"_id": 0, "id": 1}))["id"])
         site = (await api.post(f"/api/admin/onboarding/{refs[1]}/accept", headers=admin, json={})).json()["dealership"]["id"]
         paths = [f"/api/admin/onboarding/{refs[0]}/documents/{doc_ids[0]}",
                  f"/api/admin/dealerships/{site}/verification-documents/{doc_ids[1]}"]

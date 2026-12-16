@@ -1,19 +1,21 @@
 /** Cockpit > Accounts (#1081): pending access requests, a page at a time. Moved here from the old Dealers screen.
  * A full dealer application (#968) is marked and opens its details here, read from the admin onboarding route.
- * Each one is accepted (its dealership and dealer account made from it) or declined with a reason (#724). */
+ * Each one is accepted (its dealership and dealer account made from it) or declined with a reason (#724), or marked
+ * "Needs information" with a question the applicant answers from an emailed link; questions and answers stay on it. */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { useDialog, type Dialog } from "@/src/components/feedback/dialog";
 import { sastLocaleString } from "@/src/utils/sast";
 import { LABELS } from "@/src/redesign/onboarding/model";
-import { AdminPage, Badge, Button, PageHeader, useAdminUi } from "../admin-shell/ui";
+import { AdminPage, Badge, Button, PageHeader, Tabs, useAdminUi } from "../admin-shell/ui";
 import { useRead, useSearch } from "./access";
-import { openAcceptApplication, openDeclineApplication, type Applicant } from "./ApplicationDecision";
+import { openAcceptApplication, openDeclineApplication, openRequestInfo, type Applicant } from "./ApplicationDecision";
 import { SearchBox } from "./SearchBox";
 import { DocumentList, type FiledDocument } from "./VerificationDocuments";
 
 type Application = Applicant & {
   mobile: string; province: string; status: string; created_at: string; referral_code?: string; full_application?: boolean;
+  answered?: boolean;
 };
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -35,17 +37,60 @@ function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: App
   </>;
 }
 
-/** One full application, read when the admin opens it (the server records the read). */
-function ApplicationDetail({ dlg, row, back, decided }: { dlg: Dialog; row: Application; back: () => void; decided: () => void }) {
+type Exchange = { id: string; asked_at: string; message: string; replied_at?: string | null; reply?: string | null; documents: number };
+type Detail = { application: Record<string, unknown>; documents?: FiledDocument[]; status?: string; reference?: string;
+  history?: Exchange[]; email_confirmed?: boolean };
+
+/** The application's state as a badge: waiting for the applicant, answered (back with the admins) or new. */
+export function statusBadge(status: string, answered?: boolean): { label: string; tone: "warn" | "info" } {
+  if (status === "needs_info") return { label: "Needs information", tone: "warn" };
+  if (answered) return { label: "Answered", tone: "info" };
+  return { label: status === "new" ? "New" : capital(status.replace(/_/g, " ")), tone: "warn" };
+}
+
+/** Every question asked and every answer given, oldest first, as they were written (#724). */
+function History({ items }: { items: Exchange[] }) {
   const { c } = useAdminUi();
-  const { data, error } = useRead<{ application: Record<string, unknown>; documents?: FiledDocument[] }>("/api/admin/onboarding/" + encodeURIComponent(row.id));
+  const muted = { color: c.textSecondary, fontSize: 13 };
+  if (!items.length) return null;
+  return <View style={{ gap: 10, paddingVertical: 12 }} testID="application-history">
+    <Text style={{ color: c.text, fontWeight: "600", fontSize: 15 }}>Questions and answers</Text>
+    {items.map((item, i) => <View key={item.id} style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 10, gap: 6 }}>
+      <Text style={muted}>{"Asked " + sastLocaleString(item.asked_at, "en-ZA")}</Text>
+      <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.message}</Text>
+      {item.replied_at ? <>
+        <Text style={muted}>{"Answered " + sastLocaleString(item.replied_at, "en-ZA")
+          + (item.documents ? ` · ${item.documents} ${item.documents === 1 ? "document" : "documents"} added` : "")}</Text>
+        <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.reply}</Text>
+      </> : <Text style={muted}>{i < items.length - 1 ? "Not answered: a later question replaced it" : "No answer yet"}</Text>}
+    </View>)}
+  </View>;
+}
+
+/** One full application, read when the admin opens it (the server records the read). */
+function ApplicationDetail({ dlg, row, back, decided, changed }:
+  { dlg: Dialog; row: Application; back: () => void; decided: () => void; changed: () => void }) {
+  const { c } = useAdminUi();
+  const [revision, setRevision] = useState(0);
+  const { data, error } = useRead<Detail>("/api/admin/onboarding/" + encodeURIComponent(row.id), revision);
   const muted = { color: c.textSecondary, fontSize: 13 };
   const entries = Object.entries(data?.application || {}).filter(([key]) => key !== "id");
+  const badge = statusBadge(data?.status || row.status, (data?.history || []).some((h) => h.replied_at) && data?.status !== "needs_info");
+  const asked = () => { setRevision((n) => n + 1); changed(); };
   return <AdminPage scroll testID="accounts-application-detail">
     <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to applications" variant="ghost" onPress={back} /></View>
     <PageHeader title={data ? String(data.application.dealership || "Dealer application") : row.dealership || "Dealer application"}
-      description="Check the dealership's details, then accept it to create the dealership and their dealer account from them, or decline it."
-      actions={data ? <Decide dlg={dlg} applicant={row} decided={decided} /> : null} />
+      description="Check the dealership's details, then accept it to create the dealership and their dealer account from them, decline it, or ask the applicant for more information."
+      actions={data ? <>
+        <Button label="Ask for information" testID={"application-ask-" + row.id} onPress={() => void openRequestInfo(dlg, row, asked)} />
+        <Decide dlg={dlg} applicant={row} decided={decided} />
+      </> : null} />
+    {data && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8 }}>
+      <Badge label={badge.label} tone={badge.tone} testID="application-status" />
+      {data.reference ? <Text selectable style={muted}>{"Reference " + data.reference}</Text> : null}
+      <Text style={muted}>{data.email_confirmed ? "Email address confirmed by the applicant" : "Email address not confirmed"}</Text>
+    </View>}
+    {data && <History items={data.history || []} />}
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger, paddingVertical: 12 }}>{error}</Text> :
       !data ? <Text style={[muted, { paddingVertical: 12 }]}>Loading…</Text> : null}
     <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 32 }}>
@@ -67,19 +112,26 @@ export function Applications({ back }: { back: () => void }) {
   const [after, setAfter] = useState<(string | null)[]>([null]);
   const [open, setOpen] = useState<Application>();
   const [revision, setRevision] = useState(0);
+  const [status, setStatus] = useState<"" | "new" | "needs_info">("");
   const dlg = useDialog();
   const q = useSearch(term);
   const cursor = after[after.length - 1];
   const { data, error } = useRead<{ applications: Application[]; next_after: string | null }>(
-    "/api/admin/dealer-directory/applications?limit=50&q=" + q + (cursor ? "&after=" + encodeURIComponent(cursor) : ""), revision);
+    "/api/admin/dealer-directory/applications?limit=50&q=" + q + (status ? "&status=" + status : "")
+      + (cursor ? "&after=" + encodeURIComponent(cursor) : ""), revision);
   const muted = { color: c.textSecondary, fontSize: 13 };
   // A decided application leaves the list: read the page again (and leave an open one).
   const decided = () => { setOpen(undefined); setRevision((n) => n + 1); };
-  if (open) return <ApplicationDetail dlg={dlg} row={open} back={() => setOpen(undefined)} decided={decided} />;
+  if (open) return <ApplicationDetail dlg={dlg} row={open} back={() => setOpen(undefined)} decided={decided}
+    changed={() => setRevision((n) => n + 1)} />;
   return <AdminPage scroll testID="accounts-applications">
     <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to accounts" variant="ghost" onPress={back} /></View>
-    <PageHeader title="Applications" description="People who asked for access. Accept one to create its dealership and their dealer account, or decline it." />
-    <SearchBox hint="Search applications" value={term} set={(v) => { setTerm(v); setAfter([null]); }} />
+    <PageHeader title="Applications" description="People who asked for access. Accept one to create its dealership and their dealer account, decline it, or ask the applicant for more information." />
+    <Tabs label="Application status" value={status} onChange={(v) => { setStatus(v); setAfter([null]); }} options={[
+      { value: "", label: "All open", testID: "applications-all" },
+      { value: "new", label: "New and answered", testID: "applications-new" },
+      { value: "needs_info", label: "Needs information", testID: "applications-needs-info" }]} />
+    <SearchBox hint="Search applications or a reference (AP-…)" value={term} set={(v) => { setTerm(v); setAfter([null]); }} />
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger, paddingVertical: 12 }}>{error}</Text> :
       !data ? <Text style={[muted, { paddingVertical: 12 }]}>Loading…</Text> :
       !data.applications.length ? <Text style={[muted, { paddingVertical: 12 }]}>No pending applications</Text> : null}
@@ -93,10 +145,11 @@ export function Applications({ back }: { back: () => void }) {
         <Text selectable style={muted}>{a.mobile}</Text>
       </View>
       <View style={{ flexGrow: 1, flexBasis: 200, gap: 4 }}>
-        <Text style={muted}>{[a.created_at && sastLocaleString(a.created_at, "en-ZA"), a.role, a.referral_code && "Referral " + a.referral_code].filter(Boolean).join(" · ")}</Text>
+        <Text style={muted}>{["AP-" + a.id.slice(0, 8).toUpperCase(), a.created_at && sastLocaleString(a.created_at, "en-ZA"), a.role, a.referral_code && "Referral " + a.referral_code].filter(Boolean).join(" · ")}</Text>
       </View>
       {a.full_application ? <Badge label="Full application" tone="info" testID={"application-full-" + a.id} /> : null}
-      <Badge label={a.status === "new" ? "New" : a.status} tone="warn" />
+      <Badge label={statusBadge(a.status, a.answered).label} tone={statusBadge(a.status, a.answered).tone}
+        testID={"application-status-" + a.id} />
       {/* A full application is reviewed first; a short request has nothing more to read, so it is decided here. */}
       {a.full_application ? <Button size="small" label="Review application" testID={"application-review-" + a.id} onPress={() => setOpen(a)} />
         : <Decide dlg={dlg} applicant={a} decided={decided} size="small" />}
