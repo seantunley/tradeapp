@@ -68,7 +68,7 @@ Conceptual cardinalities, not SQL foreign keys. Group membership uses dealership
 | partner_api_clients, partner_api_calls, public_submissions | Partner/public flows |
 | audit_events, audit_seals, system_logs, audit_findings, trash | Traceability and recovery |
 | notify_outbox | Durable notification work |
-| vehicle_specs | Reference catalogue |
+| vehicle_specs | Reference catalogue: passenger cars and light commercials of the last 20 model years (#1019) |
 
 ## 3. Consistency, performance and migrations
 
@@ -230,6 +230,7 @@ Source: [submission builder](../../backend/services/submission_builder.py), [mod
 | photo_blobs | Content-addressed binary representation in database mode or migration copies |
 | photo_uploads | Staged upload ownership, dealership context, expiry and claim |
 | stored_documents | submission_id, kind, audience, version, fingerprint, created_at, requested_by, size_bytes, sha256; R2 pointer or inline pdf_b64 |
+| access_requests.documents, dealerships.verification_documents | id, kind, type, size, sha256, uploaded_at (and application_id on the dealership); the file itself is sealed in R2 under applications/<application id>/<id> (#728) |
 | counters | _id=submission_ref, seq; atomic increment; collision check skips used reference, TA- prefix; historic FB- references retained |
 
 Writers: [cover](../../backend/routes/cover.py), [stock](../../backend/routes/stock.py), [drafts](../../backend/routes/drafts.py), [photo store](../../backend/core/photo_store.py), [documents](../../backend/core/stored_documents.py), [counter](../../backend/core/dealerships.py).
@@ -287,6 +288,26 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
+### Agent history indexes (#856)
+
+Updated on 14 December 2026 for the active [cover history route](../../backend/routes/cover.py). The correlated query from #791 belonged to a superseded branch.
+
+On 14 December, the [baseline](https://github.com/seantunley/tradeapp/actions/runs/49217713334/job/151412004879) and [proposed read](https://github.com/seantunley/tradeapp/actions/runs/49218328760/job/151414317786) used temporary PostgreSQL schemas with 6,000 synthetic offers, 2,000 for this agent, and 6,001 cars. Each run read the fifth page of 200, warmed up once and took the median of three calls. PostgreSQL execution times came from a separate replay of the exact statements with `EXPLAIN ANALYZE`.
+
+| Measurement | Baseline | Proposed read |
+| --- | ---: | ---: |
+| Route median | 47.11 ms | 22.76 ms |
+| SQL execution | 27.05 ms | 14.69 ms |
+| Offer tuples visited | 12,000 | 6,000 |
+| Car tuples visited | 6,001 | 200 |
+| SQL rows transferred | 2,200 | 401 |
+
+On this distribution PostgreSQL chose a bitmap check with zero matching legacy rows, one sequential scan of offers and an index scan of cars. It did not select the history ordering index for an agent with a third of all offers. These measurements cover the fixture only. Check actual index use and write overhead before drawing conclusions about production.
+
+[Query index creation](../../backend/query_indexes.py) adds two indexes to `cover_offers`. The main B-tree orders agent, descending creation time, descending offer ID and ascending insertion sequence, with byte-wise string comparison. The partial B-tree on agent covers NULs and nonstandard sort types. It checks whether an agent needs lossless legacy ordering without inspecting another agent's history in the application. One extra index entry per ordinary offer and a second for legacy offers trade write and storage costs for smaller reads. They use the existing concurrent, retryable build process.
+
+For cars, equality against a single text array reuses the existing partial unique expression on `submissions` for string IDs. A window count over those candidates excludes ambiguous IDs on older schemas. Missing indexes affect speed. They do not change access decisions. The [synthetic benchmark](../../backend/tests_docstore/test_cover_history_cost.py) replays the captured statements with PostgreSQL execution plans and counts the SQL rows returned.
+
 ## 8. Transaction and lock contract
 
 | Mechanism | Implementation |
@@ -317,7 +338,31 @@ sequenceDiagram
  W->>P: Commit
 ```
 
-Not every route uses write_guard; inspect stock and resubmit multi-step paths rather than implying universal atomicity. R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+Not every route uses write_guard; inspect multi-step paths rather than implying universal atomicity. Since #1117's review, the stock routes (transfer, untransfer, mark-sold, stock edit) and the vehicle edit's final step each run in one write_guard transaction that also holds the car's cover-state lock, so `stock_items` is in TX_COLLECTIONS (moved from the non-transactional allowlist; the set of tables is unchanged, so no owner job is needed). R2 and supplier calls are not PostgreSQL transactions. Transaction table preparation includes TX_COLLECTIONS in startup; test tx_inventory checks coverage.
+
+### Separating schema ownership from runtime access
+
+In review for #365, #325 and #642. This is an opt-in migration for a dedicated, already initialised application schema. The [owner job](../../backend/scripts/database_roles.py) creates and checks objects without starting the API or running existing data cleanup. Keep the original owner as the migration principal and issue a separate restricted application login. No credentials are passed as command-line arguments.
+
+1. Rehearse on an isolated copy after the normal initialisation has finished. Confirm the schema and table owner, unique constraints, restore evidence and absence of concurrent migrations. Resolve duplicates separately. Have the owner create a dedicated login with SQL. Check for inherited provider administration roles. Require no role memberships, elevated attributes, schema ownership or creation rights, including rights from public grants. Review provider administrators and their MFA independently.
+2. In the private migration environment set `DATABASE_URL` to the direct owner connection, `DB_NAME` to the exact schema name, `AUDIT_APP_ROLE` to the new login and `DB_SCHEMA_MODE=manage` (the compatibility default). Use certificate-verified connections. From the repository root run `PYTHONPATH=backend python backend/scripts/database_roles.py prepare`. This can build indexes and take locks. Allow a maintenance window. A failed job may leave idempotent DDL in place. Keep the API unchanged, investigate and repeat preparation.
+3. The owner creates only the [registered tables](../../backend/docstore/runtime.py), required unique indexes, query indexes and guard functions. It grants schema usage, sequence usage and the application's ordinary row permissions. The four audit tables receive SELECT and INSERT only. The application needs EXECUTE on three narrowly scoped functions with fixed search paths and no public execution. Check existing grants separately. Preparation does not remove inherited or legacy rights.
+4. In an isolated verification job using the new login's `DATABASE_URL`, the same `DB_NAME` and `AUDIT_APP_ROLE`, and `DB_SCHEMA_MODE=runtime`, run `PYTHONPATH=backend python backend/scripts/database_roles.py check`. Save the dated result privately alongside the deployment identity and owner-reviewed catalogue evidence. Inspect owners, role memberships, sequence permissions, function grants, enabled triggers and schema grants after every grant change. Inspect `missing_query_indexes` in the read-only report. It lists absent or invalid query indexes and missing expression statistics by name and owning table. It does not inspect expression equivalence. Resolve performance warnings with the owner job before switching. A failed access check blocks the switch.
+5. Only after the separate login passes, drain old writers, roll out the restricted connection and mode together, and remove owner credentials from the web service. Confirm an append, two checkpoint advances, a denied direct change in rehearsal, the daily verification and [Trail health](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). Retain a known compatible build for rollback. Never put owner credentials into the API as a recovery shortcut.
+
+Runtime startup reads catalogues and checks required unique keys and predicates. Missing tables, grants, transaction stamps or guard functions stop the restricted service. Startup skips index builds and column backfill. Existing raw text remains authoritative where flags are untrusted. New collections and DDL require the owner job before rollout. Ordinary startup still runs application data migrations. Authorization and tenant filters continue to apply in the application. This change does not add row-level security.
+
+**Owner job record (#1103).** `prepare` records its result in the `migrations` table.
+- **One at a time:** `prepare` holds the `owner_job:<schema>` lock for its whole run. A second job changes nothing and fails, saying so.
+- **The record:** the current row `owner_job` holds the schema shape prepared so far (earlier jobs' items are kept, because nothing is dropped), this build's fingerprint, the commit, the environment, the time, the result (`complete` or `incomplete`) and any missing items. The shape is every table, unique index and query index, by name and a hash of its definition, from `database_roles.shape()`. A history row `owner_job:<time>` holds the same details without the shape.
+- **Complete only when built as the code says:** `prepare` checks the catalogue after building. Query indexes that a contended lock or a failed build left out are not recorded as prepared, and the job fails. So are query indexes and statistics built differently under the same name (`query_indexes.changed_query_indexes`). That check builds the expected definitions on empty copies of their tables, one statement per table inside one rolled-back transaction, and reads each side once, so both sides are compared as Postgres writes them in a few dozen round trips. Unique indexes are compared by key and filter in both modes (docstore `create_index`).
+- **Changed definitions:** never dropped or rebuilt. A changed definition gets a new name, so an older build rolled back to keeps its own; the `schema-migration` check refuses a same-name change.
+- **The deploy check:** `check`, which Railway runs before every deploy, fails on any missing or invalid query index. It then compares the build's shape with `owner_job`. A missing item raises `MigrationNeeded`, whose message names the items and the validated details of the last owner job, and the job prints it. Missing tables found by the catalogue check raise the same type.
+- **Its only write:** a passing `check` writes `verified_at` and `verified_commit` to the row, and only after everything passes.
+- **Not evidence:** the runtime login can write this table, so the record is operational metadata, not evidence.
+- **The CI check:** the `schema-migration` check compares the shape of a PR with its base. It requires the body to declare the owner job for this head's fingerprint; that is a declaration, which the reviewer confirms from the `check` output.
+
+The release steps are in [deployment and release](deployment-and-release.md#schema-changes-and-the-owner-job-1103).
 
 ## 9. Configuration and resource limits
 
@@ -340,6 +385,22 @@ Code defaults, not live decrypted values.
 
 DDL may lift timeouts. First table use inside transaction waits at most 30 s for another pool connection. Keyed transaction lock wait constant 60 s. Connection ceiling approximately replicas × workers × DB_POOL_SIZE, plus other clients, scripts and operations pools. Actual provider sizing and pool configuration are private and must be verified. Leave provider headroom for overlapping deployments. See [configuration register](configuration-register.md).
 
+### Checkout and client timings (14 December 2026, #129)
+
+[Docstore](../../backend/docstore/__init__.py) now uses `_checkout` for first-use table
+creation too. Outside a transaction, exhaustion raises `PoolTimeout` at
+`DB_ACQUIRE_TIMEOUT_S`. Inside a transaction, the separate table connection retains
+its 30-second deadline and preparation diagnostic. Reusing a transaction's own
+connection creates no extra checkout.
+
+The business pool passes `_connect` and `_MeasuredConnection` to asyncpg. Physical
+connection setup can include negotiation, authentication and a provider resume.
+Acquisition includes queueing and any connection setup on that path. The six
+execute and fetch methods include transfer and decoding and can include transaction
+control or release cleanup. Do not add these overlapping durations together.
+Direct startup and maintenance checkouts outside these wrappers have no acquisition
+counter. No pool sizes, server settings or idle lifetimes change.
+
 ## 10. Independent operations database
 
 [operations_schema.sql](../../backend/operations_schema.sql) schema version 5, applied explicitly on separate DB, not at app startup. Upgrade in single transaction protected by advisory lock.
@@ -349,7 +410,7 @@ DDL may lift timeouts. First table use inside transaction waits at most 30 s for
 | ops.snapshots | instance text | observed_at timestamptz, payload jsonb |
 | ops.history | instance, observed_at | payload jsonb; time index |
 | ops.incidents | id text | instance, service, severity, message, opened_at, last_seen, acknowledged_at, resolved_at, notified_at, last_attempt, handed_over_at, unconfirmed_since, host, successor; partial unique active instance/service |
-| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email |
+| ops.actions | bigint identity | incident_id, actor_id, action, at, reason, actor_email. The partial index `ops_actions_ack` orders acknowledgement IDs newest first per incident. |
 | ops.alert_events | bigint identity | incident_id, kind, severity, service, instance, message, created_at, attempts, next_attempt, claim_token, sent_at, dead_at, replayed_at; due and incident indexes |
 | ops.operator_actions | action_id text | kind, actor_id, reason, result jsonb, at |
 | ops.meta | key text | value text; schema_version=5, stable namespace UUID |
@@ -400,16 +461,108 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
-## Vehicle condition storage (#965)
+## Vehicle condition storage (#965, #1012, #1033)
+
+Detailing uses the existing submission document and condition revision. Each service has a stable key in `marked_panels`. The server rebuilds one `body_panel` row per positive service amount under the existing Valet supplier category. The area identifies the service. Existing manual Valet rows keep their original attachment and supplier references. No schema migration is needed.
+
+The wheel and mechanical extension adds ten position-specific wheel parts and six systems. The array can hold 52 unique parts. `tread_mm` is numeric, including zero. `other` holds the trimmed description only when the selected states include Other. These optional fields use the same JSON records and revision lock as the original marks.
 
 The draft and submission document keep the ordered `marked_panels` array. A priced panel carries `recon_zar` and produces one `reconditioning_items` row identified by `body_panel`. Manual lines have no such key. Condition revisions update both arrays and `reconditioning_total_zar` under the same lock with before/after audit data. No new column, index or migration is needed.
 
 Each part has a stable key across take-on, reconditioning and follow-up edits. Saved photo slot IDs are a small projection on the submission. The submission lock serialises a merge into the photo manifest. A photo-only save advances `condition_revision` and the edit timestamps even when the estimate stays the same. A transaction failure rolls back the manifest, upload claim, submission update and audit together.
 
+### Area ratings (#1037)
+
+An edit to any of the four area ratings also rewrites `submissions.condition`, their weighted whole number (mechanical 30%, cosmetic 25%, interior 25%, general 20%), in the same transaction. Submission works it out the same way. The number is left alone when one of the four ratings is missing. There is no new field, index or migration.
+
+## Notification records (#866, stage 1)
+
+| Collection | Contract |
+|---|---|
+| `notification_settings` | One row, `id` "notifications". It holds the `revision` (compare-and-set on every change), `dispatch_paused`, the channel switches, and each provider's public fields and `source`. Secrets are stored only as `<secret>_enc`, sealed with `field_crypto` in the context `notification_settings:<provider>:<purpose>:g<generation>`, so a sealed value can't be moved to another provider or generation. `health` is written without a revision bump. |
+| `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
+
+Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
+
+## Regional access and directory reads
+
+[Regional scope](../../backend/core/regional.py) joins assigned groups, direct IDs and provinces against live dealerships. SQL limits the deduplicated result to 10,001 IDs to detect overflow. The directory groups dealer counts for the requested page before sending results to the API.
+
+## Dealer management centre
+
+The directory materialises page counts once. Composite name and date indexes support keyset paging. Indexed counts per requested ID avoid reading unrelated submission histories. The extra indexes cost storage and write time.
+
+Directory filters and account totals run in PostgreSQL. Name search escapes wildcard characters and can use optional pg_trgm indexes. [Lifetime submission counts](../../backend/routes/admin_dealers.py) group by submitting user across every dealership so the removal decision includes work done for another branch.
+
+## Regional invitations and account settings
+
+The people query joins dealership and group names for filtering and sorts before paging. It transfers up to 100 display records per call and counts matches in the same query. Assignment labels are loaded for one selected manager. Suspension removes unused links from password_resets in the same transaction as revocation.
+
+The [password setup flow](../../backend/routes/auth.py) uses the existing password_resets collection. [Startup](../../backend/core/startup.py) prepares that table before any invitation transaction can hold a pooled connection. The service records a one-time invitation in the transaction that provisions the user. Delivery happens after commit. A failed send leaves no assigned access and permits recovery through the existing password reset flow.
+
+## Regional network performance
+
+[Network reporting](../../backend/core/regional.py) aggregates adjacent submission periods using PostgreSQL grouping sets. Small scopes use indexed dealership ID lookups. Larger scopes use a membership filter to avoid repeated scans. The effective date uses created_at with submitted_at as a fallback. Naive dates are interpreted as UTC. Two additional indexes trade write and storage cost for period lookups with or without a dealership. The query unpacks each candidate once with jsonb_to_record and filters membership before aggregation. A worker runs one report at a time and cancels abandoned work. Measure full-network comparisons under concurrent load and verify the expression indexes before rollout.
+
+## Atomic cover cancellation (#873)
+
+The condition route takes the dealership write guard, the same per-vehicle cover lock as a sale
+and the submission row lock, in that order. It compares the submitted revision and a fingerprint
+of active cover IDs, agents, prices and timestamps before changing any records. The condition,
+cover status updates, per-cover audit events and notification outbox rows commit together.
+The existing submission ID lookup supplies the active set. Agent addresses use one batched read.
+The [transaction tests](../../backend/tests_docstore/test_submission_condition.py) exercise a lost
+audit write and a price change between preview and approval.
+
+## Recon photo uploads (#1029)
+
+A recon photo added on Submit is first a `photo_uploads` row with its stored copies, as a car photo is. Saving the car deletes that row and writes the same entry on the matching line in `submission_media`, in one transaction. The [form validation](../../backend/models/submission.py) reads `upload://<id>` on a line. No submission or manifest stores either form of the reference. There is no new table, column or index.
+
+## Days in the live feed (#1063)
+
+No table or index changes. Each car row gains one small value, `feed_days`. The end of a car's time in the feed is not stored. The Give cover query and the automatic no deal work it out from the car's own dates and `feed_days` as they are now, so a write by an older release can't leave a wrong end behind. `list_until` moves to rule `r3`, so the existing start-up backfill rewrites each car once, 200 at a time. Until it reaches a car, lists judge that car by its dates.
+
+## Billing read boundaries (#1066)
+
+The billing wall reads fixed business collections in one read-only repeatable-read transaction. It selects invoice and payment fields, group membership, plan, hold and service counts. Summary queries omit names and individual invoice numbers. Limits reject incomplete snapshots. There is no secondary ledger, Operations-store copy, DDL or migration. The optional delivery table is checked before reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Shared links (#1092)
+
+A shared link is one row in `share_links`. The row's id is the SHA-256 of the link's secret, so the database never holds a working link. Each row carries the car, the dealership, the dealer who shared it, the car's feed end at sharing (`feed_end`, which ties the link to that stay in the feed), the sharer's name, dealership and phone as shown on the page, and when it ends. Every read finds the row by its hashed id and checks `expires_at`, then reads the car to check it is still in the live feed, on the same stay and with the same dealership.
+
+The docstore TTL deletes a row at `purge_at`, the moment it ends. Rows last at most 24 hours, so the table stays small. Sharing writes one row. Opening the page reads the row, the car and its report types and statuses once; the open page then repeats only the small status read (the row and the car's access fields) every minute while visible.
+
+## Application promotion (#968, in review)
+
+The [dealer application](../modules/dealer-onboarding.md) uses the existing access request collection. Start, draft commands, promotion and retention serialize on `access-requests:all`. Browser verification finishes before this lock is acquired. Promotion reuses the ID, replaces the sealed draft with the submitted record, and enqueues the support notification in one transaction. The separate encryption contexts bind each payload to its record and stage. A retry can recover the reference without creating another notification.
+
+Accepting or declining an application (#724, in review) takes `access-requests:all` (so the daily purge and submissions wait), then `onboarding-decision:<id>`, and reads the row locked (`FOR UPDATE`) only while it is still new, pending or under review and before its `purge_at`. Adding the person to an existing dealership takes `dealership-write:<id>` before the admin recheck, the order `admin_update_dealership` and `tenancy.write_guard` use, and reads the dealership locked, so a suspension or archive is either seen or waits. A new dealership takes `dealership-name:<canonical lower-case name>` through `claim_dealership_name`, which admin creation and admin rename take too, so none of those three can claim a name another holds. Names are stored canonical (outer spaces trimmed, inner runs made one) and compared ignoring case and spacing, so older names stored with odd spacing still count; they are not rewritten or merged. Legacy per-user dealerships made by `core.dealerships._ensure_dealership_for_user` (startup and lazy repair) are outside this check and are never linked by name. The email is checked against users (the unique email index is the final guard). The status change is conditional on the row still being open; if it matches nothing, the whole decision rolls back. The dealership, the user, the status change and the named events commit in one transaction. No table or index is added.
+
+## Independent backup monitoring store · #1168
+
+Apply the owner migration only to the separate operations database. The application role can upsert the backup state and append immutable-by-role journal records. The role must lack journal update, truncate and delete rights. No application startup DDL runs. Loss of the monitoring database is a visibility failure, so preserve an independent snapshot strategy for it.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Recorded migration checks (#1103)
+
+The [owner job](../../backend/scripts/database_roles.py) records a verified timestamp when the restricted pre-deploy check passes. If a required migration is missing, it tries to record a refusal timestamp on the current owner record and returns the original failure. A database, permission or schema error can prevent recording. The Operations reader exposes a small allowlist of dates, preparation commit and derived state. The record is operational metadata, and the actual catalogue checks remain authoritative.
+
+## VIN match warning (#1044)
+
+`submissions` documents gain an optional `vin_mismatch` object: `problems` (a list of `field`, `vin_says`, `picked`), `warning_skipped`, `check_unavailable` (only when the app's last check couldn't answer), `by` and `at`. It is absent on a car that fits its VIN. There is no new table, index or migration, and cars saved earlier are not checked again.
+
+A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven small fields, for the user, dealership and VIN), or the one accepted quote by its ID, and, when one names a vehicle code, one or two `vehicle_specs` rows (four columns). Only a fresh row with `mm_used` recorded as null counts; a row without `mm_used` is of unknown origin and is not used.
+
+## A legacy dealer's first dealership (#363)
+
+The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Record restricted migration refusals. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -420,3 +573,29 @@ Each part has a stable key across take-on, reconditioning and follow-up edits. S
 | 2026-12-12 | 2.6 | Added “Panel storage” (#948). Only this section was checked. |
 | 2026-12-13 | 2.7 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 2.8 | Updated vehicle condition storage for #965. Review limited to this section. |
+| 2026-12-14 | 2.9 | Added restricted startup, migration and verification for #365 and #642. Review limited to those paths. |
+| 2026-12-14 | 2.10 | Updated vehicle condition storage for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 2.11 | The years vehicle_specs holds (#1019). Only that row was checked. |
+| 2026-12-14 | 2.12 | Added “Recon photo uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 2.13 | Atomic cover cancellation (#873). Checked this change only. |
+| 2026-12-14 | 2.14 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 2.15 | Added the notification records and their indexes (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 2.16 | Regional access and directory reads (#742). |
+| 2026-12-13 | 2.17 | Dealer management centre (#745). |
+| 2026-12-13 | 2.18 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 2.19 | Regional network performance (#751). |
+| 2026-12-14 | 2.20 | Indexed the latest acknowledgement in the independent Operations database (#1043). Only this lookup was reviewed. |
+| 2026-12-14 | 2.21 | Stored overall number after an area rating edit (#1037). Only this section was checked. |
+| 2026-12-14 | 2.22 | Per-car feed days in the Give cover query and the list_until r3 backfill (#1063). Only this change was reviewed. |
+| 2026-12-14 | 2.23 | Billing read boundaries (#1066). Review limited to this change. |
+| 2026-12-15 | 2.24 | Shared links table and its reads (#1092). Only this change was reviewed. |
+| 2026-12-15 | 2.25 | Shared link feed_end and the status read (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 2.26 | Owner job record, schema shape and named missing-migration failures (#1103). Only this change was reviewed. |
+| 2026-12-15 | 2.27 | Owner job record: complete only after a catalogue check, hashed index definitions, validated values (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 2.28 | Owner job lock, definitions compared with the code, unique definitions checked in both modes, no drops, cumulative record (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 2.29 | stock_items moved into TX_COLLECTIONS: stock routes and the vehicle edit write it under the car lock (#1117 review). Only this change was reviewed. |
+| 2026-12-15 | 2.30 | Definition comparison batched per table (#1103). Only this change was reviewed. |
+| 2026-12-15 | 2.31 | Independent backup monitoring store (#1168, scoped review). |
+| 2026-12-16 | 2.32 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 2.33 | `check_unavailable` on `vin_mismatch` (#1044 review). Only this section was checked. |
+| 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |

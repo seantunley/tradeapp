@@ -70,19 +70,22 @@ PUT checks number range400, base64 present/decodable400, decoded bytes <=3MiB el
 sequenceDiagram
  participant C as Signed-in home
  participant A as Ads list
+ participant W as Edge
  participant I as Image route
  participant D as Current slot and auth
  C->>A: GET active light
  A-->>C: Image URL with scoped grant
- C->>I: GET image with optional If-None-Match
+ C->>W: GET image with optional If-None-Match
+ W->>I: Forward without shared caching
  I->>D: Authenticate and find current authorized reference
  alt No current active ref
-   I-->>C: 404
+   I-->>W: 404
  else ETag matches
-   I-->>C: 304
+   I-->>W: 304
  else Authorized image
-   I-->>C: WebP bytes
+   I-->>W: WebP bytes
  end
+ W-->>C: Private revalidation if eligible, otherwise no-store
 ```
 
 Hash route 40 lowercase hex, scans at most50 slot projections and checks matching current reference; same hash allowed if any active matching slot. Does not expose arbitrary photo blob keys. ETag response only after current session/access check; returns404 if missing bytes. Old clients without light receive inline data URL or display fallback, preserving backward compatibility. Origin private revalidation does not imply shared cache or effective edge browser policy. See [PWA](pwa-architecture.md) and [Worker source](cloudflare-live-configuration-2026-12-09.md).
@@ -95,9 +98,29 @@ Check active count, end timestamps, slot refs/image bytes, actor and audit histo
 
 Acceptance: invalid slot/dealer, unsupported/oversize image, extension 30-day calculation, expiry boundary, same image across active and expired slots, unauthorized hash and stale ref, conditional304 after session revoke, old/new storage flags, concurrent overwrite/extension, failed blob write, clear/restore and sweep race. [test_ad_images.py](../../backend/tests_docstore/test_ad_images.py) is inspected inventory evidence; tests not executed. Review all actual API paths and route guards before adding public advertising. See [audit](audit-and-logging.md), [data governance](data-governance.md), [billing](billing-architecture.md).
 
+## Dealership selection
+
+The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx) uses the brief dealership list when targeting an advert. It needs names and identifiers. This avoids fetching payment details or counting valuation history for every dealership when the screen opens.
+
+## Ad image validators and browser reuse (#609, in review)
+
+[The ad route](../../backend/routes/ads.py) already uses stable path grants for signed-in viewers. A conditional GET checks the current session and matching slot before comparing individual validators, including weak validators. A malformed partial match returns the image on an authorized request. An expired slot or a revoked session cannot get a 304. The [edge policy](../../infrastructure/cloudflare/worker.mjs) preserves private revalidation only on the exact 40-character lowercase hex image path and with the matching origin headers. Lists and rejected requests stay uncached.
+
+## Desktop placement management (#1193, in review)
+
+Scoped source review on 16 December 2026 against main `50be7158` and #1193. [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx) appears in Labs with a Beta label. An admin can still update real placements. The label does not switch on a sandbox or change the server-side authorisation described above.
+
+Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /api/admin/dealerships?brief=true`. Counters and filters use this response locally. Unassigned slots are free, assigned inactive slots have ended, and active assignments split by image presence. An active booking without an image has its own warning. The upload guide reads the returned spec. Text uses the shared admin default, with the duration stepper retaining its numeric font. Filtering, sorting and opening the guide do not fetch image bytes. A failed initial read shows an error rather than an inventory of free slots.
+
+Selecting a slot still fetches its full record by number before editing. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-14 | 1.2 | Ad image validators and browser reuse in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
 | 2026-12-13 | 1.1 | Added what the admin sees after saving or clearing a slot (#725). Only that sentence was checked. |
+| 2026-12-13 | 1.2 | Documented the brief dealership selector (#745). |
+| 2026-12-16 | 1.3 | Desktop Beta filters, image guide and uncharged placement actions (#1193). |
+| 2026-12-16 | 1.4 | PR #1195 review of placement typography. The booking and upload contracts are unchanged. |

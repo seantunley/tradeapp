@@ -1,46 +1,74 @@
-# The web session cookie (SEC-11, #71)
+# Web session cookies (#71, #320)
 
-Without this, the web app keeps its session token in browser storage, where any script that gets into the page (a compromised package, an injection) can read it and act as the user. With it switched on, the session lives in a cookie the server sets:
+The API and app switches are off by default. This describes the proposed release and its checks. No live activation is implied.
 
-| Cookie attribute | What it does |
-|---|---|
-| `__Host-tradeapp_session` | Host-only; the `__Host-` prefix means it can't be set for a parent domain |
-| `Secure` | Sent over HTTPS only |
-| `HttpOnly` | No script can read it |
-| `SameSite=Strict` | Never sent from another site |
+## Protocol
 
-The page never sees the token. Phones are unaffected: they keep their bearer token in the device keychain.
+The web client marks requests with `X-Session-Transport: cookie` and includes credentials. Session responses expose a
+non-authorizing `session_ref`, `session: cookie` and a null token. The app stores only the accepted selector, which it
+sends as `X-Session-Reference`. Each selector names one host-only `__Host-tradeapp_session_*` cookie. The cookie contains
+the signed session, uses Secure, HttpOnly, SameSite=Strict and Path=/, and expires with the JWT. A request requires both
+the selector and its matching cookie to authenticate. Native and legacy clients keep the bearer protocol.
+Only the selected name is parsed across all Cookie fields. The server ignores malformed unrelated values and rejects
+duplicate selected names. A malformed successful JSON response on a session route returns a generic 502 so a partial
+token cannot reach the browser. The edge preserves commas in ordinary cookie values when removing credentials.
 
-**It is built but switched off.** Browsers drop cookies between unrelated sites, so it needs the web app and the API on one site.
+The [middleware](../../backend/core/session_cookie.py) checks the allowed Origin even for initial sign-in and sign-out.
+The browser preflights the custom headers on cross-origin requests. A mixed transport or a cookie request to a disabled
+API returns 409. Download grants remain short-lived and document-specific. Keep the script policy tight because code
+running in a signed-in page could still request data while the session is active.
 
-## Switching it on
+```mermaid
+sequenceDiagram
+  participant App as Browser app
+  participant Jar as HttpOnly cookie jar
+  participant API as API
+  App->>API: Renew selected credential
+  API->>API: Verify family and rotate
+  API-->>Jar: Set a new cookie under a distinct name
+  API-->>App: Return reference and clock
+  alt Same generation and previous selection
+    App->>App: Commit new reference and clock
+  else Signed out or replaced
+    App->>App: Discard late answer
+  end
+```
 
-1. **Custom domains.** Put the web app on `app.tradeapp.co.za` (Vercel) and the API on `api.tradeapp.co.za` (Railway).
-   - Keep the generated domains working during the move.
-   - Export the existing DNS (including MX, SPF, DKIM and DMARC) before changing anything.
-2. **Railway.**
-   - Add `https://app.tradeapp.co.za` to `CORS_ALLOWED_ORIGINS`.
-   - Set `WEB_SESSION_COOKIE=on`.
-   - Update `APP_BASE_URL`, `APP_PUBLIC_URL`, `PUBLIC_BASE_URL`, `OPS_API_HOST`, `OPS_TLS_HOSTS`, `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGINS` for the new hostnames. Passkeys made on the old domain must be enrolled again.
-3. **Vercel.**
-   - Set `EXPO_PUBLIC_BACKEND_URL=https://api.tradeapp.co.za` and `EXPO_PUBLIC_WEB_SESSION_COOKIE=true`, then rebuild.
-   - Add `https://api.tradeapp.co.za` to the CSP `connect-src` in `mobile/vercel.json`.
-4. **Check in a real browser.**
-   - Sign in: the cookie is set, nothing is in local storage, and `/api/auth/me` answers.
-   - Every screen and PDF download works.
-   - Sign out: the cookie is gone.
-   - A request from another origin is refused.
-   - Then close #71.
+[The app](../../mobile/src/api.ts) checks the receipt before selecting the new credential. A subsequent rotation removes
+the selected cookie's predecessor, leaving the current and preceding cookies during normal use. Unaccepted responses
+can leave unused cookies until expiry. Sign-out clears the local selection immediately, queues its reference for retry,
+and expires the selected cookie and its predecessor on server success. If the browser has discarded the cookie, the
+reference alone cannot prove ownership for revocation. JWT expiry and the server's idle deadline still apply.
 
-**Turning it off again:** remove both settings. The app falls back to the bearer token at the next sign-in.
+## Release checks
 
-## How it works
+1. Use a test site first. Verify same-site HTTPS, a restrictive script policy, the exact app origin in
+   `CORS_ALLOWED_ORIGINS`, and forwarding of the two custom request headers, cookies and each separate Set-Cookie
+   response. Keep private API responses out of browser, worker and proxy caches.
+   On a shared host, check that the [edge proxy](../../infrastructure/cloudflare/worker.mjs) strips TradeAPP session
+   cookies and identity headers from the request sent to the static site. Check both session headers and all rotation
+   cookies survive on the API path. A request with a cookie remains ineligible for the shared asset cache.
+2. Enable `WEB_SESSION_COOKIE` on the API first. Confirm a native sign-in, renewal and sign-out continue to work.
+3. Point the test web build at that API and set `EXPO_PUBLIC_WEB_SESSION_COOKIE=true`. Rebuild. The app discards any
+   existing bearer on a transport switch and attempts to revoke it. This requires signing in again. Confirm the old
+   bearer is absent from browser storage. Never record cookie values, session references or request bodies.
+4. Sign in, reopen the installed app and load a protected page and a PDF. Confirm an active tab renews and a second tab
+   follows its clock. Leave both idle through the warning. Confirm expiry explains the return to sign-in.
+5. Repeat with a slow request, a sign-out, a different account and an offline logout. Check that the old answer cannot
+   displace a new selection or cause a load-error notice. Reconnect and verify revocation while the cookie still exists.
+   Confirm a missing or disallowed Origin on a cookie-mode write is refused.
+6. Roll back the web build first if needed. Allow old builds and pending logouts to finish before disabling the server
+   switch. A bearer build stores a browser-readable token again. Recheck any deployment decision separately.
 
-- **Server** (`backend/core/session_cookie.py`, one middleware):
-  - for a request marked `X-Session-Transport: cookie`, a session token in an `/api/auth/*` answer moves into the cookie, and the body says `"token": null, "session": "cookie"`;
-  - the cookie then stands in for the `Authorization` header, so every existing check works unchanged;
-  - a bearer header always wins;
-  - `POST /api/auth/logout` expires the cookie;
-  - the download grant (a five-minute link token for one document) stays in the body.
-- **Forged requests (CSRF):** a change authenticated by the cookie needs the `X-Session-Transport` header, which forces a CORS preflight, and an `Origin` on the CORS allowlist. `SameSite=Strict` already keeps the cookie off other sites.
-- **App** (`mobile/src/api.ts`): `withSession()` adds the cookie credentials and the header in cookie mode, or the bearer token otherwise. Every request and PDF download goes through it.
+## Development status (16 December 2026)
+
+- The development API (`tradeapp-api`, Railway development) has `WEB_SESSION_COOKIE=true` since 16 December. Probes through the development gateway confirmed that both session headers reach the API: a cookie request from another origin and a malformed reference are refused with 403. Requests without the transport header (native apps and the current web build) are unchanged.
+- The web app is served from the Cloudflare development web origin, which publishes the CI web export from `main`. The export reads `EXPO_PUBLIC_WEB_SESSION_COOKIE` from the GitHub repository variable of that name (set to `true`). The web build switches to cookies only once the `ci.yml` change that passes it is on `main`. The publisher's release tag (`releaseTag` in `infrastructure/cloudflare/web/publish.mjs`) includes the setting, so changing only the variable publishes a new build on the next `main` run, and the same setting again is skipped.
+- Still to do before #71 closes: steps 3 to 5 above on a real phone and a desktop browser, including the sign-out checks moved from #320, and confirming that the gateway keeps each Set-Cookie on sign-in and renewal.
+
+## Revision history
+
+| Date | Scope | Change |
+| --- | --- | --- |
+| 2026-12-14 | #71 and #320 | Added per-credential cookie selection, renewal, sign-out and rollout checks. |
+| 2026-12-16 | #71 | Development: API switch on, gateway headers checked, web export wired to the repository variable. |

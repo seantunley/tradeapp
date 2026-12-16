@@ -15,7 +15,7 @@ import { Btn } from "./ui";
 import { useScopeKey } from "./useScopeKey";
 
 const titles = { profile: "Profile", help: "Help centre", settings: "Settings" };
-const settingsItems = MORE_LIST.filter(item => ["/vin-reports", "/suppliers", "/privacy", "/why"].includes(item.to));
+const settingsItems = MORE_LIST.filter(item => ["/vin-reports", "/suppliers"].includes(item.to));
 
 export function DealerDialogs({ children, enabled = true }: { children: React.ReactNode; enabled?: boolean }) {
   const [dialog, setDialog] = useState<DealerDialog | null>(null);
@@ -51,7 +51,7 @@ export function DealerDialogs({ children, enabled = true }: { children: React.Re
       {dialog && (enabled || (dialog === "help" && visibleVehicle)) ? (
         <Sheet open onClose={close} title={titles[dialog]} width={dialog === "settings" ? 440 : dialog === "help" ? 1080 : 920} testID={`dealer-${dialog}-dialog`}
           accent={dialog === "help" ? C.whatsapp : C.sky} icon={dialog === "help" ? "help" : dialog === "profile" ? "user" : "more"}>
-          {dialog === "profile" ? <ProfileRedesign embedded /> : dialog === "help" ? <SupportContent embedded={enabled} onNavigate={close} vehicle={visibleVehicle ?? undefined} /> : (
+          {dialog === "profile" ? <ProfileRedesign embedded onLeave={close} /> : dialog === "help" ? <SupportContent embedded={enabled} vehicle={visibleVehicle ?? undefined} /> : (
             <>
               {settingsItems.map(item => (
                 <Pressable key={item.to} role="link" onPress={() => { close(); router.push(item.to as never); }}

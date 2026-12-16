@@ -4,15 +4,17 @@ from datetime import timedelta
 from statistics import median
 from time import monotonic
 
-from core.config import COVER_FEED_DAYS
+from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
+from core.deals import feed_days
 from core.sast import in_sast
 from core.util import month_bounds
 
 IDENTITY = ("id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name")
 DATES = ("created_at", "submitted_at", "deal.sold_at", "deal.purchased_at", "deal.updated_at")
-CAR_FIELDS = {"_id": 0, **dict.fromkeys((*IDENTITY, *DATES, "deal.done", "deal.buyer.kind", "deal.auto_expired"), 1)}
+CAR_FIELDS = {"_id": 0, **dict.fromkeys((*IDENTITY, *DATES, "deal.done", "deal.buyer.kind", "deal.auto_expired", "feed_days",
+                                               "cover_relisted_at"), 1)}
 ELIGIBLE = {"retracted": {"$ne": True}, "status": {"$ne": "draft"}}
 CAR_LIMIT = 5000
 COVER_LIMIT = 25000
@@ -28,6 +30,11 @@ def _window(start, stop):
 
 def _listed(car):
     return in_sast(car.get("created_at") or car.get("submitted_at"))
+
+
+def _fed(car):
+    """When the car's time in the live feed began: its relist, else its loading (core.deals.feed_until)."""
+    return in_sast(cover_time(car.get("cover_relisted_at"))) or _listed(car)
 
 
 def _identity(car):
@@ -71,10 +78,11 @@ async def _makes(db, start, stop):
     return result
 
 
-def _performance(cars, covers, start, stop, include_deals):
+def _performance(cars, covers, start, stop, include_deals, rolling_start=None):
     days = ((stop - timedelta(microseconds=1)).date() - start.date()).days + 1
     daily = [0] * days
-    deals, waits = [], []
+    deals, earlier, waits = [], [], []
+    detail_start = min(start, rolling_start) if rolling_start else start
     outcomes = vehicles = count = 0
     for car in cars:
         deal = car.get("deal") or {}
@@ -85,9 +93,10 @@ def _performance(cars, covers, start, stop, include_deals):
             outcomes += 1
             if done is True:
                 daily[at.day - 1] += 1
-                if include_deals:
-                    deals.append({**_identity(car), "deal": {"done": True, "updated_at": at.isoformat(),
-                                  "buyer": {"kind": (deal.get("buyer") or {}).get("kind")}}})
+        if include_deals and done is True and at and detail_start <= at < stop:
+            target = deals if at >= start else earlier
+            target.append({**_identity(car), "deal": {"done": True, "updated_at": at.isoformat(),
+                           "buyer": {"kind": (deal.get("buyer") or {}).get("kind")}}})
         listed = _listed(car)
         if listed and start <= listed < stop:
             vehicles += 1
@@ -98,7 +107,12 @@ def _performance(cars, covers, start, stop, include_deals):
     result = {"daily": daily, "outcomes": outcomes, "vehicles": vehicles,
               "first_minutes": median(waits) if waits else None, "average": count / vehicles if vehicles else None}
     if include_deals:
-        result["deals"] = sorted(deals, key=lambda row: row["deal"]["updated_at"], reverse=True)
+        def newest(rows):
+            return sorted(rows, key=lambda row: row["deal"]["updated_at"], reverse=True)
+
+        result["deals"] = newest(deals)
+        if rolling_start is not None:
+            result["earlier_deals"] = newest(earlier)
     return result
 
 
@@ -129,10 +143,13 @@ def _changes(cover, today, now):
 async def dashboard_summary(db, scope, now, offset):
     selected, prior = _periods(now, offset)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    window = _window(prior[0], selected[1])
+    # On 1 March a 30-day window can reach January. Reuse the same scoped read.
+    rolling_start = None if offset else today - timedelta(days=29)
+    window = _window(min(prior[0], rolling_start or prior[0]), selected[1])
     candidates = [{field: window} for field in DATES]
     # The follow-up always means today, even with a historical month selected.
-    earliest = today - timedelta(days=COVER_FEED_DAYS)
+    earliest = today - timedelta(days=MAX_FEED_DAYS)
+    candidates.append({"cover_relisted_at": _window(earliest, now)})
     if prior[0] > earliest or offset:
         candidates.extend({field: _window(earliest, now)} for field in DATES[:2])
     cars = await db.submissions.find({"$and": [scope, ELIGIBLE, {"$or": candidates}]},
@@ -155,7 +172,7 @@ async def dashboard_summary(db, scope, now, offset):
                 placements[row["submission_id"]].append(at)
 
     revisions, incomplete = [], False
-    recent = [key for key, car in by_id.items() if (at := _listed(car)) and earliest <= at <= now]
+    recent = [key for key, car in by_id.items() if (at := _fed(car)) and today - timedelta(days=feed_days(car)) <= at <= now]
     if recent:
         rows = await db.cover_offers.find({"submission_id": {"$in": recent}, "updated_at": _window(today, now)},
             {**PROJECTION, "submission_id": 1}).limit(COVER_LIMIT + 1).to_list(COVER_LIMIT + 1)
@@ -171,5 +188,5 @@ async def dashboard_summary(db, scope, now, offset):
                                   "before": before, "after": after})
     return {**result, "partial": False, "revisions_partial": incomplete,
             "revisions": sorted(revisions, key=lambda r: r["at"], reverse=True),
-            "current": _performance(cars, placements, *selected, True),
+            "current": _performance(cars, placements, *selected, True, rolling_start),
             "previous": _performance(cars, placements, *prior, False)}

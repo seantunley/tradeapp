@@ -60,6 +60,10 @@ sequenceDiagram
 Code constants: default callback age 900 s; retention 2 × age + 300 s; lease 120 s; body max 1 MiB; JSON depth 32; PDF whole download timeout 30 s; certificate retry max 8; lease margin 20 s. Missing callback secret refuses 503; legacy signatures ignored in production. Header names configurable; no HMAC skip in commercial environment. Apply newer data only with current fence; do not blindly retry a paid order whose status is unknown. Review signed timestamps, provider reference mapping, duplicate callbacks, unmatched deliveries, download host allowlist, invalid content and retry/dead status. Test sources test_cartrust_callback, test_cartrust_callback_hardening, test_cartrust_at_rest, test_paid_lookups, test_outvin_not_set_up, test_market_listings, test_live_listings_limits.
 
 
+### Report content during recovery (14 December 2026, #358 and #364)
+
+The recovery path reuses the report storage validator for inline callback payloads, ownership summaries and files. It covers submission reports, standalone orders and unmatched callbacks both live and inside a trash bundle. Legacy clear content passes through the existing minimisation rules before sealing. Verification failures keep the source unchanged. The process performs no report orders, downloads or new billable checks. Object references remain intact and need separate storage verification before retiring any key.
+
 ## 4. Supplier identity, concurrency and accounting
 
 [services/kredo_client.py](../../backend/services/kredo_client.py) lazy singleton; KREDO_BASE_URL default https://api.kredo.co.za, API_KEY/USERNAME/PASSWORD required (actual secrets withheld). Auth POST private/client/user/auth needs x-api-key and credentials; subsequent calls both key and authorizationToken. Assumes 2h token TTL, refresh buffer300s, HTTP timeout60s. Single-active-token semantics: local asyncio lock double-check; on401 force refresh only if rejected token still current, retry once. Other upstream errors mapped through KredoAPIError; do not retry arbitrary billable requests indiscriminately. Multiple processes can invalidate one another's token: distributed coordination required before HA. No token/headers in logs. Upstream bodies still need sanitized mapping; vendor contract and actual account limits not verified.
@@ -85,6 +89,10 @@ flowchart LR
 ```
 
 [market_listings.py](../../backend/services/market_listings.py) keyed (source,listing_id) unique, one transaction/advisory lock per advert; merge newer observation only, failure/cancel rollback advert, background store max2, deadline60s. Price/mileage history only changes, cap50; submission_ids last20; probable cross-site vehicle fingerprint (mileage band20,000km) not authoritative identity. Vehicle facts, area and link only, no seller/photo/notes. gone only complete successful own-search absence and unseen>=14d; unobserved not gone. Retain unseen730d (owner confirm policy); deletion batch500, regardless store switch. Daily recheck while deal_open, max18 searches/pass, examine100, page25, job budget20/10min; economy daily shared wake. No exact whole-site coverage or sale inference. Persisted listings/searches excluded ordinary audit hook intentionally; separate metadata and job evidence. Verify stale observations, duplicate advert, partial read, rate refusal, disabled store, retention and background cancellation.
+
+### Model identity and simultaneous catalogue reads (#982)
+
+Advert matching checks the entire model segment and allows a numeric generation suffix (#876). Corolla and Corolla Cross remain distinct. Drive selection uses the submission's stored code or complete make, model and derivative. All matching specifications must agree. Overlapping readers for the same account and car share one lookup, capped at 64 tracked identities. Additional distinct searches use the normal lookup. Cancellation removes only the departing caller until none remain.
 
 ## 6. Adapter inventory and maintenance boundary
 
@@ -112,7 +120,67 @@ VIN, registration, mileage, manufacture year, condition and guide period before 
 The [quote service](../../backend/services/tu_valuation.py) reuses fresh paid answers including
 a definite no-match (MSG039) and a recognised vehicle awaiting prices. An upstream failure
 is retryable. A reused answer without a valid trade value still cannot be accepted as a price.
+
+TransUnion sometimes returns `TradePrice` and `RetailPrice` as 0 and puts the figures in `EstimatedTradePrice` and
+`EstimatedRetailPrice` of the same reply (#1013). The lookup then uses that pair, unadjusted, as the trade and retail,
+before and after submission. The lookup log and the car's latest answer record it as `estimated: true`, and the car keeps
+`tu_values_estimated` beside the figures: set when a quote is accepted and on each priced lookup, and left as it is by an
+answer without a price. A figure that is not a finite positive number counts as no price. A normal price
+is never paired with an estimated one. The second price guide stands in only when the reply has neither.
 See [supplier call regression tests](../../backend/tests_docstore/test_paid_lookups.py).
+
+## TransUnion by M&M code (#1120, in review)
+
+TransUnion answers MSG039 ("no vehicle code linked") for some VINs, so the car gets no value. The
+[lookup](../../backend/routes/market_values.py) then asks once more with the car's M&M code in the request's `mm_code`
+field, alongside the VIN and registration. Paid tests on development (15 December 2026) found:
+
+- `mm_code` is the field name TransUnion reads.
+- TransUnion values the code it is sent, even when the VIN matches another car. The code is therefore sent only after
+  the VIN found no car, never with every lookup. On development, 4 of 20 valued cars had a chosen derivative different
+  from TransUnion's VIN match.
+- TransUnion's codes are 8 digits. The catalogue stores some without their leading zeros, which TransUnion doesn't
+  recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)). A code is 6 to 8
+  digits and nothing else: all 53,999 codes in the catalogue are (115 of 6 digits, 12,315 of 7 and 41,569 of 8,
+  measured on the local copy on 16 December 2026).
+
+"No car" means a confirmed MSG039 with no trade or retail price, read from either reply shape (`_vin_missed`). A priced
+reply without its code, or an empty reply, keeps what the VIN gave and is never asked again by the code.
+
+Cost: a second paid call only for a car whose VIN finds no car and that has a code. A VIN already answered "no car" for
+the same inputs goes straight to the code. Stored answers and quotes record `mm_used`, the code asked by. Such an answer
+fits only a car with exactly that code: not another code, and not none, so removing the code (manual entry) asks the VIN
+again rather than reusing the code's price (`_misfits`). A quote by code values only a car with that code. A car's
+earlier "no car" answer, from before it had a code, is asked again once by the code.
+
+Concurrency: the pre-submit lock is by the VIN inputs, not the code, so requests naming equivalent codes, or one with
+a code beside one without, take turns and reuse each other's answers. When the VIN missed and the code was asked, the
+quote log keeps both paid answers, so a later request without a code reuses the VIN's "no car". A car's lookup checks
+the car's code again after waiting on another lookup's claim, and saves the answer only while the car still has the
+code it was asked for; otherwise it replies "details changed" (409).
+
+The returned code is checked. TransUnion values the vehicle it resolves, so a reply asked by a code counts only
+when its own `VehicleCode`, padded the same way, is the code asked (`answers_its_code`, `_for_its_code`). A reply
+naming another code, or none, has its prices and code dropped before anything is shown, stored or logged as a
+quote. It is kept as an answer without a price, so it is not paid for again, and the car's last good valuation is
+left alone. Only a bounded log line records it, with no figures or codes. Quote acceptance and reuse apply the
+same rule to stored rows (`quote_problem`, `_misfits`). A lookup by the VIN is unchanged.
+
+How the car was found is kept with its value: `tu_values_found_by` is `mm_code` or `vin`
+([`found_by`](../../backend/services/tu_valuation.py)), written with the last good valuation by a priced lookup
+and by submission with an accepted quote. An answer without a price leaves it alone, like the figures. A quote
+logged before the code was recorded doesn't say, so the field is left unset. No supplier call is added.
+
+Where it was never recorded, nothing says "VIN" (#1182). Submission also keeps `price_found_by` with the
+car's set valuation, which later lookups don't change. A reused stored answer or quote from before `mm_used` was
+recorded leaves `mm_used` out of the reply. A failed lookup records the code it asked by (`tu_values_failure.
+mm_used`, null for the VIN), so the admin's lookup history can say which call failed.
+
+The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
+the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
+the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
+VIN is not paid for twice. See
+[the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
 
 ## Dedicated module contracts
 
@@ -125,6 +193,72 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+## Notification providers (#866, stage 1)
+
+The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
+
+The Home deal picker reuses the dealer's current summary when switching between the
+last 30 days and this month. The server selects earlier completions from the same scoped
+submission rows, including archived valuations. The extra rows carry vehicle identifiers,
+display fields, completion time and buyer category. They stay outside the shared make cache.
+
+## Covering dealer notices (#873)
+
+The [condition change handler](../../backend/core/condition_covers.py) enqueues push and email
+for active recipients at the covering dealership. Keys include submission, revision, cover and
+channel. The existing outbox handles delivery after commit and retries without blocking the edit.
+The Give cover path uses the submission ID. Email uses the configured public address and omits
+the link when that address is unavailable. A fresh inspection never orders a paid report.
+
+## Recon photos and the photo store (#1029)
+
+Recon photos reach private storage when they are added, through the same adapter as car photos. Submitting writes no second copy of them. A photo added and never submitted is removed by the existing sweep after its upload expires, as an unused car photo is. The upload calls no outside supplier.
+
+## Inbound delivery counting (#1050)
+
+The [CarTrust handler](../../backend/routes/cartrust.py) marks a duplicate only when the existing claim and certificate retry path returns a duplicate acknowledgement. The [Lago handler](../../backend/billing/webhooks.py) signals the equivalent result after its transaction. The [source meter](../../backend/core/ops_inbound.py) counts requests to the two registered POST templates once each. The NOC separates rejections, server errors and acknowledged repeats from outbound supplier calls. A 2xx response alone cannot establish that a report matched an order or an invoice changed. Both receivers flag signature verification on request state before validating the payload. A signed malformed delivery affects health. Missing and invalid signatures appear among the unverified rejections. [Integration tests](../../backend/tests_docstore/test_ops_inbound.py) replay both signed payloads through the metrics middleware and read the admin snapshot.
+
+## Days in the live feed (#1063)
+
+No supplier call is added or changed. The days are chosen beside the TransUnion reference on the last step of Submit, and changing them does not ask for a new lookup.
+
+## Title holders beside owners (#1087)
+
+The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped. Title holders alone are not owner evidence: such a delivery keeps the status it would have had without them (populated only from owners in the PDF or JSON), so the owner-details wait (#838) and billing are unchanged, and it never replaces owners already stored. Policy: once owners are on record, a later delivery that lists no owner (title holders alone, or owners only in its JSON) keeps the stored owners, their count and last change, and adds its title holders. The callback leaves such a delivery to the background worker, which reads the stored summary and merges. A delivery listing owners replaces the summary as before; one carrying nothing keeps the existing authoritative no-record rule.
+
+## The TransUnion lookup's estimate (#1126)
+
+A car's TransUnion lookup (`POST /api/kredo/tu-values` with `submission_id`) also answers with `value_estimate`, the
+estimate dealers see, worked out from the car after the answer by `core.value_estimate.estimate`. The admin car page's
+Look up again takes it from the answer instead of reading the car again: that read can start the market guide's own
+supplier fetch when a retry is due. No supplier call is added: one small projected read of the car, after the claim is
+let go, for a fresh or a reused answer.
+
+## Provider reads for vehicle cards (#1203)
+
+[Live Listings](../../backend/services/live_listings.py) shares raw results between the compact card and the full popup. Projection follows per-car comparison, leaving the full cached rows intact. Existing provider limits and failure pauses apply. An unavailable fresh provider can still take time to answer.
+
+```mermaid
+flowchart TD
+  A[Validate submission access] --> Q[Check owner and storage eligibility]
+  Q -->|Eligible| S[Remember search]
+  Q --> R[Read drive and search with existing budget]
+  R --> M[Match against this vehicle]
+  M --> C[Select compact or full response]
+  S --> F[Finish after attempted save]
+  C --> F
+```
+
+The link-only source stays out of automatic requests. An explicit click uses its existing link endpoint. A failed eligibility check never starts a search on a forbidden car.
+
+## Ownership report without its ownership section: one automatic re-order (#1114)
+
+A car's report whose PDF has no ownership section at all and whose JSON block says "No Record Found" (`not_included`) gets a `hold` record, written with its delivery in the callback's own transaction. It is held 15 minutes from the delivery and never past 90 minutes from the original order; the original order time is not overwritten. On 15 Dec, development's TA-000024 got only the first part of its first order; a re-order returned the ownership part in a second callback about 2 minutes later. So this is the one supplier call the system makes on its own: when the hold is due, one re-order of the same report (`routes/cartrust_reorder.py`, through the same `_kredo_order` call as the dealer's order). The dealer who ordered it, their account, their reach for the car and the car's VIN are checked again just before the call; if any no longer holds, nothing is sent and the report is released with the reason recorded. The report stays held through the call, so it never opens and then turns pending again. The state of the re-order is kept on the record and moves one way: claimed (the claim pins the first order's client GUID, the VIN and the dealership), dispatching (one fenced transaction: the claim token, the pinned values, the report still `not_included` with its hold open and the car not retracted are matched on the row as it is then, the dealer is authorized on that locked row, and the hourly slot is reserved, with the off switch read again; written before the supplier is called, with a dispatch token), accepted (the supplier's guid and the second hold, one write fenced on the dispatch token), or skipped, failed or unknown. A claim that never reached the call is dispatched by the next check, through the same fenced step, so a recovered claim cannot send outside the hour's limit. A call with no recorded outcome, or one that failed after it may have reached the supplier, is unknown: the hold closes (also when the owners arrive meanwhile), staff are alerted to reconcile with the supplier, and it is never sent again, because the supplier may already have accepted it and ordering twice pays twice. Recovery and every alert are conditional on the exact state, token and deadline they read. An acceptance that arrives after that is stored as `auto_reorder.late_ack` with a finding and an email, never discarded and never sent again. The staff alert (the marker that it was sent, an admin finding and the email to support) is one transaction, so a failure leaves no marker and the next check sends it. The re-order's callbacks and the first order's late callbacks are both matched to the report (the first by `auto_reorder.first_client_guid`, looked up only for a callback nothing else matched), each order keeps its own signing order, and neither is charged to the dealer. Limits: once per report (claimed on the record), `KREDO_AUTO_REORDER_PER_HOUR` in a rolling hour (default 20, 0 off), counted in the database under a lock so it holds across restarts and replicas, and only from the check job, whose pass reads every due open hold in pages by id, so no older or delayed hold is dropped and none waits for a restart. Cost: at most one extra supplier order per affected report. A standalone VIN order has no hold and keeps its 90-minute wait; only a car's report is re-ordered.
+
+## Live listings kill switch (#96)
+
+A security operator can stop listing-site reads from the Operations console (Controls, Live listing searches), for example when a site starts refusing reads. `services/live_listings.enabled()` then answers off whatever `LIVE_LISTINGS_ENABLED` says, and dealers get the existing link to open the search on the site. Releasing it hands control back to the setting. The switch never turns reading on where the setting leaves it off.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -134,3 +268,26 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Inspected dealer Home direct lookup reuse only (#941). |
+| 2026-12-14 | #982 | Model identity and simultaneous catalogue reads. Reviewed the changed contract only. |
+| 2026-12-14 | 3.3 | TransUnion's estimated trade and retail (#1013). Only that paragraph was checked. |
+| 2026-12-14 | 3.4 | Added “Recon photos and the photo store” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.5 | Checked dealer Home data reuse for the deal picker (#1017). |
+| 2026-12-14 | 3.6 | Covering dealer notices (#873). Checked this change only. |
+| 2026-12-14 | #866 | Notification providers for stage 1 (#866). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Inbound delivery counting (#1050). Review limited to this change. |
+| 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
+| 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
+| 2026-12-15 | 3.11 | The TransUnion lookup answers with the dealer estimate; no supplier call added (#1126). Only that section was checked. |
+| 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
+| 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.16 | “TransUnion by M&M code”: unknown is never the VIN; a failure records how it asked (#1182). Only that section was checked. |
+| 2026-12-16 | 3.17 | Provider reads for vehicle cards (#1203, scoped review). |
+| 2026-12-16 | 3.18 | One automatic re-order of a car's report without an ownership section, with a durable hold, state, alert and hourly limit (#1114, review). Only this change was reviewed. |
+| 2026-12-16 | 3.19 | Live listings kill switch (#96). Only this section was checked. |
+
+## Private cost dashboard · #1169
+
+[Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

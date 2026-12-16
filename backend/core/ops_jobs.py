@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 _readings: dict[str, dict] = {}
+JOB_PREFIX = "job:"
 
 
 def _now():

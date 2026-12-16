@@ -20,6 +20,7 @@ the change it reports, then delivered by a worker, so a crash between the two ca
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -35,7 +36,18 @@ COLL = "notify_outbox"
 BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
 Sender = Callable[[object, dict], Awaitable[bool]]
 SENDERS: dict[str, Sender] = {}
+# Told once when a row of that channel is given up on (marked dead), so a channel that keeps its own record of the
+# message (the notification delivery log, #1038) can close it too: `async (row, error) -> None`. The row carries the
+# count the last try ended on.
+ON_DEAD: dict[str, Callable[[dict, str], Awaitable[None]]] = {}
 _BACKGROUND: set = set()
+_ATTEMPT: contextvars.ContextVar[int] = contextvars.ContextVar("notify_outbox_attempt", default=0)
+
+
+def attempt() -> int:
+    """Inside a sender: this try's attempt number, as the outbox counts it (1 for the first). 0 outside the worker.
+    The outbox's count is the only one; a channel that records attempts copies it rather than keeping its own."""
+    return _ATTEMPT.get()
 
 
 class Retry(Exception):
@@ -103,6 +115,8 @@ SENDERS.update(push=_push, email=_email)
 async def _deliver(row: dict, token: str) -> bool:
     """Send one claimed row and record the result under its lease token. True if it was sent."""
     ok, error, payload, refused = False, None, None, False
+    attempts = int(row.get("attempts") or 0) + 1  # the claim counted this try; `row` was read before the claim
+    marker = _ATTEMPT.set(attempts)  # copied into the send task that wait_for starts
     try:
         sender = SENDERS.get(row["channel"])
         if sender is None:
@@ -120,7 +134,8 @@ async def _deliver(row: dict, token: str) -> bool:
         error, refused = str(f), True
     except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried  # silent-ok: the error is kept on the outbox row; giving up is logged and e-mailed
         error = f"{type(e).__name__}: {e}"[:300]
-    attempts = int(row.get("attempts") or 0) + 1
+    finally:
+        _ATTEMPT.reset(marker)
     if ok:
         update = {"status": "sent", "sent_at": _now().isoformat(), "lease_until": None}
     elif refused:
@@ -137,6 +152,12 @@ async def _deliver(row: dict, token: str) -> bool:
             update["payload"] = payload
     res = await db[COLL].update_one({"id": row["id"], "lease_token": token}, {"$set": update})
     if update.get("status") == "dead" and res.modified_count:  # once: only the worker holding the lease gets here
+        hook = ON_DEAD.get(row["channel"])
+        if hook is not None:
+            try:
+                await hook({**row, "attempts": attempts}, update["last_error"])  # the count this try ended on
+            except Exception:  # noqa: BLE001 - the row is already dead; support is told below either way  # silent-ok: logged with its traceback here
+                logger.exception("notify_outbox: closing the channel's record of %s failed", row["id"])
         await _tell_support(row["id"], update["last_error"])
     return ok
 

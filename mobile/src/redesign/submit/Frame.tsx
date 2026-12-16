@@ -2,18 +2,23 @@
  * Submit's frame (app.js vSubmit, desktop.css `.wz`): the step rail, the live summary, the phone's step bars, the
  * desktop's Review & submit, and "Submitted for cover" (vSubmitted, `.landed`).
  */
-import React from "react";
+import React, { useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { extrasText, panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { FEED_DAYS, feedDaysOf, MAX_FEED_DAYS } from "../carStatus";
+import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
-import { km, rand } from "../format";
+import { dayMonthYear, km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { PhoneMark } from "../PhoneMark";
+import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Panel, Plate, Row, Rows } from "../ui";
+import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows } from "../ui";
+import { Pill, PillRow } from "./controls";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
@@ -136,17 +141,58 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
           </View>
         ))}
       </View>
-      <Next text={next} style={{ marginTop: 22 }} />
+      <FeedAndNext vm={vm} text={next} />
     </View>
   );
 }
 
+const DAYS = [7, FEED_DAYS, 21].map(String);
+export const FEED_DAYS_UNCONFIRMED = "We couldn't confirm the days in the live feed. Check them below and submit again.";
+export const FEED_DAYS_ERROR = `Enter how many days the car stays in the live feed, from 1 to ${MAX_FEED_DAYS}.`;
+
+/** How long the car stays in the live feed (#1063): 7, 14 or 21 days, or another number the dealer types. */
+export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
+  const [now] = useState(() => Date.now());
+  const [other, setOther] = useState(!DAYS.includes(vm.feedDays));
+  const days = feedDaysOf(vm.feedDays);
+  const pick = (value: string, typed = false) => { setOther(typed); vm.setFeedDays(value); vm.setError(null); };
+  return (
+    <View style={{ gap: 8, marginTop: 22 }} testID="feed-days">
+      <Label>How long should the car stay in the live feed?</Label>
+      <PillRow label="Days in the live feed">
+        {DAYS.map(d => <Pill key={d} label={`${d} days`} on={!other && vm.feedDays === d} onPress={() => pick(d)} testID={`feed-days-${d}`} />)}
+        <Pill label="Other" on={other} onPress={() => { if (!other) pick("", true); }} testID="feed-days-other" />
+      </PillRow>
+      {other ? (
+        <Labelled label={`Number of days, 1 to ${MAX_FEED_DAYS}`} error={vm.feedDays && !days ? FEED_DAYS_ERROR : undefined} style={{ maxWidth: 260 }}>
+          <Field value={vm.feedDays} onChangeText={t => pick(digits(t), true)} keyboardType="number-pad" inputMode="numeric" maxLength={2} testID="feed-days-input" />
+        </Labelled>
+      ) : null}
+      {days ? <Text style={[TYPE.textSm, { color: C.sand }]} testID="feed-days-until">
+        {`In the live feed until ${dayMonthYear(new Date(now + days * 86_400_000).toISOString())}.`}
+      </Text> : null}
+    </View>
+  );
+}
+
+/** The days choice and "What happens next". A server that doesn't keep a car's own days gives every car 14, so there
+ *  the choice isn't shown and the text says 14, whatever a draft holds (#1063). */
+export function FeedAndNext({ vm, text }: { vm: SubmitVehicleVM; text: string }) {
+  const choice = useFeatures().feedDays;
+  return (
+    <>
+      {choice ? <FeedDays vm={vm} /> : null}
+      <Next text={text} days={choice ? feedDaysOf(vm.feedDays) : FEED_DAYS} style={{ marginTop: 22 }} />
+    </>
+  );
+}
+
 /** `.callout.dim` "What happens next": the TransUnion trade value line (#331) and the live feed rule (#454). */
-export function Next({ text, style }: { text: string; style?: object }) {
+export function Next({ text, days, style }: { text: string; days: number | null; style?: object }) {
   return (
     <Callout tone="dim" lead="What happens next" style={style} testID="tu-quote">
       <Text style={[TYPE.textSm, { color: C.sand, maxWidth: 620 }]}>
-        {`${text} The car is in the live feed for 14 days, and covers stay open until you record the outcome. You'll be notified as covers land.`}
+        {`${text} The car is in the live feed for ${days ? `${days} ${days === 1 ? "day" : "days"}` : "the days you choose"}, and covers stay open until you record the outcome. You'll be notified as covers land.`}
       </Text>
     </Callout>
   );
@@ -180,7 +226,12 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
       {sent.photo ? <Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
       <View style={[s.landedIn, { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
-        {sent.plate ? <Plate text={sent.plate} /> : null}
+        {phoneMotion() ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <PhoneMark kind="sent" size={46} />
+            {sent.plate ? <Plate text={sent.plate} /> : null}
+          </View>
+        ) : sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
           Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.

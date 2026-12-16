@@ -112,6 +112,110 @@ def test_valuation_pdf_is_stored_reused_and_versioned(monkeypatch, on):
     assert [pdf_of(r) for r in stored] == [b"%PDF-1", b"%PDF-2", b"%PDF-3"]   # each exactly as served
 
 
+def test_every_owner_edition_reuses_the_pdf_without_reloading_originals(monkeypatch, on):
+    from core import photo_store, user_photos
+    from routes import submission_pdfs
+    from test_open_car_fast import FRONT, DISC, PIC
+    from test_recon_photos import BARE, LINES
+    reads, builds = [], []
+    fetch = photo_store.BLOBS.get_many
+
+    async def tracked(keys):
+        if keys:
+            reads.append(set(keys))
+        return await fetch(keys)
+
+    async def build(sub, reports, **kwargs):
+        builds.append((sub, kwargs))
+        return f"%PDF-{len(builds)}".encode()
+
+    monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", build)
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            "dealer_offer_zar": 85000, photo_store.RECON: BARE}})
+        await photo_store.save("sub-b", photos={"front": FRONT}, license_disk_photo=DISC)
+        await photo_store.put("sub-b", await photo_store.prepare_recon(LINES))
+        await user_photos.save("ub", profile_pic=PIC)
+        monkeypatch.setattr(photo_store.BLOBS, "get_many", tracked)
+        b = auth(tokens["b"])
+        for n, suffix in enumerate(("", "-with-offer", "-dealer-file"), 1):
+            url = VAL.replace(".pdf", suffix + ".pdf")
+            first = await api.get(url, headers=b)
+            again = await api.get(url, headers=b)
+            assert first.content == again.content == f"%PDF-{n}".encode()
+            assert len(reads) == n  # one deduplicated batch per build, none on either recheck or a hit
+            assert (await api.get(url, headers=auth(tokens["a"]))).status_code == 403
+            car, options = builds[-1]
+            assert car["photos"] == {"front": FRONT} and car["license_disk_photo"] == DISC
+            assert car[photo_store.RECON] == LINES and options["submitter"]["profile_pic"] == PIC
+        # Original identities include slot positions, prefixes, ordered recon photos and the profile picture.
+        await photo_store.save("sub-b", photos={"rear": FRONT})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-4"
+        await photo_store.save("sub-b", photos={"rear": FRONT.split(",", 1)[1]})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-5"
+        changed = [{**LINES[0], "photos": list(reversed(LINES[0]["photos"]))}, *LINES[1:]]
+        await photo_store.put("sub-b", await photo_store.prepare_recon(changed))
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-6"
+        await user_photos.save("ub", profile_pic=FRONT)
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-7"
+        # Overlap with an old server: the inline value must win even though a manifest also exists.
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": DISC}}})
+        assert (await api.get(VAL, headers=b)).content == b"%PDF-8"
+        assert builds[-1][0]["photos"] == {"front": DISC}
+
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("storage", ["0", "1"])
+def test_media_changed_during_render_or_read_is_not_served(monkeypatch, storage):
+    from core import photo_store, stored_documents
+    from test_open_car_fast import FRONT, DISC
+    monkeypatch.setenv(FLAG, storage)
+
+    async def scenario(api, tokens, db):
+        async def edit():
+            await photo_store.save("sub-b", photos={"front": DISC})
+
+        b = auth(tokens["b"])
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        val_builder(monkeypatch, during=edit)
+        assert (await api.get(VAL, headers=b)).status_code == 409
+        assert await rows(db) == []
+        if storage == "1":
+            calls = val_builder(monkeypatch)
+            assert (await api.get(VAL, headers=b)).content == b"%PDF-1"
+            read = stored_documents.load_pdf
+
+            async def change_on_hit(stored):
+                await photo_store.save("sub-b", photos={"front": FRONT})
+                return await read(stored)
+
+            monkeypatch.setattr(stored_documents, "load_pdf", change_on_hit)
+            assert (await api.get(VAL, headers=b)).status_code == 409
+            assert len(calls) == 1 and len(await rows(db)) == 1
+
+    run(monkeypatch, scenario)
+
+
+def test_a_missing_or_different_original_cannot_poison_a_stored_report(monkeypatch, on):
+    from core import photo_store
+    from test_open_car_fast import FRONT
+    calls = val_builder(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        for bad in (None, b"changed"):
+            async def broken(keys):
+                return {k: (bad, "image/jpeg") for k in keys} if bad else {}
+
+            monkeypatch.setattr(photo_store.BLOBS, "get_many", broken)
+            assert (await api.get(VAL, headers=auth(tokens["b"]))).status_code == 500
+            assert await rows(db) == [] and not calls
+
+    run(monkeypatch, scenario)
+
+
 def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_versions(monkeypatch, on):
     from pymongo.errors import DuplicateKeyError
 
@@ -134,18 +238,18 @@ def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_
         from unique_indexes import ensure_unique_indexes
         assert await ensure_unique_indexes(db) == []
         different = await asyncio.gather(download("valuation", "fp-a", b"%PDF-a"), download("valuation", "fp-b", b"%PDF-b"))
-        same = await asyncio.gather(download("profit", "fp-c", b"%PDF-c1"), download("profit", "fp-c", b"%PDF-c2"))
+        same = await asyncio.gather(download("reconditioning", "fp-c", b"%PDF-c1"), download("reconditioning", "fp-c", b"%PDF-c2"))
         with pytest.raises(DuplicateKeyError):  # the unique index is really there
             await db.stored_documents.insert_one({"id": "x", "submission_id": "sub-b", "kind": "valuation",
                                                   "audience": "owner", "version": 1})
-        return different, same, await rows(db, kind="valuation"), await rows(db, kind="profit")
+        return different, same, await rows(db, kind="valuation"), await rows(db, kind="reconditioning")
 
-    different, same, val, profit = run(monkeypatch, scenario)
+    different, same, val, recon = run(monkeypatch, scenario)
     assert different == [b"%PDF-a", b"%PDF-b"]                        # each served its own build...
     assert [r["version"] for r in val] == [1, 2]                      # ...stored as its own version
     assert {r["fingerprint"]: pdf_of(r) for r in val} == {f"fp-a:{sd.BUILDER_CODE}": b"%PDF-a",
                                                           f"fp-b:{sd.BUILDER_CODE}": b"%PDF-b"}
-    assert len(profit) == 1 and same == [pdf_of(profit[0])] * 2       # same inputs: one copy, served to both
+    assert len(recon) == 1 and same == [pdf_of(recon[0])] * 2       # same inputs: one copy, served to both
 
 
 def test_same_fingerprint_at_once_is_built_once(monkeypatch, on):
@@ -514,8 +618,8 @@ def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
         for fp in ("1", "2", "3"):
             await store("valuation", fp)
         per_kind = await kept(db)                                           # 2 per kind and audience
-        await store("profit", "1")
-        await store("profit", "2")
+        await store("reconditioning", "1")
+        await store("reconditioning", "2")
         per_car = await kept(db)                                            # 3 per car: the oldest went
         admin = auth(tokens["admin"])
         gone = await api.delete("/api/admin/submissions/sub-b", headers=admin)
@@ -525,8 +629,8 @@ def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
 
     per_kind, per_car, back, restored = run(monkeypatch, scenario)
     assert per_kind == [("valuation", 2), ("valuation", 3)]
-    assert per_car == [("profit", 1), ("profit", 2), ("valuation", 3)]
-    assert back == 200 and restored == [("profit", 2)]                      # a restore never brings back more
+    assert per_car == [("reconditioning", 1), ("reconditioning", 2), ("valuation", 3)]
+    assert back == 200 and restored == [("reconditioning", 2)]                      # a restore never brings back more
 
 
 def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
@@ -544,15 +648,15 @@ def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
 
     async def scenario(api, tokens, db):
         await store("valuation", "1")
-        await store("profit", "1")
+        await store("reconditioning", "1")
         per_car = sorted(r["kind"] for r in await rows(db))
         monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 1)                       # no room left anywhere
         served = await store("valuation", "2")
         return per_car, served, sorted((r["kind"], r["version"]) for r in await rows(db))
 
     per_car, served, after = run(monkeypatch, scenario)
-    assert per_car == ["profit"]                                            # the older copy went
-    assert served == b"%PDF-valuation-2" and after == [("profit", 1)]       # served, not stored
+    assert per_car == ["reconditioning"]                                            # the older copy went
+    assert served == b"%PDF-valuation-2" and after == [("reconditioning", 1)]       # served, not stored
 
 
 def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(monkeypatch, on):
@@ -580,7 +684,7 @@ def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(mo
         await store("sub-b", "valuation", "2")                              # replaces version 1: adds nothing
         replaced = await stored(db)
         await db.stored_documents.delete_many({})
-        both = await asyncio.gather(store("sub-b", "profit", "1"), store("sub-c", "profit", "1"))  # two cars at once
+        both = await asyncio.gather(store("sub-b", "reconditioning", "1"), store("sub-c", "reconditioning", "1"))  # two cars at once
         return replaced, both, await stored(db)
 
     replaced, both, kept = run(monkeypatch, scenario)

@@ -6,6 +6,10 @@
 
 This index is the entry point for historical repository engineering contracts. The private client technical-pack PDFs are the canonical client-facing architecture backup; detailed runtime snapshots, provider settings and recovery evidence belong in the private reports store. Public source contracts are canonical only for their explicitly reviewed revision. Diagrams are Mermaid text rendered by GitHub and versioned with code. Existing records remain authoritative for their topics; do not create competing copies. The code baseline is not a live deployment certification. Each reference distinguishes inspected code, recorded configuration, proposals and missing evidence.
 
+## Dealer application (#968, in review)
+
+[Dealer onboarding](../modules/dealer-onboarding.md) covers the public application, encrypted draft lifecycle, manual admin intake and outstanding release decisions for #701. This entry describes the PR branch only.
+
 ## Documentation governance — proposed for owner decision
 
 - [Engineering documentation standard](../../DOCUMENTATION_STANDARD.md)
@@ -30,9 +34,11 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Application workflows and business lifecycle](workflow-architecture.md)
 - [Progressive web app architecture](pwa-architecture.md)
 - [Permissions and tenancy](tenancy-architecture.md)
+- [Regional permissions and dealer directory](regional-permissions.md)
 - [API architecture and contracts](api-architecture.md)
 - [Disaster recovery and restoration runbook](disaster-recovery.md)
 - [Deployment, CI/CD and release management](deployment-and-release.md)
+  - [Development web origin, release and rollback](deployment-and-release.md#cloudflare-development-web-origin-1174)
 - [Performance and capacity architecture](performance-architecture.md)
 - [External integrations and failure handling](integrations-architecture.md)
 - [File and media architecture](media-architecture.md)
@@ -48,11 +54,18 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 
 ## Dedicated module references
 
+- [Development recovery](../modules/development-recovery.md) covers the Cape Town copy and verifier, the NOC reading, media fallback and the restricted second API. Activation is separate from the branch implementation.
+- [Backup NOC](../modules/backup-noc.md) maps per-provider evidence to the independent backup journal, dashboard, status summary and restricted recovery actions in #1168. Deployment requires a separate operations-store migration.
+- [Backup deduplication](../modules/backup-deduplication.md) covers the second storage format, independent restores, version-aware cleanup and the limits of the storage measurements under review in #1162.
+
+- [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
+- [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)
 - [Advertising placements and images](advertising-architecture.md)
 - [Public valuation portal and delivery](public-valuation-architecture.md)
 - [Licence-disc scanning and telemetry](licence-disc-scanning-architecture.md)
 - [AI provider controls and durable processing](ai-processing-architecture.md)
+- [Notifications: the communication layer](notifications-architecture.md): design for email and SMS first, then push, WhatsApp and the inbox (#866). Stage 1 (adapters, settings, delivery log, switched off) is in review; the rest is proposed.
 
 These supplement cross-cutting architecture rather than duplicate it. Additional dedicated coverage still needs a source-to-document gap review, especially catalogue administration, dealer onboarding, supplier management, saved searches, individual report-order workflows and statistics. Feature availability depends on deployed flags and revision.
 
@@ -93,9 +106,9 @@ Do not equate a topic heading, line count, or generated inventory with completio
 | Evidence status | Code SHA, dated provider observations, unknowns and test run results; proposals labelled |
 | Maintenance | Canonical crosslinks, history, reviewer checks and affected PRs |
 
-### Reconciliation required (12 December)
+### Source reconciliation in progress (#909)
 
-The entire library is a 9 December historical source baseline, not a current certification. Main has advanced. Reconcile dealer buy-in/profit retirement, condition/recon edits and cover versions, deal log, Trust Report + Offer and Dealer File, trading desk, Lago billing and new source files. [#909](https://github.com/seantunley/tradeapp/issues/909) tracks reconciliation. Billing is current in [billing.md](billing.md) (merged in [#908](https://github.com/seantunley/tradeapp/pull/908), 12 Dec 2026). The private pack and repository have distinct roles; do not duplicate current provider settings in public docs.
+The original 9 December documents are historical. The [dealer trading contracts](workflow-architecture.md#current-dealer-trading-contracts-909), [Trust Report editions](reporting-architecture.md#current-trust-report-editions-909) and [billing capture boundaries](billing.md#source-ownership-for-billing-capture-909) now cite a 16 December source review. Other historical sections retain their stated evidence. Private provider observations and release configurations have their own evidence and review dates. Remaining work includes reviewing the rest of the baseline against current source and renewing independent review on the revised references.
 
 ## Maintenance contract
 
@@ -115,14 +128,26 @@ Every relevant PR must identify affected docs, update diagrams and explanations 
 Proposed maintainer rule: reviewer checks links, diagrams, claims against diff, migrations and deployment evidence. Merge code and its documentation together; if a provider setting is not verified, label it unknown. Review the complete library at each major release, not merely annually. This PR adds a checklist, not an automated blocking CI policy.
 
 
+## Development frontend recovery (#1176)
+
+The [frontend recovery runbook](../modules/web-recovery.md) covers publication evidence, portable exports, Cape Town retention, the independent AWS hostname and checks required before directing development users to a restored site.
+
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
+
+## Backup monitoring scope · #1168
+
+The independent console records backup events outside the business database. Its status summary remains distinct from provider availability. The development implementation separates a retained copy, a checked restore, an active deployment and an earlier release. A successful journal entry must be interpreted according to its category.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Indexed the scoped trading, PDF and billing reconciliation. |
+| 2026-12-16 | 3.9.1 | Index the frontend release archive and restore procedure (#1176). |
 | 2026-12-09 | 1.0 | Initial technical library and maintenance contract |
 | 2026-12-09 | 2.0 | Expanded all engineering references; added configuration register, collection inventory and provider snapshot |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -132,3 +157,13 @@ Dated provider observations are summarized in the [database](neon-live-catalog-2
 | 2026-12-09 | 3.2 | Expanded workflow, media, reporting, integrations, PWA and frontend with source evidence |
 | 2026-12-09 | 3.3 | Expanded remaining security, capacity, recovery, onboarding and roadmap references; reconciled all 77 observed tables |
 | 2026-12-09 | 3.4 | Added five dedicated module references with source, data, API, state, failure and verification contracts |
+| 2026-12-14 | 3.6 | Indexed the security wall and its activation guide (#1053). Review limited to this link. |
+| 2026-12-14 | 3.7 | Indexed the Billing NOC (#1066). Review limited to this link. |
+| 2026-12-16 | 3.8 | Indexed the development web migration and rollback instructions (#1174). |
+| 2026-12-15 | 3.9 | Added the storage and retention reference for #1162. Scoped review. |
+| 2026-12-15 | 3.10 | Backup monitoring scope (#1168, scoped review). |
+
+
+## Private running costs
+
+[Running costs](../modules/running-costs.md) covers the owner dashboard, daily collection, project allocation, API token measurements, the production forecast and credential setup. Customer invoices remain in Billing.

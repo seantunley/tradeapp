@@ -1,6 +1,6 @@
 {
   "size": 1254,
-  "colors": {"Scratches":"#62C6FA","Dents":"#FFBC43","Resprayed":"#B99AFF","Needs replacing":"#FF7776","reading":"#8AE0BC","Cracked":"#62C6FA","Cloudy":"#FFBC43","Moisture":"#B99AFF","Not working":"#FF7776","Torn":"#62C6FA","Stained":"#FFBC43","Worn":"#B99AFF","Burn mark":"#FF7776","Peeling":"#FFBC43","Broken":"#FF7776","Missing":"#FFBC43","Sagging":"#B99AFF","Chipped":"#FFBC43","Damaged trim":"#FF7776"},
+  "colors": {"Scratches":"#62C6FA","Dents":"#FFBC43","Resprayed":"#B99AFF","Needs replacing":"#FF7776","reading":"#8AE0BC","Cracked":"#62C6FA","Cloudy":"#FFBC43","Moisture":"#B99AFF","Not working":"#FF7776","Torn":"#62C6FA","Stained":"#FFBC43","Worn":"#B99AFF","Burn mark":"#FF7776","Peeling":"#FFBC43","Broken":"#FF7776","Missing":"#FFBC43","Sagging":"#B99AFF","Chipped":"#FFBC43","Damaged trim":"#FF7776","Other":"#FFBC43"},
   "panels": {
     "front_bumper": {"d":"M407 135 Q450 62 627 60 Q800 62 847 135 L756 105 Q626 67 498 105 Z","hit":[354,0,546,146],"label":[627,91]},
     "bonnet": {"d":"M513 157 Q625 154 739 157 L786 317 Q625 257 465 317 Z","hit":[354,146,546,182],"label":[627,215]},

@@ -6,9 +6,10 @@ from typing import Optional
 
 from models.submission import VehicleSubmission
 
-from core.config import logger
+from core.config import COVER_FEED_DAYS, logger
 from core.db import db
 from core.dealerships import _get_user_dealership_id
+from core.photo_store import UPLOAD_PREFIX
 from core.storage import _looks_like_base64_image, store_image, store_photos, thumbnail
 from core.util import now_utc
 
@@ -148,8 +149,8 @@ async def _build_submission_doc(
                 )
                 if url:
                     uploaded_photos.append(url)
-            elif isinstance(ph, str) and ph.startswith("http"):
-                uploaded_photos.append(ph)
+            elif isinstance(ph, str) and ph.startswith(("http", UPLOAD_PREFIX)):
+                uploaded_photos.append(ph)  # an upload's reference is checked and replaced by _prepared_media (#1029)
 
         clean["photos"] = uploaded_photos
         # Keep legacy `photo` field pointing at the first image so any
@@ -285,6 +286,7 @@ async def _build_submission_doc(
         "mileage": payload.mileage,
         "body_type": payload.body_type,  # #211
         "overall_condition": None if payload.unseen else payload.overall_condition,  # #211
+        "feed_days": payload.feed_days or COVER_FEED_DAYS,  # #1063
         # #631: extras are known without seeing the car; marked panels come from an inspection, so not when unseen
         "extras_fitted": payload.extras_fitted,
         "extras_other": payload.extras_other,

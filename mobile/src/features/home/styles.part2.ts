@@ -28,31 +28,6 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean, windowWidth: n
       fontSize: 11,
       marginTop: 1,
     },
-    dealStatProfitStrip: {
-      marginTop: spacing.xs,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 10,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.paper,
-    },
-    dealStatProfitLbl: {
-      color: colors.textSecondary,
-      fontSize: 12,
-      fontWeight: "600",
-      flex: 1,
-    },
-    dealStatProfitVal: {
-      fontSize: 15,
-      fontWeight: "800",
-      fontFamily: fonts.number,
-      fontVariant: ["tabular-nums"],
-      letterSpacing: -0.3,
-    },
     // Quick-nav tile grid (all viewports) --------------------------------
     quickGrid: {
       flexDirection: "row",
@@ -288,11 +263,6 @@ export const makeStylesPart2 = (colors: Palette, isWide: boolean, windowWidth: n
       paddingHorizontal: spacing.md,
       paddingVertical: isWide ? spacing.md : spacing.sm,
       marginBottom: spacing.lg,
-    },
-    tuGuideWordmark: {
-      width: 90,
-      height: 28,
-      tintColor: "#F5F5F5" as any,
     },
     tuGuideCopyBlock: {
       flex: 1,

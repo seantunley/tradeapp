@@ -6,6 +6,9 @@
 import { Platform, useWindowDimensions } from "react-native";
 import { TRADEAPP_GREEN } from "@/src/theme/brand";
 
+/** Use for native platform behaviour only. Dealer layouts use useDesk(), including the phone PWA. */
+export const nativeApp = () => Platform.OS === "ios" || Platform.OS === "android";
+
 /** Dealer portal palette, including accents for dialog actions. */
 export const C = {
   void: "#0A0A0A",
@@ -177,4 +180,4 @@ export function useDesk(): boolean {
 }
 
 /** Easing and durations (DESIGN.md Motion). */
-export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, sheet: 350, zoom: 600 } as const;
+export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, reveal: 300, sheet: 350, zoom: 600 } as const;

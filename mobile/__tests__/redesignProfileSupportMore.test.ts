@@ -9,7 +9,7 @@ import { FAQ, GUIDES, matchesFaq, matchesGuide } from "@/src/redesign/support/co
 describe("Support FAQ", () => {
   it("explains the feed and cover rule (#454)", () => {
     const [, , answer] = FAQ.find(([, q]) => q === "How long do covers stay open?")!;
-    expect(answer).toMatch(/live feed for 14 days/);
+    expect(answer).toMatch(/live feed for 14 days, or the number of days you choose/);
     expect(answer).toMatch(/until you record the outcome/);
     expect(answer).not.toMatch(/\b(expire|expires|cost|fees?)\b/i);
   });
@@ -27,9 +27,9 @@ describe("Support FAQ", () => {
 });
 
 describe("More", () => {
-  it("lists the prototype's rows in its order (plus Recon suppliers, #627), Rewards only while it is on", () => {
+  it("keeps support in More without marketing or policy pages and respects the Rewards flag", () => {
     expect(shownWith(MORE_LIST, { rewards: false }).map((i) => i.label)).toEqual(
-      ["Get cover", "VIN reports", "Profile", "Recon suppliers", "Support & FAQs", "Privacy policy", "Why TradeAPP"]);
+      ["Get cover", "VIN reports", "Profile", "Recon suppliers", "Support & FAQs"]);
     expect(shownWith(MORE_LIST, { rewards: true }).map((i) => i.to)).toContain("/rewards");
   });
 });

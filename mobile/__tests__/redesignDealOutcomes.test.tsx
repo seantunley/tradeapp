@@ -39,7 +39,7 @@ const REPORT = {
   counts: { pending: 1, deal_done: 2, no_deal: 1 },
   percentages: { deal_done: 66.7, no_deal: 33.3 },
   pending: [car("p1", { auto_expired: true })],
-  deal_done: [car("d1", { sold: true, profit_zar: 12000 }), car("d2", { profit_zar: -4000 })],
+  deal_done: [car("d1", { sold: true }), car("d2")],
   no_deal: [car("n1")],
 };
 
@@ -61,12 +61,11 @@ describe("deal outcomes wording", () => {
   it("counts the answered cars and splits them, pending left out", () => {
     expect(outcomeSummary(REPORT)).toBe("3 answered · 66.7% deal done · 33.3% no deal");
   });
-  it("shows the profit once the deal is done, the valuation otherwise", () => {
-    expect(outcomeFigure(REPORT.deal_done[0], "deal_done")).toBe("+R 12 000");
-    expect(outcomeFigure(REPORT.deal_done[1], "deal_done")).toBe("−R 4 000");
-    expect(outcomeFigure(REPORT.no_deal[0], "no_deal")).toBe("R 338 000");
-    expect(outcomeFigure({ id: "x" }, "pending")).toBe("—");
-    expect(outcomeFigure({ id: "y", price: 338000 }, "deal_done")).toBe("—"); // never a valuation under Profit
+  it("shows the recorded value whatever the outcome, never a profit (#833)", () => {
+    expect(outcomeFigure(REPORT.deal_done[0])).toBe("R 338 000");
+    expect(outcomeFigure(REPORT.no_deal[0])).toBe("R 338 000");
+    expect(outcomeFigure({ id: "x" })).toBe("—");
+    expect(outcomeFigure({ id: "y", price: 338000, profit_zar: 12000 } as any)).toBe("R 338 000"); // an old server's profit is ignored
   });
 });
 
@@ -88,17 +87,19 @@ describe("Deal outcomes", () => {
     await open();
     expect(screen.getByTestId("bucket-pill-deal_done").props.accessibilityState.selected).toBe(true);
     expect(screen.getAllByText("Deal Done")).toHaveLength(2);
-    expect(screen.getByText("+R 12 000")).toBeTruthy();
+    expect(screen.getAllByText("R 338 000")).toHaveLength(2);
+    expect(screen.queryByText(/profit|[+−]R /i)).toBeNull();
     await fireEvent.press(screen.getByTestId("bucket-pill-no_deal"));
     expect(screen.getByTestId("outcome-row-TA-n1")).toBeTruthy();
   });
 
-  it("desktop: a table with Profit on Deal done", async () => {
+  it("desktop: a table with a Recorded value column and no Profit column on Deal done", async () => {
     mockDesk = true;
     mockParams = { bucket: "deal_done" };
     await open();
     expect(screen.getByTestId("outcomes-table")).toBeTruthy();
-    expect(screen.getByText("Profit")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
+    expect(screen.queryByText("Profit")).toBeNull();
     await fireEvent.press(screen.getByTestId("outcomes-table-row-d2"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/d2");
   });

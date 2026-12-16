@@ -158,6 +158,19 @@ def test_incidents_page_past_one_hundred(monkeypatch):
             nxt = first["next"]
             second = (await api.get("/api/operations/incidents", headers=admin,
                                     params={"before_seen": nxt["last_seen"], "before_id": nxt["id"]})).json()
+            final_id = second["incidents"][-1]["id"]
+            # Prior acknowledgements and later actions of a different kind cannot replace the latest note.
+            insert = """INSERT INTO ops.actions(incident_id, actor_id, actor_email, action, reason)
+                VALUES ($1, 'old', 'old@example.com', $2, 'Other note')"""
+            await store.pool.execute(insert, final_id, "acknowledge")
+            assert await store.acknowledge(final_id, "adm", "ops@example.com", "Checking the last page")
+            await store.pool.execute(insert, final_id, "retire")
+            index = await store.pool.fetchval("SELECT pg_get_indexdef('ops.ops_actions_ack'::regclass)")
+            assert "(incident_id, id DESC)" in index and "WHERE (action = 'acknowledge'" in index
+            reread = (await api.get("/api/operations/incidents", headers=admin,
+                                   params={"before_seen": nxt["last_seen"], "before_id": nxt["id"]})).json()
+            assert reread["incidents"][-1]["acknowledged_note"] == "Checking the last page"
+            assert reread["incidents"][-1]["acknowledged_by"] == "ops@example.com"
             half = await api.get("/api/operations/incidents", headers=admin, params={"before_id": "x"})
             console = await store.read()
             return first, second, half, console

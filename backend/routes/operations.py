@@ -97,7 +97,7 @@ async def database_probe():
         try:
             async with asyncio.timeout(deadline):
                 pool = await client._pool.get()
-                async with pool.acquire(timeout=connection_budget(2)) as conn:
+                async with ops_telemetry.probe_connection(pool, timeout=connection_budget(2)) as conn:
                     await conn.fetchval("SELECT 1", timeout=1)
                     from core.ops_tls import client_tls
                     tls = client_tls(conn)
@@ -156,6 +156,9 @@ async def collect(*, background: bool = False):
         th, th_source = await effective()
         db = await database_probe()
         providers = await provider_health()
+    from core import recovery_status, backup_monitor
+    if recovery_status.configured():
+        providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
     api = request_metrics()
     jobs = job_health()
     if jobs:
@@ -167,8 +170,9 @@ async def collect(*, background: bool = False):
     # in a row are two separate stretches of calls, not the same calls counted twice.
     block = int(time.time() // 300)
     incidents, clear = ops_alerts.evaluate(
-        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
-        flows=ops_telemetry.outbound.summary(5, now=block * 300 - 1), minute=str(block - 1), th=th,
+        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"
+                               or (p["id"] == "backups" and p.get("recovery"))] + backup_monitor.probe(), jobs=jobs,
+        flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
     if "database" in raised and db["status"] == "healthy":
@@ -185,7 +189,7 @@ async def collect(*, background: bool = False):
     return {"instance": IDENTITY, "jobs": jobs, "modules": modules,
             "economy": {"enabled": APP_ECONOMY_MODE, "background_database_probes": not APP_ECONOMY_MODE},
             "limits": {k: th[k]["crit"] for k in ALERTING}, "limits_source": th_source,
-            "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.outbound.summary(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
+            "endpoints": ops_telemetry.endpoints.summary(1, now=minute)[:30], "flows": ops_telemetry.gateway_rows(1, now=minute), "observed_at": datetime.now(timezone.utc).isoformat(), "scope": "local instance",
             "database": db, "api": api, "incidents": incidents, "clear": clear,
             "services": [{"id": "api", "status": "degraded" if api_degraded else "unknown" if not api["requests"] else "healthy",
                           **({"note": "one slow minute, not repeated: degraded only after two in a row"}
@@ -290,9 +294,22 @@ async def collector_loop():
 
 
 @router.get("/snapshot")
-async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
+async def snapshot(
+    response: Response,
+    _admin: dict = Depends(require_admin),
+    database_timings: bool = False,
+    topology_minutes: Annotated[Optional[int], Query(ge=1, le=ops_telemetry.WINDOW)] = None,
+    workflows: bool = False,
+    wall: bool = False,
+):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    # Per-job recovery evidence is internal to the collector. The UI already
+    # receives each job's health, even when it has no incident.
+    from core.ops_jobs import JOB_PREFIX
+    result["clear"] = {k: v for k, v in result.get("clear", {}).items() if not k.startswith(JOB_PREFIX)}
+    from core.running_costs.store import permitted
+    result["features"] = {**result.get("features", {}), "running_costs": permitted(_admin)}
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
     # still sees every reading, so an incident opens after two in a row, as before).
     if any(s["id"] == "api" and s.get("note") for s in result["services"]):
@@ -305,9 +322,46 @@ async def snapshot(response: Response, _admin: dict = Depends(require_admin)):
     except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         result["shared"] = None
         result["shared_status"] = "failed"
-    result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only"}
+    can_ack = bool(_admin.get("security_operator") and result["shared_status"] == "available")
+    result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only",
+                          "can_acknowledge": can_ack}
+    # Attach only the visible panel to this reading. No second collect(), paid calls or extra primary probes.
+    if wall:
+        topology_minutes = 5  # fixed provider window, longer aggregate API chart on this same server
+        # The wall uses aggregate traffic and the topology's provider window. Leave route inventories
+        # and other servers' full reports on their dedicated views.
+        result.pop("endpoints", None)
+        result.pop("flows", None)
+        if result["shared"]:
+            result["shared"] = {**result["shared"], "instances": [
+                {k: row[k] for k in ("id", "observed_at", "stale") if k in row}
+                for row in result["shared"].get("instances", [])
+            ]}
+    if topology_minutes or workflows:
+        from routes.operations_thresholds import effective
+        th, _ = await effective()
+        samples = client_performance.meter if _admin.get("security_operator") and client_performance.enabled() else None
+        if topology_minutes:
+            from routes.operations_insights import topology_reading
+            result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
+        if workflows:
+            from core.ops_workflows import workflows as read_workflows
+            result["workflows"] = read_workflows(th, client=samples, console=not wall)
     if _admin.get("security_operator"):
-        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes", "rows": client_performance.meter.summary(15)}
+        from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
+        from billing.config import enabled as billing_enabled
+        result["readiness_checks"] = {
+            "stage": APP_STAGE if IS_PRODUCTION else "local",
+            "mfa_exception": MFA_TEST_OFF,
+            "billing": "configured" if billing_enabled() else (
+                "incomplete" if os.getenv("BILLING_ENABLED", "").strip().lower() == "true" else "disabled"),
+            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip() or os.getenv("RECOVERY_BUCKET")),
+            "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
+        }
+        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",
+                                        "rows": [] if wall else client_performance.meter.summary(15)}
+        if database_timings:
+            result["database_timings"] = ops_telemetry.database.summary()
     return result
 
 

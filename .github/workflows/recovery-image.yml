@@ -1,0 +1,39 @@
+name: Recovery image rehearsal
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/recovery-image.yml'
+      - 'infrastructure/recovery/Dockerfile*'
+      - 'infrastructure/recovery/*.py'
+      - 'infrastructure/recovery/access.sql'
+      - 'backend/core/media_refs.py'
+      - 'backend/core/recovery_check.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recovery-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the image including the disposable PostgreSQL 18 tests
+        run: docker build --pull --progress=plain -f infrastructure/recovery/Dockerfile -t recovery:ci .
+      - name: Report the tested runtime without publishing an image
+        run: |
+          docker run --rm --network none --entrypoint sh recovery:ci -ec '
+            test -f /app/pg18-tested
+            test "$(id -u)" -ne 0
+            postgres --version | grep -E "PostgreSQL\\) 18\\."
+            echo "Recovery rehearsal passed on Alpine $(cat /etc/alpine-release) with $(/opt/recovery/bin/python --version)"
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

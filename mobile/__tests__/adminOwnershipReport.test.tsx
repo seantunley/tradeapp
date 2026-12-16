@@ -11,6 +11,8 @@ jest.mock("@/src/components/feedback/toast", () => ({  // looked up when called:
   toast: { error: (...a: any[]) => mockToast.error(...a), info: (...a: any[]) => mockToast.info(...a) },
 }));
 jest.mock("lucide-react-native/icons/file-text", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/src/components/ComparableListingsCard", () => () => null);
+jest.mock("@/src/components/WeBuyCarsListingsCard", () => () => null);
 jest.mock("@/src/features/admin-shell/ui", () => {
   const React = require("react");
   const { Pressable, Text, View } = require("react-native");
@@ -23,7 +25,8 @@ jest.mock("@/src/features/admin-shell/ui", () => {
   };
 });
 
-import { ownershipState, SubmissionOwnershipReport } from "@/src/features/admin-dashboard/sections/SubmissionOwnershipReport";
+import { OwnershipCard as SubmissionOwnershipReport } from "@/src/features/admin-dashboard/sections/car/ReportsTab";
+import { ownershipState } from "@/src/features/admin-dashboard/sections/car/model";
 
 const car = (id: string, report: any) => ({ selected: { id, reference: id, reports: { kredo_cartrust: report } } }) as any;
 const done = { status: "completed", has_original_pdf: true };

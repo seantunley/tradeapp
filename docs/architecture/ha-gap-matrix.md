@@ -148,7 +148,7 @@ release gate's list of things to settle before a second replica.
 |---|---|---|---|
 | Change versions and the profile cache | `backend/core/live_changes.py` (PR #339) | a counter per audience (a dealership, the cover queue, admins), bumped by writes to cars and covers, and each signed-in user's audiences (15-minute TTL, at most 5,000) | Each server's signal covers only its own writes (the app keeps a baseline per server), so a list reloads late for a write made on another server. Needs a shared change signal (#110). |
 | Readiness answer | `backend/core/ops_readiness.py` (PR #348) | one database check per burst, reused for 2 seconds | Harmless: each server checks its own readiness. |
-| TransUnion lookup lock and hourly cap | `backend/services/tu_valuation.py` `lookup_lock`, `charge_lookup` (PR #340) | one lock per person, dealership and car while a paid lookup runs; each person's fresh lookups in the last hour (`TU_LOOKUPS_PER_HOUR`, default 40) | Two servers can each pay for the same lookup when the requests arrive together, though a later repeat still reuses the stored quote (`recent_quote`). The cap is counted per server, so N servers allow N times the cap. |
+| TransUnion lookup lock and hourly cap | `backend/services/tu_valuation.py` `lookup_lock`, `charge_lookup` (PR #340) | one lock per person, dealership and car while a paid lookup runs; each person's fresh lookups in the last hour (`TU_LOOKUPS_PER_HOUR`, default 40) | Two servers can each pay for the same lookup when the requests arrive together, though a later repeat still reuses the stored quote (`recent_quotes`). The cap is counted per server, so N servers allow N times the cap. |
 
 ## Already in place (reuse, do not rebuild)
 

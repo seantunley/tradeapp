@@ -4,13 +4,14 @@ import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
+import { QUEUE_TABS, QUEUE_WINDOW, currentTrade, outcomeBadge } from "@/src/features/admin-dashboard/queue";
 
 /** AI analysis, tyre estimates, deleting and the CSV export. A car is valued at its TransUnion trade value (#331). */
 export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashboardData>) {
   const dlg = useDialog(); // closed with the screen and on a session change
   const {
     counts,
-    publicPendingCount,
+    countsTruncated,
     setSelectedId,
     selected,
     setSelected,
@@ -18,7 +19,7 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     setEstimatingTyres,
     setDeleting,
     loadList,
-    filtered,
+    exportRows,
   } = prev;
   const handleAnalyse = async () => {
     if (!selected) return;
@@ -59,19 +60,31 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       setSelectedId(null);
       setSelected(null);
       toast.success("Submission deleted", "It is in the trash for now and can be restored from Governance.");
-      await loadList();
+      loadList();
     } catch (e: any) {
       toast.error("Couldn't delete the submission", e);
     } finally {
       setDeleting(false);
     }
   };
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    const generation = authGeneration();
+    let filtered;
+    try {
+      filtered = await exportRows(generation);
+      if (generation !== authGeneration()) return;
+    } catch (e) {
+      if (generation === authGeneration()) toast.error("Couldn't export the submissions", e);
+      return;
+    }
     const rows = [
       [
         "Reference",
-        "Status",
-        "Price",
+        "State",
+        "Outcome",
+        "TransUnion trade",
+        "Covers",
+        "Highest cover",
         "Year",
         "Make",
         "Model",
@@ -85,8 +98,11 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       ],
       ...filtered.map((s) => [
         s.reference ?? "",
-        s.status,
-        s.price ?? "",
+        QUEUE_TABS.find((t) => t.value === s.state)?.label ?? "",
+        outcomeBadge(s).label,
+        currentTrade(s) ?? "",
+        s.cover_count ?? 0,
+        s.top_cover_zar ?? s.highest_cover_zar ?? "",
         s.year,
         s.make_name,
         s.model_name,
@@ -100,7 +116,11 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       ]),
     ];
     const csv = rows
-      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .map((r) => r.map((cell) => {
+        const value = String(cell ?? "");
+        const safe = typeof cell === "string" && /^\s*[=+\-@\t\r]/.test(value) ? "'" + value : value;
+        return `"${safe.replace(/"/g, '""')}"`;
+      }).join(","))
       .join("\n");
     // @ts-ignore - web-only
     const blob = new Blob([csv], { type: "text/csv" });
@@ -113,24 +133,17 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     a.click();
     // @ts-ignore
     URL.revokeObjectURL(url);
+    // The export reads the same window as the counts (#1126 review): say so when older cars were left out.
+    if (countsTruncated) toast.info("CSV saved", `It covers ${QUEUE_WINDOW} only.`);
   };
-  const pendingCount = counts.incoming;
-  const pricedCount = counts.priced;
-  const archivedCount = counts.archived;
-  // Combined "Incoming" figure — dealer submissions + public-lead
-  // submissions that are still Pending. Drives both the lighthouse
-  // pulse and the big number rendered on the tile so admins never
-  // miss a fresh submission from either channel.
-  const incomingTotal = pendingCount + publicPendingCount;
+  // The sidebar's badge on Submissions: cars that need the admin (#1126), never a pricing queue (#331).
+  const attentionCount = counts.attention;
 
   return {
     handleAnalyse,
     handleTyreEstimate,
     handleDelete,
     exportCsv,
-    pendingCount,
-    pricedCount,
-    archivedCount,
-    incomingTotal,
+    attentionCount,
   };
 }

@@ -1,11 +1,11 @@
 /** #337: a texted scan link opened while signed out (cold or warm) is where signing in lands, once, for as long as
  * the link lives; nothing else is ever remembered, and a sign-out never is. The root layout is the one owner. */
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, rootRedirect, type RootState } from "@/src/navigation/returnTo";
+import { afterLogin, clearReturn, HOME, LOGIN, rememberReturn, RETURN_TTL_MS, returningToCover, rootRedirect, type RootState } from "@/src/navigation/returnTo";
 import { fullUrl } from "@/src/redesign/getcover/scanLinkUrl";
 
 const LINK = "0123456789abcdef0123456789abcdef";
-const base: RootState = { signedIn: false, wasSignedIn: false, inAuth: false, inApp: true, inPublic: false, pathname: "/scan", params: { link: LINK } };
+const base: RootState = { signedIn: false, wasSignedIn: false, inAuth: false, inApp: true, inPublic: false, canCover: true, pathname: "/scan", params: { link: LINK } };
 const onLogin = { ...base, inAuth: true, inApp: false, pathname: "/login", params: {} };
 const signedIn = { ...onLogin, signedIn: true }; // a password, code or passkey sign-in just finished
 
@@ -45,11 +45,36 @@ describe("return to a scan link after signing in", () => {
     }
   });
 
+  it("a shared car's Give cover page is remembered, and only by a well-formed car id (#1092)", () => {
+    const car = "/cover/0b6c8f9e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+    expect(rootRedirect({ ...base, pathname: car, params: {} })).toBe(LOGIN);
+    expect(returningToCover()).toBe(true);
+    expect(rootRedirect(signedIn)).toBe(car);
+    clearReturn();
+    for (const pathname of ["/cover/x", "/cover/../admin", `${car}/x`, "/cover", `/covers/${car.slice(7)}`, car.toUpperCase()]) {
+      expect(rememberReturn(pathname, {})).toBe(false);
+      expect(afterLogin()).toBe(HOME);
+    }
+    expect(returningToCover()).toBe(false);
+  });
+
   it("an abandoned login: the link is dropped once it would have expired", () => {
     const at = 1_000_000;
     rememberReturn("/scan", { link: LINK }, at);
     expect(afterLogin(at + RETURN_TTL_MS)).toBe(`/scan?link=${LINK}`);
     expect(afterLogin(at + RETURN_TTL_MS + 1)).toBe(HOME);
+  });
+
+  it("the splash keeps Home's own view, and nothing else from the address (#978)", () => {
+    const splash = { ...base, signedIn: true, wasSignedIn: true, inApp: false, pathname: "/" };
+    expect(rootRedirect({ ...splash, params: { view: "covers" } })).toBe(`${HOME}?view=covers`);
+    expect(rootRedirect({ ...splash, params: { view: "worklist" } })).toBe(`${HOME}?view=worklist`);
+    // My Covers leaves the address of a dealer who gives no covers; the Worklist is for everyone.
+    expect(rootRedirect({ ...splash, canCover: false, params: { view: "covers" } })).toBe(HOME);
+    expect(rootRedirect({ ...splash, canCover: false, params: { view: "worklist" } })).toBe(`${HOME}?view=worklist`);
+    for (const params of [{}, { view: "admin" }, { view: "covers&x=1" }, { view: ["covers", "covers"] }, { next: "/admin" }])
+      expect(rootRedirect({ ...splash, params })).toBe(HOME);
+    expect(rootRedirect({ ...signedIn, params: { view: "covers" } })).toBe(HOME);
   });
 
   it("public pages are never redirected", () => {

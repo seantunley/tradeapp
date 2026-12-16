@@ -3,7 +3,7 @@ import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
 import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
-import { dayMonth, daysLeft, km, rand, randK } from "../format";
+import { dayMonth, daysLeft, rand, randK } from "../format";
 
 export type Cover = {
   id: string;
@@ -81,8 +81,9 @@ export function stripItems(specs: StripItem[], sub: any): StripItem[] {
 
 export const valuationOf = (sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
 
+/** Under the phone car page's title. Mileage and condition are in the four facts just below (#1220), so not here (#1242). */
 export const metaLine = (sub: any) =>
-  [sub?.mileage != null ? km(sub.mileage) : null, conditionLabel(sub), sub?.dealership_province,
+  [sub?.dealership_province,
     sub?.created_at ? `Submitted ${dayMonth(sub.created_at)}` : null].filter(Boolean).join(" · ");
 
 /** TransUnion gives one trade and one retail value. */
@@ -138,7 +139,7 @@ export const bestCoverId = (covers: Cover[], deal?: any) =>
 /** Covers still open: highest first. These can be accepted. */
 export const openCovers = (covers: Cover[]) => liveCovers(covers).filter(isOpen);
 
-/** Covers received banner (#454): the car is in the live feed for 14 days from loading; covers given stay open after
+/** Covers received banner (#454): the car is in the live feed for its own days from loading; covers given stay open after
  *  that, until the outcome is recorded. `feedUntil`: the submission's feed_until. */
 export function feedBanner(feedUntil: string | null | undefined, now = Date.now()) {
   const t = feedUntil ? Date.parse(feedUntil) : NaN;
@@ -205,6 +206,7 @@ export function outcomeBody(draft: Draft, options: BuyerOption[]) {
  *  - Otherwise by outcome: another cover bought it, sold outside TradeAPP, kept for stock, or no deal.
  *  A legacy cover with no status reads as an open one. */
 export function coverResult(c: Cover, deal: any): { bought: boolean; text: string } | null {
+  if (c.status === "cancelled") return { bought: false, text: "Cancelled · vehicle changed" };
   if (deal?.done == null || c.status === "declined") return null;
   const buyer = deal.done === true ? deal.buyer ?? null : null;
   if (buyer?.kind === "cover" && buyer.cover_id === c.id) {
@@ -226,7 +228,7 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
   const b = deal.buyer || {};
   const who = b.kind === "outside" ? "a dealer outside TradeAPP" : b.kind === "stock" ? "my stock" :
     covers.find((c) => c.id === b.cover_id)?.agent_name || "a dealer";
-  const price = deal.sale_price_zar ?? deal.purchase_price_zar;
+  const price = deal.sale_price_zar;
   return { title: `${SUBMISSION_STATUS.done.label}${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
 }
 

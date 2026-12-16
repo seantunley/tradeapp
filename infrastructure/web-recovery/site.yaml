@@ -1,0 +1,198 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Isolated TradeApp development recovery site, private until an operator restores a release
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  RecoveryApiSecretName:
+    Type: String
+    Default: ''
+    AllowedPattern: '^[A-Za-z0-9/_+=.@-]{0,256}$'
+    Description: Secrets Manager name of the development-only recovery origin credential
+  RecoveryTesterIps:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([0-9a-fA-F:.]+(,[0-9a-fA-F:.]+)*)?$'
+    MaxLength: 512
+    Description: Comma-separated exact public IP addresses allowed to use the development recovery API
+Rules:
+  TestersRequiredWithApi:
+    RuleCondition: !Not [!Equals [!Ref RecoveryApiSecretName, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref RecoveryTesterIps, '']]
+        AssertDescription: Set the recovery testers before enabling the development API route
+Conditions:
+  HasRecoveryApi: !Not [!Equals [!Ref RecoveryApiSecretName, '']]
+Resources:
+  Assets:
+    Type: AWS::S3::Bucket
+    Properties:
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Store:
+    Type: AWS::CloudFront::KeyValueStore
+    Properties:
+      Name: !Sub '${AWS::StackName}-release'
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-read'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  Route:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub '${AWS::StackName}-route'
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Development static files only
+        Runtime: cloudfront-js-2.0
+        KeyValueStoreAssociations:
+          - KeyValueStoreARN: !GetAtt Store.Arn
+      FunctionCode: |
+        import cf from 'cloudfront';
+        const kv = cf.kvs();
+        async function handler(event) {
+          const req = event.request;
+          const uri = req.uri;
+          if (/^\/api(\/|$)/i.test(uri) || !/^\/[a-zA-Z0-9@_.+\/-]*$/.test(uri) || uri.includes('..')) {
+            return { statusCode: 404 };
+          }
+          let current;
+          try { current = await kv.get('active'); } catch (e) { return { statusCode: 503 }; }
+          if (!/^[a-f0-9]{64}$/.test(current)) return { statusCode: 503 };
+          const asset = /^\/(assets|_expo)\//.test(uri) || /\.[^/]+$/.test(uri);
+          req.uri = '/site/' + current + (asset ? uri : '/index.html');
+          return req;
+        }
+  Headers:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-headers'
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com blob:; media-src 'self' blob: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+            Override: true
+          ContentTypeOptions: {Override: true}
+          FrameOptions: {FrameOption: DENY, Override: true}
+          ReferrerPolicy: {ReferrerPolicy: strict-origin-when-cross-origin, Override: true}
+          StrictTransportSecurity: {AccessControlMaxAgeSec: 31536000, Override: true}
+        CustomHeadersConfig:
+          Items:
+            - {Header: X-Robots-Tag, Value: 'noindex, nofollow, noarchive', Override: true}
+            - Header: Permissions-Policy
+              Value: 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()'
+              Override: true
+  RecoveryApiGate:
+    Type: AWS::CloudFront::Function
+    Condition: HasRecoveryApi
+    Properties:
+      Name: !Sub '${AWS::StackName}-api'
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Limit the independent development API to rehearsals
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        const testers = '${RecoveryTesterIps}'.split(',');
+        function handler(event) {
+          const req = event.request;
+          const check = req.uri === '/api/app-config' && req.method === 'GET';
+          if (!check && !testers.includes(event.viewer.ip)) {
+            return { statusCode: 403, headers: { 'cache-control': { value: 'no-store' } } };
+          }
+          delete req.headers['x-tradeapp-origin-secret'];
+          req.headers['x-tradeapp-client-ip'] = { value: event.viewer.ip };
+          // The public workflow preflight does not forward user credentials.
+          if (check) {
+            req.headers = { host: req.headers.host, 'x-tradeapp-client-ip': req.headers['x-tradeapp-client-ip'] };
+            req.cookies = {};
+            req.querystring = {};
+          }
+          return req;
+        }
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: TradeApp development recovery only
+        HttpVersion: http2and3
+        Origins:
+          - Id: static
+            DomainName: !GetAtt Assets.RegionalDomainName
+            OriginAccessControlId: !GetAtt OriginAccess.Id
+            S3OriginConfig: {OriginAccessIdentity: ''}
+          - !If
+            - HasRecoveryApi
+            - Id: recovery-api
+              DomainName: tradeapp-api-development.up.railway.app
+              CustomOriginConfig: {OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2]}
+              OriginCustomHeaders:
+                - HeaderName: X-TradeApp-Origin-Secret
+                  HeaderValue: !Sub '{{resolve:secretsmanager:${RecoveryApiSecretName}:SecretString}}'
+            - !Ref AWS::NoValue
+        CacheBehaviors: !If
+          - HasRecoveryApi
+          - - PathPattern: /api/*
+              TargetOriginId: recovery-api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+              # Managed policies. Keep account responses out of edge caches and send the Railway host.
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !GetAtt RecoveryApiGate.FunctionARN
+          - !Ref AWS::NoValue
+        CustomErrorResponses:
+          - {ErrorCode: 403, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 404, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 500, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 502, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 503, ErrorCachingMinTTL: 0}
+          - {ErrorCode: 504, ErrorCachingMinTTL: 0}
+        DefaultCacheBehavior:
+          TargetOriginId: static
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          ResponseHeadersPolicyId: !Ref Headers
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt Route.FunctionARN
+  Policy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Assets
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Assets.Arn, !Sub '${Assets.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+          - Effect: Allow
+            Principal: {Service: cloudfront.amazonaws.com}
+            Action: s3:GetObject
+            Resource: !Sub '${Assets.Arn}/site/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+Outputs:
+  WebHost: {Value: !GetAtt Distribution.DomainName}
+  WebSiteBucket: {Value: !Ref Assets}
+  WebKvsArn: {Value: !GetAtt Store.Arn}

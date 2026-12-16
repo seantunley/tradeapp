@@ -6,6 +6,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from core.config import MAX_FEED_DAYS
+
 # Submit's "Extras fitted" chips and "Body panels" diagram (#631, the Car Feed prototype's EXTRAS and PANELS, in its
 # order). Covering dealers see them (core/cover_view.py).
 EXTRAS = ("Canopy", "Tonneau cover", "Tow bar", "Nudge bar", "Roll bar", "Aftermarket wheels", "Lift kit",
@@ -37,11 +39,55 @@ PART_STATES = {
     "left_headlight": LIGHT, "right_headlight": LIGHT, "left_taillight": LIGHT, "right_taillight": LIGHT,
     "left_mirror": MIRROR, "right_mirror": MIRROR, **INTERIOR,
 }
+MAP_PARTS = tuple(PART_STATES)
+WHEEL_PARTS = {
+    f"{position}_{kind}": states
+    for position in ("left_front", "right_front", "left_rear", "right_rear", "spare")
+    for kind, states in (
+        ("tyre", ("Uneven wear", "Puncture", "Sidewall damage", "Needs replacing")),
+        ("rim", ("Kerb rash", "Bent", "Cracked", "Needs replacing")),
+    )
+}
+MECHANICAL = {
+    "suspension": ("Knocking", "Leaking shock", "Worn bushes", "Uneven ride height"),
+    "gearbox": ("Slipping", "Rough changes", "Fluid leak", "Delayed engagement"),
+    "drivetrain": ("CV joints", "Differential noise", "Vibration", "Shaft wear"),
+    "engine": ("Smoke", "Misfire", "Oil leak", "Overheating"),
+    "electrical": ("Warning lights", "Battery", "Alternator", "Wiring fault"),
+    "brakes": ("Worn pads", "Worn discs", "Vibration", "Brake noise"),
+}
+PART_STATES.update(WHEEL_PARTS)
+PART_STATES.update({k: (*v, "Requires diagnosis") for k, v in MECHANICAL.items()})
+PART_STATES = {k: (*v, "Other") for k, v in PART_STATES.items()}
+# An untouched system is uninspected. An explicit all-clear is separate from a fault.
+for system in MECHANICAL:
+    PART_STATES[system] += ("No issues found",)
+DETAILING = {
+    "detail_valet": "Valet", "detail_polish": "Polish",
+    "detail_underbody": "Underbody wash", "detail_engine": "Engine bay clean",
+    "detail_odour": "Odour removal", "detail_seats": "Seat shampoo",
+    "detail_headlights": "Headlight polish", "detail_other": "Other detailing",
+}
+PART_STATES.update({key: ("Other",) if key == "detail_other" else ("Required",) for key in DETAILING})
+OTHER_MAX = 120
+TREAD_MAX = 50
 PANELS = tuple(PART_STATES)
 PANEL_STATES = tuple(dict.fromkeys(state for states in PART_STATES.values() for state in states))
 PANEL_RECON_MAX = 10_000_000
 MICRONS_MAX = 5_000  # a paint-meter reading; factory paint is about 100
 OverallCondition = Literal["Excellent", "Very good", "Good", "Fair"]
+# The four areas a dealer rates, and each one's share of the stored `condition` (the market estimate and lists read it).
+AREA_WEIGHTS = {"mechanical_condition": 0.30, "cosmetic_condition": 0.25, "interior_condition": 0.25, "history_condition": 0.20}
+
+
+def area_word(score) -> str:
+    """A stored 1-10 rating as the word the dealer picked: the app's cut-offs (mobile redesign/submit/model.ts pillOf)."""
+    return "Poor" if score <= 3 else "Fair" if score <= 6 else "Good"
+
+
+def condition_score(ratings: dict) -> int:
+    """The stored `condition`, as services/submission_builder works it out on submission."""
+    return round(sum(ratings[key] * weight for key, weight in AREA_WEIGHTS.items()))
 ServiceHistory = Literal[
     "Full Service History with Agents",
     "Full Service History with Agents & Non-Agents",
@@ -68,7 +114,7 @@ def clean_extras_other(value) -> Optional[str]:
     return value.strip().replace("<", "‹").replace(">", "›") or None
 
 
-def clean_panels(value) -> list[dict]:
+def clean_panels(value, *, draft=False) -> list[dict]:
     """Normalise old and new clients into one ordered record per panel. Readings remain separate from rand."""
     if value is None:
         return []
@@ -92,13 +138,43 @@ def clean_panels(value) -> list[dict]:
         choices = [item for item in allowed if item == state or item in additional]
         state = choices[0] if choices else None
         additional = choices[1:]
+        note = p.get("note")
+        if p["panel"] in DETAILING and not state:
+            raise ValueError("Choose a detailing service before adding a cost")
+        if note is not None:
+            if (p["panel"] not in DETAILING or not isinstance(note, str) or len(note) > OTHER_MAX
+                    or (note and not note.isprintable())):
+                raise ValueError(f"Use one line of up to {OTHER_MAX} characters for detailing notes")
+            note = note.strip().replace("<", "‹").replace(">", "›")
+        other = p.get("other")
+        if other is not None and (not isinstance(other, str) or len(other) > OTHER_MAX or not other.isprintable()):
+            raise ValueError(f"Describe other damage in one line of up to {OTHER_MAX} characters")
+        other = (other or "").strip().replace("<", "‹").replace(">", "›")
+        if "Other" in choices and not other and not draft:
+            raise ValueError(f"{panel_name(p['panel'])} needs a description for Other")
+        if other and "Other" not in choices:
+            raise ValueError("Select Other before adding a description")
+        tread = p.get("tread_mm")
+        if tread is not None and (not p["panel"].endswith("_tyre") or type(tread) not in (float, int)
+                                  or not 0 <= tread <= TREAD_MAX or round(tread, 1) != tread):
+            raise ValueError(f"Tyre tread must be 0 to {TREAD_MAX} mm with at most one decimal place")
+        if microns is not None and p["panel"] not in MAP_PARTS:
+            raise ValueError("Paint readings are not accepted for wheel or mechanical parts")
         cost = p.get("recon_zar")
+        if "No issues found" in choices and (len(choices) > 1 or cost):
+            raise ValueError("An all-clear cannot be combined with faults or a repair cost")
         if cost is not None and (type(cost) is not int or not 0 <= cost <= PANEL_RECON_MAX):
             raise ValueError(f"marked panel {i + 1}: recon must be whole rand between R0 and R10,000,000")
         if microns is not None and (isinstance(microns, bool) or not isinstance(microns, int) or not 1 <= microns <= MICRONS_MAX):
             raise ValueError(f"marked panel {i + 1}: microns must be a whole number from 1 to {MICRONS_MAX}")
-        if state or microns or cost:
+        if state or microns or cost or tread is not None:
             seen[p["panel"]] = {"panel": p["panel"], "state": state, "microns": microns}
+            if note:
+                seen[p["panel"]]["note"] = note
+            if other:
+                seen[p["panel"]]["other"] = other
+            if tread is not None:
+                seen[p["panel"]]["tread_mm"] = tread
             if cost:
                 seen[p["panel"]]["recon_zar"] = cost
             if additional:
@@ -107,9 +183,19 @@ def clean_panels(value) -> list[dict]:
 
 
 def panel_name(key: str) -> str:
+    if key in DETAILING:
+        return DETAILING[key]
     if key.endswith("_trim"):
         return key.replace("_trim", "_door_trim").replace("_", " ").capitalize()
     return "Boot or tailgate" if key == "boot" else key.replace("_", " ").capitalize()
+
+
+def duplicate_valet(rows, marks):
+    """Manual Valet lines from older clients retain their photos and supplier."""
+    return any(m["panel"] == "detail_valet" for m in marks or []) and any(
+        not row.get("body_panel") and (row.get("category") or row.get("label")) == "Valet"
+        for row in rows
+    )
 
 
 def panel_recon_lines(marks):
@@ -119,8 +205,16 @@ def panel_recon_lines(marks):
                 and 0 < mark["recon_zar"] <= PANEL_RECON_MAX):
             key = mark["panel"]
             category = "Interior / Trim" if key in INTERIOR else "Windscreen" if key == "windscreen" else "Bodywork"
+            area = "Interior" if key in INTERIOR else "Panel"
+            if key in WHEEL_PARTS:
+                category = "Tyres" if key.endswith("_tyre") else "Rims"
+                area = "Wheel"
+            elif key in MECHANICAL:
+                category = area = "Mechanical"
+            elif key in DETAILING:
+                category, area = "Valet", "Detailing"
             yield {"body_panel": key, "category": category, "label": category,
-                   "area": f"{'Interior' if key in INTERIOR else 'Panel'} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
+                   "area": f"{area} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
 
 
 def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
@@ -140,6 +234,18 @@ def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
         ):
             raise ValueError("Choose a JPEG, PNG or WebP photo for the panel.")
     return value
+
+
+# How the app names an uploaded photo on a recon line (#1029): `upload://<id>`, not a car photo's `upload:<id>`. A server
+# from before recon uploads refuses the whole form for it (422, "not a link") before saving anything, and the app then
+# sends the photos themselves; `upload:<id>` there would be dropped without a word (#1032 review). Never change one alone.
+_RECON_UPLOAD = re.compile(r"upload://([0-9a-f]{32})")
+
+
+def _recon_photo(value):
+    """A recon line's photo; an uploaded one by its usual reference, as the car's photos (core/photo_store.uploaded)."""
+    m = _RECON_UPLOAD.fullmatch(value) if isinstance(value, str) else None
+    return f"upload:{m.group(1)}" if m else value
 
 
 class VehicleSubmission(BaseModel):
@@ -168,6 +274,11 @@ class VehicleSubmission(BaseModel):
     # The TransUnion lookup the dealer saw before submitting (POST /kredo/tu-values, `quote_id`): submitting accepts
     # its trade value as the valuation (#331, services/tu_valuation.py).
     tu_quote_id: Optional[str] = Field(default=None, max_length=64)
+    # The dealer saw the warning that the VIN doesn't match the car picked, and carried on (#1044, core/vin_match).
+    vin_warning_skipped: bool = False
+    # The app's last VIN check couldn't answer (offline, slow, failed), so it isn't known whether a warning would have
+    # shown; with vin_warning_skipped, the dealer had already carried on past one for the same car (#1044 review).
+    vin_check_unavailable: bool = False
     # The registration plate the dealer typed (or the disc's), as the app sends it: kept so the TransUnion quote can
     # be checked against it (#331) and the TU refresh can find a plate without a scanned disc.
     license_number: Optional[str] = Field(default=None, max_length=20)
@@ -228,6 +339,9 @@ class VehicleSubmission(BaseModel):
     # The dealer's one-word overall condition from Submit step 3 (#211); shown to other dealers. The four 1-10
     # pillars above still drive the valuation.
     overall_condition: Optional[OverallCondition] = None
+    # How many days the car stays in the live feed, the dealer's choice on Submit (#1063). Not sent: the default, or
+    # on a re-submit what the original had.
+    feed_days: Optional[int] = Field(default=None, strict=True, ge=1, le=MAX_FEED_DAYS)
     # Submit's Extras fitted and Body panels (#631): validated by clean_extras, clean_extras_other and clean_panels.
     extras_fitted: list[str] = []
     extras_other: Optional[str] = None
@@ -251,6 +365,8 @@ class VehicleSubmission(BaseModel):
                     and (row.get("area"), row["category"], row.get("amount_zar")) in echoes):
                 continue
             manual.append(row)
+        if not self.unseen and duplicate_valet(manual, self.marked_panels):
+            raise ValueError("Valet is already included in recon")
         self.reconditioning_items = manual + derived
         return self
 
@@ -347,6 +463,8 @@ class VehicleSubmission(BaseModel):
             if amount != amount or amount in (float("inf"), float("-inf")) or amount < 0 or amount > 10_000_000:
                 raise ValueError(f"reconditioning item {i + 1}: amount must be between R0 and R10,000,000")
             from core.media_safety import MAX_RECON_PHOTOS, check_image_value
+            item = {**item, **({"photo": _recon_photo(item["photo"])} if "photo" in item else {}),
+                    **({"photos": [_recon_photo(p) for p in item["photos"]]} if isinstance(item.get("photos"), list) else {})}
             pics = item.get("photos") if isinstance(item.get("photos"), list) else []
             if len(pics) > MAX_RECON_PHOTOS:
                 raise ValueError(f"reconditioning item {i + 1}: at most {MAX_RECON_PHOTOS} photos")

@@ -5,6 +5,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
 import { dealerWideFrom, useTokens } from "@/src/redesign/tokens";
 import { useRedesignAssets } from "@/src/redesign/fonts";
@@ -16,12 +17,14 @@ import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
 import { useToastPill } from "@/src/components/feedback/ToastHost";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { desktopViewport } from "@/src/redesign/ScrollRegion";
+import { RegionalWorkspace } from "@/src/redesign/regional/RegionalWorkspace";
 import { TradingDeskAccess } from "@/src/redesign/trading-desk/access";
 
 export default function AppLayout() {
   const colors = useThemeColors();
   const { user, loading } = useAuth();
   const acting = useActingDealership(); // dealer groups: switching dealership reloads every screen's data
+  const choose = useChooseDealership();
   const { width } = useWindowDimensions();
   const isDealer = user?.role === "dealer";
   const isAdmin = user?.role === "admin";
@@ -32,9 +35,13 @@ export default function AppLayout() {
   const isWebDealerWide =
     Platform.OS === "web" && width >= dealerWideFrom(redesign) && isDealer;
   const t = useTokens();
-  const fontsReady = useRedesignAssets(redesign);
-  useToastPill(redesign); // the redesign's toast look while a dealer is in it
+  const regional = user?.role === "regional_manager";
+  const fontsReady = useRedesignAssets(redesign || regional);
+  useToastPill(redesign || regional); // the redesign's toast look while a dealer is in it
   const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
+
+  // Regional managers never mount dealer tabs, write modals or the global admin cockpit, including deep links.
+  if (regional && !loading && fontsReady) return <RegionalWorkspace key={user.id} />;
 
   // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
   if (Platform.OS === "web" && isAdmin && width >= 1024) {
@@ -47,7 +54,7 @@ export default function AppLayout() {
 
   // Mount the navigator after we know its shell. Switching from the classic wrapper to the dealer
   // wrapper during session bootstrap remounts the tabs and can drop the incoming deep link.
-  if (loading || (redesign && !fontsReady)) return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
+  if (loading || regional || (redesign && !fontsReady)) return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,
@@ -58,14 +65,14 @@ export default function AppLayout() {
     <DealerDialogs enabled={isWebDealerWide}>
     {redesign && Platform.OS === "web" ? <DealerContextMenu /> : null}
     <View style={[{ flex: 1 }, redesign && { backgroundColor: t.bg }, isWebDealerWide && desktopViewport.frame]}>
-      {isWebDealerWide ? null : <DealershipSwitcher />}
+      {isWebDealerWide ? null : <DealershipSwitcher onChoose={choose} />}
       {redesign ? <SkipLink /> : null}
       <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       {redesign && isWebDealerWide ? <DealerSidebar /> : null}
       <Area style={redesign ? [{ flex: 1, backgroundColor: t.bg }, isWebDealerWide && desktopViewport.column] : { flex: 1 }}>
       <Tabs
         key={acting ?? "home"}
-        backBehavior={redesign && Platform.OS === "web" ? "history" : undefined}
+        backBehavior={redesign ? "history" : undefined}
         tabBar={redesign ? () => (isWebDealerWide ? null : <TabBar />) : undefined}
         screenOptions={{
           headerShown: false,
@@ -165,6 +172,7 @@ export default function AppLayout() {
         <Tabs.Screen name="saved-drafts" options={{ href: null }} />
         <Tabs.Screen name="design" options={{ href: null }} />
         <Tabs.Screen name="since" options={{ href: null }} />
+        <Tabs.Screen name="regional" options={{ href: null }} />
       </Tabs>
       </Area>
       </View>

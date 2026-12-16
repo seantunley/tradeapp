@@ -1,5 +1,12 @@
 /** Shapes returned by /api/operations/* (backend/routes/operations.py). */
-import type { MeterRow } from "./noc/types";
+import type { MeterRow, Topology } from "./noc/types";
+
+export type Workflow = {
+  limits?: Record<"p95_ms" | "error_rate", { warn: number; crit: number }>;
+  key: string; requests: number; server_errors: number; client_errors: number; complete: boolean;
+  p95_ms: number | null; previous_ms: number | null; status: string; route: string | null;
+  series: { at: number; requests: number | null; p95_ms: number | null }[];
+};
 
 /** `note`: something seen that doesn't change the status, e.g. the API's one slow minute, not repeated. */
 export type ServiceStatus = { id: string; status: string; source?: string; latency_ms?: number; note?: string };
@@ -59,9 +66,11 @@ export type Snapshot = {
     tls?: { status: "ok" | "fail" | "not_measured" | "not_required"; detail: string; version?: string; cipher?: string };
   };
   /** The last complete minute; requests null: this server was not running for all of it (unknown). */
-  api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string };
+  api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string;
+    slowest_route?: { key: string; requests: number; p95_ms: number } | null };
   /** The critical levels the server raised this snapshot's incidents at (the shared thresholds). */
-  limits?: { api_p95_ms: number; api_error_rate: number; db_latency_ms: number };
+  limits?: { api_p95_ms: number; api_error_rate: number; db_latency_ms: number;
+    provider_error_rate?: number; db_connections_pct?: number; disk_pct?: number; cert_days?: number };
   services: ServiceStatus[];
   incidents: Observation[];
   deployment: { version: string | null; region: string | null };
@@ -72,14 +81,20 @@ export type Snapshot = {
   modules: Record<string, { requests: number; errors: number }>;
   /** Per route over the last minute (core/ops_telemetry.py). */
   endpoints?: MeterRow[];
+  flows?: MeterRow[];
   client_performance?: { enabled: boolean; scope: string; rows: MeterRow[] };
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
   alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
-  features?: { security: boolean };
-  shared: { instances: Instance[]; incidents: StoredIncident[];
+  features?: { security: boolean; running_costs?: boolean };
+  readiness_checks?: { stage: string; mfa_exception: boolean; billing: "configured" | "incomplete" | "disabled";
+    backup_reporting: boolean; external_monitor: boolean };
+  controls?: { can_acknowledge?: boolean };
+  topology?: Topology;
+  workflows?: { end: number; minutes: number; rows: Workflow[] };
+  shared: { instances: Instance[]; incidents: StoredIncident[]; open_total?: number;
     /** Alert delivery: events waiting, the oldest one's wait, and how many were given up on in 7 days. */
     outbox?: { pending: number; oldest_seconds: number | null; dead: number; oldest_dead_seconds?: number | null } } | null;
 };

@@ -6,7 +6,9 @@ import { sastLocaleDateString, sastMonthStart } from "@/src/utils/sast";
 import { body } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C, HOME } from "../tokens";
+import { FOCUS_ROOM } from "../ui";
 import { age, followUps, type Summary } from "./dashboardAnalytics";
 import { FollowUpSheet, labels, type FollowUp } from "./FollowUpSheet";
 import { MonthlyPerformance } from "./MonthlyPerformance";
@@ -63,7 +65,7 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
     {(["gaps", "waiting", "revisions"] as const).map((k, i) => {
       const ok = k === "revisions" ? !!full : ready;
       const n = rows[k].length;
-      return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok}
+      return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok} {...FOCUS_ROOM}
         onPress={() => { onOpenDetails?.(); show(k); }} style={({ pressed, hovered }) =>
           [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
         <View style={[s.flex, { gap: 3 }]}>
@@ -95,14 +97,14 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
       <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
       <NavIcon name={expanded ? "chevUp" : "down"} size={17} color={HOME.muted} />
     </Pressable>
-    {expanded && <>
+    <Reveal open={!!expanded} style={wide ? undefined : { gap: 10 }}>
       {!!error && <Pressable accessibilityRole="button" onPress={reload} style={{ paddingVertical: 8 }}>
         <Text style={[s.note, { color: C.amber }]}>{snapshot ? "Showing earlier analytics." : "Couldn’t load analytics."} Tap to retry.</Text>
       </Pressable>}
       <View style={wide ? [s.columns, { paddingVertical: gap }] : { gap }}>
         {follow}{wide && <View style={s.divider} />}{performance}{wide && <View style={s.divider} />}{makes}
       </View>
-    </>}
+    </Reveal>
     {kind && (kind === "revisions" ? !!full : ready) &&
       <FollowUpSheet key={kind} kind={kind} rows={rows[kind]} partial={partial(kind)} total={total} close={() => show(null)} />}
   </View>;

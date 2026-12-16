@@ -24,15 +24,16 @@ const { authGeneration } = require("@/src/context/authGeneration");
 const { dialog } = require("@/src/components/feedback/dialog");
 const { describeError, toast, subscribeToasts } = require("@/src/components/feedback/toast");
 /* eslint-enable @typescript-eslint/no-require-imports */
-const { Alert } = require("react-native");
+const { Alert, Platform } = require("react-native");
 
-type Reply = { status: number; body: unknown };
+type Reply = { status: number; body: unknown; retryAfter?: string };
 let replies: ((r: Reply) => void)[] = [];
 const sent: { url: string; headers: Record<string, string> }[] = [];
 const fetchMock = jest.fn((url: string, init: any) => {
   sent.push({ url, headers: init.headers });
   return new Promise((resolve) => {
-    replies.push((r) => resolve({ ok: r.status < 400, status: r.status, text: async () => JSON.stringify(r.body) }));
+    replies.push((r) => resolve({ ok: r.status < 400, status: r.status, text: async () => JSON.stringify(r.body),
+      headers: { get: (name: string) => name.toLowerCase() === "retry-after" ? r.retryAfter : null } }));
   });
 });
 (globalThis as any).fetch = fetchMock;
@@ -54,6 +55,45 @@ beforeEach(async () => {
 });
 
 describe("requests go out under the session they were asked for", () => {
+  test.each(["ios", "android", "web"])("only native API traffic needs a platform header (%s)", async (os) => {
+    const original = Platform.OS;
+    try {
+      Platform.OS = os;
+      const result = api.apiFetch("/api/stock");
+      await flush();
+      expect(sent[0].headers["X-TradeApp-Platform"]).toBe(os === "web" ? undefined : os);
+      replies.shift()!({ status: 200, body: {} });
+      await result;
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
+  test("a retry deadline pauses repeated polls in this session without replaying requests", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const first = api.apiFetch("/api/stock?page=1");
+      await flush();
+      replies.shift()!({ status: 429, body: {}, retryAfter: "60" });
+      await expect(first).rejects.toMatchObject({ status: 429, retryAfterMs: 60_000 });
+      await expect(api.apiFetch("/api/stock?page=2")).rejects.toMatchObject({ status: 429 });
+      expect(sent).toHaveLength(1);
+      now.mockReturnValue(1_800_000_060_000);
+      const next = api.apiFetch("/api/stock");
+      await flush();
+      expect(sent).toHaveLength(2);
+      replies.shift()!({ status: 429, body: {}, retryAfter: new Date(Date.now() + 30_000).toUTCString() });
+      await expect(next).rejects.toMatchObject({ retryAfterMs: 30_000 });
+      await signIn("tokB");
+      const other = api.apiFetch("/api/stock");
+      await flush();
+      expect(sent).toHaveLength(3);
+      replies.shift()!({ status: 200, body: { ok: true } });
+      await expect(other).resolves.toEqual({ ok: true });
+    } finally {
+      now.mockRestore();
+    }
+  });
   test("a scan measurement (#261) whose credentials are read across a sign-in is not sent under the new account", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { recordScan } = require("@/src/features/scan/scanEvents");

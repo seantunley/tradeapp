@@ -1,5 +1,5 @@
 import { sastDay } from "@/src/utils/sast";
-import { modelLabel } from "@/src/utils/carName";
+import { modelName } from "@/src/utils/carName";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -137,8 +137,6 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
                         make: sub.make_name,
                         model: sub.model_name,
                         derivative: sub.derivative_name,
-                        price: sub.price,
-                        priceNotes: sub.price_notes,
                       })
                     );
                     Linking.openURL(url);
@@ -217,7 +215,7 @@ export function MobileHeroAndDetails({ view }: { view: VehicleDetailView }) {
         <View style={styles.detailsList}>
           <DetailRow label="Year Registered" value={String(sub.year_registered ?? sub.year)} />
           <DetailRow label="Make" value={sub.make_name} />
-          <DetailRow label="Model" value={modelLabel(sub.model_name)} />
+          <DetailRow label="Model" value={modelName(sub.model_name, sub.derivative_name, sub.make_name)} />
           <DetailRow label="Derivative" value={sub.derivative_name} />
           <DetailRow
             label="Mileage"

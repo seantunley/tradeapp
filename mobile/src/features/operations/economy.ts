@@ -1,4 +1,7 @@
 import { createContext } from "react";
+import type { MeterScope } from "./readMeter";
+
+export const ReadScope = createContext<MeterScope | undefined>(undefined);
 
 /** Vercel build-time opt-in for hosted development only. */
 export function manualMonitoring() {

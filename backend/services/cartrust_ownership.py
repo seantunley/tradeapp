@@ -23,12 +23,19 @@ _OWNERSHIP_EMPTY_MARKERS = {
 }
 
 
-OWNERSHIP_DERIVATION_VERSION = 4  # bump to derive every stored report again (start-up worker, status poll)
-MAX_OWNERS = 50  # owner rows kept from the PDF; more makes the read partial (the count is "at least")
-# One owner row in the vendor PDF's ownership table: anything before the status is the owner (a name, possibly an
-# ID cell or the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS OWNER and a dd/mm/yyyy date.
-_PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
-                            re.I)
+OWNERSHIP_DERIVATION_VERSION = 5  # 5: title holders kept (#1087). Bump to derive every stored report again (start-up worker, status poll)
+MAX_OWNERS = 100  # rows kept from the PDF (owners and title holders); more makes the read partial (the count is "at least")
+# One row in the vendor PDF's ownership table: anything before the status is the name (possibly with an ID cell or
+# the vendor's [HIDDEN] marker, which are dropped), then CURRENT|PREVIOUS, the type (OWNER or TITLE_HOLDER, the bank
+# or finance house holding the title: both are kept, owner 15 Dec 2026, #1087) and a dd/mm/yyyy date.
+_ROLE = r"(?P<role>OWNER|TITLE[_ ]?HOLDER)"
+_PDF_OWNER_ROW = re.compile(r"^\s*(?P<lead>.*?)\s*\b(?P<kind>CURRENT|PREVIOUS)\s+" + _ROLE
+                            + r"\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$", re.I)
+
+
+def role_of(m: "re.Match[str]") -> str:
+    """A matched row's type: ``owner`` or ``title_holder``."""
+    return "title_holder" if m.group("role").upper().startswith("TITLE") else "owner"
 # The heading of the vendor PDF's ownership section ("Ownership History", "Ownership History Only"). A report
 # can come without it (TA-000002, 7 Dec: one callback, no ownership section): then its owners weren't included,
 # which is not the same as none on record (#527).
@@ -39,8 +46,8 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
     """The vendor PDF's owner rows, read once and bounded (#473 review): at most MAX_PDF_BYTES, MAX_PAGES pages and
     MAX_PAGE_CHARS per page. ``outcome``: ``absent`` (no PDF), ``complete`` (every page read), ``partial`` (some
     pages held no text, were too dense, or lay past MAX_PAGES) or ``unreadable`` (corrupt, truncated, scanned, too
-    big). ``rows``: confirmed owner rows {name, kind, date_iso}, one per owner (the same name, status and date
-    once), never a heading alone. Never raises."""
+    big). ``rows``: confirmed rows {name, kind, role, date_iso}, owners and title holders, each once (the same name,
+    status, type and date once), never a heading alone. Never raises."""
     if pdf_bytes is None:
         return {"outcome": "absent", "rows": [], "section": False}
     if not pdf_bytes or len(pdf_bytes) > MAX_PDF_BYTES:
@@ -72,9 +79,9 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
                     name = " ".join(t for t in m.group("lead").split()
                                     if t.strip("[]").upper() != "HIDDEN" and not any(c.isdigit() for c in t))
                     iso = _parse_ownership_date(m.group("date"))
-                    row = {"name": name or None, "kind": m.group("kind").lower(),
+                    row = {"name": name or None, "kind": m.group("kind").lower(), "role": role_of(m),
                            "date_iso": iso if iso and iso >= "1980" else None}
-                    key = (name.upper(), row["kind"], row["date_iso"])
+                    key = (name.upper(), row["kind"], row["role"], row["date_iso"])
                     if key not in seen:
                         seen.add(key)
                         rows.append(row)
@@ -89,12 +96,14 @@ def read_pdf_owners(pdf_bytes: Optional[bytes]) -> dict[str, Any]:
 
 
 def _summary_from_rows(rows: list[dict[str, Any]], complete: bool) -> dict[str, Any]:
-    """count, last_change and the timeline (newest first) from the same rows, so the count never disagrees with the
-    owners listed. ``complete`` False: the PDF was read in part, so there may be more owners."""
+    """count, last_change and the timeline (newest first; rows of one date keep the report's order) from the same
+    rows, so the count never disagrees with the owners listed. The timeline lists title holders too (#1087); the
+    count and last change are the owners'. ``complete`` False: the PDF was read in part, so there may be more owners."""
     today = datetime.now().date().isoformat()
     timeline = sorted(rows, key=lambda r: r.get("date_iso") or "", reverse=True)
-    past = [r["date_iso"] for r in timeline if r.get("date_iso") and r["date_iso"] <= today]
-    return {"count": len(timeline), "last_change": max(past) if past else None, "timeline": timeline,
+    owners = [r for r in timeline if r.get("role") != "title_holder"]
+    past = [r["date_iso"] for r in owners if r.get("date_iso") and r["date_iso"] <= today]
+    return {"count": len(owners), "last_change": max(past) if past else None, "timeline": timeline,
             "complete": complete}
 
 
@@ -115,15 +124,20 @@ def derive_ownership(callback_payload: dict[str, Any], pdf_bytes: Optional[bytes
     cb = callback_payload or {}
     json_status = _derive_ownership_status(cb)
     pdf = read_pdf_owners(pdf_bytes)
-    if pdf["rows"]:
-        return "populated", _summary_from_rows(pdf["rows"], pdf["outcome"] == "complete")
+    complete = pdf["outcome"] == "complete"
+    if any(r.get("role") != "title_holder" for r in pdf["rows"]):
+        return "populated", _summary_from_rows(pdf["rows"], complete)
+    # Title holders alone are not owners (#1087 review): the status is decided as if there were no rows (so the
+    # owner-details wait, #838, and billing are as before), and the title holders ride along to be shown.
+    held = _summary_from_rows(pdf["rows"], complete) if pdf["rows"] else None
     if json_status == "populated":
-        return "populated", {**_derive_ownership_summary(cb), "timeline": [], "complete": pdf["outcome"] == "complete"}
-    if json_status == "pending" and pdf["outcome"] == "complete" and not pdf["section"]:
-        return "not_included", None
+        return "populated", {**_derive_ownership_summary(cb), "timeline": held["timeline"] if held else [],
+                             "complete": complete}
+    if json_status == "pending" and complete and not pdf["section"]:
+        return "not_included", held
     if json_status == "pending" and pdf["outcome"] in ("complete", "absent"):
-        return "no_record", None
-    return "unknown", None
+        return "no_record", held
+    return "unknown", held
 
 
 def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
@@ -137,38 +151,81 @@ def source_fingerprint(content: Any, pdf: Optional[bytes]) -> str:
     return h.hexdigest()[:32]
 
 
-def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str) -> dict[str, Any]:
+def lists_owners(summary: Any) -> bool:
+    """The summary's timeline lists at least one owner (not only title holders, #1087)."""
+    timeline = summary.get("timeline") if isinstance(summary, dict) else None
+    return any(isinstance(r, dict) and r.get("role") != "title_holder" for r in timeline or [])
+
+
+def _row_key(r: dict) -> tuple:
+    return r.get("name"), r.get("kind"), r.get("role"), r.get("date_iso")
+
+
+def _keep_known_owners(status: str, summary: Optional[dict], existing_status: Any, existing: Any) -> Optional[dict]:
+    """Owners on record are never taken away by a delivery that lists none (#1087 review): the stored summary is
+    kept, with this delivery's title holders added. Only when the delivery carries something (title holders, or
+    owners in its JSON) and lists no owner rows; a delivery that lists owners replaces the summary as before, and
+    one carrying nothing keeps the existing no-record rule. None: no merge."""
+    if existing_status != "populated" or not summary or not isinstance(existing, dict) or lists_owners(summary):
+        return None
+    if status == "populated" and not lists_owners(existing):
+        return None  # owners in the new JSON, none listed before: the new summary is the better evidence
+    old = [r for r in existing.get("timeline") or [] if isinstance(r, dict)]
+    seen = {_row_key(r) for r in old}
+    new = [r for r in summary.get("timeline") or [] if isinstance(r, dict) and _row_key(r) not in seen]
+    return {**existing, "timeline": sorted(old + new, key=lambda r: r.get("date_iso") or "", reverse=True)}
+
+
+def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,
+                     existing_summary: Any = None) -> dict[str, Any]:
     """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
     source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
-    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); ``unchanged`` (the same
+    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); owners on record are never
+    replaced by a delivery listing none (_keep_known_owners, existing_summary opened); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
+    kept = _keep_known_owners(status, summary, existing_status, existing_summary)
+    if kept is not None:
+        status, summary = "populated", kept
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
-    elif status == "no_record":
-        fields.update(ownership_status="no_record", ownership_summary=None)
+    elif status == "no_record":  # clears a stale summary; title holders alone are kept to show (#1087)
+        fields.update(ownership_status="no_record", ownership_summary=seal_summary(summary) if summary else None)
     elif status in ("unknown", "not_included") and existing_status != "populated":
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
         fields["ownership_status"] = status
+        if summary:  # title holders only (#1087)
+            fields["ownership_summary"] = seal_summary(summary)
     return fields
 
 
 # Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
 HISTORY_WAIT = timedelta(minutes=90)
+# Owner, 15 Dec 2026 (#1114): a delivered car report whose document has no ownership section at all is held 15 minutes
+# from its delivery, then once more from the system's re-order (routes/cartrust_reorder). Never past HISTORY_WAIT.
+NOT_INCLUDED_WAIT = timedelta(minutes=15)
 HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
                        "90 minutes of ordering.")
 
 
-def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None) -> bool:
+def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None,
+                     hold: Any = None) -> bool:
     """The ownership report is still arriving (#838): ordered, or delivered without owner details, less than
     HISTORY_WAIT ago. The report arrives in parts, the owners often last. A failed report, one with owners and one
-    ordered longer ago are final: the reports open with what has arrived."""
+    ordered longer ago are final: the reports open with what has arrived.
+
+    `hold` (#1114, the report's `hold` record, only a car's report delivered without an ownership section has one):
+    the report stays held while the hold is open, through the 15-minute wait, the re-order and its wait, until the
+    check (routes/cartrust_reorder) closes it, so it never opens and then turns pending again. The original order time
+    stays the 90-minute ceiling either way."""
     if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
         return False
     at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
     if at is not None and at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
-    return at is not None and (now or datetime.now(timezone.utc)) - at < HISTORY_WAIT
+    if at is None or (now or datetime.now(timezone.utc)) - at >= HISTORY_WAIT:
+        return False
+    return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
 
 
 def needs_ownership(report: dict) -> bool:
@@ -399,7 +456,7 @@ def _derive_ownership_summary(callback_payload: dict[str, Any]) -> dict[str, Any
 
 
 _OWNER_ROW = re.compile(
-    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+OWNER\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
+    r"^\s*(?P<name>.+?)\s+\[?HIDDEN\]?\s+(?P<kind>CURRENT|PREVIOUS)\s+" + _ROLE + r"\s+(?P<date>\d{2}/\d{2}/\d{4})\s*$",
     re.I | re.M,
 )
 

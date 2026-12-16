@@ -1,18 +1,22 @@
 """Photos, vehicle details beside the condition assessment, and who requested the valuation."""
 from __future__ import annotations
 
-from core.car_name import model_label
+from core.car_name import model_name
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.config import logger
 from core.db import db
+from core.pdf_support import _fmt_zar
+from models.submission import area_word
 from .theme import (
-    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, PAPER, fmt_date, kv_table, section, side_by_side, val_style, value_cell,
+    BLOCK_GAP, CONTENT_W_MM, HALF_W_MM, MUTED, PAPER, esc, fmt_date, kv_table, section, side_by_side, val_style, value_cell,
 )
 from .context import PdfContext
 from .images import as_rlimage
+from .panels import fault_count
+from .service import recon_total
 
 PHOTO_KEYS = ["front_quarter", "front", "driver_side", "passenger_side", "rear", "interior"]
 PHOTOS_PER_ROW = 3
@@ -53,6 +57,11 @@ async def add_photos(ctx: PdfContext) -> None:
     ctx.story.append(grid)
 
 
+MUTED_HEX = "#" + MUTED.hexval()[2:]
+AREAS = (("Mechanical", "mechanical_condition"), ("Cosmetic", "cosmetic_condition"),
+         ("Interior", "interior_condition"), ("General", "history_condition"))
+
+
 async def add_vehicle(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
 
@@ -64,7 +73,7 @@ async def add_vehicle(ctx: PdfContext) -> None:
         vmr_txt = f"{lo} – {hi}" if lo and hi and lo != hi else f"{lo or hi}"
     v_rows = [
         ["Make", sub.get("make_name")],
-        ["Model", model_label(sub.get("model_name"))],
+        ["Model", model_name(sub.get("model_name"), sub.get("derivative_name"), sub.get("make_name"))],
         ["Derivative", sub.get("derivative_name")],
     ]
     if vmr_txt:
@@ -86,37 +95,37 @@ async def add_vehicle(ctx: PdfContext) -> None:
             ("M&M code", sub.get("tu_values_mm_code") or sub.get("mm_code")),
         ) if value)
 
-    # Condition assessment. An "unseen" vehicle was never inspected: no ratings, damage or paint entries, so the
-    # PDF doesn't imply an inspection took place.
-    m = sub.get("mechanical_condition")
-    c = sub.get("cosmetic_condition")
-    i_ = sub.get("interior_condition")
-    h_ = sub.get("history_condition")
+    # Condition assessment (#1037): the dealer's own word, the four areas and the recorded facts, never a score. The
+    # old weighted score couldn't pass 9.0 and ignored damage. An "unseen" vehicle was never inspected: no ratings,
+    # damage or paint entries, so the PDF doesn't imply an inspection took place.
+    word = sub.get("overall_condition")
     c_rows: list = []
     if not ctx.unseen:
-        if m is not None:
-            overall = round((m or 0) * 0.30 + (c or 0) * 0.25 + (i_ or 0) * 0.25 + (h_ or 0) * 0.20, 1)
+        if word:
             c_rows.append(["Overall condition", Paragraph(
-                f"<b>{overall} / 10</b>", ParagraphStyle("overall", parent=val_style, fontSize=11, leading=13))])
-            c_rows.extend([
-                ["Mechanical (30%)", f"{m} / 10"],
-                ["Cosmetic (25%)", f"{c} / 10"],
-                ["Interior (25%)", f"{i_} / 10"],
-                ["General (20%)", f"{h_} / 10"],
-            ])
+                f'<b>{esc(word)}</b><br/><font size="7" color="{MUTED_HEX}">As rated by the dealer</font>',
+                ParagraphStyle("overall", parent=val_style, fontSize=11, leading=13))])
+        c_rows.extend([label, area_word(sub.get(key))] for label, key in AREAS if sub.get(key) is not None)
         c_rows.append(["Accident damage", "Yes" if sub.get("accident_damage") else "None"])
         if sub.get("accident_damage") and sub.get("accident_damage_types"):
             c_rows.append(["Damage types", ", ".join(sub.get("accident_damage_types") or [])])
         c_rows.append(["Paint evidence", "Yes" if sub.get("paint_evidence") else "None"])
         if sub.get("paint_evidence") and sub.get("paint_quality"):
             c_rows.append(["Paint quality", sub.get("paint_quality")])
+        # A car nobody rated (a public lead) was never asked about faults or repairs: "None" would claim it was.
+        rated = bool(word) or any(sub.get(key) is not None for _label, key in AREAS)
+        faults, recon = fault_count(sub), recon_total(sub)
+        if faults or (rated and faults is not None):
+            c_rows.append(["Faults marked", f"{faults}, listed below" if faults else "None marked"])
+        if recon or rated:
+            c_rows.append(["Reconditioning", _fmt_zar(recon) if recon else "None listed"])
 
     if not c_rows:
         story.append(section("VEHICLE DETAILS"))
         story.append(kv_table(v_rows))
     else:
         t_c = kv_table(c_rows, HALF_W_MM, 40)
-        if m is not None:  # the overall score reads as the headline of the column
+        if word:  # the dealer's word reads as the headline of the column
             t_c.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), PAPER),
                 ("LEFTPADDING", (0, 0), (0, 0), 6),

@@ -1,4 +1,4 @@
-/** #487: on the admin cockpit, each delivered VIN-linked report opens its PDF (the one the dealer gets) through the
+/** #487: on the admin car page, each delivered VIN-linked report opens its PDF (the one the dealer gets) through the
  *  shared safe opener; a report not yet delivered has no button. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
@@ -8,20 +8,22 @@ jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: any[]) => m
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: () => {}, info: () => {} } }));
 jest.mock("@/src/components/ComparableListingsCard", () => () => null);
 jest.mock("@/src/components/WeBuyCarsListingsCard", () => () => null);
-jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
+jest.mock("lucide-react-native/icons/file-text", () => ({ __esModule: true, default: () => null }));
 jest.mock("@/src/features/admin-shell/ui", () => {
   const React = require("react");
-  const { Pressable, Text } = require("react-native");
+  const { Pressable, Text, View } = require("react-native");
   return {
+    useAdminUi: () => ({ c: {} }),
+    Badge: ({ label }: any) => React.createElement(Text, null, label),
+    Card: ({ children }: any) => React.createElement(View, null, children),
     Button: ({ label, onPress, disabled, testID }: any) =>
       React.createElement(Pressable, { testID, onPress: disabled ? undefined : onPress }, React.createElement(Text, null, label)),
+    Table: ({ columns, rows, rowKey }: any) => React.createElement(View, null, rows.map((r: any) =>
+      React.createElement(View, { key: rowKey(r) }, columns.map((c: any) => React.createElement(View, { key: c.key }, c.render(r)))))),
   };
 });
 
-import { SubmissionVendorReports } from "@/src/features/admin-dashboard/sections/SubmissionVendorReports";
-
-const anything: any = new Proxy({}, { get: () => ({}) });  // styles: every name is an empty style
-const colours: any = new Proxy({}, { get: () => "#000" });
+import { OrderedReports } from "@/src/features/admin-dashboard/sections/car/ReportsTab";
 
 beforeEach(() => {
   mockOpen.mockReset();
@@ -37,7 +39,7 @@ describe("admin VIN-linked reports", () => {
         { id: "o2", type: "bmw_options", status: "pending" },
       ],
     };
-    await render(<SubmissionVendorReports screen={{ styles: anything, colors: colours, selected } as any} />);
+    await render(<OrderedReports screen={{ selected } as any} />);
     expect(screen.queryByTestId("admin-report-open-bmw_options")).toBeNull();
     await fireEvent.press(screen.getByTestId("admin-report-open-kredo_vin_history"));
     expect(mockOpen).toHaveBeenCalledTimes(1);

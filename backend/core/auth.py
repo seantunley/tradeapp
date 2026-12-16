@@ -12,7 +12,7 @@ import bcrypt
 import governance
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core import jwt_keys, session_family
+from core import jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
@@ -142,11 +142,20 @@ def recent_strong_auth(token: str) -> bool:
 
 
 # Testing only (core.config.MFA_TEST_OFF). A password-only sign-in it allows is tagged "tst" in the token's amr and
-# counts only while the switch is on, the account is still listed, and the token was issued since the switch was last
-# turned on (`since`, kept in the database by load_mfa_test_since at start-up), so turning it off ends those sessions
-# and turning it on again doesn't revive them. A download grant issued from such a session lives its own 5 minutes.
+# counts only while the switch is on, the account is still listed, and the token was issued since that account was last
+# listed with the switch on (`accounts`, kept in the database by load_mfa_test_since at start-up), so turning it off ends
+# those sessions, and turning it on again or listing an account again doesn't revive them. Each account keeps its own
+# time: adding or removing someone else doesn't end its sessions (#1129). A download grant issued from such a session
+# lives its own 5 minutes.
 TEST_AMR = "tst"
-MFA_TEST = {"since": 0.0}
+MFA_TEST: dict = {"accounts": {}}
+
+
+def _test_account(email: Optional[str]) -> str:
+    """An account's key in the switch's record ("*" locally, where an empty list means every account): a hash, so the
+    record holds no addresses."""
+    import hashlib
+    return hashlib.sha256((email or "").strip().lower().encode()).hexdigest() if MFA_TEST_OFF_EMAILS else "*"
 
 
 def mfa_test_off(email: Optional[str]) -> bool:
@@ -156,34 +165,42 @@ def mfa_test_off(email: Optional[str]) -> bool:
 
 def test_session_ok(claims: dict, email: Optional[str] = None) -> bool:
     """A "tst" (password-only, switch on) session that still counts. `email`: the account as it is now."""
+    email = email if email is not None else claims.get("email")
+    since = MFA_TEST["accounts"].get(_test_account(email))
     return (TEST_AMR in (claims.get("amr") or ()) and "pwd" in (claims.get("amr") or ())
-            and mfa_test_off(email if email is not None else claims.get("email"))
-            and float(claims.get("iat") or 0) >= MFA_TEST["since"])
+            and mfa_test_off(email) and since is not None and float(claims.get("iat") or 0) >= since)
 
 
 async def load_mfa_test_since() -> None:
-    """At start-up: when the switch is turned on, or its list of accounts changes in any way (an account removed and
-    added back included), sessions it allows start counting from now. Read and written under one lock, so two
-    servers starting together agree. Meant for one development server: a replica still running the old settings
-    keeps them until it is replaced."""
+    """At start-up: an account newly listed while the switch is on (the switch turned on, the account added, or removed
+    and added back) has its sessions counted from now; an account that stays listed keeps its time. Read and written
+    under one lock, so two servers starting together agree. Meant for one development server: a replica still running
+    the old settings keeps them until it is replaced."""
     import hashlib
 
     import docstore
     key = {"_id": "mfa_test_off"}
-    listed = hashlib.sha256(",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest() if MFA_TEST_OFF else None
     async with docstore.transaction(db):
         await docstore.lock("mfa-test-off")
         doc = await db.operations_settings.find_one(key) or {}
         if not MFA_TEST_OFF:
             if doc.get("on"):
-                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None}})
+                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None, "accounts": {}}})
+            MFA_TEST["accounts"] = {}
             return
-        if not doc.get("on") or doc.get("listed") != listed:
-            doc = {"on": True, "listed": listed, "since": datetime.now(timezone.utc).timestamp()}
-            await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
+        kept = dict(doc.get("accounts") or {}) if doc.get("on") else {}
+        # The record before #1129 held one time for the whole list and a hash of it: the same list keeps that time.
+        if doc.get("on") and "accounts" not in doc and doc.get("listed") == hashlib.sha256(
+                ",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest():
+            kept = {_test_account(e): doc["since"] for e in MFA_TEST_OFF_EMAILS or ("",)}
+        now = datetime.now(timezone.utc).timestamp()
+        accounts = {k: float(kept.get(k, now)) for k in {_test_account(e) for e in MFA_TEST_OFF_EMAILS or ("",)}}
+        if not doc.get("on") or doc.get("accounts") != accounts:
+            await db.operations_settings.update_one(key, {"$set": {"on": True, "listed": None, "since": None,
+                                                                    "accounts": accounts}}, upsert=True)
             logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
                            len(MFA_TEST_OFF_EMAILS))
-    MFA_TEST["since"] = float(doc["since"])
+    MFA_TEST["accounts"] = accounts
 
 
 def _epoch(user: dict) -> int:
@@ -259,7 +276,8 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
-                              writing: bool = False) -> tuple[dict, dict]:
+                              writing: bool = False, request_method: Optional[str] = None,
+                              request_path: Optional[str] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -280,8 +298,11 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing)
+    from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
-    if decoded.get("typ") != "download":
+    if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
+        check_regional_request(user, request_method, request_path)
+    if decoded.get("typ") != "download" and user.get("role") != "regional_manager":
         live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
     return user, decoded
 
@@ -335,6 +356,12 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
+    if user.get("role") == "regional_manager":
+        from core.tenancy import attach_regional, is_car_photo
+        # A link to a car's photo (#1054) and no other document.
+        if decoded.get("typ") == "download" and not is_car_photo(decoded.get("path")):
+            raise HTTPException(403, "Regional managers cannot use download grants.")
+        await attach_regional(user, acting, writing)
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
@@ -395,13 +422,25 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"))
+                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"),
+                                        request_method=request.method, request_path=request.url.path)
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
     if expected_family and expected_family != session[1].get("fid"):
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
+    _request_budget(session[0], request)
     return session
+
+
+def _request_budget(user: dict, request: Request) -> None:
+    """Several dependencies may resolve the same authenticated request. Admit it once."""
+    if request.scope.get("_budget_charged"):
+        return
+    wait = read_budget.work_budgets.charge(user, request.method, request.url.path, time.monotonic())
+    if wait:
+        raise HTTPException(429, "Too many requests. Please try again in a minute.", headers={"Retry-After": str(wait)})
+    request.scope["_budget_charged"] = True
 
 
 async def _billing_hold(user: dict, request: Request) -> None:
@@ -445,6 +484,7 @@ async def get_user_flexible(
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
+    _request_budget(user, request)
     return user
 
 
@@ -452,13 +492,14 @@ async def get_user_flexible(
 # have it keep both permissions, and admins can now grant each on its own.
 def is_manager(user: dict) -> bool:
     """Managerial rights inside the user's OWN dealership: deal tracking, stock, suppliers, dealer offers."""
-    return bool(user.get("is_manager", user.get("is_pricing_agent")))
+    return user.get("role") != "regional_manager" and bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
 def role_requires_mfa(user: dict) -> bool:
     """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
     the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
-    return user.get("role") == "admin" or is_manager(user) or bool(user.get("dealer_group_id"))
+    from core.tenancy import has_reporting
+    return has_reporting(user) or user.get("role") in ("admin", "regional_manager") or is_manager(user) or bool(user.get("dealer_group_id"))
 
 
 def second_factor_required(user: dict) -> bool:
@@ -468,7 +509,7 @@ def second_factor_required(user: dict) -> bool:
 
 def is_cover_agent(user: dict) -> bool:
     """Give Cover: read OTHER dealerships' submissions (TradeAPP's price hidden) and place covers on them."""
-    return bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
+    return user.get("role") != "regional_manager" and bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
 
 
 async def require_admin(current: dict = Depends(get_current_user)) -> dict:

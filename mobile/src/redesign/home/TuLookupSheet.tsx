@@ -8,9 +8,14 @@ import { Sheet } from "../Sheet";
 import { C } from "../tokens";
 import { Btn, Field, Labelled, Row, Rows } from "../ui";
 
-export default function TuLookupSheet({ onClose }: { onClose: () => void }) {
-  const [vin, setVin] = useState("");
-  const [plate, setPlate] = useState("");
+export type LookupForm = { vin: string; plate: string };
+const vinText = (v: string) => v.toUpperCase().replace(/\s/g, "").slice(0, 17);
+const plateText = (v: string) => v.toUpperCase().replace(/\s/g, "").slice(0, 10);
+
+/** `initial`: the form as it was, or as a scanned disc filled it. Scan disc hands the form to Home (onScan, #1231). */
+export default function TuLookupSheet({ initial, onScan, onClose }: { initial: LookupForm; onScan: (form: LookupForm) => void; onClose: () => void }) {
+  const [vin, setVin] = useState(() => vinText(initial.vin));
+  const [plate, setPlate] = useState(() => plateText(initial.plate));
   const [result, setResult] = useState<LookupResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -52,13 +57,14 @@ export default function TuLookupSheet({ onClose }: { onClose: () => void }) {
       {!!note && <Text style={[TYPE.textMd, { color: C.amber }]}>{note}</Text>}
       <Text style={[TYPE.textSm, { color: C.sand }]}>{fmtWhen(result.fetched_at)}</Text>
     </View> : pending ? <TradeAppLoading accessibilityLabel="Looking up vehicle values" /> : <View style={{ gap: 16 }}>
+      <Btn icon="getCover" label="Scan disc" onPress={() => onScan({ vin, plate })} testID="tu-guide-scan" />
       <Labelled label="VIN" hint="17 characters, excluding I, O and Q">
         <Field testID="tu-guide-vin-input" autoCapitalize="characters" autoCorrect={false} placeholder="17-character VIN"
-          value={vin} onChangeText={v => setVin(v.toUpperCase().replace(/\s/g, "").slice(0, 17))} />
+          value={vin} onChangeText={v => setVin(vinText(v))} />
       </Labelled>
       <Labelled label="Registration">
         <Field testID="tu-guide-plate-input" autoCapitalize="characters" autoCorrect={false} placeholder="e.g. CA123456"
-          value={plate} onChangeText={v => setPlate(v.toUpperCase().replace(/\s/g, "").slice(0, 10))} />
+          value={plate} onChangeText={v => setPlate(plateText(v))} />
       </Labelled>
       {!!error && <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>{error}</Text>}
     </View>}

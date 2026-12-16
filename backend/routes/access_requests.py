@@ -18,7 +18,7 @@ import html
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -27,6 +27,8 @@ import docstore
 from core.config import SUPPORT_EMAIL
 from core.db import db
 from models.registration import PROVINCES
+from models.onboarding import OnboardingDetails
+from core.onboarding import CONSENT_VERSION, find_draft, seal_data
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -47,6 +49,14 @@ class AccessRequestIn(BaseModel):
     role: Literal[ROLES]  # type: ignore[valid-type]
     referral_code: Optional[str] = Field(default=None, max_length=20, pattern=r"^[A-Za-z0-9-]*$")
 
+    onboarding: Optional[OnboardingDetails] = None
+    draft_token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    draft_revision: Optional[int] = Field(default=None, ge=0, le=10000)
+    # The supporting documents the applicant reviewed (#728): a file added or removed in another window since then means
+    # they would send something they did not see, so it is refused (409) and they reload. Left out or
+    # null counts as no files, so an older client can still send a draft that holds none, and only that.
+    document_ids: Optional[list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]]] = Field(default=None, max_length=8)
+
     @field_validator("first_name", "surname", "dealership")
     @classmethod
     def _one_line(cls, v: str) -> str:
@@ -64,7 +74,14 @@ async def request_access(body: AccessRequestIn, request: Request):
     email = body.email.lower()
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=1)).isoformat()
-    doc = {**body.model_dump(), "email": email, "referral_code": (body.referral_code or "").upper() or None,
+    if (body.onboarding is None) != (body.draft_token is None):
+        raise HTTPException(400, "An onboarding draft and its details are required together.")
+    if body.onboarding:
+        if problem := body.onboarding.submission_problem():
+            raise HTTPException(422, problem)
+        if len([c for c in body.mobile if c.isdigit()]) < 9:
+            raise HTTPException(422, "Enter a valid mobile number.")
+    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision", "document_ids"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
            "id": str(uuid.uuid4()), "ip": ip, "created_at": now.isoformat(), "status": "new",
            "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat()}
     doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
@@ -77,19 +94,39 @@ async def request_access(body: AccessRequestIn, request: Request):
         await docstore.lock("access-requests:all")
         await docstore.lock("access-request-ip:" + ip)
         await docstore.lock("access-request-email:" + email)
-        if await db.access_requests.count_documents({"ip": ip, "created_at": {"$gte": since}}) >= PER_ADDRESS_PER_DAY \
-                or await db.access_requests.count_documents({"email": email, "created_at": {"$gte": since}}) >= PER_EMAIL_PER_DAY:
+        draft = await find_draft(body.draft_token) if body.draft_token else None
+        if draft and draft["status"] != "draft":
+            return {"ok": True, "reference": draft["id"]}
+        if draft and body.draft_revision != draft["draft_revision"]:
+            raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
+        if draft and sorted(body.document_ids or []) != sorted(d["id"] for d in draft.get("documents") or []):
+            raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
+        submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
+        if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \
+                or await db.access_requests.count_documents({**submitted, "email": email}) >= PER_EMAIL_PER_DAY:
             raise HTTPException(429, "We already have your request. We'll be in touch within one working day.")
-        if await db.access_requests.count_documents({"created_at": {"$gte": since}}) >= ALL_PER_DAY:
+        if await db.access_requests.count_documents(submitted) >= ALL_PER_DAY:
             logger.warning("access requests: the daily limit of %d is reached", ALL_PER_DAY)
             raise HTTPException(429, "We can't take more requests today. Please try again tomorrow.")
-        await db.access_requests.insert_one(doc)
+        if draft:
+            doc["id"] = draft["id"]
+            doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
+            doc["onboarding_details_enc"] = seal_data(body.onboarding.normalized(), doc["id"], "submitted")
+            doc["consent_version"] = CONSENT_VERSION
+            doc["consent_at"] = now.isoformat()
+            await db.access_requests.update_one({"id": doc["id"]}, {
+                "$set": {k: v for k, v in doc.items() if k != "id"},
+                "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": ""},
+            })
+        else:
+            await db.access_requests.insert_one(doc)
         await notify_outbox.enqueue(doc["email_outbox_id"], "email", SUPPORT_EMAIL, {
             "subject": f"Dealer access request: {body.dealership}",
             "html": f"<p>A dealership asked for access to TradeAPP.</p><table>{table}</table>"
-                    "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
+                    + (f"<p>Full application reference: {doc['id']}. Review it in the admin cockpit under Accounts, Applications.</p>" if draft else "")
+                    + "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
     notify_outbox.kick()
-    return {"ok": True}
+    return {"ok": True, "reference": doc["id"]} if body.onboarding else {"ok": True}
 
 
 async def purge_expired() -> int:
@@ -99,17 +136,36 @@ async def purge_expired() -> int:
     import governance
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=RETENTION_DAYS)).isoformat()
-    gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
-    ids = [r["id"] for r in gone]
-    keys = [OUTBOX_PREFIX + i for i in ids]
     with governance.system_actor("access-request-retention"):
-        if ids:
-            await db.access_requests.delete_many({"id": {"$in": ids}})
-            await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        # Do not race promotion of a draft to a submitted request at its expiry boundary.
+        async with docstore.transaction(db):
+            await docstore.lock("access-requests:all")
+            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}},
+                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1}).to_list(None)
+            ids = [r["id"] for r in gone]
+            keys = [OUTBOX_PREFIX + i for i in ids]
+            if ids:
+                await db.access_requests.delete_many({"id": {"$in": ids}})
+                await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        # Supporting documents (#728) go with their application, once its row is gone, except an accepted one's: those
+        # are on its dealership's file until an admin removes them (owner, 15 Dec 2026). Then any file that nothing
+        # names any more (a delete that failed earlier, an upload whose record didn't commit).
+        from core import onboarding_documents
+        for r in gone:
+            if r.get("status") != "accepted":
+                await onboarding_documents.delete_objects(r["id"], [d["id"] for d in r.get("documents") or []])
+        try:
+            if swept := await onboarding_documents.sweep(db):
+                logger.info("access requests: %d unnamed application document(s) deleted", swept)
+        except Exception as e:  # tomorrow's run tries again; the rows' own deletion above has committed
+            logger.warning("access requests: the application document sweep failed (%s)", type(e).__name__)
         from core import audit_integrity
         await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
-            {"path": "/api/access-requests", "at": {"$lt": cutoff}}]},
+            {"path": "/api/access-requests", "at": {"$lt": cutoff}},
+            {"path": {"$in": ["/api/access-requests/draft", "/api/access-requests/draft/documents",
+                              "/api/access-requests/draft/documents/delete"]},
+             "at": {"$lt": (now - timedelta(days=7)).isoformat()}}]},
             f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")

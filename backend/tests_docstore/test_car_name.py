@@ -1,5 +1,5 @@
 """#529: a car's name without the catalogue's production years, and without the model twice."""
-from core.car_name import car_name, model_label
+from core.car_name import car_name, model_label, model_name
 
 
 def test_model_label_drops_production_years():
@@ -40,3 +40,14 @@ def test_a_leading_make_on_the_derivative_is_read_past():
     """#663 review: the halves of a model naming two are matched against the derivative without its make."""
     assert model_label("500/695", "ABARTH 695 1.4T BIPOSTO", "Abarth") == "695"
     assert model_label("500/695", "ABARTH 595 1.4T", "Abarth") == "500/695"  # names neither: kept whole
+
+
+def test_the_model_on_its_own_is_one_model_not_the_list():
+    """#1020: a "Model" row or a heading says the car's own model, or the whole list when the derivative doesn't say which.
+    The app checks the same cases. The label the searches use is unchanged."""
+    import json
+    import pathlib
+    cases = json.loads((pathlib.Path(__file__).parent / "fixtures" / "car_names.json").read_text(encoding="utf-8"))["models"]
+    for model, derivative, make, expected in cases:
+        assert model_name(model, derivative, make) == expected, (model, derivative)
+    assert model_label("GOLF 4 / 5 / 6/ 7/ 8", "GOLF VII 1.4 TSI") == "GOLF 4 / 5 / 6/ 7/ 8"

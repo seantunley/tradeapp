@@ -2,6 +2,56 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "backup-noc",
+      "doc": "docs/modules/backup-noc.md",
+      "globs": [
+        "infrastructure/billing-recovery/**",
+        "backend/backup_schema.sql",
+        "backend/core/backup_*.py",
+        "backend/routes/backup_noc.py",
+        "mobile/app/backups.tsx",
+        "mobile/src/features/backups/**"
+      ]
+    },
+    {
+      "id": "backup-deduplication",
+      "doc": "docs/modules/backup-deduplication.md",
+      "globs": [
+        "infrastructure/recovery/incremental.py",
+        "infrastructure/recovery/maintenance.py",
+        "infrastructure/recovery/vault.py"
+      ]
+    },
+    {
+      "id": "development-recovery",
+      "doc": "docs/modules/development-recovery.md",
+      "globs": [
+        ".github/workflows/recovery-image.yml",
+        "backend/core/recovery_status.py",
+        "backend/core/standby.py",
+        "infrastructure/recovery/access.sql",
+        "infrastructure/recovery/archive.py",
+        "infrastructure/recovery/database.py",
+        "infrastructure/recovery/Dockerfile",
+        "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/kit/**",
+        "infrastructure/recovery/run.py",
+        "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_recovery.py",
+        "infrastructure/cloudflare/failover.test.mjs",
+        "infrastructure/cloudflare/worker.mjs"
+      ]
+    },
+    {
+      "id": "running-costs",
+      "doc": "docs/modules/running-costs.md",
+      "globs": [
+        "backend/core/running_costs/**",
+        "backend/routes/running_costs.py",
+        "mobile/src/features/operations/costs/**"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
@@ -14,6 +64,8 @@
       "id": "ai-processing-architecture",
       "doc": "docs/architecture/ai-processing-architecture.md",
       "globs": [
+        "backend/llm_compat.py",
+        "backend/services/anthropic_client.py",
         "backend/routes/admin_ai.py",
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",
@@ -27,6 +79,7 @@
       "doc": "docs/architecture/api-architecture.md",
       "globs": [
         "backend/core/auth.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -69,9 +122,23 @@
       "doc": "docs/architecture/billing.md",
       "globs": [
         "backend/billing/**",
+        "backend/routes/cartrust.py",
+        "backend/routes/kredo_vin_history.py",
+        "backend/routes/submission_pdfs.py",
+        "backend/routes/vehicle_reports.py",
+        "backend/routes/vin_reports.py",
         "backend/pdf_documents/tax_invoice.py",
         "mobile/src/features/admin-billing/**",
         "mobile/src/redesign/billing/**"
+      ]
+    },
+    {
+      "id": "billing-noc",
+      "doc": "docs/modules/billing-noc.md",
+      "globs": [
+        "backend/core/billing_wall.py",
+        "backend/core/billing_wall_store.py",
+        "mobile/src/features/operations/billingWall/**"
       ]
     },
     {
@@ -79,7 +146,11 @@
       "doc": "docs/architecture/bot-protection.md",
       "globs": [
         "backend/core/read_budget.py",
-        "backend/core/turnstile.py"
+        "backend/core/threat.py",
+        "backend/core/turnstile.py",
+        "backend/routes/auth.py",
+        "infrastructure/cloudflare/worker.mjs",
+        "mobile/public/robots.txt"
       ]
     },
     {
@@ -88,10 +159,13 @@
       "globs": [
         "backend/.env.example",
         "backend/core/config.py",
+        "backend/core/secrets_register.py",
+        "backend/routes/admin_secrets.py",
         "backend/services/*.py",
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app.json",
         "mobile/eas.json",
+        "mobile/src/features/admin-secrets/**",
         "mobile/vercel.json"
       ]
     },
@@ -105,9 +179,12 @@
         ".github/scripts/pip-audit-gate.test.mjs",
         ".github/scripts/yarn-audit-gate.mjs",
         ".github/scripts/yarn-audit-gate.test.mjs",
+        "backend/core/audit_anchor.py",
         "backend/core/audit_integrity.py",
+        "backend/core/audit_r2.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
+        "backend/core/condition_covers.py",
         "backend/core/log_scans.py",
         "backend/governance.py",
         "backend/routes/governance.py",
@@ -133,6 +210,7 @@
         "backend/models/submission.py",
         "backend/operations_schema.sql",
         "backend/query_indexes.py",
+        "backend/scripts/database_roles.py",
         "backend/unique_indexes.py"
       ]
     },
@@ -148,9 +226,24 @@
       ]
     },
     {
+      "id": "dealer-onboarding",
+      "doc": "docs/modules/dealer-onboarding.md",
+      "globs": [
+        "backend/core/onboarding.py",
+        "backend/core/onboarding_documents.py",
+        "backend/models/onboarding.py",
+        "backend/routes/access_requests.py",
+        "backend/routes/onboarding.py",
+        "mobile/app/(auth)/onboarding.tsx",
+        "mobile/assets/images/stock/onboarding-showroom.jpg",
+        "mobile/src/redesign/onboarding/**"
+      ]
+    },
+    {
       "id": "deployment-and-release",
       "doc": "docs/architecture/deployment-and-release.md",
       "globs": [
+        "infrastructure/cloudflare/web/**",
         ".dockerignore",
         ".githooks/pre-commit",
         ".github/dependabot.yml",
@@ -158,6 +251,7 @@
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
+        ".github/workflows/schema-migration.yml",
         ".github/workflows/uptime.yml",
         ".gitignore",
         ".gitleaksignore",
@@ -192,6 +286,7 @@
         "backend/scripts/migrate_recon_categories_2026_08.py",
         "backend/scripts/purge_test_dealers.py",
         "backend/scripts/rebrand_fourbuy_to_tradeapp.py",
+        "backend/scripts/schema_gate.py",
         "backend/scripts/seed_test_dealers.py",
         "backend/scripts/tu_values_probe.py",
         "backend/server.py",
@@ -204,6 +299,7 @@
         "mobile/app.json",
         "mobile/eas.json",
         "mobile/eslint.config.js",
+        "mobile/jest.config.cjs",
         "mobile/jest.setup.js",
         "mobile/metro.config.js",
         "mobile/package.json",
@@ -214,6 +310,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
         "mobile/vercel.json",
         "mobile/yarn.lock",
@@ -231,6 +328,8 @@
       "id": "disaster-recovery",
       "doc": "docs/architecture/disaster-recovery.md",
       "globs": [
+        "backend/core/media_refs.py",
+        "backend/core/recovery_check.py",
         "backend/core/*outbox.py",
         "backend/core/job_loop.py",
         "backend/core/ops_*.py",
@@ -247,6 +346,7 @@
       "id": "frontend-architecture",
       "doc": "docs/architecture/frontend-architecture.md",
       "globs": [
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/deal_log.py",
@@ -255,6 +355,7 @@
         "backend/routes/submission_condition.py",
         "backend/routes/trading_desk.py",
         "backend/services/home_analytics.py",
+        "mobile/app/+not-found.tsx",
         "mobile/app/(app)/_layout.tsx",
         "mobile/app/(app)/cover.tsx",
         "mobile/app/(app)/cover/[id].tsx",
@@ -268,6 +369,7 @@
         "mobile/app/(app)/more.tsx",
         "mobile/app/(app)/partner-api.tsx",
         "mobile/app/(app)/profile.tsx",
+        "mobile/app/(app)/regional.tsx",
         "mobile/app/(app)/rewards.tsx",
         "mobile/app/(app)/scan.tsx",
         "mobile/app/(app)/since.tsx",
@@ -282,13 +384,25 @@
         "mobile/app/kredo-api/docs.tsx",
         "mobile/app/operations.tsx",
         "mobile/app/privacy.tsx",
+        "mobile/app/share.tsx",
         "mobile/app/support.tsx",
         "mobile/app/why.tsx",
         "mobile/assets/images/body-panels.json",
         "mobile/assets/images/body-panels.webp",
         "mobile/assets/images/condition-dashboard.webp",
         "mobile/assets/images/condition-interior.webp",
+        "mobile/assets/images/inspection-brakes.webp",
+        "mobile/assets/images/inspection-drivetrain.webp",
+        "mobile/assets/images/inspection-electrical.webp",
+        "mobile/assets/images/inspection-engine.webp",
+        "mobile/assets/images/inspection-gearbox.webp",
+        "mobile/assets/images/inspection-rim.webp",
+        "mobile/assets/images/inspection-suspension.webp",
+        "mobile/assets/images/inspection-tyre.webp",
         "mobile/constants/testIds/index.js",
+        "mobile/public/media/tradeapp-intro.4c71da0f.mp4",
+        "mobile/public/media/tradeapp-intro.01b54476.vtt",
+        "mobile/public/media/tradeapp-poster.ca6a7469.jpg",
         "mobile/public/sw.js",
         "mobile/src/api.ts",
         "mobile/src/components/AdminAdvertisingScreen.tsx",
@@ -334,7 +448,6 @@
         "mobile/src/components/vehicle/CoverOffersReceivedCard.tsx",
         "mobile/src/components/vehicle/CoverPlacementBar.tsx",
         "mobile/src/components/vehicle/DealOutcomeCard.tsx",
-        "mobile/src/components/vehicle/DealTrackingCard.tsx",
         "mobile/src/components/vehicle/DealerOfferCard.tsx",
         "mobile/src/components/vehicle/DetailRow.tsx",
         "mobile/src/components/vehicle/EditResubmitCard.tsx",
@@ -389,8 +502,13 @@
         "mobile/src/redesign/Layer.tsx",
         "mobile/src/redesign/Layer.web.tsx",
         "mobile/src/redesign/ListToolbar.tsx",
+        "mobile/src/redesign/MoreApp.tsx",
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
+        "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneMark.tsx",
+        "mobile/src/redesign/phoneMotion.ts",
+        "mobile/src/redesign/Reveal.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",
@@ -408,18 +526,22 @@
         "mobile/src/redesign/VehicleIdentityColumns.tsx",
         "mobile/src/redesign/VehicleListName.tsx",
         "mobile/src/redesign/VehicleRowPreview.tsx",
+        "mobile/src/redesign/WhatsAppLogo.tsx",
         "mobile/src/redesign/carStatus.ts",
         "mobile/src/redesign/covers/**",
         "mobile/src/redesign/dadJokes.ts",
         "mobile/src/redesign/dealerDialogContext.ts",
         "mobile/src/redesign/fonts.ts",
         "mobile/src/redesign/format.ts",
+        "mobile/src/redesign/keyTerms.ts",
         "mobile/src/redesign/getcover/**",
         "mobile/src/redesign/give/**",
+        "mobile/src/redesign/share/**",
         "mobile/src/redesign/history/**",
         "mobile/src/redesign/home/**",
         "mobile/src/redesign/nav.ts",
         "mobile/src/redesign/profile/**",
+        "mobile/src/redesign/regional/**",
         "mobile/src/redesign/reloadGate.ts",
         "mobile/src/redesign/reportDraft.ts",
         "mobile/src/redesign/rewards/**",
@@ -459,6 +581,7 @@
         "mobile/src/utils/coverFeed.ts",
         "mobile/src/utils/dataSources.ts",
         "mobile/src/utils/features.ts",
+        "mobile/src/utils/focusFrame.ts",
         "mobile/src/utils/format.ts",
         "mobile/src/utils/haptic_codemod.py",
         "mobile/src/utils/haptics.ts",
@@ -494,6 +617,7 @@
       "doc": "docs/architecture/integrations-architecture.md",
       "globs": [
         "backend/routes/cartrust.py",
+        "backend/routes/cartrust_reorder.py",
         "backend/routes/kredo.py",
         "backend/routes/kredo_vin_history.py",
         "backend/routes/live_listings.py",
@@ -567,6 +691,14 @@
       ]
     },
     {
+      "id": "notifications-architecture",
+      "doc": "docs/architecture/notifications-architecture.md",
+      "globs": [
+        "backend/notifications/**",
+        "mobile/src/features/admin-notifications/**"
+      ]
+    },
+    {
       "id": "operations-control-centre",
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [
@@ -576,18 +708,25 @@
         "backend/core/operations_registry.py",
         "backend/core/operations_store.py",
         "backend/core/ops_alerts.py",
+        "backend/core/ops_inbound.py",
         "backend/core/ops_lifecycle.py",
         "backend/core/ops_operator.py",
         "backend/core/ops_readiness.py",
         "backend/core/ops_reads.py",
         "backend/core/ops_telemetry.py",
+        "backend/core/ops_workflows.py",
+        "backend/core/ops_edge.py",
         "backend/core/ops_tls.py",
+        "backend/core/kill_switches.py",
         "backend/routes/client_errors.py",
         "backend/routes/operations.py",
         "backend/routes/operations_insights.py",
         "backend/routes/operations_status.py",
         "backend/routes/operations_thresholds.py",
+        "backend/routes/operations_remediation.py",
         "backend/scripts/operations_watchdog.py",
+        "mobile/assets/fonts/OFL-SchibstedGrotesk.txt",
+        "mobile/assets/fonts/schibsted-grotesk-latin.woff2",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/src/components/MeasuredImage.tsx",
         "mobile/src/features/operations/**",
@@ -642,7 +781,6 @@
         "backend/core/stored_documents.py",
         "backend/pdf_documents/__init__.py",
         "backend/pdf_documents/cartrust.py",
-        "backend/pdf_documents/profit.py",
         "backend/pdf_documents/reconditioning.py",
         "backend/pdf_documents/report.py",
         "backend/pdf_documents/vin_report.py",
@@ -690,6 +828,8 @@
         "backend/core/auth.py",
         "backend/core/field_crypto.py",
         "backend/core/jwt_keys.py",
+        "backend/core/key_rotation.py",
+        "backend/core/keyrings.py",
         "backend/core/login_guard.py",
         "backend/core/mfa.py",
         "backend/core/origin_guard.py",
@@ -724,9 +864,21 @@
         "mobile/src/features/auth/**",
         "mobile/src/pwa/**",
         "mobile/src/redesign/auth/**",
+        "mobile/src/utils/authedDownload.ts",
         "mobile/src/utils/authedPdf.ts",
         "mobile/src/utils/storage/**",
         "mobile/src/utils/webauthn.ts"
+      ]
+    },
+    {
+      "id": "security-noc",
+      "doc": "docs/modules/security-noc.md",
+      "globs": [
+        "backend/core/security_edge.py",
+        "backend/core/security_wall.py",
+        "backend/core/security_worker.py",
+        "backend/routes/security_ops.py",
+        "mobile/src/features/operations/securityWall/**"
       ]
     },
     {
@@ -744,6 +896,9 @@
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
         "backend/routes/dealer_groups.py",
+        "backend/routes/regional_cars.py",
+        "backend/routes/regional_managers.py",
+        "backend/core/regional.py",
         "backend/routes/mfa.py",
         "backend/routes/passkeys.py",
         "mobile/src/context/**",
@@ -757,11 +912,16 @@
       "id": "testing-and-quality",
       "doc": "docs/architecture/testing-and-quality.md",
       "globs": [
+        "infrastructure/cloudflare/web/origin.test.mjs",
+        "infrastructure/cloudflare/web/validate.mjs",
+        ".github/scripts/web-export-needed.sh",
+        ".github/scripts/web-export-needed.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
         "backend/Dockerfile",
         "backend/requirements*.txt",
+        "mobile/jest.config.cjs",
         "mobile/package.json",
         "mobile/yarn.lock",
         "package-lock.json",
@@ -778,11 +938,13 @@
         "backend/core/car_fields.py",
         "backend/core/car_name.py",
         "backend/core/config.py",
+        "backend/core/condition_covers.py",
         "backend/core/cover_activity.py",
         "backend/core/cover_versions.py",
         "backend/core/cover_view.py",
         "backend/core/db.py",
         "backend/core/deal_log.py",
+        "backend/core/dealer_worklist.py",
         "backend/core/dealerships.py",
         "backend/core/deals.py",
         "backend/core/desk_cover_activity.py",
@@ -790,6 +952,7 @@
         "backend/core/edge_refusals.py",
         "backend/core/job_loop.py",
         "backend/core/licence_disc_parser.py",
+        "backend/core/list_thumbnails.py",
         "backend/core/live_changes.py",
         "backend/core/ops_jobs.py",
         "backend/core/report_catalog.py",
@@ -799,6 +962,7 @@
         "backend/core/util.py",
         "backend/core/value_estimate.py",
         "backend/core/vin.py",
+        "backend/core/vin_match.py",
         "backend/routes/admin_ai.py",
         "backend/routes/admin_rating.py",
         "backend/routes/admin_submissions.py",
@@ -816,6 +980,7 @@
         "backend/routes/saved_searches.py",
         "backend/routes/scan_events.py",
         "backend/routes/scan_links.py",
+        "backend/routes/share_links.py",
         "backend/routes/stats.py",
         "backend/routes/stock.py",
         "backend/routes/submission_ai.py",
@@ -829,6 +994,14 @@
         "mobile/src/redesign/vehicle/ConditionEditor.tsx",
         "mobile/src/redesign/vehicle/DealLog.tsx",
         "mobile/src/redesign/vehicle/useConditionEdit.ts"
+      ]
+    },
+    {
+      "id": "web-recovery",
+      "doc": "docs/modules/web-recovery.md",
+      "globs": [
+        "infrastructure/web-recovery/**",
+        ".github/workflows/web-recovery.yml"
       ]
     }
   ]

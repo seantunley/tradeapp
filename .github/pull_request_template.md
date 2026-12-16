@@ -15,6 +15,14 @@
 - [ ] New personal data is covered by the privacy policy and retention rules.
 - [ ] New dependencies are pinned and from a trusted source.
 
+## Database migration
+
+<!-- Does this PR add or change a table or an index? The "schema-migration" check lists them. If it does, before
+merging run the owner job in development from this head, then the restricted check (docs/architecture/
+deployment-and-release.md, Schema changes), and replace the line below with the one the check prints:
+"Owner job: done in development for shape <hash>". A later commit that changes the shape needs a new line. -->
+Owner job: none
+
 ## Release notes
 
 <!-- Anything dealers or admins will notice. Leave blank for internal changes. -->

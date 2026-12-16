@@ -57,6 +57,9 @@ const buttonAccents = {
   success: C.green, warning: C.amber, info: C.sky, report: C.reportGold,
 };
 
+/** For a text link or a row with no side padding: the keyboard focus ring (public/index.html) stands clear of the words. */
+export const FOCUS_ROOM = { dataSet: { focusRoom: "1" } } as object;
+
 /** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
 export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
@@ -76,7 +79,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!disabled, selected: on, expanded }}
       aria-expanded={expanded}
-      style={({ hovered, pressed, focused }: any) => [
+      {...(link ? FOCUS_ROOM : null)}
+      style={({ hovered, pressed }: any) => [
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
@@ -87,12 +91,10 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
         graphite && [s.graphite, webOnly({
           backgroundImage: `linear-gradient(180deg, ${hovered && !disabled ? C.washGlyph : C.wash}, ${C.ink})`,
           boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}, 0 2px 0 ${C.void}`,
-          outline: focused ? `1px solid ${C.green}` : "none", outlineOffset: 2,
         })],
         accent && webOnly({
           backgroundImage: `linear-gradient(180deg, rgba(255,255,255,${hovered ? 0.38 : 0.24}), transparent)`,
           boxShadow: pressed ? "inset 0 1px 3px #0005" : "inset 0 1px 0 #fff6, 0 2px 3px #0005",
-          outline: focused ? `1px solid ${accent}` : "none", outlineOffset: 3,
         }),
         block && { alignSelf: "stretch" },
         { opacity: disabled ? 0.4 : 1 },
@@ -119,17 +121,18 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
 
 /**
  * `.link` as inline text: white, underlined in fog with a 4px offset; the underline turns white on hover. Padding makes
- * the tap area 44 high and a matching negative margin keeps the layout as drawn (#397).
+ * the tap area 44 high and a matching negative margin keeps the layout as drawn (#397). `inline`: inside a sentence, kept on
+ * one line with a focus ring the height of that line (PAGE_CSS in fonts.ts), so it is whole and clear of the line above.
  */
-export function TextLink({ label, onPress, size: asked = 16, testID, style }: { label: string; onPress: () => void; size?: number; accent?: boolean; testID?: string; style?: StyleProp<TextStyle> }) {
+export function TextLink({ label, onPress, size: asked = 16, testID, style, inline }: { label: string; onPress: () => void; size?: number; accent?: boolean; inline?: boolean; testID?: string; style?: StyleProp<TextStyle> }) {
   const [hover, setHover] = useState(false);
   const size = [12, 14, 16, 18].reduce((a, b) => (Math.abs(b - asked) < Math.abs(a - asked) ? b : a)); // the nearest text step
   const pad = Math.max(0, (44 - size * 1.5) / 2);
   return (
-    <Text onPress={onPress} testID={testID} accessibilityRole="link"
+    <Text onPress={onPress} testID={testID} accessibilityRole="link" {...(inline ? { dataSet: { focusRoom: "inline" } } as object : FOCUS_ROOM)}
       {...webOnly({ onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) })}
       style={[body(400), s.linkText, { fontSize: size, lineHeight: size * 1.5, paddingVertical: pad, marginVertical: -pad, color: C.white,
-        textDecorationColor: hover ? C.white : C.fog }, style]}>
+        textDecorationColor: hover ? C.white : C.fog }, inline && (webOnly({ whiteSpace: "nowrap" }) as TextStyle), style]}>
       {label}
     </Text>
   );
@@ -138,7 +141,7 @@ export function TextLink({ label, onPress, size: asked = 16, testID, style }: { 
 /** `.back`: a sand "‹ Label" link above a page title; white on hover. */
 export function Back({ label, onPress, testID, compact }: { label: string; onPress: () => void; testID?: string; compact?: boolean }) {
   return (
-    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" style={[s.back, compact && s.backCompact]} hitSlop={compact ? 6 : undefined}>
+    <Pressable onPress={onPress} testID={testID} accessibilityRole="link" {...FOCUS_ROOM} style={[s.back, compact && s.backCompact]} hitSlop={compact ? 6 : undefined}>
       {({ hovered }: any) => (
         <>
           <NavIcon name="back" size={16} color={hovered ? C.white : C.sand} />
@@ -256,7 +259,7 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 
 // ---------------------------------------------------------------- tags, plate, callouts
 
-type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
+export type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
 export function Tag({ label, tone = "white", style, large, wrap, testID }: {
@@ -367,8 +370,8 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   );
   if (!prefix) return input;
   return (
-    // The frame carries the focus ring (PAGE_CSS), not the bare input inside it.
-    <View style={[box, s.prefixed]} {...webOnly({ dataSet: { moneyField: "true" } })}>
+    // The frame carries the focus ring (utils/focusFrame), not the bare input inside it.
+    <View style={[box, s.prefixed]}>
       <Text style={[heading(400), { fontSize: 24, lineHeight: 28, color: C.sand, marginRight: 6 }]}>{prefix}</Text>
       {input}
     </View>

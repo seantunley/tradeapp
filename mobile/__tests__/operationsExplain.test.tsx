@@ -3,7 +3,7 @@
  * by a server that has stopped reporting can be retired, one raised by the server answering cannot.
  */
 import { describe, expect, test } from "@jest/globals";
-import { currentIssues } from "@/src/features/operations/model";
+import { currentIssues, fromStored } from "@/src/features/operations/model";
 import { explainIssue } from "@/src/features/operations/noc/explain";
 import type { Snapshot } from "@/src/features/operations/types";
 
@@ -51,6 +51,33 @@ function snapshot(over: Partial<Snapshot> = {}): Snapshot {
 const find = (data: Snapshot, id: string) => currentIssues(data).find((i) => i.incidentId === id)!;
 
 describe("incident explanations", () => {
+  test("historical Lago errors are separate from a live failure and its current reason", () => {
+    const previous = { id: "previous", instance: old.id, severity: "P2", service: "background_jobs",
+      message: "Worker failed or last check incomplete: billing (LagoError: HTTP 404)",
+      handed_over_at: "2026-12-01T09:00:00Z", last_seen: "2026-12-01T08:59:00Z",
+      acknowledged_at: "2026-12-01T09:01:00Z", resolved_at: null };
+    const active = { ...previous, id: "current", instance: me.id, service: "job:billing",
+      message: "billing (Timeout)", handed_over_at: null, acknowledged_at: null };
+    const data = snapshot({
+      shared: { incidents: [previous, active], instances: [] },
+      jobs: [{ id: "billing", status: "running", health: "failed", health_error: "HTTP 503" }],
+      incidents: [{ severity: "P2", service: "job:billing", message: "billing (HTTP 503)" }],
+    });
+    const issues = currentIssues(data);
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({ service: "background_jobs", jobId: "billing", jobState: "active", message: "HTTP 503" });
+    expect(issues[1].jobState).toBe("historical");
+    expect(issues[1].message).toContain("404");
+    expect(explainIssue(issues[1], data, NOW).steps.join(" ")).not.toContain("Restart");
+    data.incidents = [];
+    data.jobs = [{ id: "billing", status: "running", health: "healthy", last_success: "2026-12-01T11:59:00Z" }];
+    expect(find(data, "current").jobState).toBe("pending");
+    expect(find(data, "current").message).toContain("Awaiting confirmation");
+    data.jobs = [];
+    expect(find(data, "current").message).toContain("Waiting for a job result");
+    expect(fromStored({ ...previous, resolved_at: data.observed_at }).jobState).toBe("resolved");
+  });
+
   test("a stopped server: which one, when, who serves now, and it can be retired", () => {
     const data = snapshot();
     const why = explainIssue(find(data, "hb"), data, NOW);

@@ -210,9 +210,9 @@ starts.
   token is another sign-in's, the server answers 409 and the page reloads; a renewal is stored only if the stored token is
   still the one it was made from; sign-in changes are sent one at a time and aborted at 20 s, checked against the session
   when sent. The tabs' shared clock is keyed on the sign-in.
-- Cookie transport (`EXPO_PUBLIC_WEB_SESSION_COOKIE`, off today) is NOT supported by renewal: `/api/auth/renew` answers 409
-  and the app does not run its keeper there (a late Set-Cookie could put an older session back). Do not switch cookie mode
-  on before that is built. The edge rate limit for `/api/auth/renew` is a Cloudflare rule not yet written.
+- Optional cookie transport uses the same family rotation and keeper. A selected reference and per-rotation cookie names
+  isolate late answers. The server keeps no additional per-browser session state. Proxies must forward the reference and
+  independent Set-Cookie headers. See the [release checks](../deployment/web-session-cookie.md).
 - Every request re-reads the user from the database and refuses deleted accounts (`backend/core/auth.py:51-72`). Role
   and permission checks therefore use authoritative data (`backend/core/auth.py:102-115`).
 - Download grants are five-minute JWTs bound to one path. Session tokens are refused in URLs
@@ -336,6 +336,8 @@ Both rate limits are shared across instances because they live in the database.
 | OpenAI (text AI) | `backend/llm_compat.py:56-76` | none in our code; a new SDK client per call, so the SDK defaults apply (unverified) | SDK defaults (unverified) | no | The AI feature errors | Engineering |
 | Google Gemini (licence-disc OCR) | `backend/llm_compat.py:78-99` | none in our code; SDK defaults (unverified) | SDK defaults | no | OCR fails; manual entry | Engineering |
 | Resend (e-mail) | `backend/email_direct.py:23-43` | 15 s | none (invoice e-mails are retried by the scheduler, `backend/routes/billing.py:883-893`) | no | Returns `False`. Password reset and other mails are not retried. | Engineering |
+| Owner's mail server (SMTP, notification layer, #866; switched off) | `backend/notifications/channels/email/smtp.py` | 8 s per SMTP step; 30 s per message (outbox) | Outbox backoff, only before `354`; configuration errors suspend | Provider suspension (health `needs_attention`) | Messages wait; uncertain ones are held | Engineering |
+| BulkSMS (notification layer, #866; switched off) | `backend/notifications/channels/sms/bulksms.py` | 10 s (connect 5 s) | Outbox backoff only when the request never left | Provider suspension | Messages wait; uncertain ones are held | Engineering |
 | FCM and APNs (push) | `backend/push_direct.py:75-149` | 10 s (`:135`), sequential per device | none | no | Logged and dropped | Engineering |
 | Kredo (values, CarTrust, VIN history, TransUnion values) | `backend/services/kredo_client.py:83-108,185-205`; TransUnion values go through Kredo (`backend/routes/market_values.py:144-232`) | 60 s read, 5 s connect | one forced re-auth on 401 | no | Request errors, or the market values show `error` (60 s back-off, `backend/routes/kredo.py:312-314`) | Engineering; Client (Kredo contract and token policy) |
 | CarTrust PDF download (S3 presigned) | `backend/routes/cartrust.py:285-288` | 60 s | none (relies on the webhook being retried) | no | Report marked failed or ignored | Engineering |
@@ -456,7 +458,8 @@ HA-05 should generalise these rather than add a new mechanism.
 - The common authenticated dependency forwards the expected family header, including through the ordinary user dependency; CORS permits the header.
 - A predecessor may recover a quiet renewal only with identical authentication assurance. A step-up never grants its newer authentication time or methods to an earlier credential. The immediate predecessor of a step-up is refused with 409, without revoking the confirmed session.
 - Only signed session tokens (not download grants) may prove a logout. Expired session proofs may revoke their own family.
-- Cookie renewal remains unsupported; bearer-mode deployment and cross-tab/session acceptance must be verified before rollout.
+- 14 December 2026, #71 and #320. Cookie renewal uses the existing family record. Verify activation and two-tab
+  behavior on a test site before rollout. The code review does not establish a live setting.
 
 - Bearer-mode tabs pin their own sign-in before any authenticated fetch. Shared storage may supply a quiet renewal of the same signed family, not another account or a new sign-in. Stale tabs cannot remove or revoke the replacement token on logout. Credential and pending-revocation storage changes use Web Locks where available; pending revocations are not silently dropped on overflow. Actual concurrent-browser and native acceptance tests remain required.
 

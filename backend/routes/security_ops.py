@@ -8,19 +8,21 @@ re-checked as an unlocked admin under a row lock, and every security action take
 can't lock each other at once. The target is re-read under its row lock too, and the change and its audit record
 commit together or not at all.
 
-Address blocks are per process (core/threat.py): run one backend replica."""
+Address blocks are per process (core/threat.py): run one backend replica. An operator can also block an address by
+hand for up to a day (#96)."""
 from __future__ import annotations
 
+import ipaddress
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import governance
-from core import threat
+from core import read_budget, threat
 from core.auth import end_sessions, require_admin
 from core.db import db
 from routes.security_operators import Reason, UserAction, operator_transaction, step_up, use_approval
@@ -49,6 +51,19 @@ async def robots():
 def _cursor(e: dict) -> str:
     at = e["at"].isoformat() if isinstance(e["at"], datetime) else e["at"]
     return f"{at}|{e['id']}"
+
+
+@router.get("/api/operations/security/wall")
+async def security_wall(response: Response, replay: bool = False, current: dict = Depends(require_admin),
+                        part: Literal["full", "local", "analytics"] = "full"):
+    """A masked 15-minute wall or one frozen 24-hour replay. No live user directory or request bodies."""
+    from core import security_wall as wall
+    response.headers["Cache-Control"] = "private, no-store"
+    if replay and part != "full":
+        raise HTTPException(422, "Replay requires one complete snapshot")
+    if part == "analytics":
+        return await wall.analytics()
+    return await wall.snapshot(db, replay, bool(current.get("security_operator")), local_only=part == "local")
 
 
 @router.get("/api/operations/security")
@@ -87,7 +102,8 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
                     "open": await db[threat.EVENTS].count_documents({**window, "status": "open"}),
                     "locked_users": locked, "held_users": restricted_total - locked,
                     "blocked_addresses": len(addresses)},
-        "mode": threat.MODE,
+        "mode": threat.mode(),
+        "request_budgets": read_budget.work_budgets.summary(),
         "events": events,
         "next_cursor": _cursor(events[-1]) if len(events) == limit else None,
         "restricted_users": restricted,
@@ -154,3 +170,31 @@ async def release_address(ip: str, body: ReasonBody, request: Request, current: 
                                 details={"reason": body.reason})
     threat._blocked.pop(f"ip:{ip}", None)  # after the audit record commits
     return {"ok": True}
+
+
+class BlockBody(ReasonBody):
+    hours: int = Field(1, ge=1, le=24)  # short: an address can be shared, and a block can't be told apart from an outage
+
+
+@router.post("/api/operations/security/addresses/{ip}/block")
+async def block_address(ip: str, body: BlockBody, request: Request, current: dict = Depends(require_admin)):
+    """Refuse requests from an address that is not signed in, for 1 to 24 hours (#96). Signed-in people are never
+    refused by address (lock the account instead). Private, loopback and your own address are refused: behind a
+    misconfigured proxy every visitor arrives from one private address, and blocking it would shut everyone out."""
+    try:
+        addr = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        raise HTTPException(422, "Not an IP address")
+    ctx = governance._request.get() or {}
+    if not addr.is_global:
+        raise HTTPException(422, "Private, loopback and reserved addresses can't be blocked: check the proxy settings "
+                                 "(TRUSTED_PROXY_HOPS) instead.")
+    if str(addr) == ctx.get("ip"):
+        raise HTTPException(400, "That is the address you are using now.")
+    if (ask := step_up(request)) is not None:
+        return ask
+    async with operator_transaction(request, current):
+        await governance.record("security.address_blocked", f"Security: blocked {addr} for {body.hours} h",
+                                entity_type="addresses", details={"reason": body.reason, "hours": body.hours})
+    threat.block(f"ip:{addr}", body.hours * 3600, time.time())  # after the audit record commits
+    return {"ok": True, "ip": str(addr), "hours": body.hours}

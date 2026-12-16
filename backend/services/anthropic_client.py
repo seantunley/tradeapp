@@ -78,6 +78,8 @@ async def respond(key: str, model: str, system: str, turns: list[tuple], max_tok
         resp = await asyncio.wait_for(client.beta.messages.create(
             model=model, max_tokens=max_tokens + THINKING_ALLOWANCE, messages=messages,
             output_config={"effort": "medium"}, **({"system": system} if system else {}), **extra), TIMEOUT_SEC)
+        from core.running_costs.tokens import observe
+        observe(getattr(resp, "usage", None), getattr(resp, "model", None))
     except asyncio.TimeoutError:
         ai_guard.failed("anthropic_api")
         raise AiUnavailable(f"the Anthropic API did not answer within {TIMEOUT_SEC} seconds.") from None

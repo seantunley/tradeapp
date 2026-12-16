@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { resolveReconPhotos } from "@/src/utils/vehicle-detail";
 import { useDesk } from "@/src/redesign/tokens";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -138,11 +139,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (!id) return Promise.resolve(false);
     const c = new AbortController();
     flight.current = c;
-    return apiFetch(`/api/submissions/${id}?light=1`, { signal: c.signal }).then(
+    return apiFetch(`/api/submissions/${id}?light=1&recon_links=1`, { signal: c.signal }).then(
       (r: any) => {
         if (c.signal.aborted) return false;
         if (!r?.submission) { failSub(new Error("The vehicle response was empty.")); return false; }
-        applySub(r.submission);
+        applySub(resolveReconPhotos(r.submission));
         return true;
       },
       (e: any) => { if (!c.signal.aborted) failSub(e); return false; },
@@ -267,7 +268,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     try {
       const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
       setCoverMeta({
-        my_cover: r?.my_cover || null,
+        cover_revision: r?.cover_revision,
+        my_cover: r?.my_cover?.status === "cancelled" ? null : r?.my_cover || null,
         can_place: r?.can_place_cover !== false, // #454
       });
     } catch {
