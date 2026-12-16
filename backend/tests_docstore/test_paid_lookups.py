@@ -448,7 +448,9 @@ def test_a_cars_lookup_answers_with_the_estimate_dealers_see_and_fetches_no_guid
         guide_fetches.append(sub.get("id"))
 
     monkeypatch.setattr(submissions, "_ensure_market_values", guide_fetch)
-    supplier(monkeypatch, [MSG039, PRICED, MSG039])
+    # These cars have an M&M code, so a VIN that finds no car is asked once more by the code (#1120): "no car" is
+    # both replies.
+    supplier(monkeypatch, [MSG039, MSG039, PRICED, MSG039])
     details = {"make_name": "VW", "model_name": "Polo", "derivative_name": "1.0 TSI", "year_of_production": 2020,
                "mileage": 1000, "mm_code": "12345678"}
     guide = {"status": "ok", "inputs": guide_inputs(details), "mm_code": "12345678", "resolved_year": 2020,
