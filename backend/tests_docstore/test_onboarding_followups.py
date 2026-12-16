@@ -262,10 +262,10 @@ def test_a_link_to_an_old_address_proves_nothing_about_the_new_one(monkeypatch):
         assert (await api.post(DRAFT, json={"action": "send_link", "token": token})).json() == {"sent": True}
         await _drain()
         old_link = _secret(cap, "resume")
-        # Saved as B: the link to A stops working at once, before any new email is asked for.
+        # Saved as B: the link to A is revoked in the same write, before any new email is asked for.
         await _save_email(api, token, "b@example.com")
         refused = await api.post(DRAFT, json={"action": "resume", "grant": old_link})
-        assert refused.status_code == 404 and "earlier email address" in refused.json()["detail"]
+        assert refused.status_code == 404  # the save revoked it
         # A code for B asked for (and queued, not entered): the link to A is revoked outright.
         assert (await api.post(DRAFT, json={"action": "send_code", "token": token})).json() == {"sent": True}
         row = await db.access_requests.find_one({"draft_token_hash": {"$exists": True}}, {"_id": 0})
@@ -287,6 +287,86 @@ def test_a_link_to_an_old_address_proves_nothing_about_the_new_one(monkeypatch):
         both = await asyncio.gather(api.post(DRAFT, json={"action": "resume", "grant": fresh}),
                                     api.post(DRAFT, json={"action": "resume", "grant": fresh}))
         assert sorted(r.status_code for r in both) == [200, 404]
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_changing_the_address_and_back_never_revives_old_links_or_codes(monkeypatch):
+    """#1264 review: A to B to A with no email asked for in between: A's delivered link and code, and an email for A
+    still queued, all stay dead, and the address is no longer confirmed. A used request can't be minted again."""
+    mail, cap = _email_on(monkeypatch)
+    _no_gap(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from core import onboarding
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        token = (await _start(api, email="a@example.com"))["token"]
+        await api.post(DRAFT, json={"action": "send_code", "token": token})
+        await _drain()
+        code = re.search(r"is (\d{6})\.", cap.messages[-1].text).group(1)
+        await api.post(DRAFT, json={"action": "send_link", "token": token})
+        await _drain()
+        link = _secret(cap, "resume")
+        await api.post(DRAFT, json={"action": "send_link", "token": token})  # queued, not yet sent
+        await _save_email(api, token, "b@example.com")
+        await _save_email(api, token, "a@example.com")
+        assert (await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": code})).status_code == 400
+        assert (await api.post(DRAFT, json={"action": "resume", "grant": link})).status_code == 404
+        sent = len(cap.messages)
+        await _drain()
+        assert len(cap.messages) == sent  # the queued email for A is skipped
+        # Confirmed, then A to B to A: the confirmation is gone too.
+        await api.post(DRAFT, json={"action": "send_code", "token": token})
+        await _drain()
+        code = re.search(r"is (\d{6})\.", cap.messages[-1].text).group(1)
+        ok = await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": code})
+        assert ok.json()["verified_email"] == "a@example.com"
+        await _save_email(api, token, "b@example.com")
+        await _save_email(api, token, "a@example.com")
+        assert (await api.post(DRAFT, json={"action": "read", "token": token})).json()["verified_email"] == ""
+        # A used link's request is spent.
+        await api.post(DRAFT, json={"action": "send_link", "token": token})
+        await _drain()
+        row = await db.access_requests.find_one({"draft_token_hash": {"$exists": True}}, {"_id": 0})
+        request, delivery = row["resume_request"], row["resume_claim"]["delivery"]
+        assert (await api.post(DRAFT, json={"action": "resume", "grant": _secret(cap, "resume")})).status_code == 200
+        assert await onboarding.issue_link(row["id"], "a@example.com", "resume", request, delivery) is None
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_send_counts_outlive_a_decision_and_the_purge(monkeypatch):
+    """#1264 review: an application decided or purged within the day still counts its emails to the daily limits."""
+    mail, cap = _email_on(monkeypatch)
+    _no_gap(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from test_threat import strong
+        from routes.access_requests import purge_expired
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        first = (await _start(api))["token"]
+        for _ in range(3):
+            assert (await api.post(DRAFT, json={"action": "send_code", "token": first})).status_code == 200
+        payload = {**APPLICATION, "draft_token": first, "draft_revision": 0, "document_ids": []}
+        assert (await api.post("/api/access-requests", json=payload)).status_code == 201
+        row = await db.access_requests.find_one({"email": "dealer@example.com"}, {"_id": 0, "id": 1})
+        declined = await api.post(f"/api/admin/onboarding/{row['id']}/decline", headers=strong(), json={"reason": "No"})
+        assert declined.status_code == 200, declined.text
+        await db.access_requests.update_one({"id": row["id"]}, {"$set": {"purge_at": "2000-01-01T00:00:00+00:00"}})
+        await purge_expired()
+        assert await db.access_requests.find_one({"id": row["id"]}, {"_id": 0, "id": 1}) is None
+        kept = await db.access_requests.find_one({"status": "send_log"}, {"_id": 0})
+        assert len(kept["email_send_log"]) == 3 and set(kept) <= {"id", "status", "created_at", "email_send_log",
+                                                                    "last_send_at", "purge_at"}
+        second = (await _start(api))["token"]
+        assert [(await api.post(DRAFT, json={"action": "send_code", "token": second})).status_code
+                for _ in range(3)] == [200, 200, 429]  # 3 + 2 = 5 to this address
 
     with_governance(monkeypatch, scenario)
 

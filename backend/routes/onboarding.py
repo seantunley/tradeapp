@@ -104,10 +104,15 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             if body.data is None:
                 raise HTTPException(400, "Draft information is missing.")
             revision = row["draft_revision"] + 1
-            await db.access_requests.update_one({"id": row["id"]}, {"$set": {
+            update = {"$set": {
                 "draft_revision": revision, "draft_step": body.step,
                 "draft_payload_enc": seal_data(body.data.model_dump(), row["id"], "draft"),
-            }})
+            }}
+            # A changed address ends, in the same write, every link and code sent to the old one, the saved contact and
+            # its confirmation, so changing it back never brings them back (#1264 review). The send log stays.
+            if (body.data.email or "").strip().lower() != onboarding.draft_email(row):
+                update["$unset"] = {**_ONE_TIME, "email_verified_fp": ""}
+            await db.access_requests.update_one({"id": row["id"]}, update)
             return {"revision": revision}
         else:
             # Discard: retain only the quota markers until the daily cleanup; remove the encrypted payload, the saved
@@ -204,7 +209,8 @@ async def _verify(row: dict, code: str, now: datetime):
         return "That code isn't right. Check the email and try again."
     await db.access_requests.update_one({"id": row["id"]}, {
         "$set": {"email_verified_fp": row["email_code_for"]},
-        "$unset": {"email_code_hash": "", "email_code_for": "", "email_code_tries": "", "email_code_expires_at": ""}})
+        "$unset": {"email_code_hash": "", "email_code_for": "", "email_code_tries": "", "email_code_expires_at": "",
+                   "code_request": "", "code_claim": ""}})  # used: that request can never be minted again
     return None
 
 
@@ -219,7 +225,8 @@ async def _resume(grant: str) -> dict:
     proven = {"email_verified_fp": row["resume_grant_fp"]}
     used = await db.access_requests.update_one({"id": row["id"], "status": "draft", "resume_grant_hash": token_hash(grant)}, {
         "$set": {"draft_token_hash": token_hash(token), **proven},
-        "$unset": {"resume_grant_hash": "", "resume_grant_expires_at": "", "resume_grant_fp": ""}})
+        "$unset": {"resume_grant_hash": "", "resume_grant_expires_at": "", "resume_grant_fp": "",
+                   "resume_request": "", "resume_claim": ""}})  # used: that request can never be minted again
     if not used.matched_count:
         raise HTTPException(404, "This link has run out or was already used.")
     await governance.record("onboarding.resumed", "Dealer application continued on another device", entity_id=row["id"])
@@ -609,7 +616,7 @@ async def _mark_decided(row: dict, changes: dict) -> None:
     done = await db.access_requests.update_one(
         {"id": row["id"], **open_filter(datetime.now(timezone.utc).isoformat())},
         {"$set": {"decided_at": now_utc(), **changes},
-         "$unset": {**_REPLY_GRANT, "reply_request": "", "reply_claim": "", "email_send_log": ""}})
+         "$unset": {**_REPLY_GRANT, "reply_request": "", "reply_claim": ""}})
     if not done.matched_count:
         raise HTTPException(409, "This application changed while it was being decided. Reload and try again.")
 

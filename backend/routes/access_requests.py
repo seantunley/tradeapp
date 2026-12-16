@@ -147,6 +147,21 @@ async def request_access(body: AccessRequestIn, request: Request):
     return {"ok": True, "reference": ref, "receipt": receipt} if body.onboarding else {"ok": True}
 
 
+async def _keep_send_counts(gone: list, now: datetime) -> None:
+    """A purged application's emails from the last 24 hours still count towards the daily limits (#1264 review): they
+    move to a row holding only those entries (time, keyed address fingerprint, caller; no details, no secrets), which
+    the purge deletes once the last of them is a day old."""
+    from core import onboarding
+    for r in gone:
+        recent = onboarding.sent_recently(r, now)
+        if recent:
+            last = max(e["at"] for e in recent)
+            await db.access_requests.insert_one({
+                "id": str(uuid.uuid4()), "status": "send_log", "created_at": now.isoformat(),
+                "email_send_log": recent, "last_send_at": last,
+                "purge_at": (datetime.fromisoformat(last) + timedelta(days=1)).isoformat()})
+
+
 async def purge_expired() -> int:
     """Delete requests past their purge date and every copy of their details: the support email (notify_outbox), the
     audit trail's entries for both (insert, status changes, and the deletes just made, which hold whole documents),
@@ -159,12 +174,14 @@ async def purge_expired() -> int:
         async with docstore.transaction(db):
             await docstore.lock("access-requests:all")
             gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}},
-                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1, "reply_documents": 1}).to_list(None)
+                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1, "reply_documents": 1,
+                                                  "email_send_log": 1}).to_list(None)
             ids = [r["id"] for r in gone]
             keys = [OUTBOX_PREFIX + i for i in ids]
             if ids:
                 await db.access_requests.delete_many({"id": {"$in": ids}})
                 await db.notify_outbox.delete_many({"id": {"$in": keys}})
+                await _keep_send_counts(gone, now)
         # Supporting documents (#728) go with their application, once its row is gone, except an accepted one's: those
         # are on its dealership's file until an admin removes them (owner, 15 Dec 2026). Then any file that nothing
         # names any more (a delete that failed earlier, an upload whose record didn't commit).
