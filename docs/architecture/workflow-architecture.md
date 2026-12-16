@@ -536,6 +536,10 @@ flowchart TD
 
 Staff open a car, see its values by source, and move between tabs without reloading. The TransUnion lookups list says how each lookup asked (by VIN or by M&M code) only where that was recorded; for the car's own valuation it uses the way the car keeps with that value, and otherwise says nothing (#1182, #1184). Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
 
+## Investigating an Operations job (#1192)
+
+Open Operations → Incidents and select the job. For a current failure, compare its latest error with the affected queue. For a previous server, compare the handover and the replacement’s last successful run. An acknowledgement records who is investigating. It leaves the recovery check active. Once confirmed, the incident moves to resolved history. The operator can inspect the original reason without replaying a billing or notification action.
+
 ## Home and Give cover counters (#1196)
 
 [List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
@@ -589,4 +593,5 @@ Staff open a car, see its values by source, and move between tabs without reload
 | 2026-12-16 | 3.37 | The deal log gives how a TransUnion value was found no line of its own (#1120, third review of PR 1122). Only this sentence was checked. |
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
-| 2026-12-16 | 3.40 | Home and Give cover counters (#1196, scoped review). |
+| 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
+| 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |

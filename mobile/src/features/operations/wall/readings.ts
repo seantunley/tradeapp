@@ -1,5 +1,6 @@
 import {
   currentIssues,
+  awaitingJobCheck,
   formatClock,
   headline,
   levelOf,
@@ -171,7 +172,7 @@ export function buildWall(input: Inputs, now: number) {
           : risk("db_latency_ms", dbMs);
   const sameServer = (i: Issue) => !i.instance || i.instance === f.instance;
   const status = coverage(f, nodes);
-  const main = f.issues.find((i) => i.incidentId) ?? f.issues[0];
+  const main = f.issues.find((i) => i.incidentId && !awaitingJobCheck(i)) ?? f.issues[0];
   const serviceProblems = nodes.filter((n) => ["degraded", "failed"].includes(n.status));
   const banner = summary(f, held, stale, manual, main, affected, serviceProblems, status);
   return {

@@ -100,8 +100,37 @@ def test_worker_hung_or_overdue_is_not_healthy():
     for row in (hung, overdue):
         assert ops_jobs.assess(row, now)[0] == "failed"
         incidents, clear = ops_alerts.evaluate(db={}, api={}, probes=[], jobs=[row, disabled], flows=[], th=merged(None))
-        assert any(i["service"] == "background_jobs" for i in incidents)
-        assert "background_jobs" not in clear
+        assert any(i["service"] == "job:collector" for i in incidents)
+        assert "job:collector" not in clear
     assert ops_jobs.service_health([good, disabled], now) == "healthy"
     assert ops_jobs.service_health([disabled], now) == "unknown"
+
+
+def test_job_evidence_is_independent_consecutive_and_uses_the_current_error():
+    evidence = ops_alerts.Evidence()
+    now = datetime.now(timezone.utc)
+    healthy = {"id": "billing", "status": "running", "last_success": now.isoformat(),
+               "interval_seconds": 60, "next_run": (now + timedelta(minutes=1)).isoformat()}
+    failure = {**healthy, "last_error": "LagoError: HTTP 404"}
+    unknown = {"id": "other", "status": "running"}
+
+    def observe(n, *jobs):
+        return evidence.update(*ops_alerts.evaluate(db={}, api={}, probes=[], jobs=list(jobs), flows=[],
+                                                    th=merged(None), reading=str(n)))
+
+    assert observe(1, failure, unknown) == ([], [])
+    assert observe(1, failure, unknown) == ([], [])
+    opened, _ = observe(2, failure, unknown)
+    assert opened[0]["service"] == "job:billing"
+    assert observe(3, {**failure, "last_error": "Timeout"}, unknown)[0][0]["message"] == "billing (Timeout)"
+    assert observe(4, healthy, unknown) == ([], [])
+    assert observe(5, {"id": "billing", "status": "running"}, unknown) == ([], [])
+    assert observe(6, healthy, unknown) == ([], [])
+    assert observe(6, healthy, unknown) == ([], [])
+    assert observe(7, healthy, unknown) == ([], ["job:billing"])
+    other = {**unknown, "status": "failed", "error": "KeyError"}
+    assert observe(8, failure, other) == ([], [])
+    assert observe(9, healthy, other)[0][0]["service"] == "job:other"
+    opened, cleared = observe(10, healthy, other)
+    assert [item["service"] for item in opened] == ["job:other"] and cleared == ["job:billing"]
 
