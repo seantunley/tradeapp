@@ -11,7 +11,7 @@ describe("photo links", () => {
     const link = "/api/submissions/s1/photos/abc123?access_token=t";
     expect(resolvePhoto({ front: link }, "front")).toBe(`https://api.example.com${link}`);
     expect(resolvePhoto({ front_quarter: "data:image/webp;base64,AA" }, "front", "front_quarter")).toBe("data:image/webp;base64,AA");
-    expect(photoUri("https://res.cloudinary.com/x/image/upload/a.jpg")).toBe("https://res.cloudinary.com/x/image/upload/a.jpg");
+    expect(photoUri("https://images.example.com/x/image/upload/a.jpg")).toBe("https://images.example.com/x/image/upload/a.jpg");
     expect(photoUri(null)).toBe("");
     expect(resolvePhoto(undefined, "front")).toBe("");
   });

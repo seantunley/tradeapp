@@ -5,13 +5,16 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Keyboard } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { sendWithUploads } from "@/src/utils/photoUploads";
+import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { SERVICE_HISTORY, type ServiceHistory, COLOURS, RECON_CATEGORIES, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { feedDaysOf } from "@/src/redesign/carStatus";
+import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
+import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
@@ -54,6 +57,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     reconItems,
     bodyType,
     overallCondition,
+    feedDays,
     extrasFitted,
     extrasOther,
     markedPanels,
@@ -71,6 +75,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     params,
     loadedDraftId,
     resubmitFromId,
+    resubmitDealershipId,
     manualEntry,
     setMakePick,
     setFuelPick,
@@ -81,15 +86,25 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     resetForm,
     validate,
   } = prev;
+  useHeldUploads(useMemo(() => [...Object.values(photos ?? {}), ...Object.values(panelPhotos ?? {}),
+    ...(reconItems ?? []).flatMap((r) => r.photos ?? [])], [photos, panelPhotos, reconItems]));
   const submitInFlight = useRef(false);
+  const { feedDays: daysKept } = useFeatures();
   const submitKey = useRef<string | null>(null);
-  const performSubmit = async (tuQuoteId: string | null = null) => {
+  // Editing a car that has active covers (#1117): the server names how many, and the dealer confirms before they are
+  // cancelled. Sent again with the server's token, which binds the confirmation to those exact covers.
+  const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vinCheckResult: VinCheck | null } | null>(null);
+  // `vinCheckResult`: how the VIN check ended (redesign/submit/vinCheck.ts, #1044), never the VIN itself, which is the
+  // form's `vin` above; null for screens that don't run the check.
+  const performSubmit = async (tuQuoteId: string | null = null, confirmCovers: string | null = null, vinCheckResult: VinCheck | null = null) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
     // Dealer groups: which dealership this car is for. A disc taken from a scan link names the dealership the link was
     // sent for (#239), so switching dealership afterwards can't move the car; otherwise the switcher decides.
-    const forDealership = dealershipId ? { "X-Dealership-Id": dealershipId } : dealershipForNewRecord();
+    // An edited car goes to the dealership that loaded it (#1117).
+    const forDealership = resubmitFromId && resubmitDealershipId ? { "X-Dealership-Id": resubmitDealershipId }
+      : dealershipId ? { "X-Dealership-Id": dealershipId } : dealershipForNewRecord();
     if (!forDealership) {
       setError("Choose which dealership this car is for (at the top of the form).");
       return;
@@ -104,7 +119,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       // the backend atomically retracts the original and creates a
       // `-vN` version in one call.
       const endpoint = resubmitFromId
-        ? `/api/submissions/${resubmitFromId}/resubmit`
+        ? `/api/submissions/${encodeURIComponent(resubmitFromId)}/resubmit${confirmCovers ? `?confirm_covers=${encodeURIComponent(confirmCovers)}` : ""}`
         : "/api/submissions";
       const payload = {
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
@@ -189,6 +204,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           // Dealer portal redesign (#211): Give cover filters by body type and shows the dealer's Overall word.
           body_type: bodyType,
           overall_condition: unseen ? null : overallCondition,
+          feed_days: (daysKept && feedDaysOf(feedDays)) || undefined, // only when the dealer was shown the choice (#1063)
           // Extras fitted and Body panels (#631); panels come from looking at the car, so none when it's unseen.
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,
@@ -203,18 +219,25 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           seeking_cover: seekingCover || params.intent === "cover",
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
+          // The dealer carried on past the VIN warning (#1044); or the last check couldn't answer, so it isn't known
+          // whether a warning would have shown.
+          ...(vinCheckResult === "skipped" || vinCheckResult === "unchecked-skipped" ? { vin_warning_skipped: true } : {}),
+          ...(vinCheckResult === "unchecked" || vinCheckResult === "unchecked-skipped" ? { vin_check_unavailable: true } : {}),
         };
       // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
       // began in, or not at all (#570 review): a switch of account or dealership meanwhile stops it.
       const key = submitKey.current as string;
       const inspectionPhotos = unseen ? {} : photosOfMarkedPanels(panelPhotos, markedPanels);
-      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos }, generation, sent => apiFetch(endpoint, {
+      const recon = payload.reconditioning_items;
+      const reconPhotos = Object.fromEntries(recon.flatMap((r, i) => r.photos.map((p, j) => [reconSlot(i, j), p])));
+      const resp: any = await sendWithUploads({ ...photos, ...inspectionPhotos, ...reconPhotos }, generation, sent => apiFetch(endpoint, {
         method: "POST", headers: { ...forDealership, "Idempotency-Key": key },
         body: JSON.stringify({
           ...payload,
           photos: Object.fromEntries(Object.keys(photos).map(slot => [slot, sent[slot]])),
           panel_photos: Object.fromEntries(Object.keys(inspectionPhotos).map(panel => [panel, sent[panel]])),
+          reconditioning_items: recon.map((r, i) => ({ ...r, photos: r.photos.map((_p, j) => sent[reconSlot(i, j)]) })),
         }),
         generation,
       }));
@@ -251,6 +274,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       //       handler so the modal and the tab switch never race.
       Keyboard.dismiss();
       submitKey.current = null; // the next vehicle is a new attempt
+      setCoverConfirm(null);
       setSubmittedReference(submittedRef);
       const id = resp?.submission?.id ?? resp?.id ?? resp?.submission_id;
       setSubmittedId(typeof id === "string" && id.trim() ? id : null);
@@ -258,6 +282,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       setSubmittedModalOpen(true);
     } catch (e: any) {
       if (e?.cancelled) { // the session changed during the submit: nothing was sent under the new one (#570 review)
+        setSubmitting(false);
+        return;
+      }
+      const ask = e?.data?.detail;
+      if (e?.status === 409 && ask?.code === "confirm_cover_cancellation" && ask.count > 0 && ask.token) {
+        // Nothing was saved: the dealer is asked, and a yes sends this same edit again with the token (#1117).
+        setCoverConfirm({ count: ask.count, token: ask.token, quoteId: tuQuoteId, vinCheckResult });
         setSubmitting(false);
         return;
       }
@@ -362,7 +393,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           const idx = parseInt(wheelField.split(":")[1] || "0", 10);
           return {
             title: "Recon Category",
-            options: [...RECON_CATEGORIES],
+            options: manualCategories(reconItems[idx]?.category),
             value: reconItems[idx]?.category ?? null,
             onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
           };
@@ -400,12 +431,19 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
   /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
-  const handleSubmit = (tuQuoteId?: unknown) => {
+  const handleSubmit = (tuQuoteId?: unknown, vinCheckResult: VinCheck | null = null) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
     // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
-    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null);
+    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, null, typeof vinCheckResult === "string" ? vinCheckResult : null);
+  };
+  /** The dealer agreed to cancel the covers the server named: the same edit, sent again with its token (#1117). */
+  const confirmCoverCancellation = () => {
+    if (!coverConfirm) return;
+    const { token, quoteId, vinCheckResult } = coverConfirm;
+    setCoverConfirm(null);
+    performSubmit(quoteId, token, vinCheckResult);
   };
 
   return {
@@ -413,6 +451,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     submitKey,
     performSubmit,
     handleSubmit,
+    coverConfirm,
+    setCoverConfirm,
+    confirmCoverCancellation,
     submittedId,
     Field,
     RatingDots,

@@ -1,6 +1,6 @@
 /** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
@@ -10,6 +10,7 @@ import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
 import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
+import { afterScan } from "@/src/redesign/home/DealerDashboard";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
@@ -49,14 +50,28 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 let mockView: string | undefined;
+let mockFocus = 0; // bump and re-render: the screen came back into focus
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
     useLocalSearchParams: () => ({ view: mockView }),
     useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
-    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
+    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn, mockFocus]); },
   };
 });
+// Jest's CommonJS runner can't run Metro's import(): Home's lazy lookup sheet loads with require instead.
+jest.mock("react", () => {
+  const real = jest.requireActual<typeof import("react")>("react");
+  const lazy = real.lazy;
+  Object.assign(real, { lazy: (load: Parameters<typeof lazy>[0]) =>
+    lazy(/TuLookupSheet/.test(String(load)) ? async () => require("@/src/redesign/home/TuLookupSheet") : load) });
+  return real;
+});
+let mockDisc: { vin: string; make: string; plate: string } | null = null;
+jest.mock("@/src/features/scan/discScan", () => ({
+  ...jest.requireActual<object>("@/src/features/scan/discScan"),
+  takeScannedDisc: () => Promise.resolve(mockDisc),
+}));
 
 const H = 3_600_000;
 const NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -204,6 +219,37 @@ describe("Home dashboard", () => {
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
   });
 
+  it("defaults to 30 SAST days and switches to this month and back without refetching", async () => {
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const view = await render(<HomeRedesign />);
+      const period = { daily: [1], outcomes: 1, vehicles: 0, first_minutes: null, average: null };
+      const sold = (id: string, kind: string, updated_at: string) =>
+        car(id, 120, { deal: { done: true, buyer: { kind }, updated_at } });
+      const summary = { day: sastDay(NOW), month: sastDay(NOW).slice(0, 7), partial: false,
+        current: { ...period, deals: [sold("recent", "stock", iso(NOW))],
+          earlier_deals: [sold("archived", "cover", "2026-11-30T21:59:59Z")] },
+        previous: period, revisions: [], makes: [] };
+      await act(async () => mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics")
+        ? summary : { submissions: [], covers: [] })));
+      const total = () => screen.getByTestId("dashboard-deals").props.accessibilityLabel;
+      expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(screen.getByText("1 of 1 outcomes")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("dashboard-cover"));
+      expect(screen.getByTestId("dashboard-car-archived")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Close Sold for cover · Last 30 days"));
+      await fireEvent.press(screen.getByTestId("dashboard-month"));
+      expect(screen.getByTestId("dashboard-period-rolling").props.accessibilityState.selected).toBe(true);
+      await fireEvent.press(screen.getByTestId("dashboard-period-0"));
+      expect(total()).toBe("Deals done, This month, 1");
+      await fireEvent.press(screen.getByTestId("dashboard-month"));
+      await fireEvent.press(screen.getByTestId("dashboard-period-rolling"));
+      expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(mockPending).toHaveLength(0);
+      await view.unmount();
+    } finally { jest.useRealTimers(); }
+  });
+
   it("keeps archived deals in an earlier month's ring and detail after a collapsed reload", async () => {
     const initial = await render(<HomeRedesign />);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
@@ -238,7 +284,7 @@ describe("Home dashboard", () => {
       const day = sastDay(Date.now());
       const period = { daily: [1], outcomes: 2, vehicles: 2, first_minutes: 38, average: 1.5 };
       const summary = { day, month: day.slice(0, 7), partial: false,
-        current: { ...period, deals: [car("old", 60, { deal: { done: true, updated_at: iso(Date.now()), buyer: { kind: "stock" } } })] },
+        current: { ...period, earlier_deals: [], deals: [car("old", 60, { deal: { done: true, updated_at: iso(Date.now()), buyer: { kind: "stock" } } })] },
         previous: { ...period, daily: [0], first_minutes: 50 },
         revisions: [car("raised", 1, { before: 500, after: 525, at: iso(Date.now()) })], makes: [{ name: "Mazda", count: 10 }] };
       await act(async () => { mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics") ? summary :
@@ -257,7 +303,7 @@ describe("Home dashboard", () => {
       await fireEvent.press(screen.getByTestId("followup-car-0"));
       expect(mockPush).toHaveBeenLastCalledWith("/vehicle/raised");
       await fireEvent.press(screen.getByTestId("analytics-toggle"));
-      expect(screen.queryByText("Monthly performance")).toBeNull();
+      await waitFor(() => expect(screen.queryByText("Monthly performance")).toBeNull());  // closes with a short animation (#1214)
       expect(mockPending).toHaveLength(0);
     } finally { desk.mockRestore(); }
   });
@@ -449,8 +495,48 @@ describe("Home dashboard", () => {
     expect(screen.getByText(/Closed · R 290 000/)).toBeTruthy();
   });
 
+  it("Scan disc hands the typed form over, and a scanned form opens filled (#1231)", async () => {
+    const onScan = jest.fn();
+    await render(<TuLookupSheet initial={{ vin: "", plate: "" }} onScan={onScan} onClose={() => {}} />);
+    await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    await fireEvent.press(screen.getByTestId("tu-guide-scan"));
+    expect(onScan).toHaveBeenCalledWith({ vin: "", plate: "CA123456" });
+    await render(<TuLookupSheet initial={{ vin: "wvwzzz1kzaw000001", plate: "CA 482-913" }} onScan={onScan} onClose={() => {}} />);
+    expect(screen.getByTestId("tu-guide-vin-input")).toHaveDisplayValue("WVWZZZ1KZAW000001");
+    expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA482-913");
+    expect(screen.getByTestId("tu-guide-fetch-btn")).toBeEnabled();
+    expect(mockApiFetch).not.toHaveBeenCalledWith("/api/kredo/tu-values", expect.anything()); // never looked up by itself
+  });
+
+  it("a partial disc scan never pairs one car's VIN with another car's plate (#1210 review)", () => {
+    const typed = { vin: "WVWZZZ1KZAW000001", plate: "CA123456" };
+    expect(afterScan(typed, { vin: "AHTKB3CD702614573", plate: "" })).toEqual({ vin: "AHTKB3CD702614573", plate: "" });
+    expect(afterScan(typed, { vin: "", plate: "GP 99-88" })).toEqual({ vin: "", plate: "GP 99-88" });
+    expect(afterScan(typed, { vin: "WVWZZZ1KZAW000001", plate: "" })).toEqual(typed); // same car: keep the typed plate
+    expect(afterScan(typed, { vin: "", plate: "CA 123-456" })).toEqual({ vin: typed.vin, plate: "CA 123-456" });
+    expect(afterScan({ vin: "", plate: "CA123456" }, { vin: "AHTKB3CD702614573", plate: "" })).toEqual({ vin: "AHTKB3CD702614573", plate: "" });
+    expect(afterScan(typed, { vin: "AHTKB3CD702614573", plate: "GP9988" })).toEqual({ vin: "AHTKB3CD702614573", plate: "GP9988" });
+    expect(afterScan(typed, null)).toBe(typed); // cancelled or Type it
+  });
+
+  it("coming back from a cancelled scan reopens the lookup with what was typed", async () => {
+    await render(<HomeRedesign />);
+    await answer(0, 0);
+    await fireEvent.press(screen.getByTestId("dashboard-action-tu"));
+    await fireEvent.changeText(await screen.findByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
+    await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    await fireEvent.press(screen.getByTestId("tu-guide-scan"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/scan", params: { returnPath: "tuLookup" } });
+    expect(screen.queryByTestId("tu-guide-vin-input")).toBeNull();
+    mockDisc = null;
+    mockFocus += 1;
+    await screen.rerender(<HomeRedesign />);
+    expect(await screen.findByTestId("tu-guide-vin-input")).toHaveDisplayValue("WVWZZZ1KZAW000001");
+    expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA123456");
+  });
+
   it("only requests a lookup after valid input and explicit submission, and shows an unmatched answer", async () => {
-    await render(<TuLookupSheet onClose={() => {}} />);
+    await render(<TuLookupSheet initial={{ vin: "", plate: "" }} onScan={() => {}} onClose={() => {}} />);
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
     await fireEvent.changeText(screen.getByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
     await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
@@ -486,6 +572,14 @@ describe("Home dashboard", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("cuts at midnight SAST and excludes day one on the 31st, including in the local fallback", () => {
+    const now = Date.parse("2026-12-31T12:00:00Z");
+    const rows = ["2026-12-01T21:59:59Z", "2026-12-01T22:00:00Z", iso(now), "2026-12-31T22:00:00Z"]
+      .map((purchased_at, id) => ({ id, deal: { done: true, purchased_at } }));
+    expect(dealBreakdown(rows, { now }).deals.map(row => row.id)).toEqual([1, 2]);
+    expect(dealBreakdown(rows, sastMonth(new Date(now))).deals.map(row => row.id)).toEqual([0, 1, 2]);
   });
 
   it("reconciles all completed deals by SAST month without treating legacy buyers as stock", () => {
@@ -557,6 +651,8 @@ describe("Home dashboard", () => {
     expect(screen.queryByTestId("dashboard-action-give")).toBeNull();
     expect(screen.queryByTestId("dashboard-covered")).toBeNull();
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-no-agent-support"));
+    expect(mockPush).toHaveBeenLastCalledWith("/support");
     expect(mockApiFetch.mock.calls.some(([p]) => p.includes("tu-values") || p.includes("/cover/"))).toBe(false);
   });
 });
@@ -767,7 +863,8 @@ describe("Home screen", () => {
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
     const history = mockApiFetch.mock.calls.find(([path]) => path.includes("all=1"));
     expect((history?.[1] as RequestInit).signal?.aborted).toBe(true);
-    expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load Home.")).toBeTruthy();
+    expect(screen.queryByText(/Server error/)).toBeNull(); // never the raw error text (#407)
     await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
     expect(screen.queryByTestId("home-counts-error")).toBeNull();
@@ -784,6 +881,8 @@ describe("Home screen", () => {
     ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("home-no-agent-support"));
+    expect(mockPush).toHaveBeenLastCalledWith("/support");
   });
 
   it("starts the received amount batch while independent giving requests are still pending", async () => {

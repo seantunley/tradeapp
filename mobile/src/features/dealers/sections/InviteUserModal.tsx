@@ -16,12 +16,13 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
     inviteForm,
     setInviteForm,
     inviteError,
-    setInviteError,
     inviteSubmitting,
     submitInvite,
   } = view;
+  // Not while it is being saved: the answer would close the next dealership's form.
+  const close = () => { if (!inviteSubmitting) setInvitingDealership(null); };
   return (
-    <PopupModal visible={!!invitingDealership} transparent onRequestClose={() => setInvitingDealership(null)}>
+    <PopupModal visible={!!invitingDealership} transparent onRequestClose={close}>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -30,7 +31,7 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
           <View style={[styles.modalCard, Platform.OS === "web" && { borderColor: "#3E3E3E" }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add User to {invitingDealership?.name}</Text>
-              <TouchableOpacity onPress={() => setInvitingDealership(null)} accessibilityRole="button" accessibilityLabel="Close">
+              <TouchableOpacity onPress={close} accessibilityRole="button" accessibilityLabel="Close">
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -73,10 +74,8 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
               <View style={styles.modalActions}>
                 <TouchableOpacity
                   style={[styles.modalBtn, styles.modalBtnGhost]}
-                  onPress={() => {
-                    setInvitingDealership(null);
-                    setInviteError(null);
-                  }}
+                  testID="invite-cancel"
+                  onPress={close}
                   disabled={inviteSubmitting}
                 >
                   <Text style={styles.modalBtnGhostText}>Cancel</Text>

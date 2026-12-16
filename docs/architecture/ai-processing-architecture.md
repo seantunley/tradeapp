@@ -39,6 +39,10 @@ ai_settings id=ai fields provider, models per provider, anthropic api_key_enc/la
 
 Admin routes under /api/admin/ai: GET root status; PUT settings; GET models; POST chatgpt/start, complete, cancel, disconnect, retry-revoke; PUT anthropic/key; POST anthropic/remove. Router admin dependency and no-store; operator actions require operator and recent strong auth, complete uses operator_any_age plus flow binding to original admin/session. Admin status returns safe connection state and last4, never token/key ciphertext. See [admin AI UI](../../mobile/src/features/admin-ai/AdminAiScreen.tsx), [chatgpt_auth](../../backend/services/chatgpt_auth.py), [chatgpt_tokens](../../backend/services/chatgpt_tokens.py), [anthropic_client](../../backend/services/anthropic_client.py). Preserve revision and generation fences during any new provider adapter. Recovery reconnects authorized credentials rather than restoring invalid sessions; key rotation needs old decryption generation until cleanup verified.
 
+### Stored credential recovery (14 December 2026, #362)
+
+`services/ai_settings.py` distinguishes an absent credential from a stored value that fails authentication. The administrator status can report an unreadable connection. A failed read cannot silently empty a revocation queue. The database maintenance command checks the stored API credential, connected access and refresh pair, pending sign-in and outstanding revocations together. It preserves the original authenticated JSON bytes, revision counters, leases and unrelated preferences. No external request or new sign-in is needed for verification.
+
 ## 3. Admission, budgets and output contracts
 
 | Setting / limit | Default / scope |
@@ -121,3 +125,7 @@ Inspect app operator status, provider breaker and quota, job lease/attempts/last
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+
+## Private cost dashboard · #1169
+
+The [cost meter](../../backend/core/running_costs/tokens.py) sees SDK usage on text and disc calls through [llm_compat](../../backend/llm_compat.py). It counts actual API input, cached tokens, cache writes and output, including reported reasoning once. Unmeasured responses increment a gap counter. Subscription calls can supply a token sample for production forecasts. Commercial deployments ignore subscription fees. The request only enqueues counts. Database time no longer occupies an admission slot. A worker crash can lose the unflushed batch. The active AI settings and admission checks remain independent of this forecast. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

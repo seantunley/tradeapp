@@ -33,7 +33,6 @@ export type ReconItem = {
 export type DealInfo = {
   done?: boolean | null;
   purchased_at?: string | null;
-  purchase_price_zar?: number | null;
   sold?: boolean | null;
   sold_at?: string | null;
   recon_cost_zar?: number | null;
@@ -45,16 +44,6 @@ export type DealInfo = {
   dealer_offer_at?: string | null;
   updated_at?: string | null;
   updated_by_name?: string | null;
-};
-
-export type DealProfit = {
-  dealer_offer_zar?: number | null;
-  purchase_price_zar: number | null;
-  recon_cost_zar: number | null;
-  sale_price_zar: number | null;
-  cost_basis_zar: number | null;
-  profit_zar: number | null;
-  margin_pct: number | null;
 };
 
 export type PriceHistoryEntry = {
@@ -232,7 +221,6 @@ export type Submission = {
    *  backend strips these fields from the sanitised cover-mode
    *  payload). */
   deal?: DealInfo | null;
-  deal_profit?: DealProfit | null;
   /** Catalogue and market-value fields stamped by the backend. */
   make?: string;
   mm_code?: string | null;

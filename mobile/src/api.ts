@@ -3,7 +3,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { storage } from "@/src/utils/storage";
 import { configureErrorReports, reportError, retryErrorReports } from "@/src/utils/reportError";
-import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
+import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { markActivity } from "@/src/features/session/activity";
 import { SIGNED_OUT_ELSEWHERE } from "@/src/features/session/keeperRules";
 import { clearShared } from "@/src/features/session/sharedClock";
@@ -226,11 +226,17 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   return run;
 }
 
+// First-party API diagnostics only. Browsers already send fetch metadata, so no new CORS preflight.
+function tagNativeRequest(headers: Record<string, string>) {
+  if (Platform.OS === "ios" || Platform.OS === "android") headers["X-TradeApp-Platform"] = Platform.OS;
+}
+
 function logoutRequest(token: string, signal?: AbortSignal) {
   const cookie = isReference(token);
   const headers: Record<string, string> = cookie
     ? { "X-Session-Transport": "cookie", [REFERENCE]: token }
     : { Authorization: `Bearer ${token}` };
+  tagNativeRequest(headers);
   return fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: cookie ? "include" : "omit", headers, signal });
 }
 
@@ -409,6 +415,19 @@ export async function renewSession(token: string | null | undefined, generation:
 // Signing in, step-up and renewing are not "work"; everything else the person sends is.
 const notWork = (path: string) => path.startsWith("/api/auth/");
 
+// Keep the server's wait for a repeated operation in this session. Never retain
+// the query string, body, token or response, and never replay a request on a timer.
+const cooldowns = new Map<string, { status: number; until: number }>();
+subscribeAuthGeneration(() => cooldowns.clear());
+
+function retryAfterMs(res: Response): number {
+  if (res.status !== 429 && res.status !== 503) return 0;
+  const value = res.headers?.get?.("Retry-After")?.trim();
+  if (!value) return 0;
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isSafeInteger(delay) && delay > 0 ? delay : 0;
+}
+
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
   const writing = (options.method || "GET").toUpperCase() !== "GET";
   const id = Symbol(path);
@@ -444,6 +463,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     });
     if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
     const h = prepared.headers as Record<string, string>;
+    tagNativeRequest(h);
     if (forRequest && !h["X-Dealership-Id"]) h["X-Dealership-Id"] = forRequest;
     // A change names the sign-in this screen belongs to: if the browser's shared token is another one's now, the server
     // refuses it (409) instead of doing it under the new sign-in from a stale screen.
@@ -454,6 +474,17 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
   // System log whatever the calling screen does with it. Never the body or the query string.
   const action = `${method} ${path.split("?")[0]}`;
+  if (asked !== authGeneration()) throw new SessionChanged();
+  const wait = cooldowns.get(action);
+  if (wait) {
+    const remaining = wait.until - Date.now();
+    if (remaining > 0) {
+      const seconds = Math.ceil(remaining / 1000);
+      throw Object.assign(new Error(`Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`),
+        { status: wait.status, retryAfterMs: remaining });
+    }
+    cooldowns.delete(action);
+  }
   let target: ReturnType<typeof apiTarget> = null;
   let start = 0;
   let res: Response;
@@ -507,6 +538,16 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
       reportError("request", data?.detail || `HTTP ${res.status}`, { action, status: res.status, requestId: res.headers?.get?.("x-request-id") || "", session: asked });
     }
     const err = new Error(data?.detail || data?.message || `HTTP ${res.status}`);
+    const delay = retryAfterMs(res);
+    if (delay) {
+      (err as any).retryAfterMs = delay;
+      if (asked === authGeneration() && !notWork(path) && !path.startsWith("/api/billing/")) {
+        const current = cooldowns.get(action);
+        const until = Date.now() + delay;
+        if (!current || current.until < until) cooldowns.set(action, { until, status: res.status });
+        if (cooldowns.size > 64) cooldowns.delete(cooldowns.keys().next().value!);
+      }
+    }
     (err as any).status = res.status;
     (err as any).data = data;
     // Asked with no session: signed out, or a screen reloading as its user signs out. The sign-in screen is already
@@ -575,8 +616,9 @@ export const listImageUri = (x: { image_url?: string | null; image_base64?: stri
 /**
  * Fetch an authenticated PDF from the backend and open it: a new browser tab on web, the system PDF viewer /
  * share sheet on iOS and Android. Handles the Bearer-token auth that `window.open()` can't attach.
+ * `mimeType`: on a phone, the type handed to the share sheet (a verification image, #728); the web never uses it.
  */
-export async function openAuthedPdf(path: string, filename?: string): Promise<void> {
+export async function openAuthedPdf(path: string, filename?: string, mimeType = "application/pdf"): Promise<void> {
   const session = await withSession();
   if (Platform.OS !== "web") {
     // Native (APP-7): there is no window to open a blob in. Download with the sign-in header into the cache,
@@ -587,7 +629,7 @@ export async function openAuthedPdf(path: string, filename?: string): Promise<vo
     });
     if (dl.status !== 200) throw new Error(`Failed to fetch PDF (HTTP ${dl.status})`);
     if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't open PDFs from the app.");
-    await Sharing.shareAsync(dl.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: name });
+    await Sharing.shareAsync(dl.uri, { mimeType, UTI: mimeType === "application/pdf" ? "com.adobe.pdf" : "public.jpeg", dialogTitle: name });
     return;
   }
   const res = await fetch(buildAssetUrl(path), session);

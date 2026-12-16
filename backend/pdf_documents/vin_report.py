@@ -123,14 +123,11 @@ def _build_vin_report_pdf(order: dict) -> bytes:
     if hasattr(ordered_at, "isoformat"):
         ordered_at = ordered_at.isoformat()
     ordered_at_display = sast_datetime(ordered_at, str(ordered_at)[:19].replace("T", " "))  # SAST (#671)
-    cost = int(order.get("cost_zar") or 0)
-    cost_display = f"R{cost}" if cost > 0 else "Free"
-    meta = [
+    meta = [  # no price on a report (billing rule, #848)
         [Paragraph("<b>MAKE</b>", small), Paragraph(_esc(order.get("make") or "—"), body)],
         [Paragraph("<b>REPORT TYPE</b>", small), Paragraph(_esc(white_label(order.get("report_label") or order.get("report_type")) or "—"), body)],
         [Paragraph("<b>ORDERED BY</b>", small), Paragraph(_esc(order.get("ordered_by_name") or "—"), body)],
         [Paragraph("<b>ORDERED AT</b>", small), Paragraph(ordered_at_display, body)],
-        [Paragraph("<b>COST</b>", small), Paragraph(cost_display, body)],
     ]
     meta_tbl = Table(meta, colWidths=[45 * mm, 135 * mm])
     meta_tbl.setStyle(TableStyle([

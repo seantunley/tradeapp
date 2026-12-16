@@ -1,8 +1,8 @@
 """What an uploaded image value may be, and which image links the server may fetch.
 
 A photo arrives as base64 (a data URL, or raw base64 from older clients) and is stored as it is (core/storage.py).
-Records made before December 2026 hold https links to the image host used then. Nothing else is accepted: a photo
-field must never make the server call an address the sender chose.
+A link is accepted only for a host named in IMAGE_URL_HOSTS (none by default): a photo field must never make the server
+call an address the sender chose.
 """
 from __future__ import annotations
 
@@ -16,9 +16,10 @@ MAX_RECON_PHOTOS = 5  # per reconditioning item
 
 
 def image_hosts() -> frozenset[str]:
-    """Hosts whose https image links are stored and fetched: the legacy image host, plus IMAGE_URL_HOSTS (comma-separated)."""
+    """Hosts whose https image links are stored and fetched: IMAGE_URL_HOSTS (comma-separated) only. The old Cloudinary
+    host went with #148 (it holds no files, owner, 16 December 2026), so by default no link is accepted or fetched."""
     extra = (h.strip().lower() for h in os.environ.get("IMAGE_URL_HOSTS", "").split(","))
-    return frozenset({"res.cloudinary.com", *(h for h in extra if h)})
+    return frozenset(h for h in extra if h)
 
 
 def fetchable_image_url(value) -> Optional[str]:

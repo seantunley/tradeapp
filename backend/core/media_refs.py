@@ -7,6 +7,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 MEDIA = "submission_media"
 USER_MEDIA = "user_media"
 UPLOADS = "photo_uploads"
+# A photo_uploads row with this id prefix holds files for a write in progress (#923), not a dealer's upload: the sweep
+# keeps its files, but they may not be stored yet, so recovery checks don't require them. Never an `upload:` ref.
+HOLD_PREFIX = "hold-"
 # Only server-controlled references on these rows. Draft text can contain arbitrary dictionaries.
 ROW_REFS = {"submission_drafts": "media", "advertising_slots": "image_ref"}
 
@@ -21,6 +24,10 @@ def open_file(sealed: bytes, field: str, keys: list[bytes], prefix: str = "fe1")
         return AESGCM(key).decrypt(body[:12], body[12:], field.encode())
     except (StopIteration, ValueError, InvalidTag):
         raise ValueError(f"a sealed {field.split('/', 1)[0]} file can't be opened") from None
+
+
+def is_hold(doc: dict) -> bool:
+    return isinstance(doc, dict) and str(doc.get("id") or "").startswith(HOLD_PREFIX)
 
 
 def blob_key(kind: str, data: bytes) -> str:

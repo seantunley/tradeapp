@@ -29,13 +29,12 @@ Free text is refused unless classified here:
   * Vendor labels keyed on the VIN (option descriptions, JLR service lines and alerts, VIN decoder notes) are
     short one-line labels, since the owning dealer cannot write to them. Repairer job numbers, repairer addresses,
     insurance claim references and vendor account data are dropped.
-All allowed text is length-capped and also passes `_text`, which hides e-mail addresses and long digit runs:
+All allowed text is length-capped and also passes `redact_contacts`, which hides e-mail addresses and long digit runs:
 defence in depth, not the boundary.
 
 Images: an inline data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
-camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB; or an existing link to a Cloudinary-hosted image
-(https://res.cloudinary.com/<cloud>/image/upload/..., query and fragment removed) from data made before Cloudinary was
-removed on 2 December 2026: shown as before, never created now. The six
+camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB. A link is never passed on: the old
+Cloudinary pass-through went with #148 (the owner confirmed Cloudinary holds no files, 16 December 2026). The six
 known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
@@ -45,9 +44,8 @@ import re
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
-from urllib.parse import urlsplit
 
-from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, PANEL_STATES, PANELS
+from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
 BODY_TYPES = ("Hatchback", "Sedan", "SUV", "Bakkie")  # models/submission.py
 PROVINCES = ("Eastern Cape", "Free State", "Gauteng", "KwaZulu-Natal", "Limpopo", "Mpumalanga", "Northern Cape",
@@ -66,7 +64,8 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _DIGITS = re.compile(r"\+?\d[\d\s().-]{7,}\d")  # phone numbers, ID numbers, bank and VAT numbers: 9+ digits
 
 
-def _text(v: str) -> str:
+def redact_contacts(v: str) -> str:
+    """Hide email addresses and long digit runs in cover text and printed inspection descriptions."""
     def digits(m: re.Match) -> str:
         return "[hidden]" if sum(c.isdigit() for c in m.group(0)) >= 9 else m.group(0)
     return _DIGITS.sub(digits, _EMAIL.sub("[hidden]", v))
@@ -93,11 +92,11 @@ def _code(n: int) -> Field:  # VIN, engine number, M&M code, option code, refere
 
 
 def _label(n: int) -> Field:  # a short one-line label; longer text is not a label and is dropped, not cut
-    return lambda v: _text(v.strip()) if isinstance(v, str) and 0 < len(v.strip()) <= n and "\n" not in v else None
+    return lambda v: redact_contacts(v.strip()) if isinstance(v, str) and 0 < len(v.strip()) <= n and "\n" not in v else None
 
 
 def _narrative(n: int) -> Field:  # TradeAPP's own AI write-up from a vehicle-only prompt (module docstring)
-    return lambda v: _text(v.strip()[:n]) if isinstance(v, str) and v.strip() else None
+    return lambda v: redact_contacts(v.strip()[:n]) if isinstance(v, str) and v.strip() else None
 
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ][\d:.]+)?(Z|[+-]\d{2}:?\d{2})?|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}"
@@ -130,20 +129,13 @@ def _list(f: Field, cap: int) -> Field:  # entries with nothing allowed in them 
 
 
 # Images ------------------------------------------------------------------------------------------------------
-_LEGACY_CLOUDINARY = re.compile(r"/[\w-]+/image/upload/[\w\-./,%]+")
 _DATA_IMAGE = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
 def _image(v: Any) -> Optional[str]:
     if not isinstance(v, str) or len(v) > 3_000_000:
         return None
-    if v.startswith("data:"):
-        return _data_image(v)
-    # New files stay in the database (core.storage); existing Cloudinary links (imported data) still show.
-    u = urlsplit(v.strip())
-    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not _LEGACY_CLOUDINARY.fullmatch(u.path) or len(v) > 1000:
-        return None
-    return f"https://res.cloudinary.com{u.path}"
+    return _data_image(v) if v.startswith("data:") else None  # links are never passed on (#148)
 
 
 MAX_INLINE_PIXELS = 25_000_000   # a 3 MB photo that declares more is a decompression bomb, not a photo
@@ -367,7 +359,7 @@ _SUBMISSION = _obj(
     # (typed, like a recon line's area)
     extras_fitted=_list(_enum(*EXTRAS), len(EXTRAS)), extras_other=_label(EXTRAS_OTHER_MAX),
     marked_panels=_list(_obj(panel=_enum(*PANELS), state=_enum(*PANEL_STATES), microns=_num(1, MICRONS_MAX),
-                             recon_zar=_num(1, 10_000_000),
+                             recon_zar=_num(1, 10_000_000), other=_label(OTHER_MAX), tread_mm=_num(0, TREAD_MAX),
                              additional_states=_list(_enum(*PANEL_STATES), len(PANEL_STATES) - 1)),
                         len(PANELS)),
     # who submitted it (SD-7)
@@ -409,12 +401,13 @@ def _owner_name(v: Any) -> Optional[str]:
     return (person_text(s) or None) if s else None
 
 
-_OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), date_iso=_date)
+_OWNER_EVENT = _obj(name=_owner_name, kind=_enum("current", "previous"), role=_enum("owner", "title_holder"),
+                    date_iso=_date)
 _OWNERSHIP_REPORT = _obj(status=_label(20), ordered_at=_date, completed_at=_date, failed_at=_date,
                          last_callback_at=_date, error=_failed,
                          ownership_status=_enum("populated", "no_record", "not_included", "pending", "unknown"),
                          # complete False: the source was read in part, so the count is "at least" (#473 re-review)
-                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 50),
+                         ownership_summary=_obj(count=_COUNT, last_change=_date, timeline=_list(_OWNER_EVENT, 100),
                                                 complete=_bool))
 _VIN_ORDER = _obj(id=_code(64), make=_label(80), vin=_VIN, report_type=_code(40), report_label=_label(80),
                   status=_label(20), ordered_at=_date, completed_at=_date, error=_failed, request_id=_code(128))
@@ -427,7 +420,8 @@ def ownership_report_view(report: Any) -> Optional[dict]:
         return None
     from services.cartrust_ownership import history_arriving
     from services.cartrust_store import open_summary
-    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
+                        hold=report.get("hold")):
         # Still arriving (#838): in progress, without the part that has come so far.
         return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
     return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})
@@ -599,6 +593,65 @@ def for_cover_agent(sub: dict, agent_id: Optional[str] = None) -> dict:
     out = _SUBMISSION(sub) or {}
     if "report_orders" in sub:
         out["report_orders"] = report_orders(sub["report_orders"], agent_id)
+    return out
+
+
+# What a shared link shows (#1092 review): exactly the fields the shared page renders (mobile/src/redesign/share and
+# the Give cover sections it reuses), as plain values. Nothing else of the record, not even what a covering dealer
+# sees: no market data or its source, no supplier reports or their results, no submitter, no plate or disc.
+_SHARE_SCALARS = (
+    "id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
+    "mileage", "dealership_province", "mm_code", "tu_values_mm_code", "vin", "engine_number", "colour", "transmission",
+    "fuel_type", "overall_condition", "cosmetic_condition", "interior_condition", "mechanical_condition",
+    "history_condition", "service_history", "last_service_date", "factory_warranty_status", "maintenance_plan_status",
+    "service_plan_status", "extras_other", "reconditioning_total_zar", "tu_values_trade", "tu_values_retail",
+    "tu_values_list_price", "tu_values_fetched_at")
+_SHARE_PANEL = ("panel", "state", "additional_states", "other", "microns", "tread_mm")
+_SHARE_RECON = ("category", "area", "label", "amount_zar")
+_OWNERSHIP_REPORTS = {"kredo_cartrust", "cartrust", "cover_offer"}
+
+
+def _plain(v: Any) -> bool:
+    return v is None or isinstance(v, (str, int, float, bool))
+
+
+def _strings(v: Any) -> list:
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
+def _pick(row: Any, keys: tuple) -> dict:
+    return {k: row[k] for k in keys if isinstance(row, dict) and k in row
+            and (_plain(row[k]) or (k == "additional_states" and isinstance(row[k], list)))}
+
+
+def for_share(sub: dict, orders: Any = None) -> dict:
+    """The car as a shared link shows it to anyone holding the link (#1092): an allowlist of the rendered fields,
+    built from the covering dealer's already-cleaned view. Never ownership (no owner or title-holder names, dates,
+    count, last change or the report's existence), covers, offers, the plate or disc, the submitter, market data,
+    supplier results or names. Reports are a public label and delivered or pending; the estimate is its two figures."""
+    from core.deal_log import REPORT_LABELS
+    agent = for_cover_agent({k: v for k, v in sub.items() if k != "report_orders"})
+    out = {k: agent[k] for k in _SHARE_SCALARS if k in agent and _plain(agent[k])}
+    out["extras_fitted"] = _strings(agent.get("extras_fitted")) if isinstance(agent.get("extras_fitted"), list) else None
+    if isinstance(agent.get("marked_panels"), list):
+        out["marked_panels"] = [_pick(p, _SHARE_PANEL) for p in agent["marked_panels"] if isinstance(p, dict)]
+    out["reconditioning_items"] = [_pick(r, _SHARE_RECON) for r in agent.get("reconditioning_items") or []
+                                   if isinstance(r, dict)]
+    est = agent.get("value_estimate")
+    if isinstance(est, dict):
+        out["value_estimate"] = {k: est[k] for k in ("trade", "retail", "answered") if k in est and _plain(est[k])}
+    vi = agent.get("vehicle_insights")
+    vi = vi.get("insights") if isinstance(vi, dict) and isinstance(vi.get("insights"), dict) else vi
+    if isinstance(vi, dict):
+        titles = lambda rows: [{"title": r["title"]} for r in rows or [] if isinstance(r, dict) and isinstance(r.get("title"), str)]
+        out["vehicle_insights"] = {"recalls": titles(vi.get("recalls")), "common_issues": titles(vi.get("common_issues")),
+                                   "buying_checklist": _strings(vi.get("buying_checklist"))}
+    out["report_orders"] = [
+        {"id": str(i), "name": REPORT_LABELS.get(o.get("type"), "Vehicle history report"),
+         "status": "delivered" if o.get("status") in ("delivered", "complete", "completed") else "pending"}
+        for i, o in enumerate(o for o in (orders if isinstance(orders, list) else [])
+                              if isinstance(o, dict) and o.get("type") not in _OWNERSHIP_REPORTS
+                              and o.get("status") not in ("failed", "cancelled"))]
     return out
 
 

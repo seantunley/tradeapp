@@ -26,9 +26,11 @@ HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')}
 HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
 
 QUERY_INDEXES = {
-    "submissions": ["created_at", "priced_at"],
-    "users": ["created_at"],
-    "dealerships": ["name", "created_at"],
+    "submissions": ["created_at", "priced_at", "dealer_id", "dealership_id"],
+    "users": ["created_at", "id", "dealership_id"],
+    "dealerships": ["name", "created_at", "id", "province"],
+    "dealer_groups": ["id"],
+    "access_requests": ["id"],
     "cover_offers": ["created_at", "submission_id"],  # submission_id: every car list reads its cars' covers (#933)
     "cover_declines": ["declined_at"],
     "saved_cars": ["user_id"],  # one agent's saved cars (#687)
@@ -38,7 +40,7 @@ QUERY_INDEXES = {
     "vin_report_orders": ["ordered_at", "completed_at"],
     "public_submissions": ["created_at", "deleted_at"],
     "reward_redemptions": ["requested_at"],
-    "reward_ledger": ["at"],
+    "reward_ledger": ["at", "user_id"],
     "submission_drafts": ["updated_at"],
     "partner_api_clients": ["created_at"],
     "partner_api_calls": ["started_at"],
@@ -49,6 +51,8 @@ QUERY_INDEXES = {
     "scan_events": ["at"],
     "market_listings": ["first_seen_at", "last_seen_at"],  # trends over time; retention (#345)
     "market_searches": ["checked_at"],  # the re-check's least-recently-checked page (#345)
+    "notification_deliveries": ["created_at", "purge_at"],  # #866: the delivery log's keyset page and its daily purge
+    "notify_outbox": ["next_at"],  # the due-work read sorts by next_at (#866)
 }
 
 
@@ -67,6 +71,21 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "submissions":
+        date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
+        specs += [
+            (f"{base}__regional_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({date_key})"),
+            (f"{base}__regional_dealer_period", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key('dealership_id')}, {date_key})"),
+        ]
+    if coll == "dealerships":
+        specs.append((f"{base}__directory", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      (lower(coalesce(doc->>'name','')), {string_key('id')})"""))
+    if coll == "users":
+        specs.append((f"{base}__account_email", """CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl}
+                      (lower(doc->>'email'))"""))
+    if coll == "access_requests":
+        specs.append((f"{base}__pending", f"""CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}}
+                      ((coalesce(doc->>'created_at','') COLLATE "C") DESC, {string_key('id')} DESC)"""))
     if coll == "cover_offers":
         # The usual page reads in index order. The small partial index answers "can this agent use that order?"
         specs += [
@@ -95,6 +114,42 @@ async def missing_query_indexes(db) -> list[str]:
     return sorted(name for _, name, _ in expected - present)
 
 
+async def _definitions(conn, schema: str, names: list[str]) -> dict[str, str]:
+    """What each named index or statistics object is built on, without its name or table, as Postgres writes it."""
+    rows = await conn.fetch(
+        "SELECT c.relname AS name, pg_get_indexdef(c.oid) AS def, false AS stats FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'i' AND c.relname = ANY($2) "
+        "UNION ALL SELECT s.stxname, pg_get_statisticsobjdef(s.oid), true FROM pg_statistic_ext s "
+        "JOIN pg_namespace n ON n.oid = s.stxnamespace WHERE n.nspname = $1 AND s.stxname = ANY($2)", schema, names)
+    return {r["name"]: (r["def"].split(" ON ", 1)[1].rsplit(" FROM ", 1)[0] if r["stats"]
+                        else r["def"].split(" USING ", 1)[1]) for r in rows}
+
+
+async def changed_query_indexes(db) -> list[str]:
+    """Owner job only: required objects present under their name but built differently from the code (#1103), so an
+    old definition is never recorded as prepared. Postgres writes both sides: the expected ones are built on empty
+    copies of their tables in one transaction that is rolled back, so its rewriting (keywords, casts, NOT IN) can't
+    differ. One statement per table and one read per side: the job may run far from the database."""
+    schema = _ident(db._schema)
+    specs = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() for name, sql in index_specs(coll, fields)]
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        found = await _definitions(conn, db._schema, [name for _, name, _ in specs])  # missing ones: not compared
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            for i, coll in enumerate(dict.fromkeys(c for c, _, _ in specs)):
+                twin = f"{schema}._expected_{i}"
+                await conn.execute(";\n".join([f"CREATE TABLE {twin} (LIKE {db[coll]._tbl})"] + [
+                    sql.replace(" CONCURRENTLY", "").format(name=_ident("_e_" + name), qname=f"{schema}.{_ident('_e_' + name)}",
+                                                            tbl=twin)
+                    for c, name, sql in specs if c == coll and name in found]))
+            expected = await _definitions(conn, db._schema, ["_e_" + name for name in found])
+        finally:
+            await tx.rollback()
+    return [name for name in found if found[name] != expected.get("_e_" + name)]
+
+
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
     if db._runtime_only:
@@ -121,6 +176,13 @@ async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
             state.update({r["stxname"]: True for r in await conn.fetch(
                 "SELECT s.stxname FROM pg_statistic_ext s JOIN pg_namespace n ON n.oid = s.stxnamespace "
                 "WHERE n.nspname = $1", db._schema)})
+            # Keep literal substring search available on installations without pg_trgm.
+            if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_trgm')"):
+                for coll in ("dealerships", "dealer_groups"):
+                    if only is None or coll in only:
+                        wanted.append((coll, _table_name(coll)[:24] + "__name_trgm",
+                                       "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} "
+                                       "USING gin (lower(doc->>'name') gin_trgm_ops)"))
             changed = set()
             for coll, name, sql in wanted:
                 if state.get(name):

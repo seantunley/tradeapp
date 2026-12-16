@@ -3,6 +3,7 @@ metadata, display copy and thumbnail made), and the submission names it by `uplo
 for their dealership, used once."""
 import io
 
+import pytest
 from PIL import Image
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_lifecycle import CAR
@@ -22,6 +23,11 @@ def _jpeg(size=(1600, 1200), exif_text=None) -> bytes:
 async def _ready(db):
     await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
                                                      "company_info": {"company_name": "A Motors"}}})
+
+
+def _on_line(ref):
+    """How the app names an upload on a recon line (models/submission._RECON_UPLOAD)."""
+    return ref.replace("upload:", "upload://")
 
 
 def test_upload_then_submit_by_reference(monkeypatch, caplog):
@@ -107,7 +113,6 @@ def test_an_upload_is_used_once_and_never_after_it_expires(monkeypatch):
 
 def test_a_failed_media_batch_rolls_back_the_claim_and_manifest(monkeypatch):
     from core import photo_store
-    import pytest
 
     async def scenario(api, tokens, db):
         ref = (await photo_store.accept_upload(_jpeg(), "ua", "DA"))["ref"]
@@ -133,6 +138,95 @@ def test_a_failed_media_batch_rolls_back_the_claim_and_manifest(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_staged_files_are_stored_before_the_lock_and_survive_a_sweep_until_named(monkeypatch):
+    """#923: a write's new files are stored before its transaction, kept from the sweep by a hold taken under the
+    sweep lock. A sweep between the upload and the manifest keeps them, also when the same bytes already sat unnamed
+    in the store. put stores nothing under the lock and hands the hold to the manifest. A released hold leaves the
+    files to the sweep; a hold that expired makes put store them again. Recovery snapshots don't require held files."""
+    from core import media_refs, photo_store
+
+    async def scenario(api, tokens, db):
+        media = {"photos": {"front": "B" * 400, "rear": "C" * 400}}
+        prepared = await photo_store.prepare(media)
+        keys = set(prepared["blobs"])
+        await photo_store.BLOBS.put_many(prepared["blobs"])  # the same bytes already stored, named by nothing
+        stores = []
+        put_many = photo_store.BLOBS.put_many
+
+        async def counted(blobs):
+            stores.append(sorted(blobs))
+            await put_many(blobs)
+
+        monkeypatch.setattr(photo_store.BLOBS, "put_many", counted)
+        timings = {}
+        await photo_store.stage(prepared, timings=timings)
+        hold = prepared["hold"]
+        await photo_store.sweep()  # between the upload and the manifest
+        kept = keys <= await photo_store.BLOBS.keys()
+        hold_row = await db.photo_uploads.find_one({"id": hold}, {"_id": 0})
+        live = await photo_store._live_wanted()
+        snapshot = await photo_store._live_wanted(held=False)
+        await photo_store.put("car-a", prepared)
+        after_put = (len(stores), await db.photo_uploads.count_documents({"id": hold}))
+        await photo_store.sweep()
+        named = keys <= await photo_store.BLOBS.keys()
+
+        other = await photo_store.prepare({"photos": {"front": "D" * 400}})
+        await photo_store.stage(other)
+        await photo_store.release(other)
+        await photo_store.sweep()
+        released = set(other["blobs"]) & await photo_store.BLOBS.keys()
+
+        late = await photo_store.prepare({"photos": {"front": "E" * 400}})
+        await photo_store.stage(late)
+        await db.photo_uploads.delete_many({"id": late["hold"]})  # expired by its TTL
+        await photo_store.sweep()
+        stores.clear()
+        await photo_store.put("car-b", late)
+        restored = set(late["blobs"]) <= await photo_store.BLOBS.keys()
+        return kept, hold_row, live, snapshot, after_put, named, released, stores, restored, timings
+
+    kept, hold_row, live, snapshot, after_put, named, released, stores, restored, timings = run(monkeypatch, scenario)
+    assert kept and media_refs.is_hold(hold_row) and not hold_row.get("user_id")
+    assert media_refs.keys(hold_row) <= live and not media_refs.keys(hold_row) & snapshot
+    assert after_put == (1, 0)  # stored once, by stage; the hold went with the manifest
+    assert named and not released
+    assert len(stores) == 1 and restored  # a lost hold: put stores the files itself, under the lock
+    assert set(timings) == {"hold", "staged"}
+
+
+def test_an_upload_is_stored_outside_the_sweep_lock(monkeypatch):
+    """#923: accept_upload stores its three files with no lock held, and leaves only the upload row naming them."""
+    from core import photo_store
+
+    async def scenario(api, tokens, db):
+        held = []
+        put_many = photo_store.BLOBS.put_many
+
+        async def watched(blobs):
+            held.append(await db.photo_uploads.count_documents({"id": {"$regex": "^hold-"}}))
+            await put_many(blobs)
+
+        monkeypatch.setattr(photo_store.BLOBS, "put_many", watched)
+        ref = (await photo_store.accept_upload(_jpeg(), "ua", "DA"))["ref"]
+        await photo_store.sweep()
+        row = await db.photo_uploads.find_one({"id": ref[len(photo_store.UPLOAD_PREFIX):]}, {"_id": 0})
+        holds = await db.photo_uploads.count_documents({"id": {"$regex": "^hold-"}})
+
+        async def broken(blobs):
+            raise OSError("storage unavailable")
+
+        monkeypatch.setattr(photo_store.BLOBS, "put_many", broken)
+        with pytest.raises(OSError):
+            await photo_store.accept_upload(_jpeg((800, 600)), "ua", "DA")
+        left = await db.photo_uploads.count_documents({"id": {"$regex": "^hold-"}})
+        stored = photo_store._keys(row) <= await photo_store.BLOBS.keys()
+        return held, holds, left, stored
+
+    held, holds, left, stored = run(monkeypatch, scenario)
+    assert held == [1] and holds == 0 and left == 0 and stored
+
+
 def test_in_the_compatible_phase_the_record_holds_the_uploaded_photo_itself(monkeypatch):
     """#552/#570 reviews: until PHOTOS_OFF_RECORD is set, a car submitted by upload references keeps the photos
     themselves on its record (as servers from before #546 read them), never a reference."""
@@ -150,3 +244,113 @@ def test_in_the_compatible_phase_the_record_holds_the_uploaded_photo_itself(monk
     record, stored = run(monkeypatch, scenario)
     assert record["photos"]["front"].startswith("data:image/jpeg;base64,")
     assert record["photos"] == stored["photos"]  # the same photo on the record and in the store
+
+
+@pytest.mark.parametrize("off_record, stage", [("1", 2), ("0", 2), ("1", 1)], ids=["moved", "compatible", "before stage two"])
+def test_a_recon_photo_is_sent_by_its_upload(monkeypatch, off_record, stage):
+    """#1029: a recon line names a photo uploaded while the dealer worked, with a car photo's checks. No record, manifest
+    or answer holds the reference, whichever stage the photo store is in, and submitting does no photo work again."""
+    monkeypatch.setenv("PHOTOS_OFF_RECORD", off_record)
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        photo_store._CONFIRMED[0] = stage
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        await _ready(db)
+        up = lambda body, h=a: api.post("/api/photo-uploads", headers={**h, "Content-Type": "image/jpeg"}, content=body)  # noqa: E731
+        dent, scratch, theirs = (await up(_jpeg())).json(), (await up(_jpeg((1200, 1600)))).json(), (await up(_jpeg(), b)).json()
+        line = lambda *photos: {"category": "Bodywork", "area": "Rear bumper", "amount_zar": 1500, "photos": list(photos)}  # noqa: E731
+        car = lambda *lines, **more: {**CAR, "reconditioning_items": list(lines), **more}  # noqa: E731
+        post = lambda body: api.post("/api/submissions", headers=a, json=body)  # noqa: E731
+        refused = [(await post(car(line(_on_line(theirs["ref"]))))).status_code, (await post(car(line("upload://" + "0" * 32)))).status_code,
+                   (await post(car(line("upload://elsewhere/x.jpg")))).status_code]
+        left_after_refusal = await db.photo_uploads.count_documents({"user_id": "ua"})
+        copies = []
+        with monkeypatch.context() as patch:
+            made = photo_store.display_copy
+            patch.setattr(photo_store, "display_copy", lambda *args: copies.append(1) or made(*args))
+            # The same upload on a car photo and a recon line is one upload, used once by one car.
+            r = await post(car(line(_on_line(dent["ref"]), _on_line(scratch["ref"])), line(), photos={"front": dent["ref"]}))
+        sub_id = r.json()["id"]
+        refused.append((await post(car(line(_on_line(scratch["ref"]))))).status_code)  # used already
+        record = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+        manifest = await db.submission_media.find_one({"id": sub_id}, {"_id": 0})
+        shown = (await api.get(f"/api/submissions/{sub_id}?light=1", headers=a)).json()["submission"]
+        whole = await photo_store.with_originals(record)
+        return (refused, left_after_refusal, copies, r, record, manifest, shown, whole,
+                await db.photo_uploads.count_documents({"user_id": "ua"}))
+
+    from core import photo_store as ps
+    monkeypatch.setattr(ps, "_CONFIRMED", [None])
+    refused, left_after_refusal, copies, r, record, manifest, shown, whole, left = run(monkeypatch, scenario)
+    assert refused == [400, 400, 422, 400] and left_after_refusal == 2 and r.status_code == 200 and left == 0
+    assert "upload:" not in str(record) + str(manifest) + r.text + str(shown)
+    assert copies == []
+    moved = off_record == "1" and stage == 2
+    assert ("photos" in record["reconditioning_items"][0]) is not moved
+    assert ("reconditioning_items" in manifest) is (stage == 2)
+    photos = whole["reconditioning_items"][0]["photos"]
+    assert len(photos) == 2 and whole["reconditioning_items"][0]["photo"] == photos[0] and len(shown["reconditioning_items"][0]["photos"]) == 2
+    import base64
+    sizes = [Image.open(io.BytesIO(base64.b64decode(p.split(",", 1)[1]))).size for p in photos]
+    assert sizes == [(1600, 1200), (1200, 1600)]  # the uploaded photos themselves, in order
+
+
+def test_a_recon_photo_upload_that_expires_before_the_write_saves_nothing(monkeypatch):
+    """#1029: recon uploads are claimed with the car's own, inside the write: gone by then, the car isn't saved."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        a = auth(tokens["a"])
+        await _ready(db)
+        ref = (await api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"}, content=_jpeg())).json()["ref"]
+        put, before = photo_store.put, await db.submissions.count_documents({})
+
+        async def late(*args, **kw):
+            await db.photo_uploads.delete_many({})
+            await put(*args, **kw)
+
+        monkeypatch.setattr(photo_store, "put", late)
+        r = await api.post("/api/submissions", headers=a, json={**CAR, "reconditioning_items": [
+            {"category": "Bodywork", "amount_zar": 1500, "photos": [_on_line(ref)]}]})
+        return r, await db.submissions.count_documents({}) - before
+
+    r, saved = run(monkeypatch, scenario)
+    assert r.status_code == 400 and "finish uploading" in r.json()["detail"] and saved == 0
+
+
+@pytest.mark.parametrize("flow", ["create", "resubmit"])
+def test_an_older_server_refuses_a_recon_upload_before_saving_and_takes_the_photos(monkeypatch, flow):
+    """#1032 review: the upload went to this build, the form then reaches a server from before recon uploads (a deploy or
+    a rollback). It must refuse, never save the car without the photo; the app sends the photos with the same key."""
+    import base64
+    import re
+    from models import submission
+
+    async def scenario(api, tokens, db):
+        a = {**auth(tokens["a"]), "Idempotency-Key": "one-tap-1234"}
+        await _ready(db)
+        first, second = _jpeg((800, 600)), _jpeg((600, 800))
+        refs = [(await api.post("/api/photo-uploads", headers={**a, "Content-Type": "image/jpeg"}, content=p)).json()["ref"]
+                for p in (first, second)]
+        path = "/api/submissions"
+        if flow == "resubmit":
+            old = (await api.post(path, headers=auth(tokens["a"]), json=CAR)).json()["id"]
+            path = f"{path}/{old}/resubmit"
+        cars = lambda: db.submissions.count_documents({})  # noqa: E731
+        form = lambda photos: {**CAR, "reconditioning_items": [  # noqa: E731
+            {"category": "Bodywork", "amount_zar": 1500, "photos": photos}]}
+        before = await cars()
+        with monkeypatch.context() as older:  # the validation of a server without this one line
+            older.setattr(submission, "_RECON_UPLOAD", re.compile(r"(?!)"))
+            refused = await api.post(path, headers=a, json=form([_on_line(r) for r in refs]))
+            after_refusal = await cars()
+            originals = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in (first, second)]
+            taken = await api.post(path, headers=a, json=form(originals))
+        new = (taken.json().get("submission") or {}).get("id") or taken.json().get("id")
+        kept = (await api.get(f"/api/submissions/{new}/media?original=1", headers=a)).json()["media"]
+        return refused, after_refusal - before, taken, await cars() - before, kept["reconditioning_items"][0]["photos"] == originals
+
+    refused, saved_by_refusal, taken, saved, photos_kept = run(monkeypatch, scenario)
+    assert refused.status_code == 422 and "must be an uploaded image, not a link" in refused.text  # what the app looks for
+    assert saved_by_refusal == 0 and taken.status_code == 200, taken.text
+    assert saved == 1 and photos_kept

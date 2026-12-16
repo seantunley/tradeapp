@@ -26,6 +26,21 @@ export type Submission = {
   condition: number;
   status: "pending" | "priced" | "declined";
   bucket?: "incoming" | "priced" | "archived";
+  /** The queue's state and attention flag, worked out by the server (#1126; routes/admin_submissions.queue_state). */
+  state?: Exclude<QueueState, "attention"> | null;
+  attention?: boolean;
+  dealership_name?: string | null;
+  submitter_name?: string | null;
+  outcome?: { done?: boolean | null; buyer_kind?: "cover" | "outside" | "stock" | null; no_deal_reason?: string | null } | null;
+  feed_until?: string | null;
+  cover_count?: number;
+  top_cover_zar?: number | null;
+  highest_cover_zar?: number | null;
+  tu_values_trade?: number | null;
+  /** The trade value that stands now: null when a newer answer without a price superseded the stored one (#1126). */
+  tu_trade_current?: number | null;
+  license_number?: string | null;
+  vin?: string;
   price: number | null;
   price_source?: string | null; // "transunion" for a car valued at submit (#331)
   priced_at?: string | null;
@@ -176,27 +191,26 @@ export type SubmissionFull = Submission & {
   }[];
   // Dealer-private deal tracking. Admin sees this READ-ONLY. Pricing
   // agents never see it (backend strips it upstream).
+  // The outcome (#211): done + buyer + agreed price, or no_deal_reason; My Offer is dealer_offer_zar. Buy-in and
+  // profit are retired (#819, #833).
   deal?: {
     done?: boolean | null;
-    purchased_at?: string | null;
-    purchase_price_zar?: number | null;
     sold?: boolean | null;
-    sold_at?: string | null;
-    recon_cost_zar?: number | null;
+    buyer?: { kind?: "cover" | "outside" | "stock"; cover_id?: string | null } | null;
     sale_price_zar?: number | null;
+    no_deal_reason?: string | null;
+    dealer_offer_zar?: number | null;
+    dealer_offer_at?: string | null;
+    dealer_offer_history?: { price_zar: number; at?: string; by_name?: string }[];
     updated_at?: string | null;
     updated_by_name?: string | null;
   } | null;
-  deal_profit?: {
-    purchase_price_zar: number | null;
-    recon_cost_zar: number | null;
-    sale_price_zar: number | null;
-    cost_basis_zar: number | null;
-    profit_zar: number | null;
-    margin_pct: number | null;
-  } | null;
 };
 
-export type Bucket = "incoming" | "priced" | "archived";
+/** The admin queue's tabs (#1126): a car's real state, plus "attention", which overlaps live and no outcome. */
+export type QueueState = "live" | "no_outcome" | "done" | "nodeal" | "archived" | "attention";
+export type QueueCounts = Record<QueueState, number>;
+/** Why cars need attention, for the Overview: no current TransUnion value, and "Check valuation" (declined). */
+export type AttentionReasons = { no_value: number; check: number };
 
-export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "users" | "billing";
+export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "billing" | "notifications" | "secrets";

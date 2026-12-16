@@ -238,18 +238,18 @@ def test_simultaneous_builds_serve_only_stored_copies_and_the_database_enforces_
         from unique_indexes import ensure_unique_indexes
         assert await ensure_unique_indexes(db) == []
         different = await asyncio.gather(download("valuation", "fp-a", b"%PDF-a"), download("valuation", "fp-b", b"%PDF-b"))
-        same = await asyncio.gather(download("profit", "fp-c", b"%PDF-c1"), download("profit", "fp-c", b"%PDF-c2"))
+        same = await asyncio.gather(download("reconditioning", "fp-c", b"%PDF-c1"), download("reconditioning", "fp-c", b"%PDF-c2"))
         with pytest.raises(DuplicateKeyError):  # the unique index is really there
             await db.stored_documents.insert_one({"id": "x", "submission_id": "sub-b", "kind": "valuation",
                                                   "audience": "owner", "version": 1})
-        return different, same, await rows(db, kind="valuation"), await rows(db, kind="profit")
+        return different, same, await rows(db, kind="valuation"), await rows(db, kind="reconditioning")
 
-    different, same, val, profit = run(monkeypatch, scenario)
+    different, same, val, recon = run(monkeypatch, scenario)
     assert different == [b"%PDF-a", b"%PDF-b"]                        # each served its own build...
     assert [r["version"] for r in val] == [1, 2]                      # ...stored as its own version
     assert {r["fingerprint"]: pdf_of(r) for r in val} == {f"fp-a:{sd.BUILDER_CODE}": b"%PDF-a",
                                                           f"fp-b:{sd.BUILDER_CODE}": b"%PDF-b"}
-    assert len(profit) == 1 and same == [pdf_of(profit[0])] * 2       # same inputs: one copy, served to both
+    assert len(recon) == 1 and same == [pdf_of(recon[0])] * 2       # same inputs: one copy, served to both
 
 
 def test_same_fingerprint_at_once_is_built_once(monkeypatch, on):
@@ -618,8 +618,8 @@ def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
         for fp in ("1", "2", "3"):
             await store("valuation", fp)
         per_kind = await kept(db)                                           # 2 per kind and audience
-        await store("profit", "1")
-        await store("profit", "2")
+        await store("reconditioning", "1")
+        await store("reconditioning", "2")
         per_car = await kept(db)                                            # 3 per car: the oldest went
         admin = auth(tokens["admin"])
         gone = await api.delete("/api/admin/submissions/sub-b", headers=admin)
@@ -629,8 +629,8 @@ def test_per_car_quota_and_restore_never_exceed_the_bounds(monkeypatch, on):
 
     per_kind, per_car, back, restored = run(monkeypatch, scenario)
     assert per_kind == [("valuation", 2), ("valuation", 3)]
-    assert per_car == [("profit", 1), ("profit", 2), ("valuation", 3)]
-    assert back == 200 and restored == [("profit", 2)]                      # a restore never brings back more
+    assert per_car == [("reconditioning", 1), ("reconditioning", 2), ("valuation", 3)]
+    assert back == 200 and restored == [("reconditioning", 2)]                      # a restore never brings back more
 
 
 def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
@@ -648,15 +648,15 @@ def test_stored_bytes_are_bounded_per_car_and_in_all(monkeypatch, on):
 
     async def scenario(api, tokens, db):
         await store("valuation", "1")
-        await store("profit", "1")
+        await store("reconditioning", "1")
         per_car = sorted(r["kind"] for r in await rows(db))
         monkeypatch.setattr(sd, "MAX_TOTAL_BYTES", 1)                       # no room left anywhere
         served = await store("valuation", "2")
         return per_car, served, sorted((r["kind"], r["version"]) for r in await rows(db))
 
     per_car, served, after = run(monkeypatch, scenario)
-    assert per_car == ["profit"]                                            # the older copy went
-    assert served == b"%PDF-valuation-2" and after == [("profit", 1)]       # served, not stored
+    assert per_car == ["reconditioning"]                                            # the older copy went
+    assert served == b"%PDF-valuation-2" and after == [("reconditioning", 1)]       # served, not stored
 
 
 def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(monkeypatch, on):
@@ -684,7 +684,7 @@ def test_the_total_is_checked_one_store_at_a_time_and_counts_what_a_copy_adds(mo
         await store("sub-b", "valuation", "2")                              # replaces version 1: adds nothing
         replaced = await stored(db)
         await db.stored_documents.delete_many({})
-        both = await asyncio.gather(store("sub-b", "profit", "1"), store("sub-c", "profit", "1"))  # two cars at once
+        both = await asyncio.gather(store("sub-b", "reconditioning", "1"), store("sub-c", "reconditioning", "1"))  # two cars at once
         return replaced, both, await stored(db)
 
     replaced, both, kept = run(monkeypatch, scenario)

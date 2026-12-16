@@ -17,13 +17,19 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
+from core.ops_workflows import GROUPS, PERIOD
+
 RATIO = 1.04  # bucket width
 ACCURACY = "percentiles within 2% (log buckets); counts exact"
-OUTBOUND_SCOPE = ("calls made with httpx.AsyncClient (every provider client in this app); timed to the response "
-                  "headers, so a streamed body's transfer is not included; server errors, no answer and refusals (401, 403, "
-                  "429) count as failures, other 4xx such as 404 \"no data\" as answers")
+OUTBOUND_SCOPE = ("HTTP client timings include the response body unless streaming. "
+                  "File storage SDK timings cover whole operations including retries. "
+                  "Server errors, no answer and refusals (401, 403, "
+                  "429) count as failures, other 4xx such as 404 \"no data\" as answers. "
+                  "Postmark sends require confirmed acceptance. Connection checks are separate.")
 WINDOW = 15  # minutes kept
 MAX_KEYS = 400
+POSTMARK = "Postmark"
+POSTMARK_CHECK = "Postmark check"
 
 # Registered domain -> provider shown in the data flow view. A host matches its domain exactly or as a subdomain;
 # anything else is "Other" (no hostname is kept).
@@ -34,72 +40,109 @@ PROVIDERS = {
     "challenges.cloudflare.com": "Cloudflare Turnstile", "pwnedpasswords.com": "HIBP",
     "api.openai.com": "OpenAI", "api.anthropic.com": "Anthropic", "googleapis.com": "Google (FCM)",
     "push.apple.com": "Apple Push", "resend.com": "E-mail", "amazonaws.com": "Storage",
+    "api.postmarkapp.com": POSTMARK,
     "r2.cloudflarestorage.com": "Storage", "api.vercel.com": "Vercel", "railway.app": "Railway",
 }
 
 
-def provider(host: str | None) -> str:
+# Keep gateway and product identity until read time. A direct TransUnion or CarTrust
+# request must never affect Kredo's incident threshold, even when the wall combines them.
+_KREDO_PRODUCTS = {"/public/tu_values": "Kredo/TransUnion", "/public/cartrust_pdf": "Kredo/CarTrust"}
+_GATEWAYS = {key: "Kredo" for key in _KREDO_PRODUCTS.values()}
+_PRODUCTS = {key: key.split("/")[1] for key in _KREDO_PRODUCTS.values()}
+
+
+def provider(host: str | None, path: str = "", status: int | None = None) -> str:
     parts = (host or "").lower().rstrip(".").split(".")
     for i in range(len(parts) - 1):  # the host itself, then each parent domain
         name = PROVIDERS.get(".".join(parts[i:]))
+        if name == POSTMARK and path.rstrip("/") == "/server":
+            return POSTMARK_CHECK
+        # A gateway token rejection is an auth attempt. The client's retry is metered separately.
+        if name == "Kredo" and status != 401:
+            return _KREDO_PRODUCTS.get(path.rstrip("/"), name)
         if name:
             return name
     return "Other"
 
 
 class Meter:
-    def __init__(self, client_errors_fail: bool = False) -> None:
+    def __init__(self, client_errors_fail: bool = False, *, track_workflows=False, window=WINDOW) -> None:
+        self.window = window
+        # Only six fixed names get longer retention. No additional route keys or individual samples.
+        self.trends = Meter(window=2 * PERIOD + 1) if track_workflows else None
         self.minutes: dict[int, dict[str, list]] = {}
         self.since = int(time.time() // 60)  # the minute this process started counting
         # outbound: a refusal from a provider (401, 403, 429) is our failure; any other 4xx, such as 404 "no data for
         # this VIN", is an answer
         self.client_errors_fail = client_errors_fail
+        self.last_success: dict[str, float] = {}
 
-    def add(self, key: str, status: int, ms: float, now: float | None = None) -> None:
-        minute = int((now or time.time()) // 60)
+    def add(self, key: str, status: int, ms: float, now: float | None = None, *,
+            unconfirmed: bool = False, message_refused: bool = False) -> None:
+        now = time.time() if now is None else now
+        if self.trends is not None and key in GROUPS:
+            self.trends.add(GROUPS[key], status, ms, now)
+        if message_refused:
+            message_refused = key == POSTMARK and status == 422
+        if key in (POSTMARK, POSTMARK_CHECK) and status != 200:
+            unconfirmed = not message_refused
+        if self.client_errors_fail and 200 <= status < 300 and not unconfirmed:
+            product = _PRODUCTS.get(key, key)
+            if product in _TRACKED_PROVIDERS:
+                self.last_success[product] = now
+        minute = int(now // 60)
         bucket = self.minutes.get(minute)
         if bucket is None:
             bucket = self.minutes[minute] = {}
-            for old in [m for m in self.minutes if m <= minute - WINDOW]:
+            for old in [m for m in self.minutes if m <= minute - self.window]:
                 del self.minutes[old]
         row = bucket.get(key)
         if row is None:
             if len(bucket) >= MAX_KEYS:
                 key = "(other)"
-            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0, 0])
+            row = bucket.setdefault(key, [0, 0, 0, {}, None, 0, 0, 0])
         row[0] += 1
         if 400 <= status < 500:
             row[1] += 1
             row[5] += status == 429
-            row[6] += status in (401, 403)
         elif status >= 500:
             row[2] += 1
             row[4] = now or time.time()
+        # Other refusals and unconfirmed submissions. Keep HTTP counts accurate and count each failure once.
+        if status < 500 and status != 429 and (status in (401, 403) or unconfirmed):
+            row[6] += 1
+        if message_refused:
+            row[7] += 1  # answered, but never an accepted send
         b = _bucket(ms)
         row[3][b] = row[3].get(b, 0) + 1
 
-    def summary(self, minutes: int = 5, now: float | None = None) -> list[dict]:
+    def summary(self, minutes: int = 5, now: float | None = None, *, aliases: dict[str, str] | None = None) -> list[dict]:
         """One row per key over the `minutes` ending with the minute of `now`, busiest first."""
         end = int((now or time.time()) // 60)
         rows: dict[str, list] = {}
         for minute, bucket in self.minutes.items():
             if not end - minutes < minute <= end:
                 continue
-            for key, (n, e4, e5, hist, last, e429, e403) in bucket.items():
-                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0])
+            for key, (n, e4, e5, hist, last, e429, refused, messages) in bucket.items():
+                if aliases:
+                    key = aliases.get(key, key)
+                acc = rows.setdefault(key, [0, 0, 0, {}, None, 0, 0, 0])
                 acc[0] += n
                 acc[1] += e4
                 acc[2] += e5
                 _merge(acc[3], hist)
                 acc[4] = max(filter(None, (acc[4], last)), default=None)
                 acc[5] += e429
-                acc[6] += e403
+                acc[6] += refused
+                acc[7] += messages
         out = [{"key": k, "requests": n, "per_minute": round(n / minutes, 1), "client_errors": e4, "server_errors": e5,
-                "throttled": e429, "failures": e5 + (e429 + e403 if self.client_errors_fail else 0),
-                "error_rate": round((e5 + (e429 + e403 if self.client_errors_fail else 0)) / n, 4) if n else 0,
+                "throttled": e429, "failures": e5 + (e429 + refused if self.client_errors_fail else 0),
+                **({"message_refusals": messages} if k == POSTMARK else {}),
+                "error_rate": round((e5 + (e429 + refused if self.client_errors_fail else 0)) / n, 4) if n else 0,
                 "p50_ms": _pct(h, 50), "p95_ms": _pct(h, 95), "p99_ms": _pct(h, 99),
                 "last_server_error": last and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last))}
-               for k, (n, e4, e5, h, last, e429, e403) in rows.items()]
+               for k, (n, e4, e5, h, last, e429, refused, messages) in rows.items()]
         return sorted(out, key=lambda r: -r["requests"])
 
     def totals(self, minute: int) -> dict | None:
@@ -114,21 +157,55 @@ class Meter:
         return {"requests": sum(r[0] for r in rows), "client_errors": sum(r[1] for r in rows),
                 "errors": sum(r[2] for r in rows), "hist": hist}
 
-    def series(self, key: str | None = None, now: float | None = None) -> list[dict]:
+    def combined(self, minutes: int, now: float, keys: tuple[str, ...] | None = None) -> dict:
+        """Merge histogram buckets, never percentiles. Keys are fixed server-side sets.
+        A partial window is still useful for counts but must not be used as a baseline."""
+        end = int(now // 60)
+        hist: dict = {}
+        n = errors = rejected = 0
+        complete = end - minutes >= self.since
+        for minute in range(end - minutes + 1, end + 1):
+            bucket = self.minutes.get(minute, {})
+            rows = bucket.values() if keys is None else (bucket[k] for k in keys if k in bucket)
+            for r in rows:
+                n += r[0]
+                errors += r[2]
+                rejected += r[1]
+                _merge(hist, r[3])
+            if "(other)" in bucket and keys is not None:
+                complete = False
+        return {"requests": n, "server_errors": errors, "client_errors": rejected,
+                "per_minute": round(n / minutes, 1), "p95_ms": _pct(hist, 95) if hist else None,
+                "complete": complete}
+
+    def counts(self, keys: tuple[str, ...], minutes: int, now: float) -> list[int | None]:
+        """Request counts aligned with series(), without merging unused latency histograms."""
+        end = int(now // 60)
+        values = []
+        for minute in range(end - minutes + 1, end + 1):
+            bucket = self.minutes.get(minute, {})
+            values.append(sum(bucket[k][0] for k in keys if k in bucket) if minute > self.since else None)
+        return values
+
+    def series(self, key: str | None = None, now: float | None = None, *, minutes: int = WINDOW,
+               aliases: dict[str, str] | None = None) -> list[dict]:
         """Per-minute requests, server errors and p95 for one key (or all keys), oldest first. A minute with no
         traffic is zero; one before this process started is None (unknown)."""
         end = int((now or time.time()) // 60)
         points = []
-        for minute in range(end - WINDOW + 1, end + 1):
+        for minute in range(end - minutes + 1, end + 1):
             known = minute > self.since  # the minute it started in is partial
-            rows = [r for k, r in self.minutes.get(minute, {}).items() if key is None or k == key]
+            rows = [r for k, r in self.minutes.get(minute, {}).items()
+                    if key is None or (aliases.get(k, k) if aliases else k) == key]
             hist: dict = {}
             for r in rows:
                 _merge(hist, r[3])
             points.append({"at": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
                            "requests": sum(r[0] for r in rows) if known else None,
                            "server_errors": sum(r[2] for r in rows) if known else None,
-                           "p95_ms": _pct(hist, 95) if hist else None})
+                           **({"failures": sum(r[2] + r[5] + r[6] for r in rows) if known else None}
+                              if self.client_errors_fail else {}),
+                           "p95_ms": _pct(hist, 95) if known and hist else None})
         return points
 
 
@@ -282,9 +359,34 @@ async def probe_connection(pool, *, timeout):
         await pool.release(conn)
 
 
-endpoints = Meter()
+endpoints = Meter(track_workflows=True)
 modules = Meter()
 outbound = Meter(client_errors_fail=True)
+# SDK timings are for diagnostics only. Keep the alert collector's provider inputs unchanged.
+STORAGE_KEY = "File storage SDK"
+storage = Meter(client_errors_fail=True)
+_TRACKED_PROVIDERS = frozenset(PROVIDERS.values()) | {STORAGE_KEY, POSTMARK_CHECK}
+
+
+def provider_successes() -> dict[str, str]:
+    """Process lifetime, independent of the rolling window. Never synthesize a traffic row."""
+    return {key: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+            for meter in (outbound, storage) for key, at in meter.last_success.items()}
+
+
+def gateway_rows(minutes: int, now: float):
+    """Preserve the original host-based alert and collector windows, including recovery counts."""
+    return outbound.summary(minutes, now, aliases=_GATEWAYS)
+
+
+def traffic_rows(minutes: int, now: float):
+    rows = outbound.summary(minutes, now, aliases=_PRODUCTS) + storage.summary(minutes, now)
+    return sorted(rows, key=lambda r: -r["requests"])
+
+
+def traffic_series(key: str, now: float, minutes: int):
+    meter = storage if key == STORAGE_KEY else outbound
+    return meter.series(key, now, minutes=minutes, aliases=_PRODUCTS)
 
 
 def install_outbound() -> None:
@@ -295,13 +397,17 @@ def install_outbound() -> None:
         return
 
     async def send(self, request, *args, **kwargs):
+        # Some adapters measure through validation of the response, beyond HTTP status alone.
+        extensions = getattr(request, "extensions", {})
+        if extensions.get("ops_analytics") or extensions.get("ops_metered"):
+            return await original(self, request, *args, **kwargs)
         start, status = time.monotonic(), 599  # 599: no response (timeout, refused, TLS failure)
         try:
             response = await original(self, request, *args, **kwargs)
             status = response.status_code
             return response
         finally:
-            outbound.add(provider(request.url.host), status, (time.monotonic() - start) * 1000)
+            outbound.add(provider(request.url.host, request.url.path, status), status, (time.monotonic() - start) * 1000)
 
     send._ops_metered = True
     httpx.AsyncClient.send = send

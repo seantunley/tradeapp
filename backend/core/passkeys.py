@@ -5,6 +5,7 @@ signature counter must move forward when the authenticator keeps one."""
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -22,6 +23,8 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyC
 from core import config, mfa
 from core.auth import session_key
 from core.db import db
+
+logger = logging.getLogger("passkeys")
 
 RP_NAME = "TradeAPP"
 TTL = 180  # seconds to finish the browser prompt
@@ -64,7 +67,8 @@ async def register(user: dict, claims: dict, challenge_id: str, credential: dict
             expected_rp_id=config.WEBAUTHN_RP_ID, expected_origin=config.WEBAUTHN_ORIGINS,
             require_user_verification=True)
     except (WebAuthnException, ValueError, KeyError, TypeError) as e:  # anything malformed is a 400, not a 500
-        raise HTTPException(400, f"The passkey couldn't be verified: {e}")
+        logger.info("Passkey registration refused (%s)", type(e).__name__)  # the library's text stays in the log (#369)
+        raise HTTPException(400, "The passkey couldn't be verified. Try again.")
     doc = {"id": str(uuid.uuid4()), "user_id": user["id"], "credential_id": bytes_to_base64url(v.credential_id),
            "public_key": bytes_to_base64url(v.credential_public_key), "sign_count": v.sign_count,
            "name": (name or "").strip()[:60] or "Passkey", "backed_up": v.credential_backed_up,

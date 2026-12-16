@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -63,7 +64,7 @@ const PROFILE_TABS = [
   { key: "security", label: "Security" },
 ];
 
-function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
+function Desktop({ v, embedded, reporting }: { v: V; embedded: boolean; reporting: React.ReactNode }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
   const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
@@ -74,6 +75,7 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
         <PageHead title="Profile" sub={identity}
         right={<Btn small label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />} />
       )}
+      {reporting}
       {tab === "billing" ? null : <HoldBanner account={v.account} />}
       <TabsBar tabs={tabs} value={tab} onChange={setTab} label="Profile sections" testID="profile-sections" />
       {tab === "billing" && v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
@@ -90,11 +92,12 @@ function Desktop({ v, embedded }: { v: V; embedded: boolean }) {
   return embedded ? <View style={s.modal} testID="profile-desktop">{contents}</View> : <Page testID="profile-desktop">{contents}</Page>;
 }
 
-function Phone({ v }: { v: V }) {
+function Phone({ v, reporting }: { v: V; reporting: React.ReactNode }) {
   return (
     <Page testID="profile-phone">
       <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
       <HoldBanner account={v.account} />
+      {reporting}
       {sections(v)}
       {v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
       <Danger v={v} />
@@ -104,21 +107,26 @@ function Phone({ v }: { v: V }) {
 }
 
 /** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
-export function ProfileRedesign({ embedded = false }: { embedded?: boolean } = {}) {
+/** `onLeave`: closes the dialog it is embedded in, before another page opens. */
+export function ProfileRedesign({ embedded = false, onLeave }: { embedded?: boolean; onLeave?: () => void } = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
-  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} />;
+  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} onLeave={onLeave} />;
 }
 
-function Screen({ acting, embedded }: { acting: string | null; embedded: boolean }) {
+function Screen({ acting, embedded, onLeave }: { acting: string | null; embedded: boolean; onLeave?: () => void }) {
   const account = useBillingAccount().data;
   const invoices = useInvoices(outstandingStamp(account));
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
   const desk = useDesk();
+  const router = useRouter();
   if (!v.user) return null;
+  const allowed = v.user.role === "dealer" && v.user.capabilities?.dealer_directory_read;
+  const reporting = allowed && <Btn small label="Regional reporting" style={{ alignSelf: "flex-start" }}
+    onPress={() => { onLeave?.(); router.push("/regional" as never); }} testID="profile-reporting" />;
   return (
     <>
-      {desk || embedded ? <Desktop v={v} embedded={embedded} /> : <Phone v={v} />}
+      {desk || embedded ? <Desktop v={v} embedded={embedded} reporting={reporting} /> : <Phone v={v} reporting={reporting} />}
       <ProfileModals view={v} />
     </>
   );

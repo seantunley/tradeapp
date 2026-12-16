@@ -4,11 +4,12 @@
  * for one (428, or 403 with `step_up`), this dialog shows StepUpPrompt and then retries the change. Any other
  * refusal is shown here and the dialog stays open; success closes it.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { PopupModal } from "@/src/components/PopupModal";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import StepUpPrompt from "@/src/features/profile/StepUpPrompt";
 import { useThemeColors } from "@/src/theme/ThemeContext";
@@ -22,7 +23,12 @@ type Props = {
   children?: React.ReactNode;
   confirmLabel?: string;
   confirmDisabled?: boolean;
-  run: () => Promise<unknown>;
+  /** `generation`: the session this change is authorised under. It starts as `generation` below (or the session at
+   *  the first confirm) and moves on exactly once per completed step-up, to the session that step-up created; any
+   *  other session change makes the retry stop. Pass it to apiFetch to fence the request (#1084 review). */
+  run: (generation: number) => Promise<unknown>;
+  /** The session the change was asked under, e.g. when the dialog was opened. */
+  generation?: number;
   onClose: () => void;
   note?: string;
   /** testIDs: `${testPrefix}-confirm-dialog`, `-step-up`, `-confirm-error`, `-confirm`. */
@@ -34,31 +40,56 @@ export const needsStepUp = (e: unknown) => {
   return err?.status === 428 || !!err?.data?.step_up;
 };
 
-export function ActionDialog({ visible, title, message, children, confirmLabel = "Confirm", confirmDisabled, run, onClose, note, testPrefix }: Props) {
+export function ActionDialog({ visible, title, message, children, confirmLabel = "Confirm", confirmDisabled, run, onClose, note, testPrefix, generation }: Props) {
   const { c, s } = useAdminUi();
   const colors = useThemeColors();
   const { user } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [stepUp, setStepUp] = useState<Factors | null>(null);
+  const authorised = useRef<number | null>(null); // the session this change may go out under; null until first confirm
+  const asking = useRef<number | null>(null); // the session a step-up prompt was opened under
 
   const close = () => {  // reset here, not in an effect: the next request opens a clean dialog
     setError(null);
     setBusy(false);
     setStepUp(null);
+    authorised.current = null;
+    asking.current = null;
     onClose();
+  };
+
+  /** StepUpPrompt calls onDone only after its own renewal moved the session on by exactly one. Accept that one move,
+   *  from the session this change was authorised under, and nothing else. */
+  const steppedUp = () => {
+    setStepUp(null);
+    const from = asking.current;
+    asking.current = null;
+    if (from === null || from !== authorised.current || authGeneration() !== from + 1) {
+      setError("Your sign-in changed. Close this and try again.");
+      return;
+    }
+    authorised.current = from + 1;
+    void submit();
   };
 
   const submit = async () => {
     if (busy) return;
+    if (authorised.current === null) authorised.current = generation ?? authGeneration();
+    const asked = authorised.current;
+    if (asked !== authGeneration()) {
+      setError("Your sign-in changed. Close this and try again.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await run();
+      await run(asked);
       close();
     } catch (e) {
       setBusy(false);
       if (needsStepUp(e)) {
+        asking.current = asked;
         try {
           const f = await apiFetch("/api/auth/mfa");
           setStepUp({ totp: !!f.totp, passkeys: Number(f.passkeys) || 0 });
@@ -80,7 +111,7 @@ export function ActionDialog({ visible, title, message, children, confirmLabel =
           {stepUp ? (
             <View testID={`${testPrefix}-step-up`}>
               <StepUpPrompt totp={stepUp.totp} passkeys={stepUp.passkeys} userId={user?.id} colors={colors}
-                onCancel={close} onDone={() => { setStepUp(null); void submit(); }} />
+                onCancel={close} onDone={steppedUp} />
             </View>
           ) : (
             <>

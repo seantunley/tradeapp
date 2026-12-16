@@ -11,7 +11,10 @@ import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { parseRand, rand } from "../format";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
+import { InfoTip } from "../InfoTip";
+import { valueTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
+import { phone } from "../Phone";
 import { C } from "../tokens";
 import { Btn, Field, Labelled } from "../ui";
 import type { CarDetail } from "./useCarDetail";
@@ -41,7 +44,7 @@ export function ReferenceValues({ sub }: { sub: CarDetail["sub"] }) {
     <View style={s.values}>
       {(["trade", "retail"] as const).map(key => (
         <View key={key} style={[s.value, key === "retail" && s.retail]}>
-          <Text style={s.detailLabel}>{valueLabel(key, v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.detailLabel}>{valueLabel(key, v.estimate)}</Text><InfoTip {...valueTip(key, v.estimate, v.answered)} /></View>
           <Text style={s.detailAmount}>{rand(v[key])}</Text>
         </View>
       ))}
@@ -64,13 +67,13 @@ function CoverDifference({ d }: { d: CarDetail }) {
   );
 }
 
-export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip }: {
-  d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; inline?: boolean; onSkip?: () => void;
+export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip, app }: {
+  d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; inline?: boolean; onSkip?: () => void; app?: boolean;
 }) {
   const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
   const g = coverGauge(v.trade, v.retail, d.val);
-  if (inline || onSkip) {
-    const detail = !!onSkip;
+  if (app || inline || onSkip) {
+    const detail = !!onSkip || app;
     const difference = v.trade && d.val ? (100 * (d.val - v.trade)) / v.trade : null;
     const change = difference == null ? "—" : `${difference > 0 ? "+" : ""}${difference.toFixed(1)}%`;
     const privacy = "The submitting dealer sees your cover and name, and other dealers never do.";
@@ -78,11 +81,19 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip 
       <View style={s.stepper}>
         <View style={s.inlineField}>
           <Text style={[s.amount, s.currency, detail && s.detailAmount]} pointerEvents="none">R</Text>
-          <Field testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad"
+          <Field testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad" placeholder={app ? "Amount" : undefined}
             onChangeText={n => d.setVal(parseRand(n))} style={[s.inlineInput, detail && s.detailInput]} />
         </View>
-        <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust]} textStyle={s.stepSymbol} />
-        <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust]} textStyle={s.stepSymbol} />
+        <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
+        <Btn small label="+" accessibilityLabel="Add R 1 000" onPress={() => d.adjust(1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
+      </View>
+    );
+    if (app) return (
+      <View style={{ gap: 10 }}>
+        {stepper}
+        <CoverDifference d={d} />
+        <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive}
+          disabled={!d.val || d.busy} style={[phone.btn, phone.primary]} testID="cover-give" />
       </View>
     );
     if (onSkip) return (
@@ -104,11 +115,11 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip 
     const values = (
       <View style={s.values}>
         <View style={s.value}>
-          <Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text><InfoTip {...valueTip("trade", v.estimate, v.answered)} /></View>
           <Text style={s.amount}>{rand(v.trade)}</Text>
         </View>
         <View style={[s.value, s.retail]}>
-          <Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text><InfoTip {...valueTip("retail", v.estimate, v.answered)} /></View>
           <Text style={s.amount}>{rand(v.retail)}</Text>
         </View>
       </View>
@@ -183,6 +194,7 @@ const s = StyleSheet.create({
   values: { flexDirection: "row" },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },
   retail: { borderLeftWidth: 1, borderLeftColor: C.mist, paddingLeft: 12 },
+  labelRow: { flexDirection: "row", alignItems: "center", marginVertical: -6 },
   inlineText: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 15 },
   amount: { ...body(700), ...tabular, color: C.white, fontSize: 18, lineHeight: 21 },
   detailAmount: { ...body(700), ...tabular, fontSize: 23, lineHeight: 28, color: C.white },
@@ -192,6 +204,7 @@ const s = StyleSheet.create({
   inlineInput: { ...body(700), ...tabular, minHeight: 35, paddingVertical: 4, paddingLeft: 29, paddingRight: 8, borderRadius: 7, fontSize: 18 },
   detailInput: { minHeight: 44, paddingLeft: 33, fontSize: 24, lineHeight: 30, borderColor: C.fog },
   adjust: { minHeight: 32, width: 32, borderRadius: 7, borderColor: C.fog, paddingHorizontal: 0 },
+  appAdjust: { width: 46, minHeight: 46, backgroundColor: C.slate },
   detailAdjust: { minHeight: 42, width: 42 },
   stepSymbol: { fontSize: 20, lineHeight: 22 },
   insight: { flexDirection: "row", alignItems: "center", gap: 9 },

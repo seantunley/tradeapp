@@ -9,7 +9,7 @@ from test_api_core import RECENT, auth, pytestmark, run  # noqa: F401  (pytestma
 from test_lifecycle import CAR
 
 DATA = "data:image/jpeg;base64," + "A" * 600
-LEGACY = "https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/x/front.jpg"
+LEGACY = "https://images.example.com/tradeapp/image/upload/v1733000000/submissions/x/front.jpg"  # any link: refused (#148)
 
 
 async def _ready(db):
@@ -24,8 +24,8 @@ def test_photo_values_are_images_never_addresses(monkeypatch):
         post = lambda photos, **more: api.post("/api/submissions", headers=a, json={**CAR, "photos": photos, **more})  # noqa: E731
         r = {name: (await post(photos)).status_code for name, photos in {
             "http address": {"front": "http://127.0.0.1:9/x"}, "https elsewhere": {"front": "https://example.com/x.jpg"},
-            "host look-alike": {"front": "https://res.cloudinary.com.evil.example/x.jpg"},
-            "credentials": {"front": "https://u:p@res.cloudinary.com/x.jpg"}, "file": {"front": "file:///etc/passwd"},
+            "host look-alike": {"front": "https://images.example.com.evil.example/x.jpg"},
+            "credentials": {"front": "https://u:p@images.example.com/x.jpg"}, "file": {"front": "file:///etc/passwd"},
             "not an image": {"front": "data:text/html;base64,AAAA"}, "too many": {f"p{i}": DATA for i in range(13)},
             "too large": {"front": "data:image/jpeg;base64," + "A" * (8 * 1024 * 1024)},
             "data url": {"front": DATA}, "raw base64": {"front": "A" * 600}, "legacy link": {"front": LEGACY}, "empty slot": {"front": None},
@@ -35,10 +35,10 @@ def test_photo_values_are_images_never_addresses(monkeypatch):
         return r
 
     r = run(monkeypatch, scenario)
-    refused = ["http address", "https elsewhere", "host look-alike", "credentials", "file", "not an image", "too many", "too large",
+    refused = ["http address", "https elsewhere", "host look-alike", "credentials", "file", "not an image", "too many", "too large", "legacy link",
                "recon link", "disc link"]
     assert {k: r[k] for k in refused} == {k: 422 for k in refused}
-    assert [r[k] for k in ("data url", "raw base64", "legacy link", "empty slot")] == [200] * 4
+    assert [r[k] for k in ("data url", "raw base64", "empty slot")] == [200] * 3
 
 
 def test_pdf_never_fetches_a_stored_address(monkeypatch):
@@ -64,7 +64,7 @@ def test_pdf_never_fetches_a_stored_address(monkeypatch):
         return r.status_code, r.content[:4], fetchable_image_url(LEGACY)
 
     code, head, legacy = run(monkeypatch, scenario)
-    assert (code, head, calls, legacy) == (200, b"%PDF", [], LEGACY)
+    assert (code, head, calls, legacy) == (200, b"%PDF", [], None)  # no host is fetched by default (#148)
 
 
 def test_reset_link_host_logging_and_timing(monkeypatch, caplog):
@@ -149,7 +149,8 @@ def test_cover_rules(monkeypatch):
     r = run(monkeypatch, scenario)
     assert r == {"archived": 409, "retracted": 409, "R1": 400, "huge": 400, "fraction": 422, "true": 422, "text": 422, "long note": 422,
                  "covers so far": 0, "placed": 200, "raised": 200, "lowered": 200, "covers": 1, "fee rows": 0}
-    assert [title for _, title in pushes] == ["New Cover Offer", "Cover reduced"] and pushes[1][0] == ["ub"]
+    # A raise pushes too since #1130 part C, so the owner hears of every price change.
+    assert [title for _, title in pushes] == ["New Cover Offer", "Cover raised", "Cover reduced"] and pushes[2][0] == ["ub"]
 
 
 def test_request_size_limit(monkeypatch):

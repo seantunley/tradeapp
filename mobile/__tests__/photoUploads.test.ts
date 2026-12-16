@@ -1,6 +1,7 @@
 /** #565: photos upload in the background as their own bytes, a few at once, each retried; Submit names an uploaded
  *  photo by reference and sends any other as it is. #570 review: every upload belongs to the session it began in. */
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { renderHook } from "@testing-library/react-native";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 type Call = { body: any; headers: any; generation?: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
@@ -71,7 +72,18 @@ describe("background photo uploads", () => {
     expect(mockCalls[3].generation).toBe(authGeneration());
   });
 
-  it("a retry waiting out a busy server isn't sent once the session has changed", async () => {
+  it.each([429, 503, 0])("never repeats a refused or uncertain POST (status %s)", async status => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(8));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status, retryAfterMs: 60_000 }));
+    await jest.advanceTimersByTimeAsync(90_000);
+    expect(mockCalls).toHaveLength(1);
+    expect(up.uploadStatus(photo(8))).toBe("failed");
+    expect(await up.withUploadRefs({ front: photo(8) }, 0)).toEqual({ front: photo(8) });
+  });
+
+  it("a refused upload belongs only to the session that sent it", async () => {
     jest.useFakeTimers();
     up.uploadInBackground(photo(9));
     await Promise.resolve();
@@ -83,6 +95,97 @@ describe("background photo uploads", () => {
     await jest.advanceTimersByTimeAsync(5000);
     expect(mockCalls).toHaveLength(1);
     expect(up.uploadStatus(photo(9))).toBeUndefined(); // nothing of it in the new session
+  });
+});
+
+describe("recon photos and slow connections (#1029)", () => {
+  it("a recon photo's reference is written so an older server refuses it instead of dropping it", async () => {
+    up.uploadInBackground(photo(30));
+    await flush();
+    mockCalls[0].resolve({ ref: "upload:a" });
+    await flush();
+    expect(await up.withUploadRefs({ front: photo(30), [up.reconSlot(0, 1)]: photo(30) }))
+      .toEqual({ front: "upload:a", "recon/0/1": "upload://a" });
+  });
+
+  it("an older server's refusal gets the photos themselves; any other refusal isn't sent again", async () => {
+    up.uploadInBackground(photo(31));
+    await flush();
+    mockCalls[0].resolve({ ref: "upload:b" });
+    await flush();
+    const refusal = (msg: string) => Object.assign(new Error("[object Object]"), { status: 422, data: { detail: [{ msg }] } });
+    const slots = { [up.reconSlot(0, 0)]: photo(31) };
+    const sent: Record<string, string>[] = [];
+    await up.sendWithUploads(slots, authGeneration(), async (p: Record<string, string>) => {
+      sent.push(p);
+      if (sent.length === 1) throw refusal("Value error, reconditioning item 1 photo must be an uploaded image, not a link");
+    });
+    expect(sent).toEqual([{ "recon/0/0": "upload://b" }, slots]);
+    const other = jest.fn(async () => { throw refusal("mileage must be a number"); });
+    await expect(up.sendWithUploads(slots, authGeneration(), other)).rejects.toMatchObject({ status: 422 });
+    const lost = jest.fn(async () => { throw Object.assign(new Error("no answer"), { status: 0 }); });
+    await expect(up.sendWithUploads(slots, authGeneration(), lost)).rejects.toMatchObject({ status: 0 });
+    expect([other.mock.calls.length, lost.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it("a failed upload doesn't lengthen the wait, and with none left Submit sends at once", async () => {
+    jest.useFakeTimers();
+    [50, 51, 52].forEach((n) => up.uploadInBackground(photo(n)));
+    await jest.advanceTimersByTimeAsync(0);
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const slots = { a: photo(50), b: photo(51), c: photo(52) };
+    const stalled = up.sendWithUploads(slots, authGeneration(), send);
+    await jest.advanceTimersByTimeAsync(14_000);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 503 }));
+    await jest.advanceTimersByTimeAsync(999);
+    expect(send).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await stalled).toEqual(slots);
+    const again = up.sendWithUploads(slots, authGeneration(), send);
+    await jest.advanceTimersByTimeAsync(100);
+    mockCalls[1].reject(new Error("lost"));
+    mockCalls[2].reject(new Error("lost"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(await again).toEqual(slots);
+  });
+
+  it("remembers every upload an open form holds, and lets go of them when it doesn't", async () => {
+    const car = Array.from({ length: 75 }, (_, i) => photo(100 + i));
+    const form = await renderHook(({ held }: { held: string[] }) => up.useHeldUploads(held), { initialProps: { held: car } });
+    car.forEach(up.uploadInBackground);
+    for (let i = 0; i < car.length; i += 1) {
+      await flush();
+      mockCalls[i].resolve({ ref: `upload:${i}` });
+    }
+    await flush();
+    const slots = Object.fromEntries(car.map((p, i) => [`s${i}`, p]));
+    expect(await up.withUploadRefs(slots)).toEqual(Object.fromEntries(car.map((_p, i) => [`s${i}`, `upload:${i}`])));
+    await form.rerender({ held: car.slice(0, 2) }); // the others were removed, or the form was cleared
+    const left = car.filter((p) => up.uploadStatus(p));
+    expect(left).toHaveLength(12); // the two held and the ten newest others
+    expect(left.slice(0, 2)).toEqual(car.slice(0, 2));
+    await form.unmount();
+    expect(car.filter((p) => up.uploadStatus(p))).toHaveLength(10);
+  });
+
+  it("Submit waits while photos keep arriving, and stops waiting once none does", async () => {
+    jest.useFakeTimers();
+    [40, 41, 42].forEach((n) => up.uploadInBackground(photo(n)));
+    await jest.advanceTimersByTimeAsync(0);
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const submitting = up.sendWithUploads({ a: photo(40), b: photo(41), c: photo(42) }, authGeneration(), send, 1000);
+    await jest.advanceTimersByTimeAsync(900);
+    mockCalls[0].resolve({ ref: "upload:a" });
+    await jest.advanceTimersByTimeAsync(900); // past the first second, but a photo arrived in it
+    expect(send).not.toHaveBeenCalled();
+    mockCalls[1].resolve({ ref: "upload:b" });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(send).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await submitting).toEqual({ a: "upload:a", b: "upload:b", c: photo(42) }); // the stuck one is sent itself
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

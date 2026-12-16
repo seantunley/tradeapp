@@ -50,8 +50,10 @@ type SheetProps = {
   onClose: () => void;
   title: string;
   titleDetail?: string;
-  /** Optional desktop view selector, pinned beside the title as the form scrolls. */
+  /** Optional desktop view selector, pinned below the title as the form scrolls. */
   headerControl?: React.ReactNode;
+  /** Phone web detail supplies its own header and scroll view, but shares the stack with its nested dialogs. */
+  fullScreen?: boolean;
   children?: React.ReactNode;
   /** Buttons: stacked full width on the phone (pass `block`), a row on the right on desktop, in the order given. */
   actions?: React.ReactNode;
@@ -62,7 +64,7 @@ type SheetProps = {
   testID?: string;
 };
 
-export function Sheet({ open, onClose, title, titleDetail, headerControl, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
+export function Sheet({ open, onClose, title, titleDetail, headerControl, fullScreen, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
   const desk = useDesk();
   const reduce = useReduceMotion();
   const win = useWindowDimensions();
@@ -132,6 +134,20 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, childr
   }, [shown, id]);
   if (!shown) return null;
 
+  if (fullScreen) {
+    return (
+      <Layer onRequestClose={onClose}>
+        <View ref={attachBox as never} style={[StyleSheet.absoluteFill, { backgroundColor: C.void }]} role="dialog" accessibilityLabel={title}
+          testID={testID} {...web({ "aria-modal": true })} {...(Platform.OS === "web" ? { onKeyDown, dataSet: { sheetFocusScope: "true" } } : {})}>
+          <View ref={attachHead as never} style={{ flex: 1 }} {...web({ tabIndex: -1 })}>
+            <SheetFocusContext.Provider value={yieldFocus}>{children}</SheetFocusContext.Provider>
+          </View>
+          <ToastHost />
+        </View>
+      </Layer>
+    );
+  }
+
   const box = desk
     ? [s.dialog, web({ boxShadow: `0 26px 70px #000b, inset 0 1px 0 ${accent}55` }), { width: Math.min(width, win.width - 48), maxHeight: win.height * 0.85, opacity: p,
       transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [win.height * 0.03, 0] }) }] }]
@@ -158,13 +174,13 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, childr
                   style={[heading(700), desk ? s.titleDesk : s.titlePhone, s.title]}>{title}{titleDetail ? (
                     <Text style={[body(400), { fontSize: 15, textTransform: "none", color: C.paper }]}>   {titleDetail}</Text>
                   ) : null}</Text>
-                {headerControl}
                 <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6}
                   style={({ hovered }) => [s.x, hovered && s.xHover]}
                   testID={testID ? `${testID}-x` : undefined}>
                   <NavIcon name="x" size={20} color={C.sand} />
                 </Pressable>
               </View>
+              {headerControl}
               <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: desk ? 12 : 0, paddingTop: desk ? 12 : 8 }}>
                 <SheetFocusContext.Provider value={yieldFocus}>
                   {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}

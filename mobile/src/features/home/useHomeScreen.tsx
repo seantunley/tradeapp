@@ -22,7 +22,6 @@ export type DealOutcomes = {
     no_deal: number;
     sold: number;
     total: number;
-    gross_profit_zar: number;
   };
 
 export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };
@@ -338,7 +337,7 @@ export function useHomeScreen() {
  // Give Cover permission
   const quickActions: QuickAction[] = ((isAdmin
     ? [
-        { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
+        { key: "dealers", label: "Accounts", hint: "Dealerships, people and admins", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
         // Submissions tile — replaces the old "History" tile on the
         // admin cockpit (History is already reachable from the bottom

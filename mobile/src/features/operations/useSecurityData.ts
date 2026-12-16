@@ -1,6 +1,8 @@
-import { manualMonitoring, monitoringTimeout, OperationsRefresh } from "./economy";
+import { trackRead } from "./readMeter";
+import { manualMonitoring, monitoringTimeout, OperationsRefresh, ReadScope } from "./economy";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/src/api";
+import { hidden } from "./noc/useInsight";
 
 const POLL_MS = 15000;
 const REQUEST_TIMEOUT_MS = 8000;
@@ -85,6 +87,7 @@ function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>) {
  * cursor); an action or refresh starts again from the newest page.
  */
 export function useSecurityData(enabled: boolean) {
+  const scope = useContext(ReadScope);
   const { revision } = useContext(OperationsRefresh);
   const lastRevision = useRef(revision);
   const [data, setData] = useState<SecurityData | null>(null);
@@ -118,10 +121,12 @@ export function useSecurityData(enabled: boolean) {
     let timeout: ReturnType<typeof setTimeout>;
     let controller: AbortController | undefined;
     async function poll() {
+      if (hidden()) { if (current) timer = setTimeout(poll, 2000); return; }
       controller = new AbortController();
       timeout = setTimeout(() => controller?.abort(), monitoringTimeout(REQUEST_TIMEOUT_MS));
       try {
-        const next = await apiFetch(OVERVIEW, { signal: controller.signal });
+        const signal = controller.signal;
+        const next = await trackRead(scope, () => apiFetch(OVERVIEW, { signal }));
         if (current) {
           setData(next as SecurityData);
           setReceivedAt(Date.now());
@@ -141,7 +146,7 @@ export function useSecurityData(enabled: boolean) {
       clearTimeout(timeout);
       controller?.abort();
     };
-  }, [enabled, refreshKey]);
+  }, [enabled, refreshKey, scope]);
 
   const cursor = olderCursor === undefined ? data?.next_cursor ?? null : olderCursor;
   const loadMore = useCallback(async () => {

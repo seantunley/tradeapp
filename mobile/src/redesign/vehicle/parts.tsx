@@ -3,7 +3,7 @@
  * the timeline, the state callout, My Offer, the gauge, the round contact buttons and the two outcome dialogs.
  */
 import React, { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
@@ -11,6 +11,7 @@ import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
+import { WhatsAppLogo } from "../WhatsAppLogo";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
 import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
@@ -35,23 +36,43 @@ export function Timeline({ track }: { track: { label: string; sub: string; on: b
 }
 
 /** `.round`: a 36 (desktop) or 44 round icon link: call or WhatsApp the covering dealer. */
-export function RoundLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
+export function RoundLink({ icon, label, href, onPress, testID }: {
+  icon: IconName | React.ReactElement; label: string; href?: string; onPress?: () => void; testID?: string;
+}) {
   const desk = useDesk();
   const size = desk ? 36 : 44;
   return (
-    <Pressable onPress={() => void Linking.openURL(href)} accessibilityRole="link" accessibilityLabel={label}
-      style={({ hovered }: any) => [s.round, { width: size, height: size }, hovered && { backgroundColor: C.wash }]}>
-      <NavIcon name={icon} size={16} color={C.white} />
+    <Pressable onPress={onPress ?? (() => void Linking.openURL(href!))} accessibilityRole={href ? "link" : "button"} accessibilityLabel={label}
+      testID={testID} style={({ hovered }: any) => [s.round, { width: size, height: size }, hovered && { backgroundColor: C.wash }]}>
+      {typeof icon === "string" ? <NavIcon name={icon} size={16} color={C.white} /> : icon}
     </Pressable>
   );
 }
 
+/** The phone button asks how to call: an ordinary phone call or WhatsApp (owner, 16 Dec 2026, #1221). The apps use the
+ * system's own choice; a browser has none, so there the same two choices open in a small sheet. */
 export function Contact({ name, phone }: { name: string; phone?: string | null }) {
+  const [asking, setAsking] = useState(false);
   if (!phone) return null;
+  const go = (href: string) => { setAsking(false); void Linking.openURL(href); };
+  const ask = () => Platform.OS === "web" ? setAsking(true) : Alert.alert(`Call ${name}`, phone, [
+    { text: "Phone call", onPress: () => go(telHref(phone)) },
+    { text: "WhatsApp", onPress: () => go(waHref(phone)) },
+    { text: "Cancel", style: "cancel" },
+  ]);
   return (
     <>
-      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} href={telHref(phone)} />
-      <RoundLink icon="chat" label={`WhatsApp ${name}`} href={waHref(phone)} />
+      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} onPress={ask} testID="contact-call" />
+      <RoundLink icon={<WhatsAppLogo size={18} color={C.whatsapp} />} label={`WhatsApp ${name}`} href={waHref(phone)} />
+      {asking ? (
+        <Sheet open title={`Call ${name}`} onClose={() => setAsking(false)} icon="phone" testID="call-choice"
+          actions={<>
+            <Btn block kind="graphite" icon="phone" label="Phone call" onPress={() => go(telHref(phone))} testID="call-choice-phone" />
+            <Btn block kind="graphite" icon="chat" iconColor={C.whatsapp} label="WhatsApp" onPress={() => go(waHref(phone))} testID="call-choice-whatsapp" />
+          </>}>
+          <Text style={[TYPE.textMd, { color: C.sand }]}>{phone}</Text>
+        </Sheet>
+      ) : null}
     </>
   );
 }
@@ -84,7 +105,7 @@ export function StatusCell({ c, deal }: { c: Cover; deal: any }) {
 export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.committed) {
     const deal = x.sub?.deal ?? {};
-    const price = deal.sale_price_zar ?? deal.purchase_price_zar;
+    const price = deal.sale_price_zar;
     const when = deal.sold_at || deal.updated_at;
     if (deal.done !== true) return <Callout tone="dim" lead={x.statusBadge.label}>{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
     return <Callout tone="ok" lead={x.statusBadge.label}>{[x.committed.sub + (price ? ` for ${rand(price)}` : ""), when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
@@ -114,17 +135,19 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
       </View>
     );
   }
+  const open = x.canEdit && (editing || offer.dirty);
   return (
-    <View style={s.myOffer}>
-      {x.canEdit && (editing || offer.dirty) ? <>
+    <View style={s.myOffer}>{/* it wraps on a narrow card, so the button never runs off the edge (#1229) */}
+      {open ? <>
         <Text style={sand}>My offer to customer</Text>
         <View style={{ flexGrow: 1, minWidth: 115 }}>{field}</View>
         <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
         {save}
       </> : <>
-        <Text style={[body(600), { fontSize: 16, color: C.paper }]}>My offer to customer</Text>
-        <Text testID="customer-offer" style={[body(700), { fontSize: 19, color: C.white }]}>{rand(offer.saved)}</Text>
-        {x.canEdit ? <Btn small kind="graphite" icon="edit" label="Edit" accessibilityLabel="Edit my offer to customer"
+        {/* On a narrow card the button moves to its own line. */}
+        <Text style={[body(600), { fontSize: 16, color: C.paper, flexShrink: 1 }]}>My offer to customer</Text>
+        <Text testID="customer-offer" numberOfLines={1} style={[body(700), { fontSize: 19, color: C.white, flexShrink: 0 }]}>{rand(offer.saved)}</Text>
+        {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"}
           testID="edit-my-offer" disabled={x.outcome.saving} onPress={() => setEditing(true)} /> : null}
       </>}
     </View>

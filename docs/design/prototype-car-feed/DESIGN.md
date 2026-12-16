@@ -350,7 +350,7 @@ The shapes are round for controls and soft for media. Buttons, chips, pills, tag
 - **Toast:** a white pill at 14px/600, dropping from the top.
 
 ### Motion
-- Easing is `cubic-bezier(.16,1,.3,1)` throughout. Durations: 0.15s for the shutter press, 0.2s for state changes, 0.25s for the veil and switches, 0.35s for the sheet and toast, 0.6s for the tile photo zoom. Reduced motion disables all of them and makes the feed scroll instantly.
+- Easing is `cubic-bezier(.16,1,.3,1)` throughout. Durations: 0.15s for the shutter press, 0.2s for state changes, 0.25s for the veil and switches, 0.3s for a section opening or closing (it grows to its height and fades in, `Reveal`), 0.35s for the sheet and toast, 0.6s for the tile photo zoom. Reduced motion disables all of them and makes the feed scroll instantly.
 
 ## Do's and Don'ts
 

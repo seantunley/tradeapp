@@ -1,12 +1,14 @@
 import type { WarrantyStatus, DraftRow } from "@/src/features/submit/submitTypes";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Platform, useWindowDimensions } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useNavigation, useRouter, useLocalSearchParams } from "expo-router";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
+import { isDesk } from "@/src/redesign/tokens";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
 
@@ -90,6 +92,8 @@ export function useSubmitFields() {
   // Dealer portal redesign (#211): body type (Give cover filters by it) and the dealer's one-word overall condition.
   const [bodyType, setBodyType] = useState<string | null>(null);
   const [overallCondition, setOverallCondition] = useState<string | null>(null);
+  // How many days the car stays in the live feed, as typed (#1063).
+  const [feedDays, setFeedDays] = useState(String(FEED_DAYS));
   // Extras fitted and Body panels (#631).
   const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
   const [extrasOther, setExtrasOther] = useState("");
@@ -116,6 +120,14 @@ export function useSubmitFields() {
   // "Save to Drafts" upserts back into the same document.
   const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string; intent?: string }>();
   const [loadedDraftId, setLoadedDraftId] = useState<string | null>(null);
+  const navigation = useNavigation<{ setParams: (params: { draft: undefined }) => void }>();
+  // The tab survives a save, reset or submission. Clear only this tab's draft link
+  // so opening that same ID again triggers a fresh read, even after switching tabs.
+  const phone = !isDesk(_winWidth);
+  const clearDraft = useCallback(() => {
+    setLoadedDraftId(null);
+    if (phone && params.draft) navigation.setParams({ draft: undefined });
+  }, [phone, navigation, params.draft]);
   const [savingDraft, setSavingDraft] = useState(false);
   // Edit & Re-submit — when present, the Submit form is pre-populated
   // from an existing priced submission and, on final submit, POSTs to
@@ -124,6 +136,8 @@ export function useSubmitFields() {
   // same call and stamps the new record with `-vN` chain metadata.
   const [resubmitFromId, setResubmitFromId] = useState<string | null>(null);
   const [resubmitFromRef, setResubmitFromRef] = useState<string | null>(null);
+  // The dealership that loaded the car being edited (#1117): the new version is sent for it, whatever the switcher says.
+  const [resubmitDealershipId, setResubmitDealershipId] = useState<string | null>(null);
   const [resubmitLoading, setResubmitLoading] = useState(false);
   // Free-text vehicle entry — turned on when the dealer taps "Enter
   // vehicle manually" at the bottom of the Vehicle Specification
@@ -186,12 +200,13 @@ export function useSubmitFields() {
     setReconItems([]);
     setBodyType(null);
     setOverallCondition(null);
+    setFeedDays(String(FEED_DAYS));
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
     setError(null);
-    setLoadedDraftId(null);
-  }, []);
+    clearDraft();
+  }, [clearDraft]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -224,11 +239,12 @@ export function useSubmitFields() {
     service_plan_status: servicePlanStatus,
     body_type: bodyType,
     overall_condition: overallCondition,
+    feed_days: feedDays,
     extras_fitted: extrasFitted,
     extras_other: extrasOther,
     marked_panels: markedPanels,
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -303,6 +319,8 @@ export function useSubmitFields() {
     setBodyType,
     overallCondition,
     setOverallCondition,
+    feedDays,
+    setFeedDays,
     extrasFitted,
     setExtrasFitted,
     extrasOther,
@@ -334,12 +352,15 @@ export function useSubmitFields() {
     params,
     loadedDraftId,
     setLoadedDraftId,
+    clearDraft,
     savingDraft,
     setSavingDraft,
     resubmitFromId,
     setResubmitFromId,
     resubmitFromRef,
     setResubmitFromRef,
+    resubmitDealershipId,
+    setResubmitDealershipId,
     resubmitLoading,
     setResubmitLoading,
     manualEntry,

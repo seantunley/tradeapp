@@ -23,10 +23,11 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 | Object | Purpose |
 | --- | --- |
+| `ops.ops_actions_ack` (#1043) | Partial index on `ops.actions (incident_id, id DESC)` for `action = 'acknowledge'` in the independent Operations database. The [schema script](../../backend/operations_schema.sql) creates it explicitly. Application startup and collection retention are unchanged. |
 | Schema `docstore_internal` | Holds functions shared by every collection table, outside the application schema, so dropping or moving that schema never removes them |
 | Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
-| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933) |
+| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
@@ -54,11 +55,100 @@ current token's id and the one before it, how the person signed in, when the ses
 It holds no token. Start-up creates the table, and `user_id` has query indexes. A person's rows are removed at their next
 sign-in once they are a day past their end.
 
-## Vehicle condition records (#965)
+## Vehicle condition records (#965, #1012, #1033)
+
+Detailing uses `submissions.marked_panels` with `detail_*` keys, optional `note`, `recon_zar` and the existing `other` description. Derived `reconditioning_items` are matched by `body_panel`. There is no new collection or independent subtotal stored.
+
+`marked_panels[].other` stores a single-line description. `marked_panels[].tread_mm` is optional on tyres. A wheel can have two linked costs, for example `left_front_tyre` and `left_front_rim`, each with independent evidence. The server derives `Tyres`, `Rims` or `Mechanical` from the part ID.
 
 Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also materialise each priced panel as a recon item keyed by `body_panel`. The original `panel_photo_ids` reference the existing media slots independently of recon costs. The feature adds no collection or retention rule.
 
 `submission_media.panel_photos.slots` holds immutable evidence entries, each with an original and a display reference. New entries include `capture.user_id`, `capture.at` and `capture.take_on`. Legacy photos keep the original part ID as the slot and have no capture stamp. The submission retains `panel_photo_ids` only. The existing blob sweep follows all slot references.
+
+The condition editor updates `submissions.mechanical_condition`, `cosmetic_condition`, `interior_condition` and `history_condition` with `overall_condition`, and the weighted `condition` number that follows from them (#1037). Retention and access are unchanged.
+
+## Regional access and directory reads
+
+Existing users hold reporting_group_id, reporting_mode, managed_dealership_ids, managed_provinces and an integer scope_version. Group removal increments that version for affected accounts. [Directory queries](../../backend/core/regional.py) read dealer_groups and dealerships. No separate membership collection is introduced.
+
+## Dealer management centre
+
+The [directory](../../backend/routes/regional_managers.py) reads pending records in access_requests and counts archived users separately from archived dealerships. The index builder adds submission lookups by dealer_id and dealership_id and ledger lookups by user_id. List responses use named fields.
+
+## Regional invitations and account settings
+
+[Provisioning](../../backend/routes/regional_managers.py) writes scope_version zero and invitation_pending on the new users row. The password_resets entry marks the invitation. Password setup clears the pending flag. Session revocation and audit writes use the existing collections.
+
+## Regional reporting indexes
+
+The [query index builder](../../backend/query_indexes.py) adds a valuation date lookup and a dealership plus date lookup on submissions. Both use created_at with submitted_at as a fallback. They add no new collection or stored copy of a vehicle. The backend applies live membership before counting outcomes.
+
+## Vehicle catalogue rows (#1019)
+
+`vehicle_specs` holds one row per make, model, derivative and model year: passenger cars and light commercials of the last 20 model years (`MAX_AGE_YEARS` in [import_kredo_flatfile.py](../../backend/scripts/import_kredo_flatfile.py)). The bundled file has 53,999 rows, from 2006; a database keeps the list it already has until an admin loads a new one.
+
+## Notification records (#866, stage 1)
+
+`stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
+
+`notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
+
+## Condition and cover fields (#873)
+
+In `submissions`, `cover_revision` tracks the last change affecting a cover, and
+`cover_relisted_at` restarts the feed following a confirmed cancellation. The original
+`created_at` remains the age and reporting anchor. In `cover_offers`, status `cancelled`
+stores `cancelled_at` and `cancelled_reason`. A fresh cover moves that evidence into the
+previous price's history. The independent audit event retains the closure after renewal.
+
+## Recon photos in photo_uploads (#1029)
+
+`photo_uploads` now also holds photos the dealer added to a reconditioning line and has not submitted yet. The fields, the owner and dealership on each row, and the 24-hour expiry are unchanged. The [submission](../../backend/routes/submissions.py) removes the rows it uses, and `submission_media` then names their bytes.
+
+## Days in the live feed (#1063)
+
+In `submissions`, `feed_days` (1 to 30) is the dealer's choice when loading the car. The end of the feed is worked out when it is read and never stored.
+
+## share_links (#1092)
+
+| Collection | Holds | Key | Removed |
+| --- | --- | --- | --- |
+| `share_links` | One shared link to a car's valuation details: `submission_id`, `dealership_id`, `user_id`, `feed_end` (the car's feed end when shared), `shared_by` {name, company, phone}, `created_at`, `expires_at`, `purge_at` | `id`: SHA-256 of the link's secret | TTL on `purge_at`: at most 24 hours after sharing |
+
+## Owner job record in migrations (#1103)
+
+| Collection | Holds | Key | Removed |
+| --- | --- | --- | --- |
+| `migrations` | `owner_job`: the `shape` prepared so far (every table, unique and query index the owner jobs prepared, by name and definition hash; earlier items are kept, because nothing is dropped), the last job's `shape_hash`, `commit`, `environment`, `prepared_at`, `result` (`complete` or `incomplete`), `missing` (query indexes it could not build, or found built differently from the code), and the last passing check's `verified_at` and `verified_commit`. `owner_job:<time>`: one row per owner job with the same details, without the shape. | `_id` | Kept. A few rows per schema change; the current row is replaced in place. |
+
+Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes both rows; `check` (restricted login) only sets the verification fields, after every required object passes. Nothing else reads them. They hold no personal data. The runtime login can write this table, so the rows are operational metadata, not tamper-proof evidence; values read back are validated before they are printed.
+
+## Dealer application records (#968, in review)
+
+| access_requests state | Stored data and removal |
+| --- | --- |
+| draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
+| discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
+| new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
+| accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
+| documents (#728) | On draft and submitted rows: a short list (id, kind, type, size, sha256, uploaded_at) of files sealed in R2; never the file. Removed with a discard. On acceptance copied, with `application_id`, to the dealership's `verification_documents`, which an admin can trim. JSON fields on existing tables: no table or index changes. |
+| declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
+
+The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
+
+## Backup records outside the document store · #1168
+
+The operations database now has two separately managed relations. `backup.state` contains claim times, current provider evidence, thresholds, the heartbeat and findings. `backup.journal` orders attempts and operator activity by event time and append sequence. It has a unique event identity, source and run indexes and no automatic expiry. These relations are excluded from the business collection count.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## VIN match warning (#1044)
+
+[vin_match.py](../../backend/core/vin_match.py) reads `tu_lookup_log` and `vehicle_specs` and writes neither. Its result is stored on the `submissions` record as `vin_mismatch` and in `audit_events` as `submission.vin_mismatch`.
+
+## Legacy dealer link (#363)
+
+`users`: linking a legacy dealer to their first dealership writes `dealership_id` and the re-sealed `sa_id_number_enc` and `dealer_info.id_number_enc` in one conditional update, matched on each field as read. `dealerships`: the new row is removed again when that update matches nothing, and is never inserted when a stored value fails verification. No new collection, field or index.
 
 ## Revision history
 
@@ -73,3 +163,27 @@ Drafts keep the estimated cost in `marked_panels[].recon_zar`. Submissions also 
 | 2026-12-13 | 3.5 | Added `session_families` (#714). Only that row was checked. |
 | 2026-12-13 | 3.6 | Updated vehicle condition records for #965. Review limited to this section. |
 | 2026-12-14 | 3.7 | Added the role-specific grant inventory for #365. Source review only. |
+| 2026-12-14 | 3.8 | Updated vehicle condition records for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.9 | Added “Vehicle catalogue rows” (#1019). Only that section was checked. |
+| 2026-12-14 | 3.10 | Added “Recon photos in photo_uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.11 | Condition and cover fields (#873). Checked this change only. |
+| 2026-12-14 | 3.12 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.13 | Added the notification records (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.14 | Regional access and directory reads (#742). |
+| 2026-12-13 | 3.15 | Dealer management centre (#745). |
+| 2026-12-13 | 3.16 | Regional invitations and account settings (#748). |
+| 2026-12-13 | 3.17 | Added valuation period indexes (#751). |
+| 2026-12-14 | 3.18 | Registered the Operations acknowledgement index outside the collection store (#1043). |
+| 2026-12-14 | 3.19 | Area rating fields the condition editor updates (#1037). Only this section was checked. |
+| 2026-12-14 | 3.20 | Added feed_days (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.21 | Added share_links (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.22 | Added feed_end to share_links (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.23 | Owner job record rows in migrations (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.24 | Owner job record fields: result, missing, verified commit; operational metadata (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.25 | The owner job shape keeps earlier items; missing includes definitions that differ (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | notification_settings also keeps edited template rows (#1130). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |
+| 2026-12-16 | 3.30 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |

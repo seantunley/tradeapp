@@ -1,28 +1,21 @@
 import type { CoverOffer } from "@/src/features/admin-dashboard/cockpitTypes";
+import type { CoverBook, CoverCounts } from "@/src/features/admin-dashboard/sections/car/model";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { adminVehicleRequests, mergeAdminVehicle } from "./adminVehicleRequests";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
-import { useWindowDimensions, Animated, Platform } from "react-native";
-import { useThemeColors, useThemeMode } from "@/src/theme/ThemeContext";
+import { useWindowDimensions, Platform } from "react-native";
 import { apiFetch } from "@/src/api";
-import { CarouselPhoto } from "@/src/components/PhotoCarousel";
-import { resolvePhoto } from "@/src/utils/vehicle-detail";
-import { type Submission, type SubmissionFull, type Bucket, type CockpitView } from "@/src/features/admin-dashboard/types";
-import { PHOTO_ORDER } from "@/src/features/admin-dashboard/helpers";
-import { makeStyles } from "@/src/features/admin-dashboard/styles";
+import { type Submission, type SubmissionFull, type CockpitView, type QueueState, type QueueCounts, type AttentionReasons } from "@/src/features/admin-dashboard/types";
+import { EMPTY_COUNTS, inQueue, matchesSearch, readCounts, readReasons } from "@/src/features/admin-dashboard/queue";
 import { type ListPage, useListPages } from "@/src/redesign/submissions/useListPages";
-import { useCockpitColors } from "@/src/theme/cockpit";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
 export type CockpitNav = { view: CockpitView; setView: (view: CockpitView) => void };
 
-/** Admin cockpit state: the submissions list, the selected submission and VIN history. */
+/** Admin cockpit state: the submissions queue by state (#1126), its counts, the selected car and VIN history. */
 export function useAdminDashboardData(nav?: CockpitNav) {
-  const colors = useCockpitColors();
-  const themeMode = useThemeMode();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
-  // Batch B.5: wide-web guard for the 65/35 right-pane grid.
+  // Wide web: the car page puts its values panel beside the tabs.
   const isWideGrid = Platform.OS === "web" && width >= 1024;
   const [ownView, setOwnView] = useState<CockpitView>("home");
   const view = nav?.view ?? ownView;
@@ -30,15 +23,11 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [first, setFirst] = useState<ListPage<Submission> | null>(null);
   const [listError, setListError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [counts, setCounts] = useState<Record<Bucket, number>>({ incoming: 0, priced: 0, archived: 0 });
-  // Public leads Pending count. Rendered inside the same "Incoming"
-  // lighthouse tile on the cockpit home so an admin can't miss a
-  // fresh public submission that's still awaiting a price. Kept in a
-  // separate state (rather than merged into `counts.incoming`)
-  // because the two lists are stored in different collections and
-  // travel through independent pricing workflows — surfacing them
-  // separately in the UI mirrors that.
-  const [publicPendingCount, setPublicPendingCount] = useState<number>(0);
+  const [counts, setCounts] = useState<QueueCounts>(EMPTY_COUNTS);
+  const [reasons, setReasons] = useState<AttentionReasons | null>(null);
+  // Older cars are left out of the counts when the server says so (#1126 review): never read as an all-clear.
+  const [countsTruncated, setCountsTruncated] = useState(false);
+  const [countsReady, setCountsReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selection = useMemo(() => ({ id: selectedId }), [selectedId]);
   const activeSelection = useRef(selection);
@@ -51,10 +40,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const setSelected = useCallback((value: SubmissionFull | null) => {
     if (activeSelection.current === selection) setRecord({ key: selection, value });
   }, [selection]);
-  // ---- VIN history compare state ------------------------------------------
-  // Fires whenever a submission is loaded and populates with sibling
-  // submissions for the same VIN. Used to auto-pop a compare modal on
-  // first view + to power the persistent "Compare Previous (N)" chip.
+  // ---- Earlier valuations of the same VIN -----------------------------------
+  // Loaded with the car; the compare card on the car page opens only when the admin asks (#1126), and closing it
+  // keeps the car open.
   const [vinState, setVinState] = useState<{ key: typeof selection; value: any[] } | null>(null);
   const vinMatches = vinState?.key === selection ? vinState.value : [];
   const setVinMatches = useCallback((value: any[]) => {
@@ -63,104 +51,57 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [compareSelection, setCompareSelection] = useState<typeof selection | null>(null);
   const vinCompareOpen = !!selected && compareSelection === selection && vinMatches.length > 0;
   const setVinCompareOpen = useCallback((open: boolean) => setCompareSelection(open ? selection : null), [selection]);
-  // Guard so the auto-open only fires ONCE per submission-id per admin session.
-  const [vinAutoOpenedFor, setVinAutoOpenedFor] = useState<Set<string>>(new Set());
-  // Pulsing animation for the "Compare Previous" banner. A gentle
-  // scale + opacity loop draws the admin's eye without being noisy.
-  // Uses useNativeDriver: false because opacity on Web with the
-  // native driver has occasional glitches under React Native Web.
-  const vinPulseScale = useState(() => new Animated.Value(1))[0];
-  const vinPulseOpacity = useState(() => new Animated.Value(1))[0];
-  useEffect(() => {
-    if (vinMatches.length === 0) return;
-    const scaleLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(vinPulseScale, {
-          toValue: 1.03,
-          duration: 700,
-          useNativeDriver: false,
-        }),
-        Animated.timing(vinPulseScale, {
-          toValue: 1.0,
-          duration: 700,
-          useNativeDriver: false,
-        }),
-      ]),
-    );
-    const opacityLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(vinPulseOpacity, {
-          toValue: 0.78,
-          duration: 700,
-          useNativeDriver: false,
-        }),
-        Animated.timing(vinPulseOpacity, {
-          toValue: 1,
-          duration: 700,
-          useNativeDriver: false,
-        }),
-      ]),
-    );
-    scaleLoop.start();
-    opacityLoop.start();
-    return () => {
-      scaleLoop.stop();
-      opacityLoop.stop();
-    };
-  }, [vinMatches.length, vinPulseScale, vinPulseOpacity]);
-  // Pulsing animation for the INCOMING stat card on the Home screen.
-  // Fires only while there is at least one submission in the incoming
-  // bucket, so the admin's eye is drawn to pending work as soon as
-  // they land on the cockpit. Border-color + shadow modulate together.
-  const incomingPulse = useState(() => new Animated.Value(0))[0];
-  const incomingSweep = useState(() => new Animated.Value(0))[0];
-  // Intermittent horizontal wobble — see the attention-effect
-  // useEffect below for the full choreography.
-  const incomingWobble = useState(() => new Animated.Value(0))[0];
-  const [bucket, setBucket] = useState<Bucket>("incoming");
+  const [queueState, setQueueState] = useState<QueueState>("live");
   const [search, setSearch] = useState("");
   const [analysing, setAnalysing] = useState(false);
   const [estimatingTyres, setEstimatingTyres] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [carouselIdx, setCarouselIdx] = useState<number | null>(null);
-  const [conditionInfoOpen, setConditionInfoOpen] = useState(false);
-  const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
+  // The open car's covers, kept per car with their state: loading, failed (with a retry) or ready, and the server's
+  // counts of the whole book (the list holds at most 100 rows) (#1126 review).
+  const [coverRead, setCoverRead] = useState<{ key: string; rows: CoverOffer[]; counts: CoverCounts | null; failed: boolean } | null>(null);
+  const [coverRound, setCoverRound] = useState(0);
   const coversRequest = useCallback(async () => {
-    if (!selectedId) return [] as CoverOffer[];
-    try {
-      return ((await apiFetch(`/api/submissions/${selectedId}/covers`))?.covers as CoverOffer[]) || [];
-    } catch {
-      return [] as CoverOffer[];
-    }
-  }, [selectedId]);
-  useLoadOnOpen(coversRequest, { apply: setCoverOffers });
-  // Search covers the entire bucket, including cars outside the pages already fetched.
+    if (!selectedId) return null;
+    const r = await apiFetch(`/api/submissions/${selectedId}/covers`);
+    return { key: selectedId, rows: (r?.covers as CoverOffer[]) || [], counts: (r?.counts as CoverCounts) ?? null, failed: false };
+  }, [selectedId, coverRound]); // eslint-disable-line react-hooks/exhaustive-deps -- `coverRound` reads again
+  useLoadOnOpen(coversRequest, {
+    apply: (r) => { if (r) setCoverRead(r); },
+    fail: () => { if (selectedId) setCoverRead({ key: selectedId, rows: [], counts: null, failed: true }); },
+  });
+  const reloadCovers = useCallback(() => {
+    setCoverRead(null);
+    setCoverRound((n) => n + 1);
+  }, []);
+  const mineCovers = coverRead && coverRead.key === selectedId ? coverRead : null;
+  const coverBook: CoverBook = {
+    status: !mineCovers ? "loading" : mineCovers.failed ? "failed" : "ready",
+    rows: mineCovers?.rows ?? [], counts: mineCovers?.counts ?? null, reload: reloadCovers,
+  };
+  const coverOffers = coverBook.rows;
+  // The queue reads one state's rows, 40 at a time; a search reads the whole state so cars outside the pages already
+  // fetched are found. Every other view reads only the counts (no rows, no photos): the Overview and the sidebar's
+  // badge need nothing else.
   const queue = view === "submissions";
-  const listPath = queue ? `/api/admin/submissions?bucket=${bucket}${search ? "" : "&limit=40"}`
-    : "/api/admin/submissions?bucket=incoming&limit=4&recent=1";
+  const listPath = queue ? `/api/admin/submissions?state=${queueState}${search ? "" : "&limit=40"}` : "/api/admin/submissions/counts";
   const listQuery = useMemo(() => ({ path: listPath, revision }), [listPath, revision]);
   const listRequest = useCallback(() => apiFetch(listQuery.path), [listQuery]);
   const applyList = useCallback((data: any) => {
-    const items: Submission[] = data.submissions || [];
-    setFirst({ path: listPath, rows: items, next: queue && !search ? data.next_offset ?? null : null });
     setListError(false);
-    if (data.counts) {
-      setCounts(data.counts);
-    } else {
-      const c: Record<Bucket, number> = { incoming: 0, priced: 0, archived: 0 };
-      items.forEach((s) => {
-        const b = (s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming")) as Bucket;
-        c[b] = (c[b] || 0) + 1;
-      });
-      setCounts(c);
-    }
+    setCounts(readCounts(data?.state_counts));
+    setReasons(readReasons(data?.attention_reasons));
+    setCountsTruncated(data?.counts_truncated === true);
+    setCountsReady(true);
+    if (!queue) return;
+    const items: Submission[] = data?.submissions || [];
+    setFirst({ path: listPath, rows: items, next: !search ? data?.next_offset ?? null : null });
   }, [listPath, queue, search]);
   const listOpening = useLoadOnOpen(listRequest, { apply: applyList, fail: () => {
     setFirst(null);
     setListError(true);
   } });
   const loadList = useCallback(() => setRevision(previous => previous + 1), []);
-  const pages = useListPages(first?.path === listPath && !listOpening ? first : null, loadList);
+  const pages = useListPages(queue && first?.path === listPath && !listOpening ? first : null, loadList);
   const subs = pages.rows;
   const loading = listOpening;
   // Open the core record independently of photos and VIN matches. Each answer belongs to the selection
@@ -174,12 +115,8 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   }, [selection]);
   const applyVin = useCallback((matches: any[]) => {
     if (activeSelection.current !== selection) return;
-    setVinMatches(matches);
-    if (selection.id && matches.length && !vinAutoOpenedFor.has(selection.id)) {
-      setVinCompareOpen(true);
-      setVinAutoOpenedFor((prev) => new Set(prev).add(selection.id as string));
-    }
-  }, [selection, setVinMatches, setVinCompareOpen, vinAutoOpenedFor]);
+    setVinMatches(matches); // never opened on its own: the admin asks for the compare card
+  }, [selection, setVinMatches]);
   const recordOpening = useLoadOnOpen(requests.record, { apply: applySelected, fail: (e) => console.log(e) });
   useLoadOnOpen(requests.media, { apply: applyMedia, fail: (e) => console.log(e) });
   useLoadOnOpen(requests.vin, { apply: applyVin, fail: (e) => console.log(e) });
@@ -190,67 +127,16 @@ export function useAdminDashboardData(nav?: CockpitNav) {
       requests.vin().then(applyVin),
     ]).catch((e) => console.log(e));
   }, [requests, applySelected, applyMedia, applyVin]);
-  const carouselPhotos: CarouselPhoto[] = useMemo(() => {
-    if (!selected) return [];
-    const main = PHOTO_ORDER.map((p) => ({
-      uri: resolvePhoto(selected.photos, p.key, p.fallback),
-      label: p.label,
-    })).filter((p) => !!p.uri);
-    const reconPhotos: CarouselPhoto[] = (selected.reconditioning_items || []).flatMap((r: any) => {
-      const label = r?.category || r?.label || "Recon";
-      const list: string[] = Array.isArray(r?.photos) && r.photos.length > 0
-        ? r.photos.filter((x: any) => typeof x === "string" && x)
-        : r?.photo
-          ? [r.photo]
-          : [];
-      return list.map((uri) => ({ uri, label: `Recon · ${label}` }));
-    });
-    return [...main, ...reconPhotos];
-  }, [selected]);
-  const averageRating = useMemo(() => {
-    if (!selected) return null;
-    // Weighted overall condition: Mechanical 30% · Cosmetic 25% · Interior 25% · General 20%.
-    const m = selected.mechanical_condition;
-    const c = selected.cosmetic_condition;
-    const i = selected.interior_condition;
-    const h = selected.history_condition;
-    if ([m, c, i, h].every((x) => typeof x === "number" && x > 0)) {
-      return (m as number) * 0.3 + (c as number) * 0.25 + (i as number) * 0.25 + (h as number) * 0.2;
-    }
-    const partial: [number, number][] = [
-      [m as number, 0.3],
-      [c as number, 0.25],
-      [i as number, 0.25],
-      [h as number, 0.2],
-    ].filter(([v]) => typeof v === "number" && v > 0) as [number, number][];
-    if (partial.length > 0) {
-      const totalW = partial.reduce((s, [, w]) => s + w, 0);
-      return partial.reduce((s, [v, w]) => s + v * w, 0) / totalW;
-    }
-    const legacy = [
-      selected.exterior_condition,
-      selected.interior_condition,
-      selected.tyre_condition,
-    ].filter((x): x is number => typeof x === "number" && x > 0);
-    if (legacy.length === 0) return null;
-    return legacy.reduce((a, b) => a + b, 0) / legacy.length;
-  }, [selected]);
-  const matching = (items: Submission[]) => items.filter(s => {
-    const actual = s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming");
-    if (actual !== bucket) return false;
-    const hay = [s.reference, s.make_name, s.model_name, s.derivative_name, s.dealer_name, s.company_name].join(" ");
-    return !search || hay.toLowerCase().includes(search.toLowerCase());
-  });
-  const filtered = matching(subs);
+  const matching = (items: Submission[], tab: QueueState) => items.filter((s) => inQueue(s, tab) && matchesSearch(s, search));
+  const filtered = matching(subs, queueState);
+  // The CSV is the tab on screen (the whole queue from the Overview), without photos.
   const exportRows = async (generation: number) => {
-    const result = await apiFetch(`/api/admin/submissions?bucket=${bucket}&omit_images=1`, { generation });
-    return matching(result.submissions);
+    const result = await apiFetch(`/api/admin/submissions?${queue ? `state=${queueState}&` : ""}omit_images=1`, { generation });
+    const rows: Submission[] = result.submissions || [];
+    return queue ? matching(rows, queueState) : rows.filter((s) => s.state);
   };
 
   return {
-    colors,
-    themeMode,
-    styles,
     width,
     isWideGrid,
     view,
@@ -260,9 +146,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     listError: listError || pages.denied,
     exportRows,
     counts,
-    setCounts,
-    publicPendingCount,
-    setPublicPendingCount,
+    reasons,
+    countsReady,
+    countsTruncated,
     selectedId,
     selectionLoading: !!selectedId && recordOpening && !selected,
     setSelectedId,
@@ -272,16 +158,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setVinMatches,
     vinCompareOpen,
     setVinCompareOpen,
-    vinAutoOpenedFor,
-    setVinAutoOpenedFor,
-    vinPulseScale,
-    vinPulseOpacity,
-    incomingPulse,
-    incomingSweep,
-    incomingWobble,
     loading,
-    bucket,
-    setBucket,
+    queueState,
+    setQueueState,
     search,
     setSearch,
     analysing,
@@ -290,16 +169,10 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setEstimatingTyres,
     deleting,
     setDeleting,
-    carouselIdx,
-    setCarouselIdx,
-    conditionInfoOpen,
-    setConditionInfoOpen,
     coverOffers,
-    setCoverOffers,
+    coverBook,
     loadList,
     loadSelected,
-    carouselPhotos,
-    averageRating,
     filtered,
   };
 }

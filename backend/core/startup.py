@@ -9,7 +9,7 @@ import os
 import uuid
 
 from core.auth import hash_password
-from core.dealerships import _ensure_dealership_for_user
+from core.dealerships import IdentityUnreadable, _ensure_dealership_for_user
 
 from core.config import ADMIN_EMAIL, ADMIN_PASSWORD, IS_PRODUCTION, KREDO_SPECS_PATH, logger
 from core.db import db
@@ -301,6 +301,8 @@ async def _seed_and_migrate():
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
     from routes import scan_events
     scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
+    from notifications import deliveries as notification_deliveries
+    notification_deliveries.start(_BACKGROUND)  # #866: the delivery log past its 180 days, daily
 
     # -------- One-off Dealership migration (2026-07) --------
     # Every legacy dealer user gets its own single-user Dealership. New signups
@@ -315,7 +317,10 @@ async def _seed_and_migrate():
     except Exception as e:
         logger.warning("public_valuation index bootstrap failed (non-blocking): %s", e)
     async for u in db.users.find({"role": "dealer", "dealership_id": {"$in": [None, ""]}}, {"_id": 0}):
-        await _ensure_dealership_for_user(u)
+        try:
+            await _ensure_dealership_for_user(u)
+        except IdentityUnreadable:  # silent-ok: logged inside; the user stays unlinked until staff repair the record
+            continue
     # Back-fill submissions that pre-date the dealership_id field.
     unmigrated = await db.submissions.count_documents({"dealership_id": {"$in": [None, ""]}})
     if unmigrated:

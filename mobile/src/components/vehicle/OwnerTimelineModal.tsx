@@ -28,6 +28,7 @@ import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
 export type OwnerRow = {
   name?: string;
   kind?: "current" | "previous";
+  role?: "owner" | "title_holder"; // title holders are listed too (#1087)
   date_iso?: string | null;
 };
 
@@ -62,11 +63,12 @@ export default function OwnerTimelineModal({
   colors,
 }: OwnerTimelineModalProps) {
   const rows = Array.isArray(timeline) ? timeline : [];
+  const owners = rows.filter((r) => r.role !== "title_holder").length;
   const totalLabel =
     typeof count === "number" && count > 0
       ? `${count} ${count === 1 ? "owner" : "owners"} on record`
-      : rows.length
-      ? `${rows.length} ${rows.length === 1 ? "owner" : "owners"} on record`
+      : owners
+      ? `${owners} ${owners === 1 ? "owner" : "owners"} on record`
       : "No owner records yet";
 
   return (
@@ -183,6 +185,7 @@ export default function OwnerTimelineModal({
                         >
                           <Text style={[styles.kindPillTxt, { color: dotColor }]}>
                             {isCurrent ? "CURRENT" : "PREVIOUS"}
+                            {r.role === "title_holder" ? " TITLE HOLDER" : ""}
                           </Text>
                         </View>
                       </View>

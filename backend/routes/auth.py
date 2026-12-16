@@ -45,7 +45,7 @@ from core import login_guard, mfa, session_family, turnstile
 from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, WITHOUT_PHOTOS, current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
-                       _resolve_user_from_token)
+                       _session_from_token)
 from core import jwt_keys
 from core.config import logger
 from core.db import db
@@ -200,8 +200,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             passkey_id=passkey_id)
         dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
     with _phase("audit"):
-        await login_guard.clear(user["email"])
-        await login_guard.clear(f"mfa:{user['id']}")
+        await login_guard.clear_sign_in(user["email"], user["id"])
         governance.set_actor(user)
         await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                                 dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
@@ -346,11 +345,132 @@ async def _send_password_reset_email(
 _RESET_MAILS: set = set()  # sends under way: held so the tasks aren't garbage-collected mid-send
 
 
+PASSWORD_SETUP_TOKEN_TYPE = "pwsetup"  # a new dealer's first password (#1130); never a general reset
+SETUP_PURPOSE = "dealer_setup"
+
+
+def setup_origin() -> str:
+    """The configured app address for links in emails (APP_BASE_URL), never one taken from a request: a set-up link
+    is made by the sender, long after any request. Only a plain https origin counts ("https://host[:port]", an
+    optional path, no user name, password, query or fragment); anything else gives "", so no link is made."""
+    from urllib.parse import urlsplit
+    raw = (os.environ.get("APP_BASE_URL") or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(raw)
+        port = parts.port  # raises on a malformed port
+    except ValueError:
+        return ""
+    if (parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or "@" in parts.netloc or any(c.isspace() for c in raw)
+            or (port is not None and not 0 < port < 65536)):
+        return ""
+    return raw
+
+
+def credential_fp(password_hash: Optional[str]) -> str:
+    """Names the account's current password without revealing it. A set-up grant records it when issued and works
+    only while it is unchanged, so setting, changing or an admin resetting the password ends every set-up grant."""
+    import hashlib
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()
+
+
+async def issue_setup_link(user_id: str, email: str, ttl_s: int) -> Optional[str]:
+    """A single-use set-password grant for a dealer whose account was made from an accepted application (#1130).
+    Issued under the account's row lock, only while the account is live, still has that email and still has the
+    password nobody knows (the `password_setup` marker set on acceptance, with the same credential). Issuing one
+    revokes every earlier unused set-up grant for the account, so only the newest link can work. None when the
+    account no longer qualifies: the caller sends nothing."""
+    jti = _pw_secrets.token_urlsafe(24)
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=ttl_s)
+    await docstore.prepare(db, ["users", "password_resets"])
+    async with docstore.transaction(db):
+        rows = await db.users.find_locked({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "password_hash": 1,
+                                                             "active": 1, "archived_at": 1, "deleted_at": 1,
+                                                             "password_setup": 1})
+        user = rows[0] if rows else None
+        setup = (user or {}).get("password_setup") or {}
+        if (not user or user.get("email") != email or user.get("active") is False or user.get("archived_at")
+                or user.get("deleted_at") or not setup.get("pending")
+                or setup.get("credential_fp") != credential_fp(user.get("password_hash"))):
+            return None
+        await db.password_resets.update_many(
+            {"user_id": user_id, "purpose": SETUP_PURPOSE, "consumed_at": None},
+            {"$set": {"consumed_at": now.isoformat(), "revoked": "replaced"}})
+        await db.password_resets.insert_one({
+            "jti": jti, "user_id": user_id, "email": email, "purpose": SETUP_PURPOSE,
+            "credential_fp": setup["credential_fp"], "created_at": now.isoformat(),
+            "expires_at": expires_at.isoformat(), "consumed_at": None, "invitation": False, "request_ip": None})
+    return jwt_keys.encode({"sub": user_id, "email": email, "type": PASSWORD_SETUP_TOKEN_TYPE, "jti": jti,
+                            "iat": int(now.timestamp()), "exp": int(expires_at.timestamp())})
+
+
+async def _complete_setup(record: dict, user_id: str, new_password: str) -> None:
+    """Use a set-up grant: everything under the account's row lock in one transaction. The grant must be unused, for
+    the account's current email, and the account must still have the password it had when the grant was issued and
+    still be waiting for set-up. Then the password is set, this grant and every other set-up grant are used up, the
+    marker is cleared and every session ends. A second use, or a race between two links, finds the password changed."""
+    new_hash = await asyncio.to_thread(hash_password, new_password)
+    now = datetime.now(timezone.utc).isoformat()
+    refused = HTTPException(400, "This set-up link is no longer valid. Use Forgot password on the sign-in page.")
+    await docstore.prepare(db, ["users", "password_resets"])
+    async with business_events.change():
+        rows = await db.users.find_locked({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "password_hash": 1,
+                                                             "active": 1, "archived_at": 1, "deleted_at": 1,
+                                                             "password_setup": 1})
+        user = rows[0] if rows else None
+        setup = (user or {}).get("password_setup") or {}
+        if (not user or user.get("email") != record.get("email") or user.get("active") is False
+                or user.get("archived_at") or user.get("deleted_at") or not setup.get("pending")
+                or credential_fp(user.get("password_hash")) != record.get("credential_fp")):
+            raise refused
+        used = await db.password_resets.update_one({"jti": record["jti"], "consumed_at": None},
+                                                   {"$set": {"consumed_at": now}})
+        if used.modified_count != 1:
+            raise HTTPException(400, "This set-up link has already been used. Use Forgot password on the sign-in page.")
+        await db.password_resets.update_many({"user_id": user_id, "purpose": SETUP_PURPOSE, "consumed_at": None},
+                                             {"$set": {"consumed_at": now, "revoked": "setup_done"}})
+        await db.users.update_one({"id": user_id}, end_sessions({
+            "$set": {"password_hash": new_hash, "failed_login_count": 0, "account_locked_until": None,
+                     "password_updated_at": now},
+            "$unset": {"password_setup": ""}}))
+        await business_events.emit("auth.password_setup", "First password set with the welcome email's link; sessions ended",
+                                   "users", user_id)
+
+
+async def issue_password_link(user: dict, request: Request, *, invitation: bool = False):
+    """Create one expiring, single-use password setup or recovery grant."""
+    import governance
+    email = user["email"]
+    jti = _pw_secrets.token_urlsafe(24)
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=PASSWORD_RESET_TTL_SECONDS)
+    token_body = {
+        "sub": user["id"],
+        "email": user["email"],
+        "type": PASSWORD_RESET_TOKEN_TYPE,
+        "jti": jti,
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+    }
+    token = jwt_keys.encode(token_body)
+    await db.password_resets.insert_one({
+        "jti": jti,
+        "user_id": user["id"],
+        "email": email,
+        "created_at": now.isoformat(),
+        "expires_at": expires_at.isoformat(),
+        "consumed_at": None,
+        "invitation": invitation,
+        "request_ip": governance.request_ip(request) if request else None,
+    })
+    return jti, token
+
+
 @router.post("/auth/forgot-password")
 async def forgot_password(payload: ForgotPasswordRequest, request: Request):
     """Kick off a password-reset flow. Always returns the same generic
     payload so callers can't enumerate which emails are registered."""
-    import governance
     await turnstile.require_for_web(request, turnstile.ACTION_FORGOT_PASSWORD)
     generic = {
         "status": "ok",
@@ -380,27 +500,7 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
         # Suspended dealers can still reset — resetting itself doesn't
         # bypass any suspension check, and support may deliberately ask
         # them to reset before we lift a suspension.
-        jti = _pw_secrets.token_urlsafe(24)
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(seconds=PASSWORD_RESET_TTL_SECONDS)
-        token_body = {
-            "sub": user["id"],
-            "email": user["email"],
-            "type": PASSWORD_RESET_TOKEN_TYPE,
-            "jti": jti,
-            "iat": int(now.timestamp()),
-            "exp": int(expires_at.timestamp()),
-        }
-        token = jwt_keys.encode(token_body)
-        await db.password_resets.insert_one({
-            "jti": jti,
-            "user_id": user["id"],
-            "email": email,
-            "created_at": now.isoformat(),
-            "expires_at": expires_at.isoformat(),
-            "consumed_at": None,
-            "request_ip": governance.request_ip(request) if request else None,
-        })
+        jti, token = await issue_password_link(user, request)
         await business_events.emit("auth.password_reset_requested", "Password reset link requested", "users", user["id"])
         base = _app_base_url_from_request(request)
         if not base:
@@ -454,7 +554,8 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     except pyjwt.InvalidTokenError:
         raise HTTPException(400, "This reset link is invalid. Please request a new one.")
 
-    if decoded.get("type") != PASSWORD_RESET_TOKEN_TYPE:
+    setup = decoded.get("type") == PASSWORD_SETUP_TOKEN_TYPE
+    if decoded.get("type") != PASSWORD_RESET_TOKEN_TYPE and not setup:
         raise HTTPException(400, "This reset link is invalid.")
 
     jti = decoded.get("jti")
@@ -463,13 +564,21 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
         raise HTTPException(400, "This reset link is invalid.")
 
     record = await db.password_resets.find_one({"jti": jti})
-    if not record:
+    if not record or record.get("user_id") != user_id:
+        raise HTTPException(400, "This reset link is invalid.")
+    # A set-up grant is only ever used as one, and a reset grant never as a set-up one.
+    if setup != (record.get("purpose") == SETUP_PURPOSE):
         raise HTTPException(400, "This reset link is invalid.")
     if record.get("consumed_at"):
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
     await validate_new_password(new_password)  # only now: the breached-password check is a remote call
+    if setup:
+        await _complete_setup(record, user_id, new_password)
+        await login_guard.clear(record["email"])
+        await login_guard.clear(attempt_key, attempt)
+        return {"status": "ok", "message": "Password set. You can now sign in."}
 
-    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "email": 1, "role": 1})
     if not user:
         raise HTTPException(400, "Account no longer exists.")
     await login_guard.clear(user["email"])
@@ -485,18 +594,24 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
         raise HTTPException(400, "This reset link has already been used. Please request a new one.")
 
     new_hash = await asyncio.to_thread(hash_password, new_password)
-    async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
+    async with business_events.change():
+        if record.get("invitation"):
+            locked = await db.users.find_locked({"id": user_id, "email": record["email"],
+                                                 "role": "regional_manager", "active": True, "invitation_pending": True})
+            if not locked:
+                raise HTTPException(400, "Invitation no longer active. Request a password reset.")
         await db.users.update_one(
             {"id": user_id},
             # A reset signs the account out everywhere (a stolen session stops working).
             end_sessions({"$set": {
                 "password_hash": new_hash,
+                **({"invitation_pending": False} if user.get("role") == "regional_manager" else {}),
                 # Reset lockout state so a locked account can log in again
                 # immediately after a successful reset.
                 "failed_login_count": 0,
                 "account_locked_until": None,
                 "password_updated_at": datetime.now(timezone.utc).isoformat(),
-            }}),
+            }, "$unset": {"password_setup": ""}}),  # a reset also ends a pending first-password set-up (#1130)
         )
         await business_events.emit("auth.password_reset", "Password reset with an e-mailed link; sessions ended", "users", user["id"])
     return {"status": "ok", "message": "Password updated. You can now sign in."}
@@ -530,7 +645,7 @@ async def logout(authorization: Optional[str] = Header(None)):
     # before the request reaches a route, so a cookie-only sign-out is named like any other.
     if authorization and authorization.startswith("Bearer "):
         try:  # names who signed out on the audit trail, when the session can still say: BEFORE it is revoked
-            who = await _resolve_user_from_token(authorization[7:])
+            who, _ = await _session_from_token(authorization[7:], request_method="POST", request_path="/api/auth/logout")
             session = "valid"
         except HTTPException:  # expired, revoked or not a session: signing out is still allowed; recorded unnamed
             session = "expired or invalid"
@@ -617,15 +732,23 @@ async def renew_session(request: Request, response: Response, session: tuple = D
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user), startup: bool = False):
     """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
+    from core.tenancy import capabilities, is_regional
+    if is_regional(current):
+        from core.regional import scope_size
+        return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
+                         "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
+                         "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
     return {"user": await _session_user(current, startup)}
 
 
 async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None) -> dict:
     """One public view for sign-in and restore. The issuer sees a locked account including its credentials.
     Only explicit account fields and the live group context from attach_group may cross this boundary."""
+    from core.tenancy import capabilities
     current = {k: source.get(k) for k in ("id", "role", "email", "archived_at", "dealer_info", "company_info",
                                          "dealership_id", "referral_code")}
     current["active"] = source.get("active", True)
+    current["capabilities"] = capabilities(source)
     current["referred_by"] = None
     if source.get("role") == "dealer" and source.get("dealer_group_id") and source.get("dealership_ids"):
         current.update({k: source[k] for k in ("dealer_group_id", "dealer_group_name", "dealership_ids",

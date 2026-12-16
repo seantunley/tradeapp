@@ -29,7 +29,7 @@ const LABEL: Record<Tab, string> = { findings: "Findings", audit: "Audit trail",
 
 export default function GovernanceScreen() {
   const { user } = useAuth();
-  const params = useLocalSearchParams<{ tab?: string; collection?: string; entity_id?: string; request_id?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; rule?: string; seen?: string; collection?: string; entity_id?: string; request_id?: string }>();
   const first = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) || "";
   // A deep link from another admin screen (a submission's "History", a pasted request id) decides where this opens.
   const fromLink = () => {
@@ -40,7 +40,10 @@ export default function GovernanceScreen() {
     return { tab: TABS.includes(linkedTab) ? linkedTab : toAudit ? ("audit" as Tab) : ("findings" as Tab),
       auditLink: (toAudit ? { collection, entity_id, request_id } : {}) as AuditLink, logRequest: toLogs ? request_id : "" };
   };
-  const signature = [params.tab, params.collection, params.entity_id, params.request_id].map(first).join("|");
+  const rule = first(params.rule), seenAt = first(params.seen);
+  const scan = first(params.tab) === "findings" && /^[a-z_]{1,48}$/.test(rule) && /^[0-9]{10}$/.test(seenAt)
+    ? { rule, at: Number(seenAt) * 1000 } : undefined;
+  const signature = [params.tab, params.rule, params.seen, params.collection, params.entity_id, params.request_id].map(first).join("|");
   const [start] = useState(fromLink);
   const [tab, setTab] = useState<Tab>(start.tab);
   const [auditLink, setAuditLink] = useState<AuditLink>(start.auditLink);
@@ -68,7 +71,7 @@ export default function GovernanceScreen() {
       <Tabs<Tab> label="Audit and logs sections" value={tab} onChange={setTab}
         options={TABS.map((t) => ({ value: t, label: LABEL[t], testID: `governance-tab-${t}`,
           ...(t === "findings" && summary ? { count: summary.open } : {}) }))} />
-      {tab === "findings" ? <FindingsPanel onSummary={setSummary} onOpenEntry={openAudit} /> : null}
+      {tab === "findings" ? <FindingsPanel key={signature} initialScan={scan} onSummary={setSummary} onOpenEntry={openAudit} /> : null}
       {tab === "audit" ? <AuditPanel key={JSON.stringify(auditLink)} link={auditLink} onLink={setAuditLink} onOpenLogs={openLogs} /> : null}
       {tab === "system" ? <SystemLogPanel key={logRequest} requestId={logRequest} onOpenRequest={(id) => openAudit({ request_id: id })} onClearRequest={() => setLogRequest("")} /> : null}
       {tab === "reports" ? <ReportsPanel /> : null}

@@ -176,7 +176,7 @@ def test_thumbnail():
     assert thumb.startswith("data:image/jpeg;base64,") and len(thumb) < len(big)
     with Image.open(io.BytesIO(base64.b64decode(thumb.split(",", 1)[1]))) as im:
         assert max(im.size) == THUMBNAIL_EDGE and im.size == (480, 360)
-    link = "https://res.cloudinary.com/tradeapp/image/upload/front.jpg"
+    link = "https://images.example.com/tradeapp/image/upload/front.jpg"
     assert thumbnail({"front": link}) == link                                       # links are kept as they are
     assert thumbnail({"front": "data:image/jpeg;base64,AAAA"}) is None               # 1x1 placeholder: no photo
     assert thumbnail({"front": "x" * 600, "rear": big}).startswith("data:image/jpeg")  # undecodable: next slot

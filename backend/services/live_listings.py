@@ -83,7 +83,11 @@ on_fresh_read: Optional[Callable[..., None]] = None
 
 
 def enabled() -> bool:
-    """Kill switch. Off in production unless LIVE_LISTINGS_ENABLED is set (client sign-off on reading these sites)."""
+    """Kill switch. Off in production unless LIVE_LISTINGS_ENABLED is set (client sign-off on reading these sites), and
+    off wherever an operator pulled its kill switch on the Operations console (core/kill_switches)."""
+    from core import kill_switches
+    if kill_switches.engaged("live_listings"):
+        return False
     flag = os.environ.get("LIVE_LISTINGS_ENABLED", "").strip().lower()
     production = os.environ.get("APP_ENV", "production").strip().lower() == "production"  # as core.config decides
     return flag in ("1", "true", "yes") if flag else not production
@@ -732,7 +736,7 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
-                 drive_code: Optional[str] = None) -> dict:
+                 drive_code: Optional[str] = None, *, card: bool = False) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
@@ -794,6 +798,11 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             return {**down, "message": message}
     car = describe(derivative, make, model, car_model, drive_code)
     listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
+    if card:
+        # Shared cache entries contain the full provider rows. Only narrow this caller's response.
+        fields = ("year", "price", "match", "similar", "unconfirmed")
+        return {"status": "ok", "car": car, "cached": cached, "fetched_at": fetched["fetched_at"],
+                "listings": [{field: row.get(field) for field in fields} for row in listings]}
     rank = {"exact": 0, "wider": 1}
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
             "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),

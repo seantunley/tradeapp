@@ -17,7 +17,7 @@ from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VER
 
 from core import field_crypto
 from services import cartrust_files
-from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, payload_content
+from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, open_summary, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
 from core.cover_view import ownership_report_view
@@ -68,7 +68,8 @@ async def kredo_cartrust_status(
                                          dealership_id=sub.get("dealership_id"))
     # A dealer gets what the app shows, never the vendor's PDF, callback, links or acknowledgement (#390 review).
     # arriving (#838): the history is still coming in, so no report opens yet; a dealer's view says "pending" meanwhile.
-    arriving = history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"))
+    arriving = history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
+                                hold=report.get("hold"))
     if current.get("role") == "admin":
         return {"status": report.get("status", "unknown"), "report": report, "arriving": arriving}
     view = ownership_report_view(report) or {}
@@ -130,7 +131,8 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     status, summary, source = out
     if status == "unchanged":
         return {}
-    fields = ownership_fields(status, summary, report.get("ownership_status"), source)
+    fields = ownership_fields(status, summary, report.get("ownership_status"), source,
+                              open_summary(report.get("ownership_summary")))  # owners on record are kept (#1087)
     paths = (*version_fields, *(prefix + k for k in (
         "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
@@ -558,7 +560,8 @@ async def kredo_cartrust_pdf(
     report = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     if not report or report.get("status") != "completed":
         raise HTTPException(404, "No completed ownership report for this valuation")
-    if not admin and history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+    if not admin and history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
+                                      hold=report.get("hold")):
         raise HTTPException(409, HISTORY_IN_PROGRESS)
 
     # The tyre estimate and recalls only while their inputs are unchanged (the app's own check); a stale one, or one
