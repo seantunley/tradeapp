@@ -385,6 +385,10 @@ Admin reads use the ordinary server session. State-changing commands require the
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+### No public route list (#415)
+
+expo-router's `/_sitemap` page, which listed every route of the app including the admin pages, is switched off (`mobile/app.json`, expo-router `sitemap: false`). Unknown addresses render `mobile/app/+not-found.tsx`, which is public in `mobile/app/_layout.tsx` (`PUBLIC_ROUTES`); it shows no data and offers only Home and Help & support. Access to every real page is unchanged: the server still checks each request.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -437,3 +441,4 @@ Admin reads use the ordinary server session. State-changing commands require the
 | 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
 | 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
 | 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
+| 2026-12-16 | 3.42 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |

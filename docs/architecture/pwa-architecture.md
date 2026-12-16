@@ -231,6 +231,10 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+### Unknown addresses (#415)
+
+An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not found", Go to Home, Help & support). `+not-found` is in the root layout's public routes (`mobile/app/_layout.tsx`), so the installed app and the browser show it signed in or out instead of jumping to Home or sign-in. The expo-router sitemap route is off (`app.json`), so `/_sitemap` shows the same page.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -256,3 +260,4 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 | 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |
 | 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |
 | 2026-12-15 | 3.17 | Private backup evidence (#1168, scoped review). |
+| 2026-12-16 | 3.18 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |
