@@ -8,7 +8,9 @@ Audit trail (`audit_events`)
     their old and new values, or the whole document for an insert or delete), when, and from where (request
     id, method, path, IP, user agent). Secrets are redacted and very long values truncated. Besides data
     changes, every non-GET API request, every data export (PDF/CSV) and every refused request (401/403) is
-    recorded as an `api.request` event, so failed logins and access attempts are on the trail too.
+    recorded as an `api.request` event, so failed logins and access attempts are on the trail too. A refused
+    request with no signed-in user is recorded once per address, method and status a minute; repeats are
+    counted in the system log (#311).
 
 System log (`system_logs`)
     Every WARNING, ERROR and CRITICAL log record from any module, every unhandled exception (with its stack
@@ -798,6 +800,29 @@ def _hands_out_a_document(headers) -> bool:
 # system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
 NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
 
+# A request with no signed-in user that is refused (4xx) gets one row per address, method and status a minute (#311);
+# repeats in that minute are counted and said in one system log line. Refusals stay visible per address (the security
+# wall reads them), but a script hammering sign-in or an open form can't grow the permanent trail without limit.
+# ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
+ANON_REFUSAL_KEYS = 10_000  # distinct addresses a minute before every further one is only counted
+_anon = {"minute": -1, "seen": set(), "dropped": 0}
+
+
+def _first_anonymous_refusal(ip: str, method: str, code: int) -> bool:
+    """True when this refusal gets a row; False when it is only counted."""
+    minute = int(time.time() // 60)
+    if minute != _anon["minute"]:
+        if _anon["dropped"]:
+            logging.getLogger("governance.request").warning(
+                "%d repeated refused request(s) without sign-in were counted, not recorded", _anon["dropped"])
+        _anon.update(minute=minute, seen=set(), dropped=0)
+    key = (ip, method, code)
+    if key in _anon["seen"] or len(_anon["seen"]) >= ANON_REFUSAL_KEYS:
+        _anon["dropped"] += 1
+        return False
+    _anon["seen"].add(key)
+    return True
+
 
 class GovernanceMiddleware:
     """Pure ASGI middleware: gives each request an id (returned as X-Request-ID), carries the actor, records
@@ -844,7 +869,9 @@ class GovernanceMiddleware:
                 code = status["code"]
                 if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
                         scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)):
+                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)) and (
+                        ctx["actor"] or not 400 <= code < 500
+                        or _first_anonymous_refusal(ctx["ip"], scope["method"], code)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
                                  details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),

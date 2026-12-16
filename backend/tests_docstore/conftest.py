@@ -24,6 +24,15 @@ def no_listing_site_is_ever_read(monkeypatch):
     net.client()._transport = httpx.MockTransport(refuse)
 
 
+@pytest.fixture(autouse=True)
+def fresh_anonymous_refusal_minute():
+    """Each test starts a fresh minute of anonymous refusals (#311): one test's refused request must not stop the
+    next test's identical one from being recorded."""
+    governance = sys.modules.get("governance")
+    if governance is not None:
+        governance._anon.update(minute=-1, seen=set(), dropped=0)
+
+
 def use_test_db(monkeypatch, db):
     """Point the whole app at the test database: every module that holds the app's `db` (server, core, routes,
     pdf modules). Patching module by module misses code that has moved."""

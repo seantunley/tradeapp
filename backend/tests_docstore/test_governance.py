@@ -158,6 +158,37 @@ def test_requests_get_an_id_and_unhandled_errors_are_logged(monkeypatch):
     assert audit and audit[0]["details"]["status"] == 500 and audit[0]["request_id"] == rid
 
 
+def test_anonymous_refusals_get_one_row_a_minute(monkeypatch):
+    """#311: a refused request with no signed-in user is recorded once per address, method and status a minute; the
+    repeats are counted and said in one system log line, so an open endpoint can't grow the permanent trail."""
+    async def scenario(db, governance):
+        import server
+        from fastapi import APIRouter, HTTPException
+
+        r = APIRouter()
+
+        @r.post("/api/_test_refuse/{code}")
+        async def refuse(code: int):
+            raise HTTPException(code, "no")
+
+        server.app.include_router(r)
+        api = httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, raise_app_exceptions=False), base_url="http://t")
+        codes = [(await api.post(f"/api/_test_refuse/{c}")).status_code for c in (401, 401, 401, 429, 429, 400)]
+        await api.aclose()
+        governance._anon["minute"] -= 1  # the minute ends: the repeats are said
+        governance._first_anonymous_refusal("203.0.113.1", "POST", 401)
+        await asyncio.sleep(0.1)
+        await governance.flush()
+        rows = await db.audit_events.find({"event": "api.request"}, {"_id": 0}).to_list(None)
+        logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
+        return codes, rows, logs
+
+    codes, rows, logs = run(monkeypatch, scenario)
+    assert codes == [401, 401, 401, 429, 429, 400]
+    assert sorted(e["details"]["status"] for e in rows) == [400, 401, 429]
+    assert any("3 repeated refused request(s) without sign-in" in (l.get("message") or "") for l in logs)
+
+
 def test_trash_move_and_restore_are_all_or_nothing(monkeypatch):
     async def scenario(db, governance):
         import trash
