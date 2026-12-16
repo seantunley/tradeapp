@@ -862,3 +862,7 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 | 2026-12-15 | 3.59 | Secrets register routes (#1163). Only this section was checked. |
 | 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
 | 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+
+## Private cost dashboard · #1169
+
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

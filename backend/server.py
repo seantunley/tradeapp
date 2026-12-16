@@ -296,6 +296,8 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from routes import running_costs  # noqa: E402
+api_router.include_router(running_costs.router)
 from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
@@ -599,12 +601,14 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped

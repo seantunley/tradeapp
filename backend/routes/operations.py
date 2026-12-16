@@ -300,6 +300,8 @@ async def snapshot(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    from core.running_costs.store import permitted
+    result["features"] = {**result.get("features", {}), "running_costs": permitted(_admin)}
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
     # still sees every reading, so an incident opens after two in a row, as before).
     if any(s["id"] == "api" and s.get("note") for s in result["services"]):
