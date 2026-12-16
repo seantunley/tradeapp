@@ -357,6 +357,9 @@ async def _dispatch(sub_id: str) -> None:
         return
     why = me = sub = None
     moved = False
+    # Every table the dispatch, the stored acceptance and its recovery or alert touch, opened before the transaction and
+    # before the supplier is paid (#326 review 4): the outbox and the audit table come with prepare().
+    await business_events.prepare("submissions", "operations_settings", "audit_findings")
     async with docstore.transaction(db):
         await docstore.lock(QUOTA_ID)  # one dispatch at a time across workers and replicas
         now = datetime.now(timezone.utc)  # read after the wait for the lock: the quota's hour and the dispatch time
@@ -405,25 +408,91 @@ async def _dispatch(sub_id: str) -> None:
     # The report stays; it now waits for the re-order: its callbacks match this guid, and the hold restarts.
     later = datetime.now(timezone.utc)
     due = min(later + NOT_INCLUDED_WAIT, _ceiling(_report(row)))
-    kept = await _set(sub_id, {**dispatched, P + "ack.client_guid": auto.get("first_client_guid")}, {
-        P + "ack": ack, P + "auto_reorder.state": ACCEPTED, P + "auto_reorder.client_guid": ack["client_guid"],
-        P + "auto_reorder.ordered_at": later.isoformat(),
-        P + "hold": {"open": True, "phase": 2, "since": later.isoformat(), "due_at": due.isoformat()}})
+    try:
+        async with business_events.change("submissions"):  # the accepted re-order and its named event commit together (#326)
+            kept = await _set(sub_id, {**dispatched, P + "ack.client_guid": auto.get("first_client_guid")}, {
+                P + "ack": ack, P + "auto_reorder.state": ACCEPTED, P + "auto_reorder.client_guid": ack["client_guid"],
+                P + "auto_reorder.ordered_at": later.isoformat(),
+                P + "hold": {"open": True, "phase": 2, "since": later.isoformat(), "due_at": due.isoformat()}})
+            if kept:
+                await business_events.emit_paid("report.ordered", f"Ownership report re-ordered automatically on "
+                                                f"{row.get('reference') or sub_id}: delivered without its ownership section",
+                                                "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
+                                                automatic=True)
+    except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001  the supplier accepted: never lose its guid (#326 review 3, 4)
+        # Said first, before any further database step that the same outage could also fail: the guid is in the log.
+        logger.error("cartrust auto re-order for %s was accepted (client GUID %s) but storing it %s (%s); recovering",
+                     sub_id, ack["client_guid"], "was cancelled" if isinstance(exc, asyncio.CancelledError) else "failed",
+                     type(exc).__name__)
+        recovery = asyncio.ensure_future(_recover_accepted(sub_id, token, ack["client_guid"]))
+        try:
+            # Shielded: a second cancellation (shutdown) stops this wait, not the bounded recovery itself.
+            await asyncio.shield(recovery)
+        finally:
+            if isinstance(exc, asyncio.CancelledError):
+                raise exc  # the cancellation goes on, as the manual order's dropped request does, after the guid is kept
+        return
     if not kept:  # recovery marked it unknown first, or the record moved: kept for staff to reconcile, never sent again
         await _late_ack(sub_id, token, ack["client_guid"])
         return
     nudge()
-    await business_events.emit("report.ordered", f"Ownership report re-ordered automatically on "
-                               f"{row.get('reference') or sub_id}: delivered without its ownership section",
-                               "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
-                               automatic=True)
 
 
-async def _late_ack(sub_id: str, token: str, guid: str) -> None:
-    """The supplier accepted the re-order, but the record had already moved on (recovery called it unknown). The guid is
-    stored on the record and staff are told, in one transaction, to reconcile it. Nothing is sent again."""
+RECOVER_ATTEMPTS = 3
+
+
+async def _recover_accepted(sub_id: str, token: str, guid: str) -> None:
+    """After storing an accepted re-order failed (#326 review 4): on every attempt, read the row again and decide by
+    this dispatch's exact token. Stored as accepted with this guid means the commit landed and only its answer was
+    lost: nothing more. Otherwise the guid is kept as `late_ack` under the token, with the finding and the email.
+    Bounded; each failed attempt is logged, and the last one names the guid again. Nothing is ever sent again."""
+    for attempt in range(RECOVER_ATTEMPTS):
+        try:
+            now = (_report(await _read(sub_id)).get("auto_reorder") or {})
+            if now.get("dispatch_token") == token and now.get("state") == ACCEPTED and now.get("client_guid") == guid:
+                logger.warning("cartrust auto re-order for %s: the acceptance was stored; only its answer was lost",
+                               sub_id)
+                nudge()
+                return
+            await _store_late_ack(sub_id, token, guid, True)
+            return
+        except Exception:  # noqa: BLE001  tried again; every failure is logged
+            if attempt + 1 == RECOVER_ATTEMPTS:
+                logger.exception("cartrust auto re-order for %s: could not keep the accepted client GUID %s on the "
+                                 "record; reconcile it with the supplier. Its dispatch state keeps it from being sent "
+                                 "again", sub_id, guid)
+            else:
+                logger.warning("cartrust auto re-order for %s: recovering the accepted GUID failed (attempt %d); "
+                               "trying again", sub_id, attempt + 1, exc_info=True)
+                await asyncio.sleep(0.2 * (attempt + 1))
+
+
+LATE_ACK_ATTEMPTS = 3
+
+
+async def _late_ack(sub_id: str, token: str, guid: str, *, stored_failed: bool = False) -> None:
+    """The supplier accepted the re-order, but the record had already moved on (recovery called it unknown), or storing
+    the acceptance failed (`stored_failed`, #326 review 3). The guid is stored on the record under this dispatch's own
+    token and staff are told, in one transaction, to reconcile it. Nothing is sent again. Tried a few times; if the
+    database refuses every time, the error log keeps the guid, and the dispatch's state keeps it from being resent."""
+    logger.error("cartrust auto re-order for %s was accepted %s (%s); kept for reconciliation", sub_id,
+                 "but could not be stored" if stored_failed else "late", guid)
+    for attempt in range(LATE_ACK_ATTEMPTS):
+        try:
+            await _store_late_ack(sub_id, token, guid, stored_failed)
+            return
+        except Exception:  # noqa: BLE001  tried again; the last failure is logged with the guid
+            if attempt + 1 == LATE_ACK_ATTEMPTS:
+                logger.exception("cartrust auto re-order for %s: could not keep the accepted client GUID %s on the "
+                                 "record; reconcile it with the supplier", sub_id, guid)
+            else:
+                logger.warning("cartrust auto re-order for %s: keeping the accepted GUID failed (attempt %d); trying "
+                               "again", sub_id, attempt + 1, exc_info=True)
+                await asyncio.sleep(0.2 * (attempt + 1))
+
+
+async def _store_late_ack(sub_id: str, token: str, guid: str, stored_failed: bool) -> None:
     from core import log_scans
-    logger.error("cartrust auto re-order for %s was accepted late (%s); kept for reconciliation", sub_id, guid)
     async with docstore.transaction(db):
         stored = await db.submissions.update_one(
             {"id": sub_id, P + "auto_reorder.dispatch_token": token},
@@ -431,18 +500,19 @@ async def _late_ack(sub_id: str, token: str, guid: str) -> None:
         if not stored.matched_count:
             return
         row = await _read(sub_id)
+        what = "but storing it failed" if stored_failed else "after it had been recorded as unknown"
         ref = row.get("reference") or sub_id
         facts = {"Car": ref, "VIN": row.get("vin") or "unknown", "Re-order client GUID": guid,
                  "First order client GUID": (_report(row).get("auto_reorder") or {}).get("first_client_guid") or "unknown"}
         await log_scans.raise_finding(db, log_scans._finding(
             "ownership_reorder_late_ack", "system", "medium", sub_id, f"Automatic re-order accepted late: {ref}",
-            "The supplier accepted the automatic re-order after it had been recorded as unknown. The order is paid for "
+            f"The supplier accepted the automatic re-order {what}. The order is paid for "
             "and its client GUID is on the record (auto_reorder.late_ack). It is not matched to callbacks yet; "
             "reconcile it with the supplier.", submission_id=sub_id, **facts), datetime.now(timezone.utc))
         rows = "".join(f"<tr><td>{html.escape(k)}</td><td>{html.escape(str(v))}</td></tr>" for k, v in facts.items())
         await notify_outbox.enqueue(f"ownership-reorder-late-ack:{sub_id}", "email", SUPPORT_EMAIL, {
             "subject": f"Automatic ownership re-order accepted late: {ref}",
-            "html": f"<p>The supplier accepted an automatic re-order that had been recorded as unknown. Please reconcile "
+            "html": f"<p>The supplier accepted an automatic re-order {what}. Please reconcile "
                     f"it.</p><table>{rows}</table>"})
 
 

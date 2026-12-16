@@ -158,6 +158,10 @@ The operations database now has two separately managed relations. `backup.state`
 
 The login optimisation reuses the existing `login_failures`, `session_families` and `audit_events` collections. The reservation ID identifies just one pending row. The session family keeps its ordinary insert and deletion audit entries. No new collection, index, retention policy or migration is required.
 
+## Writes need the audit hook (#324)
+
+Every collection in this register is written only with the audit hook installed, except through a named opt-out: `migrations` by the owner job, and throwaway schemas by the local benchmark and the test suites. The collections the hook itself does not record (`NOT_AUDITED`) are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -196,3 +200,4 @@ The login optimisation reuses the existing `login_failures`, `session_families` 
 | 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |
 | 2026-12-16 | 3.30 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
+| 2026-12-16 | 3.32 | Writes to registered collections need the audit hook or a named opt-out (#324). Only this section was checked. |

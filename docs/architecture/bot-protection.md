@@ -182,6 +182,10 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
 
+## Password reset request and its event (#326)
+
+`POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.
+
 ## Vercel removed (#1265)
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Screening, rate limits and decision labels are unchanged; a web request with no web origin bound records `proxy_missing`.
@@ -194,4 +198,5 @@ The Cloudflare gateway source sends a web request only to the bound static web W
 | 2026-12-16 | Distinguish verification time from admission time. (#1255) |
 | 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
 | 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |
+| 2026-12-16 | The password reset link and its named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | The gateway's web path without Vercel (#1265). Only this section was checked. |

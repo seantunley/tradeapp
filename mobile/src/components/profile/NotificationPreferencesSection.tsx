@@ -19,6 +19,7 @@ import { apiFetch } from "@/src/api";
 import type { Palette } from "@/src/theme/ThemeContext";
 import { enableWebPush, webPushState, type WebPushState } from "@/src/pwa/webPush";
 import { isIos } from "@/src/pwa/pwa";
+import { reportCaught } from "@/src/utils/reportError";
 
 /** What each web push state tells the user on this browser (#178). "default" is a button, "on" says nothing. */
 const WEB_NOTE: Partial<Record<WebPushState, string>> = {
@@ -92,11 +93,9 @@ export default function NotificationPreferencesSection({ colors }: NotificationP
       setPermStatus(res.status as any);
       // If the OS refuses to prompt again, deep-link to Settings.
       if (res.status !== "granted" && res.canAskAgain === false) {
-        Linking.openSettings().catch(() => {});
+        Linking.openSettings().catch(reportCaught("open the phone's settings"));
       }
-    } catch {
-      /* non-fatal */
-    }
+    } catch (caught) { reportCaught("ask for push permission")(caught); }
   };
 
   const catalogKeys = Object.keys(catalog);

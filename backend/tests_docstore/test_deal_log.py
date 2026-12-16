@@ -126,15 +126,16 @@ def test_every_accident_and_claim_history_lookup_shows_once(monkeypatch):
     async def scenario(api, tokens, db):
         from core import business_events
         await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
-        for n in (1, 2):  # as routes/kredo_vin_history.py does
-            if n == 1:
-                await db.report_orders.insert_one({"id": "kvh-1", "submission_id": "sub-b", "type": "kredo_vin_history",
-                                                   "name": "Accident / Claim History", "status": "delivered",
-                                                   "ordered_at": "2026-12-11T08:00:00+00:00"})
-            else:
-                await db.report_orders.update_one({"id": "kvh-1"}, {"$set": {"delivered_at": "2026-12-11T09:00:00+00:00"}})
-            await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", "sub-b",
-                                       dealership_id="DB", kind="kredo_vin_history")
+        for n in (1, 2):  # as routes/kredo_vin_history.py does: the row and its event in one transaction (#326)
+            async with business_events.change():
+                if n == 1:
+                    await db.report_orders.insert_one({"id": "kvh-1", "submission_id": "sub-b", "type": "kredo_vin_history",
+                                                       "name": "Accident / Claim History", "status": "delivered",
+                                                       "ordered_at": "2026-12-11T08:00:00+00:00"})
+                else:
+                    await db.report_orders.update_one({"id": "kvh-1"}, {"$set": {"delivered_at": "2026-12-11T09:00:00+00:00"}})
+                await business_events.emit("report.ordered", "VIN history looked up (paid)", "submissions", "sub-b",
+                                           dealership_id="DB", kind="kredo_vin_history")
         return (await api.get(LOG, headers=auth(tokens["b"]))).json()
 
     body = run(monkeypatch, scenario)

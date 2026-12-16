@@ -20,10 +20,8 @@ function safe<T>(fn: () => Promise<T> | T) {
   if (!isNative) return;
   try {
     const r = fn();
-    if (r && typeof (r as any).catch === "function") (r as any).catch(() => {});
-  } catch {
-    /* no-op */
-  }
+    if (r && typeof (r as any).catch === "function") (r as any).catch(() => {});  // silent-ok: haptics are optional; a device without them does nothing
+  } catch { /* silent-ok: haptics are optional; a device without them does nothing */ }
 }
 
 /** Light tap — use for every plain button / list-row / card press. */

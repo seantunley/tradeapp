@@ -123,7 +123,7 @@ export async function withSession(init: RequestInit = {}): Promise<RequestInit> 
 let credentials: Promise<unknown> = Promise.resolve();
 function underCredentialLock<T>(step: () => Promise<T>): Promise<T> {
   const run = credentials.then(step, step);
-  credentials = run.catch(() => undefined);
+  credentials = run.catch(() => undefined);  // silent-ok: the caller gets this promise and its error; this copy only keeps the queue going
   return run;
 }
 
@@ -222,7 +222,7 @@ function oneAuthRequestAtATime<T>(send: (signal: AbortSignal) => Promise<T>): Pr
   // Separate lock names: network preparation awaits the storage queue. Sharing
   // one lock could deadlock when a queued storage commit is ahead of the fetch.
   const run = authRequests.then(() => acrossTabs(bounded, "tradeapp-auth-network"), () => acrossTabs(bounded, "tradeapp-auth-network"));
-  authRequests = run.catch(() => undefined);
+  authRequests = run.catch(() => undefined);  // silent-ok: the caller gets this promise and its error; this copy only keeps the queue going
   return run;
 }
 
@@ -275,7 +275,7 @@ export async function endSession() {
       // Only the server's own "revoked" (200) confirms. Anything else (an error, a refusal) keeps it to be sent again.
       if (res.ok && sent) await confirmLogout(sent);
     })
-    .catch(() => undefined);  // kept: sent again by retryPendingLogout when the server next answers
+    .catch(() => undefined);  // silent-ok: kept: sent again by retryPendingLogout when the server next answers
   if (storageFailed) throw new Error(PERSISTENCE_ERROR);
 }
 
@@ -291,9 +291,7 @@ async function retryPendingLogout() {
       try {
         const res = await logoutRequest(token);
         if (res.ok) await confirmLogout(token);
-      } catch {
-        /* still not confirmed: tried again at the next answer */
-      }
+      } catch { /* silent-ok: still not confirmed: sent again at the next answer from the server */ }
     }
   } finally {
     retryingLogout = false;

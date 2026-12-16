@@ -220,6 +220,10 @@ For an operational check, compare the same number of payers before and after a c
 
 The five-minute estimate snapshot is derived data. Saving it can replace up to 512 KiB of cache content. Its initial save and later payload updates leave the values in the cache alone, avoiding permanent copies in `audit_events`. Changes to the billing schedule, sync counters, invoices and charges retain their audit trail. See [the retention rule](data-governance.md) and [the save test](../../backend/tests_docstore/test_balance_snapshot_audit.py).
 
+## Report charges and their named event (#326)
+
+For VIN reports, vehicle reports and the accident and claim history lookup, the stored answer, its charge (`billing_capture.atomic`) and the `report.ordered` event now commit in one transaction (`business_events.change()` around the billing block). The supplier is still called before it, never inside. A charge is still recorded only for what the dealer received, once. If only the event can't be written, the delivery and its charge still commit, because a rollback would lose what the supplier was paid for and a retry would pay again; the event is owed through the outbox in the same transaction and written to the trail after the commit, once (`business_events.emit_paid`, #326 review). The ownership report records its event with the stored order. Every billing table a capture touches (`billing_capture.tables()`) is opened before that transaction and before the supplier is called, so a cold table never needs a second connection inside it (#326 review 3).
+
 ## Revision history
 
 | Date | Change | Scope |
@@ -243,3 +247,6 @@ The five-minute estimate snapshot is derived data. Saving it can replace up to 5
 | 2026-12-16 | #1254 review | A restart runs a pass only if the day's slot was missed (recorded in `billing_state`); retries aren't stretched by economy mode, and a charge queued during a failed pass doesn't skip the wait (section 4). Only section 4 was checked. |
 | 2026-12-16 | #1254 review 2 | A pass that stops at its limit records that with its finish time, so a restart before the follow-on pass still sends the rest (section 4). Only that bullet was checked. |
 | 2026-12-16 | #924 | The app skips the account read when the server says billing is off (#924). Only that section was checked. |
+| 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |
+| 2026-12-16 | #326 review | A delivery and its charge are kept when only their event fails; the event is owed through the outbox. Only this section was checked. |
+| 2026-12-16 | #326 review 3 | Billing tables are opened before the paid-report transaction and before the supplier call. Only this section was checked. |

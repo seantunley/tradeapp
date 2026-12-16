@@ -157,6 +157,10 @@ The [busy-list test](../../mobile/__tests__/nativeDealer.test.tsx) simulates 150
 
 With Declined finishing last, median local mock response creation and client processing took 0.230 ms before and 0.352 ms after across 101 repeats following 30 warmups. This excludes network, JSON decoding and device rendering. [The memory test](../../mobile/__tests__/readMyVehicles.test.ts) also exercises all four groups with 256 KiB images, empty lists and session changes.
 
+## Client performance sending stays best effort (#323)
+
+A failed client performance batch is dropped with no retry and no error report, so measurement never adds load. The code now says so (`silent-ok`) for the app's hidden-error check.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -177,3 +181,4 @@ With Declined finishing last, median local mock response creation and client pro
 | 2026-12-16 | 3.9 | Phone feed preview work and measured trade-off (#1237). |
 | 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |
 | 2026-12-16 | 3.11 | Measured all six response orders with 1,050 cars (#1240 review). |
+| 2026-12-16 | 3.12 | Client performance sending explained (#323). Only this section was checked. |

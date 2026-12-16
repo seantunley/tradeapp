@@ -31,7 +31,7 @@ const refused = (status: number) => new Error(FAILURES[status] ?? `The report co
 
 /** Folders an Android share was handed and may still be reading: each goes at a later open (or with the OS cache). */
 const sharedEarlier = new Set<string>();
-const remove = (uri: string | null) => (uri ? FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined) : Promise.resolve());
+const remove = (uri: string | null) => (uri ? FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined) : Promise.resolve());  // silent-ok: a temporary file left behind goes at a later open or with the OS cache
 let openings = 0;
 
 /** `path` on the API, saved or shared as `name` (made file-safe). Call it straight from the press (a web "view"
@@ -96,7 +96,7 @@ export async function openGuardedPdf(path: string, name: string, mode: "view" | 
     if (!live()) return "stale";
     const file = `${dir}${filename}`;
     const task = FileSystem.createDownloadResumable(`${base}${path}`, file, { headers });
-    cancelNative = () => { task.cancelAsync().catch(() => undefined); };
+    cancelNative = () => { task.cancelAsync().catch(() => undefined); };  // silent-ok: cancelling a download that already ended has nothing to do
     const dl = await task.downloadAsync();
     if (!live()) return "stale";
     if (!dl || dl.status !== 200) throw refused(dl?.status ?? 0);

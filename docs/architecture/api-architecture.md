@@ -906,6 +906,10 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 - `GET /api/admin/audit/events` lists retired events (`submission.priced`, `submission.repriced`, `cover.expired`) after the live ones in their group, with `retired: true` (#638).
 - `GET /api/notifications/preferences` no longer offers `vehicle_priced`, which had no sender (#1075).
 
+## Named events commit with their change (#326)
+
+The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
+
 ## Vercel removed (#1265)
 
 `GET /api/operations/deployments` (the Vercel release list) is removed and answers 404. The Operations snapshot's `deployment.version` and `region` come from `APP_COMMIT_SHA`, Railway's variables or `GIT_COMMIT` only. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
@@ -1016,7 +1020,8 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-16 | 3.89 | Operations console fix routes (#96). Only this section was checked. |
 | 2026-12-16 | 3.90 | A legacy dealer whose stored ID number fails verification is not linked; every identity field is matched as read (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
-| 2026-12-16 | 3.92 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
+| 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
+| 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

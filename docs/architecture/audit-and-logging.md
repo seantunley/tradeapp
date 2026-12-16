@@ -35,7 +35,7 @@ flowchart TD
 | --- | --- |
 | Docstore writes | Audit hook entries in same DB transaction for audited changes, rollback together; construction failure produces degraded stub, not full history |
 | Collection drop | Always summary entry, including excluded collections |
-| Named business events | SAME_TRANSACTION events enforced by emit; others may be emitted inside a transaction by caller or best-effort outside, never assume every named action has guaranteed atomic evidence |
+| Named business events | Every event that names a change is in SAME_TRANSACTION and enforced by emit (#326); sign-outs, reports, exports and views are best effort, each with its reason in NO_CHANGE_TO_COMMIT_WITH |
 | HTTP audit | Non-GET/HEAD/OPTIONS, GET export/document and 401/403, path starts /api; /api/client-errors excluded intentionally |
 | Sensitive reads | Specific named view types, deduplication and retry; best effort after content available |
 | Origin, body, cookie refusal | Counted before audit middleware; not each a full request event |
@@ -63,23 +63,26 @@ sanitize recursively redacts sensitive key matches (password, secret, token, aut
 
 Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column reflects explicit set, not inference about all call sites. Event categories/meaning preserved. Existing named events outside the dictionary may be recorded by other governance paths; this is not a complete set of all possible audit.event values.
 
-| Event | Family | Meaning | Explicit same-transaction requirement |
+| Event | Family | Meaning | Written in the change's transaction |
 | --- | --- | --- | --- |
-| cover.placed | Covers | An agent placed a cover on a car | Not mandated by set |
-| cover.raised | Covers | An agent raised their cover | Not mandated by set |
-| cover.reduced | Covers | An agent reduced their cover | Not mandated by set |
-| cover.renewed | Covers | An agent renewed or re-saved a cover at the same price | Not mandated by set |
-| cover.accepted | Covers | The owner sold the car to this cover's dealer | Not mandated by set |
-| cover.declined | Covers | An agent declined to cover a car | Not mandated by set |
-| submission.created | Submissions | A dealer submitted a car | Not mandated by set |
-| submission.resubmitted | Submissions | A dealer withdrew a car, edited it and submitted it again | Not mandated by set |
-| submission.declined | Submissions | TradeAPP declined to price a car | Not mandated by set |
-| submission.deleted | Submissions | An admin moved a submission to the trash | Not mandated by set |
-| submission.deal_recorded | Submissions | The owner recorded the car's outcome | Not mandated by set |
-| stock.transferred | Stock | A car was moved into stock | Not mandated by set |
-| stock.returned | Stock | A car was moved out of stock | Not mandated by set |
-| stock.sold | Stock | A stock car was marked sold | Not mandated by set |
-| report.ordered | Reports | A paid vehicle report was ordered | Not mandated by set |
+| cover.cancelled | Covers | A vehicle condition change cancelled a standing cover | Yes |
+| cover.placed | Covers | An agent placed a cover on a car | Yes (#326) |
+| cover.raised | Covers | An agent raised their cover | Yes (#326) |
+| cover.reduced | Covers | An agent reduced their cover | Yes (#326) |
+| cover.renewed | Covers | An agent renewed or re-saved a cover at the same price | Yes (#326) |
+| cover.accepted | Covers | The owner sold the car to this cover's dealer | Yes (#326) |
+| cover.declined | Covers | An agent declined to cover a car | Yes (#326) |
+| submission.created | Submissions | A dealer submitted a car | Yes (#326) |
+| submission.vin_mismatch | Submissions | A car was submitted although its VIN points to another make, model or year | Yes (#326) |
+| submission.resubmitted | Submissions | A dealer withdrew a car, edited it and submitted it again | Yes (#326) |
+| submission.declined | Submissions | TradeAPP declined to price a car | Yes (#326) |
+| submission.deleted | Submissions | An admin moved a submission to the trash | Yes (#326) |
+| submission.condition_updated | Submissions | The submitting dealership updated condition or reconditioning | Yes |
+| submission.deal_recorded | Submissions | The owner recorded the car's outcome | Yes (#326) |
+| stock.transferred | Stock | A car was moved into stock | Yes (#326) |
+| stock.returned | Stock | A car was moved out of stock | Yes (#326) |
+| stock.sold | Stock | A stock car was marked sold | Yes (#326) |
+| report.ordered | Reports | A paid vehicle report was ordered | Yes (#326) |
 | user.created | Users and dealers | A user account was created | Yes |
 | user.changed | Users and dealers | An admin changed a user's details | Yes |
 | admin.dealer_password_reset | Users and dealers | An admin reset a dealer's password | Yes |
@@ -103,18 +106,18 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | rewards.redeemed | Rewards | A dealer asked to redeem points | Yes |
 | rewards.fulfilled | Rewards | An admin fulfilled a redemption | Yes |
 | rewards.rejected | Rewards | An admin rejected a redemption | Yes |
-| auth.password_reset_requested | Sign-in | A password reset was requested | Not mandated by set |
+| auth.password_reset_requested | Sign-in | A password reset was requested | Yes (#326) |
 | auth.password_reset | Sign-in | A password was reset with an e-mailed link | Yes |
 | auth.password_setup | Sign-in | A new dealer set their first password with the welcome email's link (#1130) | Yes |
-| auth.logout | Sign-in | A user signed out | Not mandated by set |
-| audit.report_run | Audit and logs | An admin ran an audit or log report | Not mandated by set |
-| audit.exported | Audit and logs | An admin exported audit entries or log lines | Not mandated by set |
-| viewed.user_details | Views | An admin opened a user's, dealer's or dealership's details | Not mandated by set |
-| viewed.audit_trail | Views | An admin read the audit trail | Not mandated by set |
-| viewed.system_log | Views | An admin read the system log | Not mandated by set |
-| viewed.paid_report | Views | Someone opened a paid vehicle report | Not mandated by set |
+| auth.logout | Sign-in | A user signed out | No: named also when nothing changes |
+| audit.report_run | Audit and logs | An admin ran an audit or log report | No: a read |
+| audit.exported | Audit and logs | An admin exported audit entries or log lines | No: a read |
+| viewed.user_details | Views | An admin opened a user's, dealer's or dealership's details | No: a read |
+| viewed.audit_trail | Views | An admin read the audit trail | No: a read |
+| viewed.system_log | Views | An admin read the system log | No: a read |
+| viewed.paid_report | Views | Someone opened a paid vehicle report | No: a read |
 
-business_events.change() supplies transaction for required events; emit checks transaction and refuses misuse. Security changes and reward changes require durable coupling as declared in SAME_TRANSACTION; other events may be coupled by callers but their event write failure outside txn follows retry buffer. For sensitive views VIEW_REPEAT_S=600, VIEW_SEEN_MAX=10,000 per process. Hash canonical actor/event/record/filter/report identity to first 32 SHA-256 hex. Same key concurrent callers wait on write outcome, memory fast path, DB first sighting query best effort across instances; duplicate possible, never assert exactly-once. q and unknown filter text retained only length, allowlisted shaped values only. Key pseudonymous, not anonymous. Failed read/build not view; write best effort does not deny authorized access.
+business_events.change() supplies transaction for required events; emit checks transaction and refuses misuse. Since #326 every event that names a change is in SAME_TRANSACTION. Only the events in NO_CHANGE_TO_COMMIT_WITH (sign-out, reports, exports, views), each listed with its reason, are written outside a transaction and follow the retry buffer; a test checks the two lists cover EVENTS. For sensitive views VIEW_REPEAT_S=600, VIEW_SEEN_MAX=10,000 per process. Hash canonical actor/event/record/filter/report identity to first 32 SHA-256 hex. Same key concurrent callers wait on write outcome, memory fast path, DB first sighting query best effort across instances; duplicate possible, never assert exactly-once. q and unknown filter text retained only length, allowlisted shaped values only. Key pseudonymous, not anonymous. Failed read/build not view; write best effort does not deny authorized access.
 
 ## 4. Cryptographic chain and maintenance
 
@@ -246,11 +249,23 @@ Reading is recorded for a short list only (owner's decision, 5 December 2026): a
 ## How a change reaches the trail
 
 - **Data changes.** `docstore` calls the audit hook inside the same transaction as the write: a change cannot commit without its entry. This covers every write method, including a collection drop. A test runs each method and requires an entry.
-- **Named events.** `core/business_events.py` lists every business action (`cover.reduced`, `cover.accepted`, ...). `emit` writes one plain line with the record, the dealership and the values that matter. Events about access, credentials, accounts and reward balances (`SAME_TRANSACTION`) are **guaranteed**: each is emitted inside `async with business_events.change():`, so the event and the change commit together or not at all. That is enforced when the code runs: `emit` raises for one of these events outside a transaction, or where it could only be written after the commit, and the change rolls back. The rest are **not guaranteed** (#326): they are written straight after the change, and if that write fails it is kept in memory and retried. The change's own entry is on the trail either way.
+- **Named events.** `core/business_events.py` lists every business action (`cover.reduced`, `cover.accepted`, ...). `emit` writes one plain line with the record, the dealership and the values that matter. Every event that names a change (`SAME_TRANSACTION`: access, credentials, accounts and reward balances since #306; covers, submissions, outcomes, stock and report orders since #326) is **guaranteed**: it is emitted inside the transaction that makes the change (`async with business_events.change():`, or `tenancy.write_guard` and the stock lock, which open the trail before their transaction), so the event and the change commit together or not at all. That is enforced when the code runs: `emit` raises for one of these events outside a transaction, or where it could only be written after the commit, and the change rolls back. A paid report's stored answer, its charge and its event commit together after the supplier has answered; the supplier is never called inside the transaction. Once the supplier has answered, its answer is never undone by its event (`emit_paid`, review of #326): the event is written in a savepoint, and if that write fails the answer still commits and the event is owed durably: its entry, with its unique id, goes into the outbox (`core/notify_outbox.py`, channel `audit_event`) in the same transaction as the answer, and the outbox worker writes it to the trail after the commit, also after a restart, marked `written_after_commit`. A repeat finds the id already on the trail, so it is written once (review 2 of #326). Only a lookup that stores nothing (an admin's VIN history with no car) falls back to the in-memory retried queue when the outbox itself can't take the row.
+
+Limits, stated plainly (review 3 of #326):
+
+- **Both writes fail.** If the event's insert and the outbox row both fail, the event falls back to the in-memory retried queue, and a restart before it lands loses it. The error log names it.
+- **Dead rows.** An owed `audit_event` outbox row that runs out of attempts is marked dead and support is emailed, like any outbox row. An operator then writes it to the trail by hand; nothing replays dead rows on its own.
+- **No exactly-once claim.** The named-event guarantee for paid answers is therefore not unconditional. Release notes must not claim it, nor exactly-once delivery from the supplier: the synchronous paid report routes keep their existing limits when the supplier or the database fails mid-order.
+
+`business_events.change(*tables)` opens the audit table, the outbox and the tables its block names before the transaction starts. A paid route names its records and `billing_capture.tables()` (empty while billing is off), and calls `business_events.prepare` with the same list before it calls the supplier. Nothing after a paid answer then has to open a table inside a transaction, which would need a second pooled connection.
+
+The ownership order records `dispatched_at` on its claim before the supplier is called. The 5-minute expiry releases only a claim without it, one that provably never reached the supplier. After the call: a supplier refusal (a 4xx) releases the claim; a timeout, a dropped connection or a supplier server error keeps it as `ordering` with a `reconcile` mark, because the order may have been accepted. An order the supplier accepted but whose write fails is kept as pending with a `reconcile` mark, fenced on its own claim; if the first write had in fact committed and only its answer was lost, recovery finds this order's acknowledgement already stored and writes nothing, so it has one event. Neither the 24-hour re-order nor the expiry sends a marked or sent order again: staff check it with the supplier first. Only events that name no change (`NO_CHANGE_TO_COMMIT_WITH`: sign-outs, reports, exports and views, each with its reason) are written on their own; if that write fails it is kept in memory and retried. A test fails if an event is in neither list.
 - **Requests.** `GovernanceMiddleware` records every non-GET request, every refusal (401/403) and every response that hands out a document, whatever its path is called. One exception: `POST /api/client-errors` is open to anyone and built for volume, so it is not written to the trail; each report is a system log line and each refusal is counted.
 - **App error reports.** The app sends its crashes, unhandled rejections and failed requests to `POST /api/client-errors` (`mobile/src/utils/reportError.ts`): the window's error events and React Native's global handler (`ErrorUtils`). On the web, the global handler skips "Requiring unknown module": Metro's on-demand import reports that miss before it loads a screen's chunk, so it is not a crash (#1238). A chunk that really fails still rejects the import, and a miss nothing catches still reaches the window's error event.
+- **Errors the app catches (#323).** Every `catch` in the app that hides an error either reports it, shows it to the person, or says why hiding is right. `reportCaught(action, fallback)` reports a caught error as `unhandled` with what was being done (a link or the phone's settings that would not open, a scanned licence disc that could not be read, the service worker or web push failing to register, the required-update check failing) and returns the fallback. Where a link is opened (the authenticator set-up link, the sign-in page, a listing, a policy link, the app store), `reportCaughtWithoutDetail` sends only "Could not <action>", never the error's message or stack, because a phone's "can't open" error quotes the link, and the set-up link holds the two-step key (review of #323). The rest carry `// silent-ok: <reason>`: a failed request (already reported by `apiFetch`) with what the screen shows instead, a display preference that would not save, a share sheet the person closed, a queue's own copy of a promise whose caller gets the error. `mobile/__tests__/silentCatches.test.ts` fails on an empty `catch` block or an error-discarding `.catch` in `src/` or `app/` with none of these, as `check_silent_handlers.py` does for the server.
 - **Outside the middleware.** The origin gate, the size limit and the session-cookie check refuse requests before the middleware. They are counted in `core/edge_refusals.py`.
 - **Scripts and jobs.** A maintenance script runs through `governance.run_script` and writes as `script:<name>`. A background job runs through `core/job_loop.py` and writes under its own name.
+- **No hook, no write (#324).** With no audit hook installed, the data layer refuses every insert, update, replace, delete and drop that would change something (`docstore.UnauditedWrite`), inside the write's transaction, so nothing lands. A script that forgets `run_script` fails instead of writing silently. The only way past is an opt-out named in the call: `docstore.allow_unaudited(reason)` for a whole process (the test suites, in `tests_docstore/conftest.py`) or `with docstore.unaudited(reason):` for one step (the owner job's own record in `migrations`, and the local benchmark's throwaway schema). A test fails if anything else uses either. The audit table's own exemption covers only inserting its entries: without a hook, an update or delete of the trail is refused like any other write. The governance stores (`audit_events`, `audit_seals`, `audit_seal_checkpoint`, `system_logs`, `trash`) can't be dropped through the data layer at all, with or without a hook or an opt-out (review of #324).
 
 ## Background jobs and economy mode
 
@@ -331,6 +346,15 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 | A log line arrives before the system log has started | Buffered (200) and written at start |
 | A background job stops or fails a pass | The operations cockpit shows it failed or overdue |
 | A catch-all error handler hides an error | CI fails unless it re-raises or logs on every path, or carries `# silent-ok: <reason>` with a real reason |
+| A `catch` in the app hides an error | A test fails unless it reports the error (`reportCaught`), shows it, or carries `silent-ok: <reason>` (#323) |
+| A script writes with no audit hook installed | The write is refused and rolls back, unless the opt-out is named in the call (#324) |
+| Anything tries to drop a governance store | Refused, whether or not a hook is installed or an opt-out is named (review of #324) |
+| A paid answer's event cannot be written | The answer is kept; its event is owed in the outbox, committed with the answer, and written to the trail once after the commit, also after a restart (review of #326) |
+| An accepted ownership order cannot be stored | It is kept as pending with a `reconcile` mark and an error is logged; if even that fails, the claim keeps its `dispatched_at` and is never released. It is never re-ordered on its own (review of #326) |
+| An ownership order's outcome is unknown after it was sent | Kept as `ordering` with a `reconcile` mark for staff; never released or sent again. A supplier refusal (4xx) releases it (review 2 of #326) |
+| An owed paid event and its outbox row both fail, or the row goes dead | In memory only (lost on a restart), or dead and emailed to support for an operator to replay by hand (review 3 of #326) |
+| An automatic re-order is accepted but storing it fails | The guid is logged at once, then kept under the dispatch's token with a finding and an email, the recovery retried as a whole, also after a cancellation; never sent again. A lost commit answer is recognised as stored (reviews 3 and 4 of #326) |
+| A link the app opens fails | Reported as "Could not <action>", without the link, the error's text or its stack (review of #323) |
 
 `GET /api/admin/governance/health` shows every counter. The log scans raise a finding when one grows.
 
@@ -379,7 +403,6 @@ Deep links: `/governance?tab=audit&collection=submissions&entity_id=<id>` opens 
 - Scans for money and pricing (not chosen).
 - A retention period for findings.
 - Development R2 publication needs private deployment verification (#641). Production storage and independent monitoring remain separate decisions.
-- Named events for stock, covers, submissions and reports committing in the same transaction as their change. They are retried from memory if their write fails.
 
 
 ## Deal log entries for condition changes (#873)
@@ -406,3 +429,10 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |
 | 2026-12-16 | 3.8 | App error reports, and no false crash before an on-demand web screen loads (#1238). Only that paragraph was checked. |
 | 2026-12-16 | 3.9 | The quick seal pass counts entries waiting to age only above its lookback floor (#926). Only the sealing paragraph was checked. |
+| 2026-12-16 | 3.10 | A write with no audit hook is refused unless the opt-out is named (#324). Only the scripts paragraph and the failure table were checked. |
+| 2026-12-16 | 3.11 | Every event that names a change commits with it (#326); the event table gains its three missing rows and says why each other event is written on its own. Checked against `core/business_events.py`. |
+| 2026-12-16 | 3.12 | Errors the app catches are reported, shown or explained, with a test for new ones (#323). Only that paragraph and the failure table were checked. |
+| 2026-12-16 | 3.13 | Review of #323, #324 and #326: governance stores can't be dropped without a hook; a paid answer is kept when its event fails; an accepted ownership order that can't be stored is kept to reconcile; opened links are reported without detail. Only those paragraphs and the failure table were checked. |
+| 2026-12-16 | 3.14 | Review 2 of #326: an owed paid event is kept in the outbox, written once; ownership orders record `dispatched_at` before sending and a sent order is never released on its own; recovery from a lost commit answer writes nothing more. Only the named-events paragraphs and the failure table were checked. |
+| 2026-12-16 | 3.15 | Review 3 of #326: change() opens every table its block writes, billing included, before the transaction, and paid routes before the supplier call; the limits of the owed-event guarantee are stated; the automatic re-order keeps an accepted guid when storing it fails. Only those paragraphs and the failure table were checked. |
+| 2026-12-16 | 3.16 | Review 4 of #326: the automatic re-order's recovery of an accepted guid is logged at once, retried as a whole and survives a cancellation. Only the failure table was checked. |
