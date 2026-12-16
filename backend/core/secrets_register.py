@@ -25,6 +25,7 @@ from typing import Optional
 PLACES = {
     "railway": "Railway variable",
     "billing_job": "Private billing backup job on Railway",
+    "kit_job": "Private configuration recovery writer on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -193,11 +194,11 @@ ENTRIES: tuple = (
            "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
     _entry("kit-deposit", "data", "Development kit upload credential",
            "The Railway writer uses KIT_ACCESS_ID and KIT_ACCESS_SECRET only to add sealed objects in KIT_BUCKET.",
-           ("railway", "account"), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
+           ("kit_job", "account"), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
            "the previous pair. Never put this credential on the application or verifier.", provider="AWS"),
     _entry("kit-key", "data", "Development kit wrapping key",
            "The Railway writer has only KIT_PUBLIC_DER. The private key remains in KMS for isolated verification.",
-           ("railway", "account"), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
+           ("kit_job", "account"), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
            "key and verifier for older kits. Confirm both generations before retiring the old path.", provider="AWS"),
     _entry("archive-kms", "data", "Recovery archive encryption key",
            "KMS key in Cape Town for encrypted development points.", ("account",),

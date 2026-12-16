@@ -416,6 +416,7 @@ The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a
 ## Private development configuration kit (#1197)
 
 Only the separate, scheduled Railway writer holds KIT_ACCESS_ID and KIT_ACCESS_SECRET.
+The Railway filter includes the private writer and billing job. Neither job's credentials are checked against the API environment.
 They permit conditional creation of sealed kit objects. The job also takes KIT_BUCKET and the
 base64 public wrapping key KIT_PUBLIC_DER. No signing material belongs in this register.
 The [allowlist](../../infrastructure/recovery/kit/capture.mjs) references application settings.

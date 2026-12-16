@@ -128,8 +128,8 @@ A recovery archive contains the files in that checkout. Only the normal developm
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
+| 2026-12-16 | 1.2.1 | Extended isolated verification to the development configuration kit (#1197). |
 | 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
-| 2026-12-16 | 1.5 | Added a separate development configuration kit and isolated replay (#1197). |
 
 ## Review checks for #1158
 

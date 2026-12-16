@@ -1,4 +1,5 @@
-import { useIsFocused, useRouter } from "expo-router";
+import { Redirect, useIsFocused, useRouter } from "expo-router";
+import { useNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useAuth } from "@/src/context/AuthContext";
 import { OperationsScreen } from "@/src/features/admin-shell/OperationsPanel";
 import { useOperationsData } from "@/src/features/operations/useOperationsData";
@@ -7,7 +8,10 @@ import { useOperationsData } from "@/src/features/operations/useOperationsData";
 export default function Operations() {
   const { user } = useAuth();
   const focused = useIsFocused();
-  return focused && user?.role === "admin" ? <Console key={user.id}/> : null;
+  const supported = useNocLayout();
+  if (!focused || user?.role !== "admin") return null;
+  if (!supported) return <Redirect href="/(app)" />;
+  return <Console key={user.id} />;
 }
 
 /** Drop all measurements and operator drafts when leaving this page or changing accounts. */
