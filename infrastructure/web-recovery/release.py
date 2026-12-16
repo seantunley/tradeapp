@@ -17,7 +17,8 @@ PREFIX = "releases/"
 KEY = re.compile(r"releases/([0-9a-f]{40})-([0-9a-f]{64})\.zip")
 KEEP = 30
 MIME = {".js": "text/javascript", ".wasm": "application/wasm",
-        ".webmanifest": "application/manifest+json", ".vtt": "text/vtt"}
+        ".webmanifest": "application/manifest+json", ".vtt": "text/vtt",
+        ".wav": "audio/wav"}
 
 
 def checksum(data):

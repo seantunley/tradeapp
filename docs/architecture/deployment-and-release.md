@@ -478,7 +478,7 @@ To revert the dashboard, unset the switch and redeploy the development API. Wait
 
 ## Development cache release check (#1196)
 
-The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
+The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first: fonts, images, MP4 and WAV sounds (#1267). Each file type has its own MIME type, and WAV is sent as `audio/wav`. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
 
 ## Web chunk continuity (#1201, #1202)
 
@@ -598,6 +598,7 @@ Run the owner preparation and restricted verification for the new `cover_prefere
 | 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 | 2026-12-16 | 3.58 | Server dependency updates (#977): the image installs `libatomic1` before Playwright 1.66 installs Chromium; `zxing-cpp` stays at 3.1.0 (#1256). Only the Dockerfile paragraph was checked. |
 | 2026-12-16 | 3.59 | App dependency updates (#976): `barcode-detector` 3.2.6 brings zxing-wasm 3.1.9, so the copied `zxing_reader.wasm` changes (#1256). Only the package.json paragraph was checked. |
+| 2026-12-16 | 3.60 | WAV sounds served as `audio/wav` with the fingerprinted asset cache (#1267). Only the cache release check paragraph was checked. |
 
 
 ## Private cost dashboard · #1169
