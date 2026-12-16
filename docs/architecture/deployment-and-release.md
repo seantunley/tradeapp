@@ -511,6 +511,10 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 
 [Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
 
+## Configuration recovery gate (#1197)
+
+The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -572,6 +576,7 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 | 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
 | 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 
 
 ## Private cost dashboard · #1169

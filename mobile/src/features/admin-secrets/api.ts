@@ -52,6 +52,7 @@ export type Filter = "all" | "needs" | "confirm" | "railway" | "cockpit" | "acco
 /** Short place names for the table; the panel shows the full ones from the server. */
 export const PLACE_SHORT: Record<string, string> = {
   railway: "Railway", cockpit: "Cockpit", cloudflare: "Cloudflare", github: "GitHub", account: "Provider account",
+  kit_job: "Railway kit writer", billing_job: "Railway billing backup",
   issued: "Issued here", tests: "Tests only",
 };
 
@@ -63,7 +64,8 @@ export function matches(e: Entry, filter: Filter, search: string): boolean {
   if (q && ![e.name, e.purpose, e.provider, e.owner, e.where || "", ...e.settings, ...e.also].some((t) => t.toLowerCase().includes(q))) return false;
   if (filter === "needs") return needsDetails(e);
   if (filter === "confirm") return !e.confirmed;
-  if (filter === "railway" || filter === "cockpit" || filter === "account") return e.lives.includes(filter);
+  if (filter === "railway") return e.lives.some(place => ["railway", "kit_job", "billing_job"].includes(place));
+  if (filter === "cockpit" || filter === "account") return e.lives.includes(filter);
   return true;
 }
 
