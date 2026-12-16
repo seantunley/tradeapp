@@ -132,13 +132,12 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
           {x.needsCheck ? <View style={[p.row, { marginTop: 3 }]}><SubmissionAttention /></View> : null}
         </View>
         {/* Four facts from Identity & mileage where the status and plate were (owner, 16 Dec 2026, #1220). */}
-        <View style={[p.card, p.row, { gap: 0, paddingHorizontal: 0, paddingVertical: 10 }]} testID="vehicle-facts">
-          {["Condition", "Mileage", "Fuel", "Transmission"].map((k, i) => (
-            <View key={k} style={[p.grow, { paddingHorizontal: 10, gap: 2 }, i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1 }]}>
-              <Text style={p.meta} numberOfLines={1}>{k}</Text>
-              <Text style={[p.label, { fontSize: 14 }]} numberOfLines={1} adjustsFontSizeToFit>
-                {x.specs.find((sp) => sp.k === k)?.v || "—"}
-              </Text>
+        {/* Widths follow the usual lengths (Fuel is short) and values wrap rather than cut off on narrow phones. */}
+        <View style={[p.card, p.row, { gap: 0, alignItems: "stretch", paddingHorizontal: 0, paddingVertical: 10 }]} testID="vehicle-facts">
+          {([["Condition", 1], ["Mileage", 1.1], ["Fuel", 0.85], ["Transmission", 1.15]] as const).map(([k, flex], i) => (
+            <View key={k} style={[{ flex, minWidth: 0, paddingHorizontal: 8, gap: 2 }, i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1 }]}>
+              <Text style={[p.meta, { fontSize: 12, lineHeight: 16 }]}>{k}</Text>
+              <Text style={[p.label, { fontSize: 13, lineHeight: 18 }]}>{x.specs.find((sp) => sp.k === k)?.v || "—"}</Text>
             </View>
           ))}
         </View>
