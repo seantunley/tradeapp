@@ -1,12 +1,14 @@
-import { expect, jest, test } from "@jest/globals";
-import { Image } from "react-native";
+import { afterEach, expect, jest, test } from "@jest/globals";
+import { AccessibilityInfo, Image } from "react-native";
 import { createElement } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
 import { pickLogo } from "@/src/redesign/give/pickLogos";
 import { badgeIndex, warmPickerArt } from "@/src/redesign/give/PickerArt.web";
 import grid from "@/assets/picker/makes.json";
-import { MakePicker, makeGrid, swipePage } from "@/src/redesign/give/MakePicker";
+import { MakePicker, swipePage } from "@/src/redesign/give/MakePicker";
+
+afterEach(() => { jest.restoreAllMocks(); });
 
 test("the checked-in web sheet matches the source badges and compiled image", () => {
   const { sheetManifest } = require("../scripts/build-picker-art.cjs");
@@ -27,35 +29,32 @@ test("a rejected web sheet preload stops retries without disabling the body phot
   }
 });
 
-test("the first page resizes immediately without skipping makes on the next page", async () => {
+test("twelve makes stay on the same page across phone and desktop layouts", async () => {
+  jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValueOnce(true);
   const makes = Array.from({ length: 40 }, (_, i) => "Make " + i);
   const screen = await render(createElement(MakePicker, { makes, picks: {}, onPick: () => {} }));
   const resize = (width: number, height: number) =>
     fireEvent(screen.getByTestId("pick-area"), "layout", { nativeEvent: { layout: { width, height } } });
-  await resize(915, 512);
-  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(32);
-  await resize(284, 325);
-  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(12);
+  const visible = () => screen.getAllByTestId(/^pick-make /).map(item => item.props.testID);
+  const ids = makes.map(name => "pick-" + pickKey(name));
+  await resize(339, 325);
+  expect(visible()).toEqual(ids.slice(0, 12));
   await fireEvent.press(screen.getByText(/More/));
   expect(screen.getByText("13–24 of 40").props.accessibilityLiveRegion).toBe("polite");
-  expect(screen.getByTestId("pick-make 12")).toBeTruthy();
-  await resize(354, 415);
-  expect(screen.getByTestId("pick-make 12")).toBeTruthy();
-  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(20);
-});
-
-test("page sizes fit the measured bubble area and cap animation work", () => {
-  expect(makeGrid(284, 325)).toEqual({ columns: 3, pageSize: 12 });
-  expect(makeGrid(354, 415)).toEqual({ columns: 4, pageSize: 20 });
-  expect(makeGrid(915, 514)).toEqual({ columns: 8, pageSize: 32 });
-  for (const w of [284, 320, 550, 560, 800, 915, 1400]) {
-    for (const h of [325, 400, 500, 720, 1200]) {
-      const { columns, pageSize } = makeGrid(w, h);
-      expect(pageSize).toBeLessThanOrEqual(32);
-      expect(pageSize % columns).toBe(0);
-      expect(Math.min(w / columns, h / (pageSize / columns))).toBeGreaterThanOrEqual(80);
-    }
+  for (const [w, h] of [[284, 325], [354, 415], [809, 332], [915, 512]]) {
+    await resize(w, h);
+    expect(visible()).toEqual(ids.slice(12, 24));
   }
+  await fireEvent.press(screen.getByText(/More/));
+  expect(visible()).toEqual(ids.slice(24, 36));
+  await fireEvent.press(screen.getByText(/More/));
+  expect(visible()).toEqual(ids.slice(36));
+  await fireEvent.press(screen.getByText(/Prev/));
+  expect(visible()).toEqual(ids.slice(24, 36));
+  await fireEvent.changeText(screen.getByLabelText("Search makes"), "Make 17");
+  expect(visible()).toEqual([ids[17]]);
+  await fireEvent.press(screen.getByText("Clear"));
+  expect(visible()).toEqual(ids.slice(0, 12));
 });
 
 test("swiping crosses a single page and ignores short and vertical gestures", () => {
