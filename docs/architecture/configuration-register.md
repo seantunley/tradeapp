@@ -397,6 +397,12 @@ The proposed format 2 stack in #1162 adds a third scheduled task. The non-secret
 
 See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
 
+## Backup NOC environment · #1168
+
+The collector requires both development stage and the explicit BACKUP_NOC switch. Source mappings select two Neon branches, two Railway volume instances and the existing Vercel project. The S3 request filter, optional AWS billing permission, recovery-kit receipt and two external action permissions have separate setup. The [server example](../../backend/.env.example) lists all switches and leaves them off. See the module table for exact server variables. No hosted values are asserted.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -432,6 +438,7 @@ See [development recovery](../modules/development-recovery.md) and [backup dedup
 | 2026-12-16 | 2.25 | Registered the development counter and verified WEB_DEV and the main-only publishing environment (#1155, #1174). |
 | 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
 | 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
+| 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
 
 
 ## Private cost dashboard · #1169

@@ -561,6 +561,12 @@ One read when the screen opens; each save is one request and returns the whole r
 
 A draft in the panel belongs to the register as it was when the panel opened: every save sends that revision, kept in a ref that a refreshed list never moves. After a 409 the screen reads the register again and the panel stops saving: Save and Remove are replaced by Close, and the message says nothing was saved and to open the entry again. The panel still holds the admin's older fields, so letting it retry would send them over the other admin's change. Reopening starts a new draft from the current entry and revision. If the re-read fails, the panel says so and the list shows a "may be out of date" note with "Read it again". The date field accepts only a real day, and an added account goes to the server with its details in a single request. Checked at 1440x900 and 1024x768 in Night (the cockpit is wide web only).
 
+## Admin backup console · #1168
+
+The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and current administrator identity control the host lifetime. A slim heartbeat drives overview refresh. Cursor pages load when the operator selects filters. The web host supports an audited CSV download. Native users can inspect events without passing a provider credential into the view.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -663,3 +669,4 @@ A draft in the panel belongs to the register as it was when the panel opened: ev
 | 2026-12-15 | 3.90 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-15 | 3.91 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
 | 2026-12-15 | 3.92 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |
+| 2026-12-15 | 3.93 | Admin backup console (#1168, scoped review). |
