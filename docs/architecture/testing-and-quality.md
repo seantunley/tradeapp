@@ -399,6 +399,10 @@ The step reads the build command on its own line before running it. A missing or
 
 [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs Vercel's skip script against a real Git repository: a named branch is skipped, `main` is skipped only when `mobile/` is unchanged, and a blank branch name or a missing or unreachable previous commit builds. It runs with the other Jest tests in the same job.
 
+## Development frontend recovery (#1176)
+
+The Python audit job runs the [release tests](../../infrastructure/web-recovery/test_release.py) without AWS authority. They exercise tampering, offline extraction, nested Expo references, 30-release rotation, idempotent retries, refusal of stale or unresolved main revisions before any S3 write, failed S3 readback reporting, API rejection, first activation and conditional rollback. A weekly S3 check covers archived bytes. Only a separate approved development deployment can exercise the real alternate site.
+
 ## Development web release checks (#1174)
 
 The [workflow](../../.github/workflows/ci.yml) now also exports when the static origin or CI workflow changes. The existing Expo job validates file sizes, essential files, headers and the entry bundle through [validate.mjs](../../infrastructure/cloudflare/web/validate.mjs). A PR only tests the bundle. It cannot use the environment token. On enabled main builds the required public Turnstile site key and development API URL must be in the built JS or retention fails. The matching artifact, `tradeapp-web-${{ github.sha }}`, expires after one day. Only the same workflow run consumes it. This is a development export, never a production release.
@@ -411,6 +415,7 @@ The origin test also loads the generated Worker module with a bare asset respons
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.11.1 | Test stale reruns and S3 failures in the frontend archive (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
