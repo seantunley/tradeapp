@@ -40,6 +40,8 @@ Dealer applications (#724, in review): accepting one copies only the fields in t
 
 Dealer application documents (#728): optional verification files are sealed in the private R2 `applications` namespace; the application row keeps only a short list. Images are re-encoded (metadata dropped) and active PDFs refused. A discarded draft's files go at once and a declined or undecided application's at its 180-day purge. Accepted dealerships keep theirs on the dealership's file until an admin removes one (owner, 15 December 2026), recorded as `dealership.document_removed`; every admin read is recorded as `onboarding.document_viewed`. The daily retention job deletes any file no application or dealership names.
 
+Dealer application questions and the applicant's emails (#724, #727, in review): an admin's question and the applicant's answer are sealed on the application (`info_requests`) and go with it at the 180-day purge; files added to an answer follow the application's document rules. An open draft keeps the address its applicant asked to be emailed at sealed (`contact_email_enc`) only until it is sent or discarded, with send times and the caller address for the daily limits. One-time links and codes are never stored: only their hashes, made when the email goes out; the links carry their secret in the URL fragment, which no server log sees. The receipt carries only the AP- reference. `email_verified_fp` is a keyed fingerprint showing the address was confirmed.
+
 This is classification by purpose, not a claim every field encrypted. Use [security](security-architecture.md) and [configuration](configuration-register.md) for key separation and requirements. Encryption/pseudonymization not anonymization. Logs and pseudonymous view keys remain personal data; restrict exports and retention.
 
 ## 2. Governance capture and accountability
@@ -275,3 +277,4 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 | 2026-12-16 | 3.22 | The business data list no longer names deal profit details (#833). Only this section was checked. |
 | 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
+| 2026-12-16 | 3.25 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |

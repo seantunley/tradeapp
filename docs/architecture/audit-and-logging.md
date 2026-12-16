@@ -94,6 +94,8 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
+| application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |
+| application.info_received | Users and dealers | A dealer applicant replied with the information asked for (#724) | Yes |
 | dealership.document_removed | Users and dealers | An admin removed a verification document from a dealership | Yes |
 | partner.client_created | Partner API | A partner API client was created | Yes |
 | partner.key_rotated | Partner API | A partner API key was replaced | Yes |
@@ -406,3 +408,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-15 | 3.7 | Documented the filtered Findings view from the Security NOC (#1154). |
 | 2026-12-16 | 3.8 | App error reports, and no false crash before an on-demand web screen loads (#1238). Only that paragraph was checked. |
 | 2026-12-16 | 3.9 | The quick seal pass counts entries waiting to age only above its lookback floor (#926). Only the sealing paragraph was checked. |
+| 2026-12-16 | 3.10 | Added `application.info_requested` and `application.info_received` to the event table (#724). Only those rows were checked. |

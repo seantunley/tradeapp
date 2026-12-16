@@ -133,6 +133,8 @@ Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes b
 | accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
 | documents (#728) | On draft and submitted rows: a short list (id, kind, type, size, sha256, uploaded_at) of files sealed in R2; never the file. Removed with a discard. On acceptance copied, with `application_id`, to the dealership's `verification_documents`, which an admin can trim. JSON fields on existing tables: no table or index changes. |
 | declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
+| needs_info (#724, in review) | As `new`, waiting for the applicant's answer. `info_requests` lists each question (`id`, `asked_at`, `asked_by`, sealed `message_enc`) and its answer once given (sealed `reply_enc`, `replied_at`, `document_count`); `reply_grant_hash` and `reply_grant_expires_at` hold the open link's hash (14 days); `reply_documents` lists files added to an answer not yet sent. Answering returns the row to `new` with `last_reply_at`. Removed by the same 180-day purge. |
+| draft email tools (#727, in review) | On an open draft only: `contact_email_enc` (the saved address, sealed), `contact_fp`, `last_send_at`, `last_send_ip` and `email_sends` for the limits, `resume_grant_hash` and its expiry (24 hours, single use), and `email_code_hash`, `email_code_for`, `email_code_tries` and its expiry (15 minutes). The address and the link and code fields are removed when the draft is sent or discarded. `email_verified_fp` (a keyed fingerprint) stays to show the address was confirmed. JSON fields on the existing table: no table or index changes. |
 
 The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
 
@@ -187,3 +189,4 @@ The operations database now has two separately managed relations. `backup.state`
 | 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |
 | 2026-12-16 | 3.30 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
+| 2026-12-16 | 3.32 | Dealer application records: `needs_info`, questions and answers, the draft's one-time link and code fields (#724, #727). Only that section was checked. |

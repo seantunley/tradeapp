@@ -127,6 +127,7 @@ def test_receipt_once_with_a_short_reference_and_no_details(monkeypatch):
         first = await api.post("/api/access-requests", json=payload)
         repeat = await api.post("/api/access-requests", json=payload)
         assert first.status_code == 201 and repeat.json()["reference"] == first.json()["reference"]
+        assert first.json()["receipt"] is True
         await _drain()
         row = await db.access_requests.find_one({"email": "dealer@example.com"}, {"_id": 0, "id": 1})
         receipts = await db.notification_deliveries.find({"event": "application_received"}, {"_id": 0}).to_list(5)

@@ -13,7 +13,7 @@ import { Btn } from "../ui";
 import { C } from "../tokens";
 import { TYPE, body } from "../fonts";
 import { DOCUMENT_KINDS, DocumentKind, MAX_DOCUMENTS, MAX_DOCUMENT_MB, UploadedDocument, documentSize, errorMessage,
-  removeDocument, uploadDocument } from "./draft";
+  removeDocument, uploadDocument, type DocumentsFor } from "./draft";
 
 const IMAGE_EDGE = 2400; // px, long edge: an A4 page stays readable
 const TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
@@ -22,7 +22,9 @@ const WRONG_TYPE = "Upload a PDF, JPEG or PNG file.";
 type Props = { token: string; documents: UploadedDocument[]; setDocuments: (update: (d: UploadedDocument[]) => UploadedDocument[]) => void;
   available: boolean; disabled: boolean;
   /** On while an upload or a removal is on its way: the wizard holds navigation and Submit until it ends (#728 review). */
-  setWorking: (on: boolean) => void };
+  setWorking: (on: boolean) => void;
+  /** Whose files: the draft's (its capability) or an answer being written (the reply link's secret, #724). */
+  where?: DocumentsFor };
 
 /** A picked or photographed image as a JPEG no larger than IMAGE_EDGE on its long edge. */
 async function smallerImage(uri: string): Promise<Blob> {
@@ -129,7 +131,7 @@ function KindRow({ kind, title, noteText, mine, available, full, busy, disabled,
   </View>;
 }
 
-export function DocumentsStep({ token, documents, setDocuments, available, disabled, setWorking }: Props) {
+export function DocumentsStep({ token, documents, setDocuments, available, disabled, setWorking, where = "draft" }: Props) {
   const [busy, setBusy] = useState<DocumentKind | "remove" | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [message, setMessage] = useState<{ kind?: DocumentKind; text: string } | null>(null);
@@ -155,7 +157,7 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
       if (!blob) return;
       if (blob.size > MAX_DOCUMENT_MB * 1024 * 1024) { setMessage({ kind, text: `That file is larger than ${MAX_DOCUMENT_MB} MB. Upload a smaller copy.` }); return; }
       setProgress(0);
-      const now = await uploadDocument(token, kind, blob, (sent) => setProgress(sent));
+      const now = await uploadDocument(token, kind, blob, (sent) => setProgress(sent), where);
       setDocuments(() => now);
       setMessage({ kind, text: "Uploaded." });
     } catch (e) { setMessage({ kind, text: errorMessage(e) }); }
@@ -185,7 +187,7 @@ export function DocumentsStep({ token, documents, setDocuments, available, disab
   async function remove(doc: UploadedDocument) {
     if (busy || disabled) return;
     setBusy("remove"); setWorking(true); setMessage(null);
-    try { const left = await removeDocument(token, doc.id); setDocuments(() => left); }
+    try { const left = await removeDocument(token, doc.id, where); setDocuments(() => left); }
     catch (e) { setMessage({ kind: doc.kind, text: errorMessage(e) }); }
     finally { setBusy(null); setWorking(false); }
   }

@@ -11,7 +11,8 @@ import { useSecurityCheck } from "../auth/securityCheck";
 import { ApplicationBar, ContinueButton, Progress, Showroom, s } from "./Showroom";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, type UploadedDocument } from "./draft";
+import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, sameEmail, takeGrant, type UploadedDocument } from "./draft";
+import { ContinueElsewhere, EmailConfirm } from "./EmailTools";
 import { DocumentsStep } from "./DocumentsStep";
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
 import { OnboardingStep } from "./steps";
@@ -51,6 +52,10 @@ function Wizard() {
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [documentsAvailable, setDocumentsAvailable] = useState(false);
   const [uploading, setWorking] = useState(false);
+  // #727: whether the server asks for a confirmed email address, and the address confirmed (case aside)
+  const [emailCheck, setEmailCheck] = useState(false);
+  const [verifiedEmail, setVerifiedEmail] = useState("");
+  const [receipt, setReceipt] = useState(false);
   const inFlight = useRef(false);
   const initialised = useRef(false);
   const scroll = useRef<ScrollView>(null);
@@ -58,8 +63,9 @@ function Wizard() {
   const dirty = !!token && snapshot !== current;
   const problems = validate(form);
 
-  async function finish(id: string) {
+  async function finish(id: string, emailed = false) {
     setReference(id);
+    setReceipt(emailed);
     scroll.current?.scrollTo({ y: 0, animated: false });
     setToken("");
     setForm(initialForm(""));
@@ -79,6 +85,7 @@ function Wizard() {
       scroll.current?.scrollTo({ y: 0, animated: false });
       setRevision(d.revision); setForm(d.data); setStep(d.step);
       setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
+      setEmailCheck(!!d.email_verification); setVerifiedEmail(d.verified_email || "");
       setSnapshot(JSON.stringify({ form: d.data, step: d.step })); setSaveError(""); setReveal(false); setTouched(new Set()); setResumeChoice(offerResume);
     } catch (e: any) {
       if (e?.status === 404) {
@@ -88,8 +95,35 @@ function Wizard() {
       } else { setLoadBlocked(true); setError(errorMessage(e)); }
     } finally { setLoaded(true); setBusy(false); }
   }
+  /** A link from the email "Continue your application" (#727): its one-time secret moves the draft to this device,
+   *  which keeps the draft's new capability; the device it was started on can no longer change it. */
+  async function resumeFromLink(grant: string) {
+    setBusy(true); setError(""); setLoadBlocked(false);
+    try {
+      const d = await draftCommand({ action: "resume", grant });
+      if (!d.token) throw new Error("The application could not be opened. Ask for a new link.");
+      setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
+      setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
+      setEmailCheck(!!d.email_verification); setVerifiedEmail(d.verified_email || "");
+      setSnapshot(JSON.stringify({ form: d.data, step: d.step })); setResumeChoice(false);
+      setResumeWarning(!(await keepCapability(d.token)));
+    } catch (e: any) {
+      const why = e?.status === 404
+        ? "This link has run out or was already used. Ask for a new one from the device where you started, or start a new application."
+        : errorMessage(e);
+      setBusy(false);
+      await load(true);  // a draft already on this device is still offered
+      setError(why);
+      return;
+    }
+    setLoaded(true); setBusy(false);
+  }
   useEffect(() => {
-    if (!initialised.current) { initialised.current = true; void load(true); }
+    if (!initialised.current) {
+      initialised.current = true;
+      const grant = takeGrant("resume");
+      void (grant ? resumeFromLink(grant) : load(true));
+    }
     // The initial referral is intentionally only used on a new draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -103,6 +137,7 @@ function Wizard() {
       setEditing(false); setConflict(false);
       setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
       setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
+      setEmailCheck(!!d.email_verification); setVerifiedEmail("");
       setSnapshot(JSON.stringify({ form: d.data, step: d.step }));
       setResumeWarning(!(await keepCapability(d.token)));
     } catch (e) { actionError(e); }
@@ -168,11 +203,14 @@ function Wizard() {
     if (busy || saving || uploading || inFlight.current || !token || !check.ready || conflict) return;
     const first = firstInvalidStep(problems);
     if (first >= 0) { setEditing(true); go(first); setReveal(true); setError("Complete the highlighted fields before submitting."); return; }
+    if (emailCheck && !sameEmail(verifiedEmail, form.email)) {
+      setEditing(true); go(0); setError("Confirm your email address with the code we email you, then send the application."); return;
+    }
     inFlight.current = true; setBusy(true); setError("");
     try {
       const result = await apiFetch("/api/access-requests", { method: "POST", headers: check.headers, body: JSON.stringify(submission(form, token, revision, documents.map((d) => d.id))) });
       if (!result?.reference) throw new Error("The application reference is missing. Please retry.");
-      await finish(result.reference);
+      await finish(result.reference, !!result.receipt);
     } catch (e) { actionError(e); }
     finally { check.reset(); inFlight.current = false; setBusy(false); }
   }
@@ -222,6 +260,7 @@ function Wizard() {
             {paragraph("Our team will review your dealership information and contact you about verification, supporting documents and account activation. You don't need to submit again.")}
             <Text style={[TYPE.textMd, { color: C.white }]}>Save your application reference</Text>
             <Text selectable style={[TYPE.textMd, { color: C.white }]}>{reference}</Text>
+            {receipt && paragraph("We've also emailed you this reference.")}
             {paragraph("1. Application review  ·  2. Verification  ·  3. Account activation")}
             <Btn kind="primary" label="Back to sign in" onPress={() => router.replace("/(auth)/login")} />
           </> : resumeChoice ? <>
@@ -234,7 +273,7 @@ function Wizard() {
             {confirmDiscard && <View style={{ gap: 8 }}>{paragraph("Starting again deletes the saved draft.")}<Btn kind="danger" label="Discard saved draft" disabled={busy} onPress={discard} /><Btn label="Keep draft" onPress={() => setConfirmDiscard(false)} disabled={busy} /></View>}
           </> : !token ? <>
             <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Welcome to TradeAPP</Text>
-            {paragraph("Complete six short steps with your contact, business and dealership details. Have your registration and trading address handy. You can resume a saved application on this device for up to seven days.")}
+            {paragraph("Complete six short steps with your contact, business and dealership details. Have your registration and trading address handy. You can resume a saved application on this device for up to seven days, or email yourself a link to continue on another device.")}
             {error ? alert(error) : null}
             {loaded && loadBlocked && <Btn label="Retry loading saved draft" disabled={busy} onPress={() => { void load(true); }} />}
             {loaded && !loadBlocked && check.widget}
@@ -253,6 +292,8 @@ function Wizard() {
                 documentsStep={<DocumentsStep token={token} documents={documents} setDocuments={setDocuments} available={documentsAvailable}
                   disabled={busy || transitioning || conflict} setWorking={setWorking} />}
                 documentSummary={documentSummary(documents, documentsAvailable)} />
+              {emailCheck && (step === 0 || last) && <EmailConfirm token={token} email={form.email} verified={sameEmail(verifiedEmail, form.email)}
+                save={() => save()} disabled={busy || transitioning || conflict || !!saveError} confirmed={setVerifiedEmail} />}
             </Animated.View>
             {last && check.widget}
             {error ? alert(error) : null}
@@ -261,6 +302,7 @@ function Wizard() {
             </View> : null}
             {(saveError || conflict) && reload}
             {step > 0 && !editing && <Btn small kind="link" label="Back" disabled={locked || conflict} onPress={() => { void navigate(step - 1); }} />}
+            {!!form.email.trim() && <ContinueElsewhere token={token} email={form.email} save={() => save()} disabled={locked || conflict} />}
             {wide && actions}
           </>}
   </View>;

@@ -140,13 +140,13 @@ async def request_access(body: AccessRequestIn, request: Request):
                     + "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
         if receipt:  # one receipt per request: its key is the request's, so a repeat never queues a second
             try:
-                await notifications.notify("application_received", application_id=doc["id"], channel="email",
-                                           key=f"received:{doc['id']}",
-                                           data={"name": body.first_name, "dealership": body.dealership, "reference": ref})
+                receipt = bool(await notifications.notify(
+                    "application_received", application_id=doc["id"], channel="email", key=f"received:{doc['id']}",
+                    data={"name": body.first_name, "dealership": body.dealership, "reference": ref}))
             except notifications.NotSendable:
-                pass
+                receipt = False
     notify_outbox.kick()
-    return {"ok": True, "reference": ref} if body.onboarding else {"ok": True}
+    return {"ok": True, "reference": ref, "receipt": receipt} if body.onboarding else {"ok": True}
 
 
 async def purge_expired() -> int:

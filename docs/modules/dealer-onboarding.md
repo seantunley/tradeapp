@@ -63,6 +63,27 @@ flowchart LR
 - Who: the applicant adds and removes files with the draft's capability while the draft is open (the token travels in the `X-Draft-Token` header, never a URL) and never reads one back. Each upload and removal answers with the whole current list, and the submission names the files the applicant reviewed: if another window added or removed one meanwhile it is refused (409) and the wizard reloads. A submission that leaves the list out or sends null counts as naming no files, so an older client can send only a draft that holds none. The wizard holds Continue and Submit while an upload or removal is on its way. Once the application is sent its files are fixed. Admins download a file from the application review: on the web it is saved through a download link and never shown in a tab, and on a phone it goes to the share sheet. The read is recorded as `onboarding.document_viewed` in its own transaction before any byte is sent, so a file is never sent without its record.
 - Retention (owner, 15 December 2026): a discarded draft's files are deleted at once; a declined or undecided application's go with it at the 180-day purge. Accepting moves the list to the dealership's `verification_documents` (the application keeps none, so the dealership alone decides what is kept), and those files stay until an admin removes one from Cockpit > Accounts, the dealership's Verification documents (recorded as `dealership.document_removed`). The daily retention job then deletes any file that no application or dealership names, except under an open draft, where an upload may still be being recorded.
 
+### Needs information, receipt, resume link and email check (#724, #727)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft: start
+    draft --> new: submit (receipt email)
+    new --> needs_info: admin asks a question
+    needs_info --> new: applicant answers once (answered)
+    needs_info --> needs_info: admin asks again (newest link only)
+    new --> accepted
+    new --> declined
+    needs_info --> accepted
+    needs_info --> declined
+```
+
+- **Needs information (#724).** On a full application's review page an admin chooses Ask for information and writes a question (up to 1,000 characters). The application becomes `needs_info`, is listed with a "Needs information" badge (the list's status filter: All open, New and answered, Needs information) and can still be accepted or declined. Each question is kept in `info_requests` (`id`, `asked_at`, `asked_by`, the question sealed as `message_enc`). When notification email is ready the applicant gets "We need a little more information" in the same transaction; the email never contains the question. Its button opens `/application-reply#token=<secret>`: the secret is made when the email goes out (notifications/dispatch), only its hash is kept (`reply_grant_hash`, 14 days), and asking again replaces it. The page reads the question, takes one answer (up to 2,000 characters) and, where private storage is on, extra documents under the same rules and limits as the draft's (`reply_documents` until sent, then added to `documents`). Sending seals the answer on the question (`reply_enc`, `replied_at`, `document_count`), returns the application to `new` with `last_reply_at` (listed as "Answered"), ends the link and emails support a short note with only the reference. A decision also ends the link. The review page shows every question and answer in order. Without email the status still changes and the admin is told to contact the applicant.
+- **Receipt (#727).** Every request and application sent while email is ready queues one `application_received` email (key `received:<id>`, so a repeated submit never queues a second) with the short reference `AP-` and the first eight characters of the id. No other detail is in it. The submit response says `receipt`, and the confirmation screen then says the reference was emailed. Support's email and the cockpit use the same reference, and the cockpit search finds an application by it.
+- **Continue on another device (#727).** From the wizard, Continue on another device saves the draft and emails the address saved in it a link to `/onboarding#resume=<secret>`, made at send time, single use, 24 hours (`resume_grant_hash`). It is asked for with the draft's capability only, so it never recovers a draft for someone who doesn't hold it, and nobody can learn whether an address has a draft. Using it gives the draft a new capability and stores it on the new device; the old device's copy stops working. Opening it also proves the applicant reads that address. The address is sealed on the draft (`contact_email_enc`) only while the draft is open and removed when it is sent or discarded.
+- **Email check (#727, off).** With `ONBOARDING_EMAIL_VERIFICATION=true`, the contact step and Review show Confirm your email address: a six-digit code (made at send time, a keyed hash kept, 15 minutes, five tries) is emailed to the saved address, and a full application can't be sent until the address it names is confirmed (422). Changing the address needs a new confirmation. The review page says whether the applicant confirmed it (`email_verified_fp`, a keyed fingerprint). Short access requests are not covered.
+- **Limits.** Codes and resume links together: five per draft a day, a minute apart; five drafts per address and ten per caller address a day. Links and codes go in the URL fragment or the email body only, never a query string, a log or the queue. The page wipes the fragment from the address bar as soon as it reads it.
+
 ## API and events
 
 ```mermaid
@@ -81,9 +102,11 @@ sequenceDiagram
         API-->>UI: New revision
     end
     UI->>API: Submit with fresh check and current revision
-    API->>DB: Promote and enqueue support email atomically
-    API-->>UI: Existing record ID as reference
+    API->>DB: Promote, enqueue support email and applicant receipt atomically
+    API-->>UI: Short AP- reference and whether a receipt was queued
 ```
+
+Applicant commands on POST `/api/access-requests/draft` besides start, read, save and discard (#727): `send_link` and `send_code` (with `token`) answer `{"sent": true}`, 422 without a valid saved email, 429 past a limit and 503 when email can't go out; `verify_email` (`token`, `code`) answers the draft (400 with the reason when the code is wrong, run out or for an older address); `resume` (`grant`, no `token`) answers the draft and its new `token`, 404 once used or expired. Start and read return `email_verification` and `verified_email`. POST `/api/access-requests/reply` takes `action` `read` or `send`, `token`, `message` and `document_ids`; files go to POST `/api/access-requests/reply/documents?kind=` with `X-Reply-Token` and `/api/access-requests/reply/documents/delete`. POST `/api/admin/onboarding/{application_id}/request-info` (admin, full applications) takes `message` and returns `status` and `applicant_emailed`. The admin detail read adds `status`, `reference`, `history` and `email_confirmed`; the list adds `answered` and a `status` filter. Events: `application.info_requested` and `application.info_received`, each in the same transaction as its change.
 
 The cockpit lists applications through `/api/admin/dealer-directory/applications`, which pages, searches and leaves out drafts. GET `/api/admin/onboarding` still lists up to 200 unexpired submitted applications, newest first. GET `/api/admin/onboarding/{application_id}` requires admin access and records the detail read. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`, and returns the dealership, the user, `welcome_email` and the one-time password (null when the welcome email was queued); decline returns `applicant_emailed`; a name clash returns 409 with `dealership_id` and `dealership_name` when that dealership can be used. POST `/api/admin/onboarding/{application_id}/decline` takes `reason`. Both lock the application first and record `dealership.created`, `user.created`, `application.accepted` or `application.declined` in the same transaction as the change. No response may be cached.
 
@@ -92,6 +115,8 @@ Documents: POST `/api/access-requests/draft/documents?kind=registration|address|
 ## Configuration
 
 Use the existing web site key, verification secret and allowed hostnames for the access_request action. The browser must obtain separate tokens for start and submission. Native clients do not show a widget. Where the server secret is absent, the shared sign-in policy skips the check. Verify configuration before enabling traffic.
+
+`ONBOARDING_EMAIL_VERIFICATION` (Railway variable, not a secret): `true` requires the email check above; unset or false is the default (owner, 16 December 2026: configurable, off for now). It needs notification email working, or applicants can't get a code and full applications can't be sent. Receipts, resume links and the question emails use the notification layer and go out only when it is ready; `APP_BASE_URL` must be an https address for the links.
 
 ## Security and privacy
 
@@ -115,13 +140,13 @@ See the [deployment checklist](../architecture/deployment-and-release.md). Keep 
 
 ## Testing
 
-[Document tests](../../backend/tests_docstore/test_onboarding_documents.py) cover file checks, sealing, limits, access and retention. [API tests](../../backend/tests_docstore/test_onboarding_api.py) exercise verification, quota reservation, concurrent revisions, queue filtering, admin access and idempotent submission. [Model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover validation. Check two windows against one draft and confirm stale saves offer reload only.
+[Follow-up tests](../../backend/tests_docstore/test_onboarding_followups.py) cover "needs information" and the one answer, the receipt, the resume link and the email check (#724, #727); [link tests](../../mobile/__tests__/onboardingLinks.test.ts) cover reading a secret from the fragment. [Document tests](../../backend/tests_docstore/test_onboarding_documents.py) cover file checks, sealing, limits, access and retention. [API tests](../../backend/tests_docstore/test_onboarding_api.py) exercise verification, quota reservation, concurrent revisions, queue filtering, admin access and idempotent submission. [Model tests](../../mobile/__tests__/dealerOnboardingModel.test.ts) cover validation. Check two windows against one draft and confirm stale saves offer reload only.
 
 ## Known limitations and decisions
 
 - Supporting documents are uploaded to private, encrypted R2 (#728, above). No virus scanner for now (owner, 16 December 2026, #1151): the content checks stand in for one; #1151 stays open for it. Never route these documents through public R2 links.
 - Platform trading terms are not present in the existing public registration flow. Current declaration concerns the application only; publish approved terms and versioned consent evidence before activation.
-- Accept and decline are built (#724). Still open there: a "needs information" state and document checks. Accept and decline email the applicant (#1130).
+- Accept, decline and "needs information" are built (#724), and accept and decline email the applicant (#1130). Admins check documents by opening them from the review page; there is no separate per-document "checked" mark. The receipt, the resume link and the optional email check are built (#727); browser and native end-to-end tests of the emailed links are still to add.
 - Confirm Cloudflare rate limits for /api/access-requests/draft, test public route across PWA/native and deployed environments, review draft expiry and security tests (API tests now exercise capability, replay, revision, expiry, discard, admin access and encryption), and run full CI. No production deployment or origin/CSP changes in this PR.
 
 ### Dealer-facing experience upgrade (PR #701)
@@ -130,13 +155,15 @@ The applicant starts or resumes a draft explicitly. The application uses one bun
 
 Navigation saves the target step and current values before moving. Save and exit returns to sign-in only after a successful save with a stored resume key. Return on this device within seven days to continue or confirm discard. A stale save, discard or submission cannot replace or remove a newer revision. Reload the newer draft and explicitly confirm the intended action again. Section edits from Review return directly to Review, which omits blank optional values. Both web registration paths use the existing access request check at final submission and renew the single-use token after each attempt.
 
-No infrastructure changes. Admin workflow enhancements are tracked in #724. Cross-device email resume, verified email, secure upload, applicant confirmation email and live-device accessibility and performance tests remain separate launch gates. The marketing website link is outside this PR.
+No infrastructure changes. Admin workflow enhancements came in #724; cross-device email resume, verified email and the applicant receipt in #727 (above), secure upload in #728. Live-device accessibility and performance tests remain a separate launch gate. The marketing website link is outside this PR.
 
 ## Revision history
 
 13 December 2026 — #968 / PR #701. Registered the module, documented quota and retention decisions, and added first-step verification and stale autosave recovery. This describes the branch implementation.
 
 15 December 2026 — #724. Accept and decline in Cockpit > Accounts > Applications: one step creates the dealership and the dealer account from the application, with a one-time password.
+
+16 December 2026 — #724, #727 (in review). "Needs information" with the applicant's one answer and documents, the receipt email with an AP- reference, the one-time link to continue on another device and the optional email check (off).
 
 15 December 2026 — #728. Supporting documents: optional uploads in the wizard, sealed in private R2, read by admins from the application review; accepted dealerships keep theirs on file until an admin removes them.
 
