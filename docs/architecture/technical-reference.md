@@ -1,5 +1,7 @@
 # TradeAPP living technical reference
 
+The [Give cover preferences module](../modules/cover-picks.md) describes the per-user preferences, mileage bands and optional history-based order in the Waiting feed (#1159).
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Version 3.5 | 2026-12-09 | code baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164)**

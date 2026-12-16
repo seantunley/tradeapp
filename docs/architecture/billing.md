@@ -212,10 +212,15 @@ The five-minute estimate and the plan fee have separate lifetimes. A checked fee
 
 For an operational check, compare the same number of payers before and after a change. Count usage requests separately from plan lookups and compare response times after idle and again while warm. A successful health check alone only confirms availability.
 
+## Estimate cache and audit storage (#1255, in review)
+
+The five-minute estimate snapshot is derived data. Saving it can replace up to 512 KiB of cache content. Its initial save and later payload updates leave the values in the cache alone, avoiding permanent copies in `audit_events`. Changes to the billing schedule, sync counters, invoices and charges retain their audit trail. See [the retention rule](data-governance.md) and [the save test](../../backend/tests_docstore/test_balance_snapshot_audit.py).
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Document which estimate writes create no audit entry. |
 | 2026-12-16 | #1255 | Explain deferred estimates, separate plan caching, post-sync refresh, restart expiry and incomplete totals. |
 | 2026-12-16 | #1114 | Ownership re-order: the callback matches both orders of a car; no second charge. Review limited to this change. |
 | 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |

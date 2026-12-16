@@ -7,7 +7,7 @@ import os
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
     "access_requests", "ai_result_claims", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
-    "catalogue_previews", "catalogue_versions", "cover_offers", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
+    "catalogue_previews", "catalogue_versions", "cover_declines", "cover_offers", "cover_preferences", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
     "market_estimate_history", "market_listings",
     "migrations", "notify_outbox", "operations_settings", "partner_api_clients", "passkeys", "password_resets", "photo_blobs", "photo_uploads", "r2_copies", "report_ai_jobs", "report_orders", "reward_ledger", "reward_redemptions", "saved_cars", "saved_searches", "scan_event_quota",
     "scan_events", "scan_links", "security_approvals", "security_events", "session_families", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
@@ -20,7 +20,7 @@ TX_COLLECTIONS = [
 # Non-transactional and dynamically selected collections also need to exist before a restricted server starts.
 # This is an allowlist. Unrelated tables in the same schema must never be included in a blanket GRANT.
 COLLECTIONS = frozenset(TX_COLLECTIONS) | {
-    "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters", "cover_declines",
+    "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters",
     "log_scan_known_errors", "log_scan_state", "market_searches", "outvin_vin_cache", "partner_api_calls",
     "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
     "public_valuation_ratelimit", "push_events", "push_tokens", "suppliers", "tu_lookup_log",

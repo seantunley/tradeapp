@@ -892,12 +892,22 @@ Five operator routes let an administrator fix problems from the console. `GET /a
 
 The direct password path in [routes/auth.py](../../backend/routes/auth.py) times the combined reservation and failure cleanup under `release_attempt`. The `audit` phase still records the sign-in before returning. The response keeps the existing field allowlist. When pictures are requested, only the two picture fields from the locked account go to the existing photo resolver. Session restore still reads pictures separately. The startup view for dealers continues to omit both.
 
+## Give cover personalisation (#1159, in review)
+
+The same permission protects `GET /api/cover/preferences/makes`. It returns only the dealer-visible make names from cached vehicle options. The write endpoint checks canonical make keys against this same list and rejects unavailable selections with HTTP 422. An empty reset or skip bypasses the catalogue read.
+
+`PUT /api/cover/preferences` accepts only the known make, body and mileage keys with integer votes plus an optional Boolean learning setting. Its cover-agent dependency also protects `GET /api/cover/submissions?worklist=1&personal=1`. The server derives the account and dealership scope and reads preferences from a separate row for that user. The response distinguishes null picks from an empty object and marks cars that can take another price with `needs_new_cover: true`. The card's optional `preference_bonus` is a positive aggregate activity score. Home and older callers keep their current contract.
+
+See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-16 | #1255 | Document the sign-in timing boundary and picture lookup. |
 | 2026-12-16 | #1255 | Describe aggregate sign-in phases and quiet-minute samples. |
+| 2026-12-16 | #1159 | Documented make discovery and dynamic validation. |
+| 2026-12-15 | #1159 | Documented the caller’s cover preferences and the scoped submission read. |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
 | 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |

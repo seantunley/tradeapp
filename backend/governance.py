@@ -89,7 +89,8 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
                   "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
 # Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
 # metadata (who, when, which version, size) is still recorded on insert and delete.
-AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}, "cover_preferences": {"picks", "learning"},
+                     "users": {"cover_picks", "cover_learning"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
@@ -374,6 +375,19 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                        summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
+    if collection == "billing_state":
+        # Only the short-lived estimate payload is housekeeping (#1255). Keep
+        # schedules, counters, leases and any other fields on the same row.
+        def without_estimates(doc):
+            if doc and doc.get("id") == "balance-estimates-v1":
+                return {k: v for k, v in doc.items() if k != "entries"}
+            return doc
+
+        pairs = [(without_estimates(b), without_estimates(a)) for b, a in pairs
+                 if not (op == "insert" and a and a.get("id") == "balance-estimates-v1"
+                         and "entries" in a and a.keys() <= {"_id", "id", "entries"})]
+        if not pairs:
+            return []
     omit = AUDIT_OMIT_FIELDS.get(collection)
     if omit:
         pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
