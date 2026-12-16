@@ -304,6 +304,10 @@ async def snapshot(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    # Per-job recovery evidence is internal to the collector. The UI already
+    # receives each job's health, even when it has no incident.
+    from core.ops_jobs import JOB_PREFIX
+    result["clear"] = {k: v for k, v in result.get("clear", {}).items() if not k.startswith(JOB_PREFIX)}
     from core.running_costs.store import permitted
     result["features"] = {**result.get("features", {}), "running_costs": permitted(_admin)}
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector

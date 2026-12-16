@@ -248,6 +248,10 @@ Use the Backup NOC frontend details to compare the latest reported archive with 
 
 Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
 
+## Verifying jobs on replacement hosts (#1192)
+
+After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -285,6 +289,7 @@ Prioritise archive and verification failures over an isolated deployment failure
 | 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
 | 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
 | 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
+| 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
 
 
 ## Private cost dashboard · #1169
