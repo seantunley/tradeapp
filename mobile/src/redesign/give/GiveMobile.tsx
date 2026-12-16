@@ -7,6 +7,8 @@ import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { km } from "../format";
 import { Hatch } from "../Hatch";
+import { InfoTip } from "../InfoTip";
+import { FEED_TIP } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone as p, PhoneRow } from "../Phone";
 import { Sheet } from "../Sheet";
@@ -104,11 +106,14 @@ function Waiting({
             {ahead && nextPhoto ? <Image key={ahead.id} source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
               style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null}
           </Pressable>
-          <View pointerEvents="none" style={[p.row, s.deadline]}>
-            <NavIcon name="clock" size={15} color={C.white} />
-            <Text style={[p.small, { color: C.white }]}>
-              {left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}
-            </Text>
+          <View pointerEvents="box-none" style={[p.row, s.deadline]}>
+            <View pointerEvents="none" style={[p.row, { gap: 6 }]}>
+              <NavIcon name="clock" size={15} color={C.white} />
+              <Text style={[p.small, { color: C.white }]}>
+                {left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}
+              </Text>
+            </View>
+            {left.endsWith(" left") ? <View style={s.deadlineTip}><InfoTip {...FEED_TIP} /></View> : null}
           </View>
           <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
         </View>
@@ -397,4 +402,5 @@ const s = StyleSheet.create({
     padding: 12,
   },
   deadline: { backgroundColor: C.veil, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 10, gap: 6 },
+  deadlineTip: { marginVertical: -6, marginRight: -4 },
 });

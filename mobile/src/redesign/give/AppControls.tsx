@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { carName } from "@/src/utils/carName";
 import { km, rand } from "../format";
+import { COVERS_TIP, valueTip } from "../keyTerms";
 import { bookmarkPress } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { Figures, phone as p } from "../Phone";
@@ -152,7 +153,8 @@ export function TradeFigures({ car, count = false }: { car: GiveCar; count?: boo
     [valueLabel("retail", v.estimate), rand(v.retail)],
   ];
   if (count) items.push(["Covers", String(car.open_cover_count ?? "—")]);
-  return <Figures items={items} />;
+  const tips = { [items[0][0]]: valueTip("trade", v.estimate, v.answered), [items[1][0]]: valueTip("retail", v.estimate, v.answered), Covers: COVERS_TIP };
+  return <Figures items={items} tips={tips} />;
 }
 
 const s = StyleSheet.create({

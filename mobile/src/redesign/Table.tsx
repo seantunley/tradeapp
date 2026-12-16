@@ -13,6 +13,8 @@ import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewS
 import ChevronsUpDown from "lucide-react-native/icons/chevrons-up-down";
 
 import { body } from "./fonts";
+import { InfoTip } from "./InfoTip";
+import type { TermTip } from "./keyTerms";
 import { NavIcon } from "./NavIcon";
 import { ScrollRegion } from "./ScrollRegion";
 import { C, radius, vehicleColors } from "./tokens";
@@ -20,6 +22,8 @@ import { C, radius, vehicleColors } from "./tokens";
 export type Col<T> = {
   key: string;
   label: string;
+  /** An ⓘ beside the heading that explains the term (#726). */
+  tip?: TermTip;
   /** A fixed width; otherwise the column takes `flex` shares (1 by default) of what is left. */
   width?: number;
   flex?: number;
@@ -98,14 +102,13 @@ export function stepRow(keys: string[], from: string | null, e: { key: string; d
 }
 
 
-export function TableHeading({ label, align, style, textStyle, dir, onSort, buttonStyle, testID, buttonID }: {
-  label: string; align?: Col<unknown>["align"]; style?: StyleProp<ViewStyle>;
+export function TableHeading({ label, tip, align, style, textStyle, dir, onSort, buttonStyle, testID, buttonID }: {
+  label: string; tip?: TermTip; align?: Col<unknown>["align"]; style?: StyleProp<ViewStyle>;
   textStyle: React.ComponentProps<typeof Text>["style"]; dir?: TableSort["dir"];
   onSort?: () => void; buttonStyle?: StyleProp<ViewStyle>; testID?: string; buttonID?: string;
 }) {
-  return (
-    <View role="columnheader" style={style} testID={testID}
-      {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
+  const heading = (
+    <>
       {onSort ? (
         <Pressable role="button" onPress={onSort} testID={buttonID}
           style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [s.sortBtn, buttonStyle, align === "right" && s.sortRight, align === "center" && s.sortCenter,
@@ -116,6 +119,12 @@ export function TableHeading({ label, align, style, textStyle, dir, onSort, butt
           </View>
         </Pressable>
       ) : <Text style={textStyle}>{label}</Text>}
+    </>
+  );
+  return (
+    <View role="columnheader" style={style} testID={testID}
+      {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
+      {tip ? <View style={[s.tipRow, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>{heading}<InfoTip {...tip} below /></View> : heading}
     </View>
   );
 }
@@ -183,7 +192,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
       <View role="rowgroup" style={s.header}>
         <View style={[s.head, !flat && { backgroundColor: expand ? C.slate : C.head }, vehicleRows && s.vehicleHead]} role="row">
           {columns.map((c, i) => (
-            <TableHeading key={c.key} label={c.label} align={c.align} style={[cell(c, i, true), headCell]} textStyle={headText}
+            <TableHeading key={c.key} label={c.label} tip={c.tip} align={c.align} style={[cell(c, i, true), headCell]} textStyle={headText}
               buttonStyle={vehicleRows && [s.vehicleSort, i === 0 && { paddingLeft: pad(i).paddingLeft }]}
               dir={activeSort?.key === c.key ? activeSort.dir : undefined}
               onSort={c.label && (onSort || c.sortValue) ? () => onSort ? onSort(c.key) : setLocalSort(previous => nextTableSort(previous, c.key)) : undefined}
@@ -259,6 +268,7 @@ const s = StyleSheet.create({
   thText: { fontSize: 12, lineHeight: 18, color: C.sand },
   thSpacious: { paddingVertical: 12 },
   thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
+  tipRow: { flexDirection: "row", alignItems: "center", zIndex: 2 },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   sortHover: { backgroundColor: C.wash },
   sortRight: { justifyContent: "flex-end" },

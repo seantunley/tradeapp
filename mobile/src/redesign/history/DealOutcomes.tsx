@@ -18,6 +18,7 @@ import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, plateMatches, rand, signed } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { VALUATION_TIP } from "../keyTerms";
 import { C, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
@@ -85,7 +86,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
     ) },
     ...vehicleIdentityColumns<OutcomeRow>(row => row),
     { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
-    { key: "fig", label: amountLabel, width: 120, align: "right", sortValue: row => bucket === "deal_done" ? row.profit_zar : row.price,
+    { key: "fig", label: amountLabel, tip: bucket === "deal_done" ? undefined : VALUATION_TIP, width: 120, align: "right", sortValue: row => bucket === "deal_done" ? row.profit_zar : row.price,
       render: row => <Text style={s.fig}>{outcomeFigure(row, bucket)}</Text> },
     { key: "out", label: "Outcome", width: 116, sortValue: row => !!row.auto_expired, render: row => <OutcomeTag large row={row} bucket={bucket} /> },
   ];
