@@ -77,10 +77,7 @@ export function OverviewView({
 
   return (
     <View style={{ gap: 16 }}>
-      {desktop ? <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <StatusLabel level={head.level} label={head.title}/>
-        <Text style={[s.meta, { flexShrink: 1 }]}>{head.detail}</Text>
-      </View> : <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
+      {!desktop && <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
         paddingHorizontal: compact ? 12 : 18, borderRadius: 12, borderLeftWidth: 6, borderLeftColor: tone.color,
         backgroundColor: head.level === "none" ? c.card : tint(tone.color, 0.14) }}>
         <View style={{ paddingTop: compact ? 9 : 12 }}>

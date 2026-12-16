@@ -1,6 +1,7 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React from "react";
 import { Text, View } from "react-native";
-import { formatBytes, formatDateTime, formatNumber, formatPercent, parseTime, type Level } from "../model";
+import { formatClock, formatBytes, formatDateTime, formatNumber, formatPercent, parseTime, type Level } from "../model";
 import { useThresholds } from "../noc/shared";
 import { levelFor } from "../noc/thresholds";
 import type { Encryption, EncryptionCheck, Topology } from "../noc/types";
@@ -26,6 +27,19 @@ export function ProtectionView() {
   const when = (time?: number | null) => time ? formatDateTime(time * 1000) + " SAST" : "No evidence";
 
   return (
+    <View style={{ gap: 16 }}>
+    <DesktopRegister title="Encryption & recovery" panel="Verify the evidence" icon="lock-closed-outline"
+      columns={["Check","Result","Evidence","Time"]} period="Latest checks" stale={enc.failing || topo.failing}
+      guide="Check the latest backup and the last successful restore separately. A verified database connection does not establish restore readiness."
+      link={["infrastructure","Infrastructure"]} rows={[
+        ...(enc.data?.checks ?? []).map(ch => ({
+          id: ch.id, values:[ch.label,STATUS[ch.status]?.[1] ?? ch.status, ch.days_left != null ? ch.days_left + " days left" : ch.detail ? "Details" : "—",
+            formatClock(parseTime(enc.data?.checked_at))] as [string,string,string,string], accent:1,
+          level:ch.days_left != null ? levelFor(th,"cert_days",ch.days_left) : STATUS[ch.status]?.[0], note:ch.detail,
+        })),
+        {id:"backup-status",values:["Backup reporting",backups?.status ?? "Unknown",evidence?.copied ? "Copy" : "—",evidence?.copied ? when(evidence.copied) : "—"]},
+        {id:"restore-status",values:["Restore test",evidence?.restored ? "Recorded" : "Unknown","Restore",evidence?.restored ? when(evidence.restored) : "—"]},
+      ]}/>
     <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
       <Card title="Encryption" style={wide ? { flex: 3 } : undefined}
         hint={enc.data ? `Checked ${formatDateTime(parseTime(enc.data.checked_at))}. Secrets are reported as present or absent, never shown.` : undefined}>
@@ -95,6 +109,7 @@ export function ProtectionView() {
           <Text style={s.meta}>No verified restore evidence. A reachable endpoint alone cannot confirm recovery.</Text>
         ) : null}
       </Card>
+    </View>
     </View>
   );
 }

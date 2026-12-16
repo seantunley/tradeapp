@@ -466,6 +466,20 @@ The existing recovery probe remains in Operations for continuity. The separate b
 
 `backup_web` uses a 30-minute window for the 15-minute collector. Operations requires two distinct failures to open and two distinct healthy readings to clear. Re-reading the same receipt snapshot cannot advance the counter. Trouble on the isolated drill site stays in the Backup NOC.
 
+## Desktop investigation views · #1180
+
+On web at 1,000 px and wider, [OperationsScreen](../../mobile/src/features/operations/OperationsScreen.tsx) supplies desktop styles and section navigation. The wall hosts leave this context before rendering. The 13 desktop sections use the same permissions and existing routes as the compact console.
+
+[DesktopWorkflows](../../mobile/src/features/operations/views/DesktopWorkflows.tsx) renders each workflow supplied in the snapshot. Home stays absent when the server omits it. A missing per-minute p95 breaks the trend line. A missing aggregate p95 with fewer than 20 samples shows collection progress unless failures require attention. A complete slow workflow compares its measured p95 to the server-supplied warning level on a common scale. Stale advice asks for a refresh. Investigation keeps the selected route, server and window as evidence.
+
+Desktop Performance now requests workflow counters on the existing snapshot, using the same minute cache as Overview. That increases the payload when the cache needs refreshing. The request frequency is unchanged. The other section registers use their existing data sources. [DesktopRegister](../../mobile/src/features/operations/views/DesktopRegister.tsx) keeps selection by record identity and falls back to the first visible record when it disappears. Endpoint selection still loads route details on demand. Trends suppresses changes across missing or incomplete intervals.
+
+Overview uses the server's workflow status for the attention panel. Individual failures remain visible even when they fall below the effective error rate limit. A window can have enough samples for a measured p95 while still missing minutes. Overview and Performance label that interval as partial, and Performance identifies the affected rows. The desktop headline includes the reason for a warning or failure.
+
+The endpoint table and route chart share the selected key. If a filter, refresh or list collapse hides the route, the chart closes and its polling stops. The first visible row supplies a local preview until the operator chooses another route. Reordering the same rows keeps the selected key.
+
+Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -499,6 +513,8 @@ The existing recovery probe remains in Operations for continuity. The separate b
 | 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
 | 2026-12-15 | 3.25 | Dedicated Backup NOC boundary (#1168, scoped review). |
 | 2026-12-16 | 3.26 | Confirm frontend incidents across the 15-minute collection interval (#1176). |
+| 2026-12-16 | 3.27 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
+| 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 
 
 ## Private cost dashboard · #1169

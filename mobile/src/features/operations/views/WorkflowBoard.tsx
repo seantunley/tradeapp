@@ -4,12 +4,12 @@ import { formatClock, formatNumber, levelOf } from "../model";
 import { fmt } from "../noc/shared";
 import { TimeSeries } from "../noc/TimeSeries";
 import type { Snapshot, Workflow } from "../types";
-import { Button, DesktopConsole, Segmented, StatusLabel, StatusMark, tint, useDetailsTarget, useLayout, useOpsStyles, useTone } from "../ui";
+import { Button, DesktopConsole, Segmented, StatusMark, tint, useDetailsTarget, useLayout, useOpsStyles, useTone } from "../ui";
 
 import { tasks } from "../workflowTasks";
-import { Sparkline } from "../LatencyChart";
+import { WorkflowTable, WorkflowAdvice, WorkflowIcon, useWorkflowStyle, workflowPeriod } from "./DesktopWorkflows";
 import { DesktopPlot } from "./DesktopPlot";
-import { Ionicons } from "@expo/vector-icons";
+
 const display = (value: number | null) => (value == null ? "—" : fmt.ms(value));
 const line = { flexDirection: "row", alignItems: "center", gap: 8 } as const;
 
@@ -48,7 +48,7 @@ export function WorkflowBoard({
   const desktop = React.useContext(DesktopConsole);
   const Plot = desktop ? DesktopPlot : TimeSeries;
   const summary = desktop && !inspect;
-  const trends = summary && width >= 1270;
+  const style = useWorkflowStyle(stale);
   const tone = useTone();
   const [measure, setMeasure] = useState<"requests" | "p95_ms">("p95_ms");
   const [target, reveal] = useDetailsTarget();
@@ -64,7 +64,7 @@ export function WorkflowBoard({
   const end = w.end * 1000;
   const start = end - w.minutes * 60000;
   const split = desktop || width >= 1200;
-  const column = compact ? 52 : desktop && width < 1200 ? 62 : 72;
+  const column = compact ? 52 : 72;
   const colour = (r: Workflow) => tone(stale ? "none" : levelOf(r.status)).color;
   const status = (r: Workflow) =>
     stale
@@ -105,14 +105,16 @@ export function WorkflowBoard({
   };
   const explain = selected.key === "home" ? "Performance" : "Topology & flows";
   const limits = selected.limits;
-  const quiet = !w.rows.some(r => r.requests);
-  const slow = limits && selected.p95_ms != null && selected.p95_ms >= limits.p95_ms.warn;
-  const accent = colour(selected);
+  const accent = desktop ? style(selected).color : colour(selected);
+  const choose = (key: string) => setWorkflow?.(key);
   const limitText = limits && <Text style={s.meta}>p95 · Warning {display(limits.p95_ms.warn)} · Critical {display(limits.p95_ms.crit)}
     {"\n"}Errors · Warning {Number((100 * limits.error_rate.warn).toFixed(4))}% · Critical {Number((100 * limits.error_rate.crit).toFixed(4))}%</Text>;
   return (
-    <View style={{ flexDirection: split ? "row" : "column", gap: 12 }}>
-      <View style={[s.card, { padding: compact ? 12 : 16, gap: 8 }, split && { flex: summary ? 1.9 : 1.55 }]}>
+    <View style={{ flexDirection: split ? "row" : "column", gap: desktop ? 16 : 12 }}>
+      {desktop ? <View style={{ flex: summary ? 1.95 : 1.42 }}>
+        <WorkflowTable rows={w.rows} selected={selected} select={choose} inspect={!summary}
+          start={start} end={end} minutes={w.minutes} stale={stale}/>
+      </View> : <View style={[s.card, { padding: compact ? 12 : 16, gap: 8 }, split && { flex: 1.55 }]}>
         <Text accessibilityRole="header" style={s.title}>
           Dealer workflows
         </Text>
@@ -128,8 +130,6 @@ export function WorkflowBoard({
               {h}
             </Text>
           ))}
-          {trends && <Text style={[s.meta, { width: 74, textAlign: "right" }]}>p95 trend</Text>}
-          {desktop && <View style={{ width: 14 }}/>}
         </View>
         {w.rows.map((r) => (
           <Pressable
@@ -139,7 +139,7 @@ export function WorkflowBoard({
             accessibilityState={{ selected: !summary && r === selected }}
             onPress={() => {
               setWorkflow?.(r.key);
-              if (!desktop) reveal();
+              reveal();
             }}
             style={({ pressed }) => [
               line,
@@ -147,7 +147,7 @@ export function WorkflowBoard({
                 minHeight: compact ? 52 : 44,
                 borderTopWidth: 1,
                 borderColor: c.border,
-                backgroundColor: !summary && r === selected ? tint(desktop ? accent : c.info, 0.1) : "transparent",
+                backgroundColor: r === selected ? tint(c.info, 0.1) : "transparent",
               },
               pressed && s.pressed,
             ]}
@@ -157,19 +157,12 @@ export function WorkflowBoard({
               <Text style={[s.bodyStrong, { fontSize: 13 }]}>{tasks[r.key]?.[0] ?? r.key}</Text>
               {compact && <Text style={[s.meta, { color: colour(r) }]}>{status(r)}</Text>}
             </View>
-            {!compact && <View style={{ width: 102 }}>{desktop
-              ? <StatusLabel level={stale ? "none" : levelOf(r.status)} label={status(r)}/>
-              : <Text style={[s.meta, { color: colour(r) }]}>{status(r)}</Text>}</View>}
+            {!compact && <View style={{ width: 102 }}><Text style={[s.meta, { color: colour(r) }]}>{status(r)}</Text></View>}
             {[formatNumber(r.requests), r.requests ? String(r.server_errors) : "—", display(r.p95_ms)].map((v, i) => (
-              <Text key={i} style={[s.number, { fontSize: 13, textAlign: "right", width: column },
-                desktop && i === 2 && { color: colour(r), fontWeight: "700" }]}>
+              <Text key={i} style={[s.number, { fontSize: 13, textAlign: "right", width: column }]}>
                 {v}
               </Text>
             ))}
-            {trends && (r.series.length > 1 && r.series.every(p => p.p95_ms != null)
-              ? <Sparkline width={74} height={19} values={r.series.map(p => p.p95_ms!)} color={colour(r)}/>
-              : <Text style={[s.meta, { width: 74, textAlign: "right" }]}>—</Text>)}
-            {desktop && <Ionicons name="chevron-forward" size={14} color={c.textSecondary}/>}
           </Pressable>
         ))}
         {!w.rows.some((r) => r.key === "home") && (
@@ -178,42 +171,37 @@ export function WorkflowBoard({
         <Text style={s.meta}>
           Samples count requests or screen loads. p95 is the time 95% finished within. It needs 20 samples.
         </Text>
-      </View>
-      {summaryPanel ?? (summary ? <View style={[s.card, { flex: 1, minWidth: 290, padding: 18, gap: 14 }]}>
-        <StatusLabel level={stale || quiet ? "none" : levelOf(selected.status)} label={status(selected)}/>
-        <Text style={s.title}>{stale ? "Last known workflow" : quiet ? "Waiting for workflow samples" :
-          slow ? title + " is slow" : title}</Text>
-        <Text style={s.hint}>{stale ? "Refresh before investigating. These are the last known readings." : quiet
-          ? "Each workflow needs 20 samples to show p95. A dash means there is no reading yet."
-          : what + " · " + selected.requests + " samples · " + selected.server_errors + " failed"}</Text>
-        {!quiet && <Text style={[s.bodyStrong, { fontSize: 23, color: accent }]}>p95 {display(selected.p95_ms)}</Text>}
-        {limits && !quiet && limitText}
-        {!quiet && !stale && <Text style={s.hint}>{next}</Text>}
-        <View style={{ flex: 1 }}/>
-        <Button label={"Inspect " + title} icon="analytics-outline" onPress={() => setWorkflow?.(selected.key)}/>
-        <Button label="Thresholds" icon="options-outline" onPress={() => onOpenView("thresholds")}/>
+      </View>}
+      {summaryPanel ?? (summary ? <View style={{ flex: 1, minWidth: 300 }}>
+        <WorkflowAdvice selected={selected} stale={stale} select={choose}/>
       </View> : <View
         ref={target}
         collapsable={false}
-        style={[s.card, { padding: 16, gap: 10 }, split && { flex: 1 }]}
+        style={[s.card, { padding: desktop ? 21 : 16, gap: 10 }, split && { flex: 1 }, desktop && { minWidth: 366, borderTopWidth: 3, borderTopColor: accent }]}
         testID="workflow-details"
       >
         <View style={[line, { justifyContent: "space-between" }]}>
-          <Text style={[s.title, { flex: 1 }]}>{title}</Text>
-          <Text style={[s.meta, { color: colour(selected) }]}>{status(selected)}</Text>
+          {desktop && <View style={{ backgroundColor: tint(accent,.1), borderRadius: 9, padding: 10 }}><WorkflowIcon row={selected} size={20} color={accent}/></View>}
+          <View style={{ flex: 1 }}>
+            <Text style={s.title}>{title}</Text>
+            {desktop && <Text style={s.meta}>{style(selected).label}</Text>}
+          </View>
+          {desktop ? <Segmented label="Workflow chart" value={measure} onChange={setMeasure}
+            options={[{ value: "p95_ms", label: "p95" }, { value: "requests", label: "Samples" }]}/> :
+            <Text style={[s.meta, { color: colour(selected) }]}>{status(selected)}</Text>}
         </View>
         <Text style={s.meta}>
           {what} · {selected.requests ? selected.server_errors + (selected.server_errors === 1 ? " failure" : " failures") : "No samples"}
           {selected.key !== "home" && selected.requests ? " · " + selected.client_errors + " client responses (4xx)" : ""}
         </Text>
         <View style={[line, { justifyContent: "space-between" }]}>
-          <Text style={[s.bodyStrong, { fontSize: 21 }]}>{display(selected.p95_ms)}</Text>
+          <Text style={[s.bodyStrong, { fontSize: desktop ? 28 : 21 }]}>{desktop && measure === "requests" ? formatNumber(selected.requests) : display(selected.p95_ms)}</Text>
           <Text style={s.meta}>
-            Previous {w.minutes} min · {display(selected.previous_ms)}
+            {desktop && measure === "requests" ? workflowPeriod(w.minutes, [selected]) : "Previous " + w.minutes + " min · " + display(selected.previous_ms)}
           </Text>
         </View>
-        {desktop && limitText}
-        <Segmented
+        {desktop && measure === "p95_ms" && limitText}
+        {!desktop && <Segmented
           label="Workflow chart"
           value={measure}
           onChange={setMeasure}
@@ -222,7 +210,7 @@ export function WorkflowBoard({
             { value: "requests", label: "Volume" },
             { value: "p95_ms", label: "p95" },
           ]}
-        />
+        />}
         {selected.series.some((p) => p[measure] != null) ? (
           <Plot
             latestLabel={formatClock(end - 60000)}
@@ -236,7 +224,7 @@ export function WorkflowBoard({
             series={[
               {
                 label: measure === "requests" ? "Samples" : "p95",
-                color: colour(selected),
+                color: accent,
                 points: selected.series.map((p) => ({ t: p.at * 1000, v: p[measure] })),
               },
             ]}
@@ -244,7 +232,7 @@ export function WorkflowBoard({
         ) : (
           <Text style={s.meta}>No complete minute with enough samples.</Text>
         )}
-        <Text style={s.bodyStrong}>What to check</Text>
+        <Text style={[s.bodyStrong, desktop && { borderTopWidth: 1, borderColor: c.border, paddingTop: 14 }]}>What to check</Text>
         <Text style={s.hint}>{stale ? "Refresh before investigating. These are the last known readings." : next}</Text>
         <View style={[line, { flexWrap: "wrap" }]}>
           {selected.route && investigate && (

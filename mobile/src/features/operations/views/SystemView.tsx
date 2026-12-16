@@ -1,8 +1,10 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React from "react";
 import { ReadCosts } from "./ReadCosts";
 import { Text, View } from "react-native";
 import { fonts } from "@/src/theme";
 import {
+  formatClock,
   deploymentState,
   deploymentsNote,
   formatDateTime,
@@ -41,6 +43,19 @@ export function SystemView({ ops }: { ops: OperationsData }) {
   const column = wide ? { flex: 1, minWidth: 0, gap: 16 } : { alignSelf: "stretch" as const, gap: 16 };
 
   return (
+    <View style={{ gap: 16 }}>
+    <DesktopRegister title="Infrastructure checks" panel="Release checks" icon="cube-outline"
+      period="Snapshot" columns={["Component","Status","Scope","Checked"]} stale={ops.phase !== "live"}
+      guide="Confirm which version is serving traffic and compare the release time with the first slow reading. Verify external monitoring separately."
+      link={["incidents","Incidents"]}
+      rows={[
+        ["API instance",data.instance?.id ?? "Unknown","Server"],
+        ["Database checks",data.economy?.background_database_probes == null ? "Unknown" : data.economy.background_database_probes ? "Automatic" : "On demand","Server"],
+        ["Operations store",data.shared_status === "available" ? "Connected" : data.shared_status === "not_configured" ? "Off" : "Unavailable","Shared"],
+        ["Alert webhook",!data.alerting ? "Unknown" : data.alerting.webhook ? "Configured" : "Off","Shared"],
+        ["External monitor",checks?.external_monitor ? "URL set" : "Unverified","External"],
+      ].map(([name,state,scope]) => ({id:name,values:[name,state,scope,formatClock(nowMs)],accent:1,
+        level: state === "Connected" ? "ok" : ["Off","Unavailable"].includes(state) ? "warn" : "none"}))}/>
     <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
       <View style={column}>
         {ops.deploymentsAt && !ops.deploymentsFailed && <Text style={s.meta}>Release inventory received at {formatDateTime(ops.deploymentsAt)} SAST</Text>}
@@ -157,6 +172,7 @@ export function SystemView({ ops }: { ops: OperationsData }) {
           </Card>
         ) : null}
       </View>
+    </View>
     </View>
   );
 }

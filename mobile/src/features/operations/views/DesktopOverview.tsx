@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import Svg, { Circle } from "react-native-svg";
-import { Sparkline } from "../LatencyChart";
+import { MiniTrend, WorkflowAdvice } from "./DesktopWorkflows";
 import { formatClock, parseTime, serviceGroups, type Vital } from "../model";
 import { Card, Row, StatusLabel, useLayout, useOpsStyles, type IconName } from "../ui";
 import { useTheme } from "@/src/theme";
@@ -15,26 +15,28 @@ const line = { flexDirection: "row", alignItems: "center", gap: 9 } as const;
 const icons: Record<string, IconName> = { api: "pulse-outline", errors: "alert-circle-outline", database: "server-outline", pool: "git-network-outline" };
 const destinations: Record<string, string> = { api: "performance", errors: "endpoints", database: "database", pool: "database" };
 
-function VitalStrip({ data, vitals, open, stale }: { data: Snapshot; vitals: Vital[]; open: (key: string) => void; stale: boolean }) {
+function VitalStrip({ data, vitals, open, stale, inspect }: { inspect?: boolean; data: Snapshot; vitals: Vital[]; open: (key: string) => void; stale: boolean }) {
   const { s, c } = useOpsStyles();
   const { width } = useLayout();
   const { mode } = useTheme();
   const db = data.database;
   const used = db.pool_max && db.pool_size != null && db.pool_idle != null ? (db.pool_size - db.pool_idle) / db.pool_max : null;
-  return <View style={{ flexDirection: "row", gap: width < 1200 ? 10 : 15 }}>
+  return <View style={[{ flexDirection: "row", gap: width < 1200 ? 10 : 15 }, inspect && [s.card, { gap: 0, overflow: "hidden" }]]}>
     {vitals.map((v, index) => {
       const color = stale ? c.textSecondary : v.level === "down" ? c.danger : v.level === "warn" ? c.warning :
         [c.success, c.info, mode === "dark" ? "#B8A4FB" : "#6647A8", c.info][index];
       const missing = v.key === "errors" && (data.api.requests == null || data.api.errors == null);
       return <Pressable accessibilityRole="button" key={v.key} onPress={() => open(destinations[v.key])}
-        style={({ pressed }) => [s.card, { flex: 1, padding: width < 1200 ? 12 : 17, gap: 8, borderRadius: 13 }, pressed && s.pressed]}>
+        style={({ pressed }) => [s.card, { flex: 1, padding: width < 1200 ? 12 : 17, gap: 7, borderRadius: 13 }, inspect && { borderRadius: 0, borderWidth: 0, borderLeftWidth: index ? 1 : 0 }, pressed && s.pressed]}>
         <View style={line}><Ionicons name={icons[v.key]} size={17} color={color}/>
           <Text style={[s.meta, { fontWeight: "600", flexShrink: 1 }]}>{v.label}</Text></View>
         <View style={[line, { justifyContent: "space-between", flexWrap: "wrap" }]}>
           <Text style={[s.number, { fontSize: width < 1200 ? 23 : 28, fontWeight: "700", letterSpacing: -.6, color: stale ? c.textSecondary : c.text }]}>
-            {missing ? "—" : v.value}
+            {missing ? "—" : v.key === "pool" && used != null ? v.value.split(" of ")[0] : v.value.replace(/ (ms|s)$/, "")}
+            {!missing && / (ms|s)$/.test(v.value) && <Text style={[s.meta, { fontSize: 15 }]}> {v.value.split(" ").pop()}</Text>}
+            {v.key === "pool" && used != null && <Text style={[s.meta, { fontSize: 15 }]}> / {db.pool_max}</Text>}
           </Text>
-          {v.trend.length > 1 && <Sparkline values={v.trend} width={width < 1320 ? 52 : 82} height={29} color={color}/>}
+          {v.trend.length > 1 && <MiniTrend values={v.trend} width={width < 1320 ? 52 : 82} height={29} color={color}/>}
           {v.key === "pool" && used != null && <View style={{ flexDirection: "row", gap: 3 }}>
             {Array.from({ length: 10 }, (_, i) => <View key={i} style={{ width: width < 1320 ? 3 : 6, height: 20, borderRadius: 2,
               backgroundColor: i < Math.round(used * 10) ? color : c.borderLight }}/>)}
@@ -64,13 +66,13 @@ function Coverage({ data, stale, open }: { data: Snapshot; stale: boolean; open:
   const box = data.shared?.outbox;
   const delivery = !alerting ? "Unknown" : !alerting.store || !alerting.webhook ? "Off" :
     (box?.oldest_seconds ?? 0) > 120 ? "Delayed" : data.shared_status !== "available" ? "Unavailable" : "Configured";
-  return <Card title="Service coverage" right={<Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+  return <Card title="Service coverage" style={{ flexGrow: 1 }} right={<Pressable accessibilityRole="button" accessibilityState={{ expanded }}
     onPress={() => setExpanded(v => !v)}><Text style={s.meta}>{expanded ? "Hide details ↑" : "View all ↓"}</Text></Pressable>}>
     <View style={[line, { paddingVertical: 13, justifyContent: "space-between", flexWrap: "wrap" }]}>
-      <View style={{ width: 112, height: 112, justifyContent: "center", alignItems: "center" }}>
+      <View style={{ width: 114, height: 114, justifyContent: "center", alignItems: "center" }}>
         <Svg width={112} height={112} viewBox="0 0 112 112" style={{ position: "absolute" }}>
           {segments.map((color, i) => <Circle key={i} cx={56} cy={56} r={50} strokeWidth={9} fill="none"
-            stroke={stale ? c.textDisabled : color} rotation={-90 + i * 360 / total} origin="56,56"
+            stroke={stale || color === c.textDisabled ? c.borderLight : color} rotation={-90 + i * 360 / total} origin="56,56"
             strokeDasharray={[Math.max(.1, circumference / total - 2), circumference]} />)}
         </Svg>
         <Text style={[s.number, { fontSize: 24, fontWeight: "700" }]}>{monitored.length}<Text style={s.meta}> / {total}</Text></Text>
@@ -89,7 +91,7 @@ function Coverage({ data, stale, open }: { data: Snapshot; stale: boolean; open:
       ["server-outline", "Database checks", !data.economy ? "Unknown" : data.economy.background_database_probes === false ? "On demand" :
         data.economy.background_database_probes ? "Automatic" : "Unknown", "database"],
     ].map(([icon, name, value, destination]) => <Pressable key={name} accessibilityRole="button" onPress={() => open(destination)}
-      style={[line, { paddingVertical: 12, borderTopWidth: 1, borderColor: c.border }]}>
+      style={[line, { paddingVertical: 12, paddingHorizontal: 21, marginHorizontal: -21, borderTopWidth: 1, borderColor: c.border }]}>
       <Ionicons name={icon as IconName} size={16} color={c.textSecondary}/>
       <Text style={[s.body, { fontSize: 13, flex: 1 }]}>{name}</Text>
       <Text style={[s.meta, !stale && ["Off", "Delayed", "Unavailable", "Review"].includes(value) && { color: c.warning }]}>{value}</Text>
@@ -112,23 +114,21 @@ export function DesktopOverview({ ops, data, vitals, onOpenView, ...selection }:
   const stale = ops.phase !== "live";
   const groups = data.workflows?.rows;
   const quiet = !stale && !selection.inspect && !!groups?.length && !groups.some(r => r.requests);
-  const showFirst = selection.inspect || quiet;
-  const history = <View style={{ flex: 1.9, gap: 6 }}>
+  const showFirst = selection.inspect || quiet || data.shared_status === "not_configured";
+  const history = <View style={{ flex: selection.inspect ? 1.42 : 1.95, gap: 6 }}>
     <ResponseHistory history={ops.history} data={data} end={parseTime(data.observed_at)} />
     {ops.historyAt && !ops.historyFailed ? <Text style={s.meta}>History received at {formatClock(ops.historyAt, true)} SAST</Text> : null}
   </View>;
-  const coverage = <View style={{ flex: 1, minWidth: 290 }}><Coverage data={data} open={onOpenView} stale={stale}/></View>;
+  const coverage = <View style={{ flex: 1, minWidth: selection.inspect ? 366 : 300 }}><Coverage data={data} open={onOpenView} stale={stale}/></View>;
   const charts = <View style={{ flexDirection: "row", gap: 16 }}>{history}
-    {quiet ? <View style={{ flex: 1, minWidth: 290 }}>
-      <Card title="Waiting for samples" hint="No workflow samples in this window">
-        <Text style={s.hint}>Each workflow needs 20 samples to show p95. Refresh after the next period of dealer activity. A dash means no reading is available.</Text>
-      </Card>
+    {quiet ? <View style={{ flex: 1, minWidth: selection.inspect ? 366 : 300 }}>
+      <WorkflowAdvice selected={groups[0]} stale={stale} select={key => selection.setWorkflow?.(key)}/>
     </View> : coverage}
   </View>;
   const board = groups?.length ? <WorkflowBoard {...selection} summaryPanel={quiet ? coverage : undefined} stale={stale} data={data} onOpenView={onOpenView}/>
     : <Card title="Dealer workflows"><Text style={s.hint}>Workflow readings unavailable. Refresh to request a new snapshot.</Text></Card>;
   return <>
-    <VitalStrip open={onOpenView} data={data} vitals={vitals} stale={stale}/>
+    <VitalStrip inspect={selection.inspect} open={onOpenView} data={data} vitals={vitals} stale={stale}/>
     {showFirst ? board : charts}
     {showFirst ? charts : board}
     {data.alerting?.preview && <Text style={[s.meta, { color: c.info }]}>Alerting is in preview. Keep independent uptime monitoring in place until external checks are confirmed.</Text>}

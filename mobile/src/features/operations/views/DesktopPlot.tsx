@@ -69,7 +69,11 @@ export function DesktopPlot({ series, startMs, endMs, height = 160, format, limi
             y1={y(value)} y2={y(value)} stroke={i ? c.danger : c.warning} strokeDasharray="5 4" opacity={.8}/>)}
           {traces.map(r => r.groups.map(group => {
             const first = group[0], last = group[group.length - 1];
-            const path = group.map((p, i) => (i ? "L" : "M") + x(p.t) + " " + y(p.v)).join(" ");
+            const path = group.map((p, i) => {
+              if (!i) return "M" + x(p.t) + " " + y(p.v);
+              const prev = group[i-1], mid = (x(prev.t) + x(p.t)) / 2;
+              return `C${mid} ${y(prev.v)} ${mid} ${y(p.v)} ${x(p.t)} ${y(p.v)}`;
+            }).join(" ");
             return <React.Fragment key={r.label + first.t}>
               {!r.previous && <Path d={path + " L" + x(last.t) + " " + height + " L" + x(first.t) + " " + height + " Z"} fill={"url(#" + gradient + ")"}/>}
               <Path d={path} fill="none" stroke={r.color} strokeWidth={r.previous ? 1.4 : 2.1} strokeLinejoin="round" strokeDasharray={r.previous ? "4 4" : undefined}/>

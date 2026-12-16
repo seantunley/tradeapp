@@ -1,3 +1,4 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { fonts } from "@/src/theme";
@@ -8,7 +9,7 @@ import { StatTile, Grid } from "../noc/Tiles";
 import { TimeSeries } from "../noc/TimeSeries";
 import type { Endpoints, MeterRow } from "../noc/types";
 import { useInsight } from "../noc/useInsight";
-import { Card, Empty, Segmented, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { Card, DesktopConsole, Empty, Segmented, StatusMark, useLayout, useOpsStyles } from "../ui";
 
 type SortKey = "requests" | "server_errors" | "error_rate" | "p95_ms" | "p99_ms";
 const COLUMNS: [SortKey, string][] = [["requests", "Requests"], ["server_errors", "Server errors"], ["error_rate", "Error rate"],
@@ -16,21 +17,25 @@ const COLUMNS: [SortKey, string][] = [["requests", "Requests"], ["server_errors"
 
 /** Every API route: traffic, errors and response times, sortable, with a per-route drill-down. */
 export function EndpointsView({ route, server }: { route?: string | null; server?: string } = {}) {
+  const desktop = React.useContext(DesktopConsole);
   const narrow = useLayout().width < 780;
   const { s, c } = useOpsStyles();
   const { th } = useThresholds();
   const [minutes, setMinutes] = useState(route ? 15 : 5);
   const [sort, setSort] = useState<SortKey>("server_errors");
   const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<string | null>(route ?? null);
+  const [requested, setOpen] = useState<string | null>(route ?? null);
   const all = useInsight<Endpoints>(`/api/operations/endpoints?minutes=${minutes}`, 10000);
-  const one = useInsight<Endpoints>(open ? `/api/operations/endpoints?minutes=${minutes}&key=${encodeURIComponent(open)}&series_only=true` : null, 10000);
   const d = all.data;
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return (d?.rows ?? []).filter((r) => !q || r.key.toLowerCase().includes(q))
       .sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || b.requests - a.requests);
   }, [d, filter, sort]);
+  // A fallback row is a local preview. Never poll it or keep polling a hidden route.
+  const open = desktop && d && !rows.some(r => r.key === requested) ? null : requested;
+  if (open !== requested) setOpen(null);
+  const one = useInsight<Endpoints>(open ? `/api/operations/endpoints?minutes=${minutes}&key=${encodeURIComponent(open)}&series_only=true` : null, 10000);
   if (!d) return <Card><Empty icon="git-network-outline" title={all.failing ? "Endpoint data unavailable. Use Refresh to retry." : "Loading endpoints"} /></Card>;
   const total = d.rows.reduce((n, r) => n + r.requests, 0);
   const errors = d.rows.reduce((n, r) => n + r.server_errors, 0);
@@ -51,6 +56,23 @@ export function EndpointsView({ route, server }: { route?: string | null; server
           options={[{ value: 1, label: "1 min" }, { value: 5, label: "5 min" }, { value: 15, label: "15 min" }]} />
         <Text style={s.meta}>{`${d.scope}. ${d.accuracy}.${all.failing ? " Not updating: showing the last reading." : ""}`}</Text>
       </View>
+      {desktop && <DesktopRegister title="API routes" panel="Route evidence" icon="git-branch-outline"
+        columns={["Endpoint","Requests","Errors","p95"]} period={"Last " + minutes + " min"} stale={all.failing}
+        selection={[open, setOpen]} link={["topology","Topology & flows"]}
+        guide="Compare slow requests with photo transfers and database timing. Check the release history for changes in the affected window."
+        empty={filter ? "No route matches" : "No requests in this window"}
+        tools={<View style={{ paddingHorizontal: 20, paddingBottom: 12, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <TextInput value={filter} onChangeText={setFilter} placeholder="Filter routes" placeholderTextColor={c.textDisabled}
+            accessibilityLabel="Filter routes" style={[s.body, { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 10, minHeight: 34, width: 140 }]}/>
+          {COLUMNS.map(([k,label]) => <Pressable key={k} accessibilityRole="button" accessibilityLabel={"Sort by " + label} onPress={() => setSort(k)}>
+            <Text style={[s.meta, sort === k && { color: c.primary }]}>{k === "p95_ms" ? "p95" : k === "p99_ms" ? "p99" : label}{sort === k ? " ↓" : ""}</Text>
+          </Pressable>)}
+        </View>}
+        rows={rows.map(r => ({ id:r.key, testID:"endpoint-" + r.key, values:[r.key,r.requests,r.server_errors,r.p95_ms == null ? "—" : fmt.ms(r.p95_ms)],
+          level:level(r),accent:r.server_errors ? 2 : 3,
+          details:<Text style={s.meta}>Error rate {fmt.rate(r.error_rate)} · p99 {r.p99_ms == null ? "—" : fmt.ms(r.p99_ms)}
+            {r.last_server_error ? " · Last server error " + formatDateTime(parseTime(r.last_server_error)) : ""}</Text>
+        }))}/>}
       <Grid>
         <StatTile label="Requests / min" value={fmt.count(total / minutes)} />
         <StatTile label="Server errors" value={String(errors)} level={errors ? levelFor(th, "api_error_rate", errors / (total || 1)) : "ok"}
@@ -80,7 +102,7 @@ export function EndpointsView({ route, server }: { route?: string | null; server
           ) : <Empty icon="analytics-outline" title={one.failing ? "Route unavailable. Use Refresh to retry." : "Loading this route"} />}
         </Card>
       ) : null}
-      <Card title="Routes" hint="Press a column to sort, a route to drill down." right={
+      {!desktop && <Card title="Routes" hint="Press a column to sort, a route to drill down." right={
         <TextInput value={filter} onChangeText={setFilter} placeholder="Filter routes" placeholderTextColor={c.textDisabled}
           accessibilityLabel="Filter routes" style={[s.body, { borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: 10, minHeight: 34, minWidth: narrow ? 104 : 180 }]} />}>
         <View style={{ flexDirection: "row", flexWrap:"wrap", paddingBottom: 6, borderBottomWidth: 1, borderColor: c.border }}>
@@ -118,7 +140,7 @@ export function EndpointsView({ route, server }: { route?: string | null; server
             {`Last server error: ${formatDateTime(Math.max(...rows.map((r) => parseTime(r.last_server_error) ?? 0)))}`}
           </Text>
         ) : null}
-      </Card>
+      </Card>}
     </View>
   );
 }
