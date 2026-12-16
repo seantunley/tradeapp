@@ -469,3 +469,18 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 ## Private cost dashboard · #1169
 
 Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Billing recovery job in development (#1227)
+
+The [billing recovery workflow](../modules/backup-noc.md#independent-billing-recovery-in-development-1227) uses separate credentials from the frontend, application database and configuration archives. Keep values and account identifiers outside version control.
+
+| Scope | Setting | Purpose and rotation |
+| --- | --- | --- |
+| Development API | `BACKUP_BILLING_OFFSITE` | Set to `enabled` after both receipts exist. The existing reader needs only the two additional billing status files. |
+| Private billing job | `BILLING_DATABASE_URL`, `PG_SOURCE` | Reference the application's billing database URL and its private database host. Rotate at the source and refresh references. |
+| Private billing job | `CACHE_SOURCE`, `CACHE_PORT`, `CACHE_PASSWORD` | Reference the private Redis service. Rotate at the source. No public database proxy is required. |
+| Private billing job | `DEPOSIT_ID`, `DEPOSIT_SECRET` | Only create new encrypted billing objects. Rotate the pair together and verify both uploads before revoking the old pair. |
+| Private billing job | `BILLING_PUBLIC`, `BILLING_BUCKET`, `BILLING_SCRIPT` | Base64 DER public key, fixed stack bucket and reviewed export source. Restrict edit privileges. Preserve old keys until the corresponding objects expire. |
+| AWS identity stack | `RecoveryBucket`, `RecoveryJobLogGroup` | Use the corresponding development recovery stack outputs for the reader policy and boundary. Keep the web archive bucket separate. |
+| AWS billing stack | `PostgresDigest`, `RedisDigest` | Required approved engine digests. Passed to the verifier as `POSTGRES_DIGEST` and `REDIS_DIGEST`. Tags are rejected. |
+| AWS verifier | `BILLING_BUCKET`, `BILLING_KEY`, `REPORT_BUCKET` | Stack outputs and report destination. The project uses a service role. No static key or source database password belongs here. |

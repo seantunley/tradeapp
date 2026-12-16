@@ -85,14 +85,15 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
       row = s.sources[key],
       d = row?.data,
       r = d?.recovery;
-    const native = box === "rail" || box === "snap";
+    const offsite = box === "rail" && d?.offsite;
+    const native = (box === "rail" && !offsite) || box === "snap";
     // The pulse excludes receipt-only changes. The overview owns source freshness.
     const current = row?.code === "ok" && row.fresh && !blocked;
     const problem = s.alerts.find((a) => a.source === key);
     const latest = key === "vault" ? r?.copied : d?.latest;
     const limit = s.settings.limits[box === "rail" ? "railway" : "age"];
     // The time on the wire is when the job finished. Offsite RPO uses the protected point.
-    const basis = key === "vault" && d?.status === "healthy" ? r?.point : latest;
+    const basis = offsite ? d?.point : key === "vault" && d?.status === "healthy" ? r?.point : latest;
     const elapsed = basis ? (s.now - basis) / 3600 : 0;
     const missing = current && native && !latest && d?.count === 0;
     const preview =
@@ -111,6 +112,7 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
         (key === "web" && d?.verify_at && s.now - d.verify_at > 8 * 86400)
       )
         return ["bad", "Stale"];
+      if (offsite && d?.stage === "prepare") return ["review", "Test unavailable"];
       if (problem?.severity === "critical" || d?.status === "failed") return ["bad", "Check"];
       if (problem || (key !== "web" && elapsed >= limit[0])) return ["review", "Review"];
       if (!at || at > s.now + 60) return ["unknown", "Unknown"];
@@ -130,6 +132,7 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
           ? ["ok", "Tested"]
           : ["review", "Review"];
       }
+      if (offsite) return evidence(s, id).color === "green" ? ["ok", "Verified"] : ["bad", "Check"];
       if (key === "kit") return ["ok", "Checked"];
       if (!d?.schedules) return ["review", "Review"];
       return ["saved", "Captured"];
@@ -148,6 +151,8 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
     const destination = native ? (box === "rail" ? "Railway" : "Neon") + " · " + policy : aws;
     return {
       ...route,
+      box: offsite ? ("aws" as const) : route.box,
+      target: offsite ? (id === "billing" ? "Billing database archive" : "Billing cache archive") : route.target,
       source: source(s, route),
       destination,
       tone,
@@ -157,7 +162,13 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
       time: at ? when(at).replace(", ", " · ") : missing ? "No backup" : "—",
       ago: missing ? "0 snapshots" : age(at, s.now),
       threshold: key === "web" ? "Test within 8 days" : limit[1] + " hours",
-      proof: key === "vault" ? r?.restored : key === "web" && tone === "ok" ? d?.verify_at : undefined,
+      proof: offsite
+        ? d?.restored
+        : key === "vault"
+          ? r?.restored
+          : key === "web" && tone === "ok"
+            ? d?.verify_at
+            : undefined,
     };
   });
 }
