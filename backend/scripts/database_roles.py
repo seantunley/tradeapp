@@ -97,6 +97,29 @@ def _shown(last: dict) -> dict:
     return {k: (v if isinstance(v := last.get(k), str) and re.fullmatch(p, v) else "invalid") for k, p in _SAFE.items()}
 
 
+def migration_evidence(last: dict | None) -> dict:
+    """Expose only bounded operational evidence, never the stored schema shape or raw exception text."""
+    if not last:
+        return {"status": "not_recorded"}
+    owner = _shown(last)
+    verified_at = last.get("verified_at")
+    if not isinstance(verified_at, str) or not re.fullmatch(_SAFE["prepared_at"], verified_at):
+        verified_at = None
+    failed = last.get("last_failed_check")
+    if not isinstance(failed, str) or not re.fullmatch(_SAFE["prepared_at"], failed):
+        failed = None
+    if failed and (not verified_at or failed > verified_at):
+        status = "blocked"
+    elif owner["result"] != "complete":
+        status = "incomplete"
+    elif verified_at and verified_at >= owner["prepared_at"]:
+        status = "verified"
+    else:
+        status = "prepared"
+    return {"status": status, "prepared_at": owner["prepared_at"] if owner["prepared_at"] != "invalid" else None,
+            "verified_at": verified_at, "failed_at": failed, "commit": owner["commit"] if owner["commit"] != "invalid" else None}
+
+
 async def record(db, items: list[str], missing: list[str]) -> None:
     """The owner job's record: one current row (`check` compares its shape) and one small history row. The shape
     keeps what earlier jobs prepared, because nothing here drops it: an older build rolled back to still passes.
@@ -176,10 +199,23 @@ async def _prepare(db, pool) -> None:
 
 
 async def check(db) -> dict:
-    """Verification through the runtime login. No owner impersonation or data returned. Its only write is the
-    verification time on the owner job's record, after everything required is present and valid."""
+    """Verify through the runtime login. The owner record can hold the last success and last refusal timestamps."""
     if not db._runtime_only:
         raise RuntimeError("check requires DB_SCHEMA_MODE=runtime")
+    try:
+        return await _check(db)
+    except runtime.MigrationNeeded:
+        # A previous live replica can surface a newer failed pre-deploy check. This is best-effort: the
+        # database or the migration record itself may be unavailable. Preserve the original failure.
+        try:
+            await db.migrations.update_one({"_id": RECORD}, {
+                "$set": {"last_failed_check": datetime.now(timezone.utc).isoformat()}})
+        except Exception:  # silent-ok: the original prerequisite failure is reported by the command
+            pass
+        raise
+
+
+async def _check(db) -> dict:
     await db._ensure_schema(await db.client._pool.get())
     await indexes(db)
     await audit_integrity.install_guard(db)  # runtime path only inspects catalogues

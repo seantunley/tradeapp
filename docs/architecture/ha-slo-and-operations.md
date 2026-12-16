@@ -178,6 +178,10 @@ For a local job compare success with the failure observation time, even if publi
 
 One healthy replica cannot clear a peer’s failure while the peer is still reporting. The job recovery check runs inside the existing Operations lifecycle transaction. A handover without a named successor can cross hosts only with a single remaining report and fresh success for each affected job. In a multi-replica rollout, ambiguous handovers stay open for operator review. A cleared billing sync reports the job outcome alone. Assess payment processing and provider uptime separately.
 
+## Migration readiness and the serving deployment (#1103)
+
+A failed migration prerequisite is reported in deploy logs. When the database and owner record are writable, the restricted pre-deploy check records the refusal for Operations > Database to display through the still-serving instance. Read the timestamp alongside the most recent passing deployment. A recorded success belongs to the shape and check that produced it.
+
 ## Revision history
 
 | Date | Change |

@@ -334,7 +334,23 @@ for (const [path, status] of [[photo, 200], [photo, 304], ['/api/submissions/car
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+for (const status of [200, 304]) {
+  test('private photo revalidation keeps the API Origin variance on ' + status, async t => {
+    const vary = 'Origin, Accept-Encoding';
+    const { calls, request } = setup(t, { originHeaders: { ...photoHeaders, Vary: vary }, originStatus: status });
+    const res = await request(photo, { headers: { ...ip, Origin: base, 'If-None-Match': photoHeaders.ETag } });
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get('Vary'), vary);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-cache');
+    assert.equal(res.headers.get('CDN-Cache-Control'), 'no-store');
+    assert.equal(res.headers.get('Cloudflare-CDN-Cache-Control'), 'no-store');
+    assert.equal(calls.fetch.length, 1);
+    assert.equal(calls.match.length + calls.put.length, 0);
+  });
+}
 for (const [name, path, headers, status] of [
+  ['mixed sensitive variance', photo, { ...photoHeaders, Vary: 'Origin, Cookie' }, 304],
+  ['wildcard variance', photo, { ...photoHeaders, Vary: '*' }, 200],
   ['license disc no-store', photo, { ...photoHeaders, 'Cache-Control': 'private, no-store, max-age=0' }, 200],
   ['wrong ETag', photo, { ...photoHeaders, ETag: '"wrong"' }, 200],
   ['weak ETag on revalidation', photo, { ...photoHeaders, ETag: 'W/' + photoHeaders.ETag }, 304],
@@ -405,6 +421,25 @@ for (const [name, path, status, originHeaders, expected] of [
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+
+test('bound web service revalidates the shell without seeing session data', async t => {
+  const { createOrigin } = await import('./web/origin.mjs');
+  const { env, request, calls } = setup(t);
+  const web = createOrigin({ headers: {}, cache: {}, video: {} });
+  const ASSETS = { fetch: async req => {
+    assert.equal(new URL(req.url).pathname, '/index.html');
+    assert.equal(new URL(req.url).search, '');
+    assert.deepEqual([...req.headers], [['if-none-match', '"shell"']]);
+    return new Response(null, { status: 304, headers: { ETag: '"shell"' } });
+  } };
+  env.WEB_DEV = { fetch: req => web.fetch(req, { ASSETS }) };
+  const res = await request('/cars/17?ignored=1', { headers: {
+    Cookie: 'unused=1', Authorization: 'unused', 'If-None-Match': '"shell"' } });
+  assert.equal(res.status, 304);
+  assert.equal(res.body, null);
+  assert.equal(res.headers.get('Cache-Control'), 'no-cache, must-revalidate');
+  assert.equal(calls.match.length + calls.put.length + calls.fetch.length, 0);
+});
 
 test('bound web origin receives public asset metadata only and never handles the API', async t => {
   const { calls, request, env } = setup(t);

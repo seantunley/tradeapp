@@ -11,6 +11,7 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import { TrustReportButton } from "../TrustReportButton";
 import { Contact, MyOffer, StateCallout, Timeline } from "./parts";
+import { PhoneMark } from "../PhoneMark";
 import { feedBanner, isOpen, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -109,6 +110,7 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
       <Gallery
         sub={x.sub}
         title={x.title}
+        warmNext
         height={200}
         thumbs={false}
         flat
@@ -180,6 +182,7 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
         {!decided ? (
           <View>
             <View style={[p.row, p.edge, { paddingVertical: 6 }]}>
+              {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
               <Text accessibilityRole="header" style={[p.sub, p.grow]}>
                 {current.length
                   ? `${current.length} open cover${current.length === 1 ? "" : "s"}`

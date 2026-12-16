@@ -8,6 +8,8 @@ import React, { useEffect, useState } from "react";
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { DURATION_MS, toast, type Toast } from "@/src/components/feedback/toast";
+import { PhoneMark } from "./PhoneMark";
+import { phoneMotion } from "./phoneMotion";
 import { body } from "./fonts";
 import { C, MOTION, radius } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
@@ -21,14 +23,24 @@ export function ToastPills({ items, top }: { items: Toast[]; top: number }) {
   );
 }
 
+// Closing the confirmation sheet moves the same toast to the next host.
+const played = new WeakSet<Toast>();
+
 function ToastPill({ item }: { item: Toast }) {
   const reduce = useReduceMotion();
   const { width } = useWindowDimensions();
-  const [drop] = useState(() => new Animated.Value(0));
+  const mark = item.kind === "success" && !reduce && item.mark && phoneMotion() ? item.mark : null;
+  const [still] = useState(() => played.has(item));
+  const [drop] = useState(() => new Animated.Value(mark ? 1 : 0));
   const [held, hold] = useState(false);
   useEffect(() => {
+    if (mark) {
+      played.add(item);
+      drop.setValue(1);
+      return;
+    }
     Animated.timing(drop, { toValue: 1, duration: reduce ? 0 : MOTION.sheet, easing: Easing.bezier(...MOTION.ease), useNativeDriver: Platform.OS !== "web" }).start();
-  }, [drop, reduce]);
+  }, [drop, reduce, mark, item]);
   useEffect(() => {
     if (held) return;
     const timer = setTimeout(() => toast.dismiss(item.id), DURATION_MS[item.kind]);
@@ -39,8 +51,10 @@ function ToastPill({ item }: { item: Toast }) {
     <Animated.View style={{ transform: [{ translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] }) }], opacity: drop }}>
       <Pressable testID={`toast-${item.kind}`} onPress={() => toast.dismiss(item.id)} onHoverIn={() => hold(true)} onHoverOut={() => hold(false)}
         accessibilityRole={item.kind === "error" ? "alert" : "text"} accessibilityLiveRegion={item.kind === "error" ? "assertive" : "polite"}
-        accessibilityHint="Dismisses the message" style={[s.toast, { maxWidth: width * 0.9 }, more ? { borderRadius: 20 } : null]}>
-        <Text style={[body(600), s.text]}>{item.title}</Text>
+        accessibilityHint="Dismisses the message" style={[s.toast, { maxWidth: width * 0.9 }, more || mark ? { borderRadius: 20 } : null,
+          mark ? s.marked : null, mark === "deal" ? s.deal : null]}>
+        {mark ? <PhoneMark kind={mark} size={mark === "deal" ? 54 : 44} still={still} /> : null}
+        <Text style={[body(600), s.text, mark ? s.markText : null, mark === "deal" ? s.dealText : null]}>{item.title}</Text>
         {more ? <Text style={[body(400), s.text]}>{more}</Text> : null}
       </Pressable>
     </Animated.View>
@@ -53,5 +67,9 @@ const s = StyleSheet.create({
     backgroundColor: C.white, borderRadius: radius.pill, paddingVertical: 12, paddingHorizontal: 18, alignItems: "center",
     ...({ boxShadow: "0 8px 24px rgba(0,0,0,.35)" } as object),
   },
+  marked: { flexDirection: "row", gap: 10, paddingVertical: 8, paddingHorizontal: 14 },
+  markText: { flexShrink: 1, textAlign: "left" },
+  deal: { backgroundColor: "#191e1e", borderColor: "#40474a", borderWidth: 1 },
+  dealText: { color: C.green, fontSize: 18, lineHeight: 24 },
   text: { fontSize: 14, lineHeight: 20, color: C.void, textAlign: "center" },
 });

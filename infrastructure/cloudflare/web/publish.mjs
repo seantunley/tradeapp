@@ -57,6 +57,14 @@ export function config(policy, manifest) {
     cache[path] = immutable["Cache-Control"];
     if (path.endsWith(".mp4")) video[path] = manifest[path].size;
   }
+  // Exact Metro fingerprints only. Reserve rules for the shell and versioned media first.
+  const fingerprinted = Object.keys(manifest).filter(path =>
+    /^\/assets\/[A-Za-z0-9_@./-]+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg|mp4)$/.test(path)
+    && path.length <= 2000);
+  const remaining = 100 - 2 - Object.keys(cache).length;
+  if (remaining < 0) throw new Error("Too many mandatory header rules");
+  fingerprinted.sort((a,b) => manifest[b].size - manifest[a].size || a.localeCompare(b));
+  for (const path of fingerprinted.slice(0,remaining)) cache[path] = immutable["Cache-Control"];
   const rules = [rule("/*",headers),rule("/_expo/static/*",immutable),
     ...Object.entries(cache).map(([path,value])=>rule(path,{"Cache-Control":value}))];
   return {
@@ -66,8 +74,45 @@ export function config(policy, manifest) {
   };
 }
 
-export function workerModule(code, policy) {
-  return new Blob([code, "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
+// A tab can request a lazy chunk long after it downloaded the entry module. Remember only
+// this export's public hashed chunks, never the union, so old releases age out automatically.
+const marker = "// tradeapp-public-chunks-v1 ";
+function chunks(manifest) {
+  const out = Object.create(null);
+  for (const [path, value] of Object.entries(manifest)) {
+    if (!/^\/_expo\/static\/(?:js|css)\/web\/(?:[A-Za-z0-9_-]+-)?[a-f0-9]{32}\.(?:js|css)$/.test(path)
+        || path.length > 250 || !/^[a-f0-9]{32}$/.test(value?.hash) || typeof value.hash !== "string"
+        || !Number.isSafeInteger(value.size) || value.size <= 0 || value.size > 25 * 1024 * 1024) continue;
+    out[path] = { hash: value.hash, size: value.size };
+  }
+  return out;
+}
+
+export function previousChunks(source) {
+  const line = source.split(/\r?\n/).find(s => s.startsWith(marker));
+  if (!line || line.length > 512000) return {};
+  try { return chunks(JSON.parse(line.slice(marker.length))); }
+  catch { return {}; }
+}
+
+export async function startUpload(manifest, previous, start) {
+  const extra = Object.entries(previous).filter(([path]) => !Object.hasOwn(manifest, path));
+  if (!extra.length) return start(manifest);
+  const combined = { ...Object.fromEntries(extra), ...manifest };
+  const current = new Set(Object.values(manifest).map(item => item.hash));
+  const session = await start(combined);
+  // A provider may evict an old object. Never publish a reference to bytes we cannot supply.
+  const missing = new Set(session.buckets.flat().filter(hash => !current.has(hash)));
+  if (!missing.size) return session;
+  for (const [path, item] of extra) if (missing.has(item.hash)) delete combined[path];
+  console.warn("Some previous public chunks expired. Rechecking the upload without them.");
+  const retry = await start(combined);
+  if (retry.buckets.flat().some(hash => !current.has(hash))) throw new Error("Missing asset bytes");
+  return retry;
+}
+
+export function workerModule(code, policy, manifest = {}) {
+  return new Blob([code, "\n", marker, JSON.stringify(chunks(manifest)), "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
     {type:"application/javascript+module"});
 }
 
@@ -104,7 +149,15 @@ async function publish() {
   }
   const { manifest, files } = await prepare(resolve("mobile/dist"));
   const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest);
-  const session = await request(script + "/assets-upload-session", "POST", { manifest });
+  let previous = {};
+  try {
+    const response = await fetch(endpoint + script, { headers: { Authorization: "Bearer " + token },
+      redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (response.ok) previous = previousChunks(await response.text());
+  } catch { /* first release or the old manifest is unavailable */ }
+  if (!Object.keys(previous).length) console.warn("No prior public chunk index. Publishing this build only.");
+  const session = await startUpload(manifest, previous,
+    entries => request(script + "/assets-upload-session", "POST", { manifest: entries }));
   let jwt = session.jwt;
   for (const bucket of session.buckets) {
     const form = new FormData();
@@ -124,7 +177,7 @@ async function publish() {
   const code = await readFile(new URL("./origin.mjs", import.meta.url));
   const form = new FormData();
   form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
-  form.set("origin.mjs", workerModule(code, settings.policy), "origin.mjs");
+  form.set("origin.mjs", workerModule(code, settings.policy, manifest), "origin.mjs");
   const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);

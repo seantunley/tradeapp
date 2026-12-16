@@ -14,6 +14,7 @@ import {
   providers,
   bytes,
   systems,
+  metricsAdvice,
   metricsMessage,
   coverageProgress,
   coverageSystems,
@@ -495,13 +496,7 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
       ) : (
         <div className="pad stack">
           <h3>{metricsMessage(row, mode === 0)}</h3>
-          <p>
-            {mode
-              ? row?.code === "disabled"
-                ? "Requests and transfer require a paid S3 metrics filter."
-                : "The collector checks every five minutes. Missing samples stay blank."
-              : "AWS reports storage once a day. Recovery checks run separately."}
-          </p>
+          <p>{metricsAdvice(row, mode === 0)}</p>
           {!mode && scan && (
             <p>
               Last recovery scan · {when(scan.at)} SAST · Archive {bytes(scan.physical_bytes)} · Standby {bytes(scan.mirror_bytes)}
@@ -520,6 +515,7 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
 }
 export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string }) {
   const items = statusSystems(group);
+  if (group === "aws") items.push(...statusSystems("rail").filter((w) => s.sources[w.id]?.data.offsite));
   const ids = [
     ...items.map((w) => w.id),
     ...(["all", "aws"].includes(group) ? ["storage", "requests", "points", "events", "spend"] : []),
@@ -574,7 +570,7 @@ export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string 
                 </span>
                 <span>
                   <strong>{labels[id]}</strong>
-                  <small>{w?.info ?? "AWS · af-south-1"}</small>
+                  <small>{d?.offsite ? "Railway → AWS S3 · Cape Town" : w?.info ?? "AWS · af-south-1"}</small>
                 </span>
               </span>
               <span>
@@ -657,6 +653,18 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
       ["Reused blocks", r.transfer?.reused_blocks],
       ["Uploaded", bytes(r.transfer?.uploaded_bytes)],
     );
+  if (d?.offsite) {
+    facts.push(
+      ["Recovery target", "AWS S3 · Cape Town"],
+      ["Archive point", when(d.point)],
+      ["Restore test", when(d.restored)],
+      ["Stage", d.stage],
+      ["Native snapshots", d.native_count ?? "Unknown"],
+      ["Native schedules", d.native_schedules ?? "Unknown"],
+    );
+    if (d.tables != null) facts.push(["Tables compared", d.tables], ["Rows compared", d.rows?.toLocaleString()]);
+    if (d.loaded != null) facts.push(["Redis keys loaded", d.loaded], ["Expired before reload", d.expired]);
+  }
   if (d?.history != null) facts.push(["Native history", d.history / 3600 + " h"]);
   if (key !== "web" && d?.count != null) facts.push(["Retained snapshots", d.count], ["Schedules", d.schedules ?? "Unconfirmed"]);
   if (d?.latest) facts.push(["Latest", when(d.latest)]);
@@ -665,7 +673,8 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
     <>
       <h2>{labels[id] ?? id}</h2>
       <p>
-        {systems.find((w) => w.id === id)?.advice ??
+        {d?.offsite && d.stage === "prepare" ? "Check the verifier image digest and registry access, then rerun the test. The restore did not start." :
+          d?.offsite ? "Preserve the previous verified archive until a fresh isolated restore passes. Check pending jobs separately before reconnecting any workers." : systems.find((w) => w.id === id)?.advice ??
           "Check the reader policy, regional source and timestamp. Missing evidence cannot confirm a backup."}
       </p>
       <Facts pairs={facts} />

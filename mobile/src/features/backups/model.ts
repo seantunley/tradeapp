@@ -5,12 +5,25 @@ export type Limits = Record<Rule, number[]>;
 export type Point = { run: string; at: number; layout: number };
 export type Series = [number, number][];
 export type Payload = {
+  location?: string;
+  retention_days?: number;
   usd?: number;
   at?: number;
   status?: string;
   source?: string;
   latest?: number;
   count?: number;
+  offsite?: boolean;
+  native_count?: number;
+  native_schedules?: number;
+  stage?: string;
+  point?: number;
+  restored?: number;
+  run?: string;
+  tables?: number;
+  rows?: number;
+  loaded?: number;
+  expired?: number;
   files?: number;
   archive_status?: string;
   archive_commit?: string;
@@ -213,6 +226,18 @@ export function metricsMessage(row: Reading | undefined, storage: boolean) {
   return storage ? "Waiting for the daily S3 sample" : "Waiting for S3 activity";
 }
 
+export function metricsAdvice(row: Reading | undefined, storage: boolean) {
+  if (!row) return "Check that the backup collector has started.";
+  if (row.code === "disabled") return storage
+    ? "Check the recovery bucket name and reader credentials in the backup collector."
+    : "Requests and transfer require a paid S3 metrics filter.";
+  if (row.code === "denied") return "Check the recovery reader’s CloudWatch permissions and AWS region.";
+  if (row.code !== "ok" || !row.fresh) return "Check the last collector run and retry the CloudWatch check.";
+  return storage
+    ? "AWS reports storage once a day. Recovery checks run separately."
+    : "The collector checks every five minutes. Missing samples stay blank.";
+}
+
 export function coverageProgress(s: Summary) {
   const total = coverageSystems.length;
   const count = coverageSystems.filter((w) => ["green", "blue"].includes(evidence(s, w.id).color)).length;
@@ -323,11 +348,22 @@ export function evidence(s: Summary, id: string) {
   const issue = s.alerts.find((a) => a.source === key);
   if (issue?.severity === "critical")
     return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Check", color: "red" };
+  if (d?.offsite && d.stage === "prepare") {
+    if (d.point && s.now - d.point >= s.settings.limits.railway[1] * 3600)
+      return { at, label: "Overdue", color: "red" };
+    return { at, label: "Test unavailable", color: "amber" };
+  }
   if (issue) return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Review", color: "amber" };
   if (key === "web" && at && d?.archive_status === "passed" && d.verify_status === "passed" &&
       d.archive_digest && d.verify_digest === d.archive_digest && d.archive_commit && d.verify_commit === d.archive_commit &&
       d.verify_at && s.now - d.verify_at <= 8 * day)
     return { at, label: "Archive tested", color: "green" };
+  if (d?.offsite) {
+    if (d.status !== "passed" || !at || !d.point || !d.restored || d.restored < at || d.restored > s.now + 60)
+      return { at, label: "Check restore", color: "red" };
+    if (s.now - d.point >= s.settings.limits.railway[1] * 3600) return { at, label: "Overdue", color: "red" };
+    return { at, label: "Verified", color: "green" };
+  }
   if (verified) return { at, label: "Verified", color: "green" };
   if (at) return { at, label: "Captured", color: "blue" };
   return { at, label: "Unknown", color: "grey" };

@@ -393,9 +393,9 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 
 The required `mobile` job in [ci.yml](../../.github/workflows/ci.yml) runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
 
-The `changes` job decides whether it runs, through [web-export-needed.sh](../../.github/scripts/web-export-needed.sh). A pull request whose diff under `mobile/` is proven empty skips the step and spends no build minutes; everything else runs it, including a push to `main`, a manual run, and a diff that cannot be worked out. The diff is scoped to the folder, so a file moved out of `mobile/` with its contents unchanged still counts. [web-export-needed.test.mjs](../../.github/scripts/web-export-needed.test.mjs) covers those cases and runs in the `changes` job before the rule is used.
+The `changes` job checks the [mobile tree](../../.github/scripts/web-export-needed.sh), the Cloudflare web directory and the CI workflow. PRs skip export only when all three are unchanged. Moving files out of the mobile tree triggers export. A failed comparison, a push to main or a manual run also triggers export. [The tests](../../.github/scripts/web-export-needed.test.mjs) cover the mobile path checks.
 
-The export and measurement commands run directly in CI. Validate the [shared headers](../../infrastructure/cloudflare/web/policy.json) with both the PWA tests and the static origin suite. A PR never publishes an archive.
+The export and measurement commands run directly in CI. Validate the [shared headers](../../infrastructure/cloudflare/web/policy.json) with both the PWA tests and the static origin suite. A PR never publishes an archive. The older mobile Vercel build configuration, skip script and its test remain isolated from the development build. Changes to production hosting need a separate decision.
 
 ## Development frontend recovery (#1176)
 
@@ -415,12 +415,23 @@ The frontend receipt test uses a simulated read-only S3 client to reject stale v
 
 The incident test passes real collector signals through Operations evaluation and confirmation with 16-minute gaps. It checks duplicate observations, two failures, two recoveries, a failed drill during recovery and expiry after a 32-minute gap.
 
-## Revision history
+## Cache and read regression checks (#1196)
 
-16 December 2026. Documented Cloudflare export checks (#1174).
+Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) for the bound 304 path and rule budget. [PWA tests](../../mobile/__tests__/pwa.test.tsx) block the write until after the page resolves and simulate a failed write. In an isolated database run test_login_guard.py, test_give_cover_lists.py and test_photo_display_copy.py for pending attempts, grouped counts, cancellation and retry. Confirm warm and cold timings separately after release with the same account scope and test car.
+
+## Development web cache checks (#1201, #1202)
+
+[Origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise current file precedence, exclusion of mutable files and loss of an old upload object. [Gateway tests](../../infrastructure/cloudflare/worker.test.mjs) cover private 200 and 304 responses with Origin variance and denial of mixed sensitive variants. The database-backed reconditioning fixture checks the actual image headers, missing grants, different dealerships and session revocation. Verify active gateway bindings separately from the repository test suite.
+
+## Restricted database startup in container CI (#1103)
+
+The [container smoke test](../../.github/workflows/container.yml) covers a missing required query index, owner preparation, restricted pre-deploy verification and an HTTP readiness response under the restricted login. The role and data exist only in the job's disposable database. The [database role tests](../../backend/tests_docstore/test_database_roles.py) also check that a failed prerequisite leaves the last passing timestamp intact and appears as a recorded refusal.
+
+## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Describe the restricted database startup regression check. |
 | 2026-12-16 | 3.11.1 | Test stale reruns and S3 failures in the frontend archive (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
@@ -437,3 +448,6 @@ The incident test passes real collector signals through Operations evaluation an
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
 | 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |
+| 2026-12-16 | 3.13 | Cache and read regression checks (#1196, scoped review). |
+| 2026-12-16 | 3.13.1 | Documented Cloudflare export checks (#1174). |
+| 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |

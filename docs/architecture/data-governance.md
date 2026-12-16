@@ -210,6 +210,10 @@ An accepted dealer's account carries `password_setup` (a pending flag and a fing
 
 Cover and feed emails (#1130 part C) carry what the matching push already shows the same dealer: the car's year, make and model, the cover amount and, for the car's owner, the covering dealer's first name and dealership (covers are not blind to the owner). They never carry a VIN, registration, identity number, a customer's details or a report link. The queued row holds those display values until it is sent, and the delivery log keeps only the event, masked address and status. Each email names the dealership it is about and goes only to a dealer who still reaches it, checked when queued and again when sent, so a dealer who moved to another dealership gets none. The dealer's own switches in `notification_preferences` (including the new `feed_ending`) stop the email at queueing and again at sending.
 
+## Open findings indicator (#1199)
+
+The admin sidebar needs only the number of open findings. Its [summary request](../../backend/routes/governance.py) skips reading individual categories, scan counters and the saved coverage document when badge=1. Acknowledging a finding removes it from the next count. The findings panel still obtains the full evidence after a scan or acknowledgement. To investigate a stale number, compare the full summary with the badge after navigation settles. The count alone gives no indication of scan completeness.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -230,3 +234,4 @@ Cover and feed emails (#1130 part C) carry what the matching push already shows 
 | 2026-12-15 | 3.12 | Findings name people and dealerships in words, admin only; finding e-mails carry names only to active admins (#1149). Only this change was reviewed. |
 | 2026-12-15 | 3.13 | Documented the administrator wall projection and evidence lifetime (#1144). |
 | 2026-12-15 | 3.14 | Documented after-hours evidence minimisation (#1145). |
+| 2026-12-16 | 3.15 | Separate the open count from scan evidence (#1199). |

@@ -1,5 +1,5 @@
 import { expect, test } from "@jest/globals";
-import { access, coverageProgress, coverageSystems, evidence, filterQuery, metricsMessage, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
+import { access, coverageProgress, coverageSystems, evidence, filterQuery, metricsAdvice, metricsMessage, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
 
 const now = 1799990000;
 const source = { data: {}, fresh: true, code: "ok", at: now };
@@ -103,4 +103,9 @@ test("an empty but connected metrics feed is distinct from disabled or denied", 
   expect(metricsMessage(source, false)).toBe("Waiting for S3 activity");
   expect(metricsMessage({ ...source, code: "denied" }, true)).toBe("CloudWatch access denied");
   expect(metricsMessage({ ...source, code: "disabled" }, false)).toBe("Request metrics are off");
+  expect(metricsAdvice(source, true)).toContain("once a day");
+  expect(metricsAdvice({ ...source, code: "disabled" }, true)).toContain("reader credentials");
+  expect(metricsAdvice({ ...source, code: "denied" }, true)).toContain("permissions");
+  expect(metricsAdvice({ ...source, fresh: false }, true)).toContain("last collector run");
+  expect(metricsAdvice(undefined, true)).toContain("collector has started");
 });

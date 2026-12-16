@@ -385,9 +385,19 @@ Admin reads use the ordinary server session. State-changing commands require the
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
-## Revision history
+## Session and cache boundaries (#1196)
 
-16 December 2026. Recorded development origin and web policy source (#1174).
+The [login guard](../../backend/core/login_guard.py) removes completed password and MFA failures for the verified user together. Other users and concurrent pending attempts retain their counters. Token issuance, account state checks and the signed audit event remain on the sign-in path. The public web service forwards only cache validators into its asset binding. Neither the PWA cache nor the display byte cache grants access to an API resource. Validate the private photo policy separately on the public gateway, including revocation and licence disc refusal to cache.
+
+## Private image variance (#1201, #1202)
+
+[Gateway policy](../../infrastructure/cloudflare/worker.mjs) permits Origin and Accept-Encoding in Vary on the narrowly matched private image path. It preserves the header, requires the exact content hash validator, blocks shared storage and sends the conditional request through access checks. Responses varying by cookie, wildcard or any other header stay no-store. A denied request cannot become a cached success. The [API test](../../backend/tests_docstore/test_recon_photos.py) checks the same contract and revocation.
+
+## Security wall timing and permissions (#1204)
+
+Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
+
+## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
@@ -439,3 +449,7 @@ Admin reads use the ordinary server session. State-changing commands require the
 | 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
 | 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
 | 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
+| 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |
+| 2026-12-16 | 3.43 | Private image variance (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
+| 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |

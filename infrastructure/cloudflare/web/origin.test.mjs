@@ -2,11 +2,41 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
-import { config, workerModule } from "./publish.mjs";
+import { config, workerModule, previousChunks, startUpload } from "./publish.mjs";
 const video = "/media/tradeapp-intro.12345678.mp4";
 const contract = JSON.parse(await readFile(new URL("./policy.json",import.meta.url),"utf8"));
 const {policy,assets} = config(contract,{[video]:{size:10}});
 const origin = createOrigin(policy);
+test("a new release retains one prior generation of lazy chunks, never the previous shell or private paths", async ()=>{
+  const item = {hash:"a".repeat(32),size:100};
+  const old = "/_expo/static/js/web/Market-" + "1".repeat(32) + ".js";
+  const next = "/_expo/static/js/web/Home-" + "2".repeat(32) + ".js";
+  const source = await workerModule("/* source */",policy,{
+    [old]:item, "/index.html":item, "/api/data":item, "/_expo/static/js/web/app.js":item,
+    [next]:{hash:"bad",size:100}
+  }).text();
+  const prior = previousChunks("--part\r\n"+source+"\r\n--part--");
+  assert.deepEqual({...prior},{[old]:item});
+  const current = {[next]:{...item,hash:"b".repeat(32)}};
+  const session = await startUpload(current,prior,async manifest=>({manifest,buckets:[]}));
+  assert.deepEqual(session.manifest,{...current,[old]:item});
+  assert.deepEqual({...previousChunks(await workerModule("",policy,current).text())},current);
+  assert.deepEqual(previousChunks("no previous index"),{});
+  const changed = {[old]:{...item,hash:"c".repeat(32)}};
+  assert.deepEqual(await startUpload(changed,prior,async manifest=>manifest),changed);
+});
+
+test("evicted prior chunks are removed before upload while retained chunks remain",async ()=>{
+  const a={hash:"a".repeat(32),size:100}, b={hash:"b".repeat(32),size:200};
+  const calls=[];
+  const current={current:{hash:"c".repeat(32),size:300}};
+  const result=await startUpload(current,{old:a,keep:b},async manifest=>{
+    calls.push(Object.keys(manifest));
+    return {buckets:[[current.current.hash,...(manifest.old?[a.hash]:[])]]};
+  });
+  assert.deepEqual(calls,[["old","keep","current"],["keep","current"]]);
+  assert.deepEqual(result.buckets,[[current.current.hash]]);
+});
 const js="/_expo/static/js/web/entry-1234.js";
 const fileTypes = { [js]:"text/javascript", "/manifest.webmanifest":"application/manifest+json",
   "/sw.js":"text/javascript", "/zxing_reader.wasm":"application/wasm" };
@@ -32,6 +62,30 @@ test("application navigation returns the shell and public pages keep the indexin
   assert.match(r.headers.get("X-Robots-Tag"),/noindex/);
   for (const p of ["/why","/privacy","/support"]) assert.equal((await run(p)).headers.has("X-Robots-Tag"),false);
   assert.equal((await run("/",{method:"HEAD"})).body,null);
+});
+test("revalidate only with public validators and keep the policy on a bodyless 304", async ()=>{
+  for (const path of ["/why", "/cars/17", video]) {
+    const validators = { "If-None-Match": '"v1"', "If-Modified-Since": "Tue, 15 Dec 2026 09:00:00 GMT" };
+    const req = new Request("https://test.invalid"+path+"?ignored=1", {
+      headers: { ...validators, Cookie:"ignore", Authorization:"unused", Range:"bytes=0-1" }
+    });
+    const result = await origin.fetch(req, {ASSETS:{fetch:async request=>{
+      assert.equal(new URL(request.url).search, "");
+      assert.equal(new URL(request.url).pathname, path === video ? video : "/index.html");
+      assert.deepEqual([...request.headers], [...new Headers(validators)]);
+      return new Response(null, { status:304, headers:{ ETag:'"v1"' } });
+    }}});
+    assert.equal(result.status,304);
+    assert.equal(result.body,null);
+    assert.equal(result.headers.get("ETag"),'"v1"');
+    assert.equal(result.headers.get("X-Frame-Options"),"DENY");
+    assert.equal(result.headers.has("X-Robots-Tag"),path !== "/why");
+    assert.equal(result.headers.get("Cache-Control"),path === video ? policy.immutable : "no-cache, must-revalidate");
+  }
+  const unexpected = await origin.fetch(new Request("https://test.invalid/"), {
+    ASSETS:{fetch:()=>new Response(null,{status:304})}
+  });
+  assert.equal(unexpected.status,502);
 });
 test("no shell for missing assets or API requests",async ()=>{
   for (const p of ["/api", "/api/ping", "/missing.js", "/assets/none","/_expo/missing"]) assert.equal((await run(p)).status,404);
@@ -64,6 +118,24 @@ test("asset delivery preserves the web header contract", async ()=>{
   assert.ok(!rules._headers.includes("/media/*"));
 });
 
+test("only exact fingerprinted asset paths get long-lived caching, within the rule budget", async ()=>{
+  const fonts = Object.fromEntries(Array.from({length:110}, (_,i) =>
+    ["/assets/Font." + i.toString(16).padStart(32,"0") + ".ttf", {size:i+1}]));
+  const {policy:built,assets:rules} = config(contract, {
+    ...fonts, [video]:{size:10}, "/assets/logo.png":{size:1000}, "/assets/logo.deadbeef.png":{size:1000}
+  });
+  assert.equal(rules._headers.split("\n\n").length,100);
+  assert.equal(built.cache[video],policy.immutable);
+  assert.equal(built.cache["/assets/logo.png"],undefined);
+  assert.equal(built.cache["/assets/logo.deadbeef.png"],undefined);
+  assert.equal(built.cache[Object.keys(fonts)[0]],undefined);
+  const path = Object.keys(fonts).at(-1);
+  assert.equal(built.cache[path],policy.immutable);
+  const res = await createOrigin(built).fetch(new Request("https://test.invalid"+path),{
+    ASSETS:{fetch:()=>new Response("font")}
+  });
+  assert.equal(res.headers.get("Cache-Control"),policy.immutable);
+});
 test("script-generated responses set the policy even without any asset headers",async ()=>{
   for (const path of ["/","/index.html","/cars/17","/missing.js","/api/data",video]) {
     const r=await run(path);

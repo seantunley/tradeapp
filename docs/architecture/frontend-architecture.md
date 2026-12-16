@@ -264,6 +264,22 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
 
+## Phone feedback (#1222, in review)
+
+16 December 2026, compared with `1eacefc`. The [motion helper](../../mobile/src/redesign/phoneMotion.ts) checks the web platform, a phone user agent (iPhone, iPod or Android Mobile), the dealer breakpoint below 960 CSS pixels, a coarse primary pointer, normal motion preference and Web Animations support. Phone browser tabs and installed phone PWAs use the same gate. A narrow desktop, desktop PWA, tablet or native app retains its existing feedback. Desktop-mode phone browsers may also retain the original treatment. The check controls decoration only.
+
+| Event | What moves | When |
+| --- | --- | --- |
+| Give cover | 260 ms shield on the existing success notice | The current car's save succeeds. Declines and errors keep their own text. |
+| Record a sale | 340 ms key fob | Both the outgoing outcome and the successful response say the deal is done. Reopening, saving an offer and recording no deal are excluded. |
+| Received offers | 280 ms envelope by the open count | Open covers appear or the leading cover changes in the vehicle view. Amounts stay inside the authorised view. No background notification or additional polling. |
+| Submit, report and scan | Car on the submission receipt, folded page on the ready PDF and tick on the decoded VIN | The existing outcome, current PDF URL or checked scan controls insertion. |
+| Controls and capture | Tab and bookmark press, changed photo after load, selected panel lift | These are local interactions. The existing optimistic bookmark and rollback still own its state. Reopening the photos step leaves restored shots still. |
+
+The [inline drawings](../../mobile/src/redesign/PhoneMark.tsx) are decorative. The text, live region, dismissal and action targets remain available immediately. The topmost toast host uses the same toast object when a confirmation sheet closes. A weak set prevents replay on that handoff. Marked confirmations skip the usual JavaScript drop animation. Other toasts follow the original path. The browser runs finite transforms and releases the preference listener on cancellation or completion. A reduced-motion change cancels active transforms. There are no new remote assets, timers, data stores or dependencies.
+
+[Phone motion tests](../../mobile/__tests__/phoneMotion.test.tsx) cover gating, replay, dismissal, animation lifetime and confirmed deals. [Cover tests](../../mobile/__tests__/redesignCoverCar.test.tsx) exercise pending, failed and successful writes. In an isolated Chromium comparison the phone cover notice scheduled zero JavaScript frame callbacks versus 23 on the previous version. Desktop and reduced-motion notice captures matched. Real-device timing and the deployed bundle remain unverified. Reverting this UI change restores the previous feedback without data changes.
+
 ## Dealer cover flows on phones (#1062, #1070, #1078)
 
 The phone tab bar stays visible on the Give cover feed. The full-screen car page at `/cover/{id}` hides it in the installed apps, mobile browsers and PWAs. This replaces the browser behaviour from #621. Full-screen sheets have their own opaque background while loading.
@@ -587,9 +603,72 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 
 [Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
 
-## Revision history
+## Web startup through the bound origin (#1196)
 
-16 December 2026. Updated the web build and media origin (#1174).
+The gateway supplies only public headers to the [web origin](../../infrastructure/cloudflare/web/origin.mjs). It now passes the browser's validators through to the asset binding and retains the security headers on a conditional 304. The [installed client](../../mobile/public/sw.js) returns successful HTML and bundle responses while local storage writes finish. A full cache therefore no longer turns a working online navigation into an offline fallback. See the [PWA contract](pwa-architecture.md) for upgrade and bypass behaviour.
+
+## Desktop admin badge refresh (#1199)
+
+[AdminShell](../../mobile/src/features/admin-shell/AdminShell.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
+
+```mermaid
+flowchart TD
+  N[Admin navigation] --> Q{Same login started a read within five seconds}
+  Q -->|No| R[Fetch open count]
+  Q -->|Yes| T[Wait for remainder of window]
+  T -->|Screen remains mounted| R
+  T -->|Screen replaced| C[Cancel timer]
+  R --> S{Current login and screen}
+  S -->|Yes| B[Update badge]
+  S -->|No| D[Discard response]
+```
+
+## Market cards and explicit site links (#1203)
+
+[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
+
+## Moving between vehicles on phones (#1230)
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the selected listing from the current dealership feed to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). The opening shows its thumbnail, reference and identity while waiting for detail. A missing listing leaves neutral placeholders. Back stays available. After 900 ms a short status explains the wait. A failed request removes the preview and offers the existing recovery controls. No price, report or cover action is taken from the preview.
+
+[AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) can keep the matching thumbnail until the first display photo loads. Its gallery and [ReceivedApp](../../mobile/src/redesign/vehicle/ReceivedApp.tsx) opt into a one-photo head start on phone web. Test Next with a delayed detail, a removed listing, a dealership switch and a failed request in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
+```mermaid
+flowchart TD
+  A[Select a car] --> B{Matching feed row}
+  B -->|Yes| C[Show name and thumbnail]
+  B -->|No| D[Show placeholders]
+  C --> E{Fresh detail}
+  D --> E
+  E -->|Refused or failed| F[Remove preview and show error]
+  E -->|Allowed| G[Render current detail and eligible actions]
+```
+
+## Preparing the next Give cover car (#1237)
+
+The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
+
+[Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) uses the same bounded in-memory image map as My Valuations for Waiting, Given and Declined (#1240). It restores confirmed images before the pager selects a preview. Only a successful detail with a following vehicle schedules preparation. The app requests an idle callback with a 250 ms timeout or uses a 32 ms timer where idle callbacks are unavailable. Leaving the detail cancels pending work. An earlier tap still opens the selected feed row.
+
+The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps one inline image ready in Waiting. Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
+
+```mermaid
+flowchart TD
+  A[Detail opened] --> B{Next car still listed}
+  B -->|Yes| C[Prepare one hidden summary]
+  B -->|No| D[No preview]
+  C -->|Next| E[Show matching summary]
+  C -->|Removed or session changed| D
+  E --> F{Fresh detail allowed}
+  F -->|Yes| G[Show controls and record view]
+  F -->|No| H[Remove summary and show error]
+```
+
+The summary uses the existing list thumbnail, reference, identity, mileage, condition and specifications. No new cache holds a detail response, signed URL, report, VIN or price. External thumbnails and inline strings above 512 KiB wait for selection. Changing session or dealership remounts the feed. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
+## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
@@ -698,3 +777,11 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
 | 2026-12-16 | 3.98 | Desktop admin navigation, queue, month data and read-only rating filters (#1193). |
 | 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
+| 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |
+| 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |
+| 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
+| 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |
+| 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
+| 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
+| 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |
+| 2026-12-16 | 3.107 | Updated the web build and media origin (#1174). |

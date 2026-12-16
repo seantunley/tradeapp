@@ -39,6 +39,13 @@ jobs:
           probe_body=$(mktemp)
           trap 'rm -f "$probe_body"' EXIT
           edge_probe=""
+          # An old repository override must not silently keep the retired dev origin under test.
+          case "${WEB_URL,,}" in
+            https://tradeapp-dev.vercel.app|https://tradeapp-dev.vercel.app/*)
+              echo "::warning::Remove the retired development UPTIME_WEB_URL override"
+              WEB_URL="https://tradeapp-test.infrastructure-040.workers.dev"
+              ;;
+          esac
           urls=("${API_URL%/}/api/operations/live" "${WEB_URL%/}/")
           if [ -n "$EDGE_API_URL" ]; then
             edge_probe="${EDGE_API_URL%/}/api/app-config"
