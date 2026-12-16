@@ -72,15 +72,104 @@ describe("background photo uploads", () => {
     expect(mockCalls[3].generation).toBe(authGeneration());
   });
 
-  it.each([429, 503, 0])("never repeats a refused or uncertain POST (status %s)", async status => {
+  it.each([0, 500])("never repeats an uncertain POST (status %s, no Retry-After)", async status => {
     jest.useFakeTimers();
     up.uploadInBackground(photo(8));
     await jest.advanceTimersByTimeAsync(0);
-    mockCalls[0].reject(Object.assign(new Error("busy"), { status, retryAfterMs: 60_000 }));
+    mockCalls[0].reject(Object.assign(new Error("lost"), { status }));
     await jest.advanceTimersByTimeAsync(90_000);
     expect(mockCalls).toHaveLength(1);
     expect(up.uploadStatus(photo(8))).toBe("failed");
     expect(await up.withUploadRefs({ front: photo(8) }, 0)).toEqual({ front: photo(8) });
+  });
+
+  it.each([
+    ["a rate limit", { status: 429 }],
+    ["the server turning it away before handling it", { status: 503, data: { code: "NOT_ADMITTED" } }],
+    ["the gateway's limiter being down", { status: 503, data: { code: "RATE_LIMIT_UNAVAILABLE" } }],
+    ["apiFetch holding it back unsent", { status: 503, notSent: true }],
+  ])("after %s, sends again once Retry-After has passed, at most twice (#1023)", async (_name, shape) => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(9));
+    await jest.advanceTimersByTimeAsync(0);
+    const busy = () => Object.assign(new Error("busy"), shape, { retryAfterMs: 5_000 });
+    mockCalls[0].reject(busy());
+    await jest.advanceTimersByTimeAsync(4_000);
+    expect(mockCalls).toHaveLength(1);                 // not before the server's time
+    expect(up.uploadStatus(photo(9))).toBe("waiting");
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(mockCalls).toHaveLength(2);
+    mockCalls[1].reject(busy());
+    await jest.advanceTimersByTimeAsync(5_000);
+    mockCalls[2].reject(busy());
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(3);                 // bounded: Submit's fallback sends the photo itself
+    expect(up.uploadStatus(photo(9))).toBe("failed");
+  });
+
+  it("an uncertain 503 with Retry-After (a database timeout mid-request may have stored it) isn't sent again", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(12));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 503, retryAfterMs: 5_000, data: { detail: "busy" } }));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(1);
+    expect(up.uploadStatus(photo(12))).toBe("failed");
+  });
+
+  it("Submit during a Retry-After sends the photo itself, and the waiting retry never uploads it again", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(13));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 429, retryAfterMs: 50_000 }));
+    await jest.advanceTimersByTimeAsync(0);
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const submitting = up.sendWithUploads({ front: photo(13) }, authGeneration(), send);
+    await jest.advanceTimersByTimeAsync(15_000); // Submit's wait runs out before the server's time
+    expect(await submitting).toEqual({ front: photo(13) });
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(1); // no second POST of a photo already sent with the car
+    expect(up.uploadStatus(photo(13))).toBe("failed");
+  });
+
+  it("an upload still on its way when Submit sends the photo itself is never sent again after a refusal", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(18));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(up.uploadStatus(photo(18))).toBe("uploading");
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const submitting = up.sendWithUploads({ front: photo(18) }, authGeneration(), send);
+    await jest.advanceTimersByTimeAsync(15_000); // Submit's wait runs out while the POST is still pending
+    expect(await submitting).toEqual({ front: photo(18) });
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 503, retryAfterMs: 5_000, data: { code: "NOT_ADMITTED" } }));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(1); // the car already carries the photo: no second POST
+    expect(up.uploadStatus(photo(18))).toBe("failed");
+  });
+
+  it("a photo still queued when Submit sends it itself is never sent afterwards", async () => {
+    [14, 15, 16, 17].forEach((n) => up.uploadInBackground(photo(n)));
+    await flush();
+    expect(mockCalls).toHaveLength(3); // the fourth waits for a free slot
+    expect(await up.withUploadRefs({ front: photo(17) })).toEqual({ front: photo(17) });
+    mockCalls[0].resolve({ ref: "upload:a" });
+    await flush();
+    expect(mockCalls).toHaveLength(3);
+    expect(up.uploadStatus(photo(17))).toBe("failed");
+  });
+
+  it("a retry waiting for its time is dropped when the session changes, and a long Retry-After isn't waited for", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(10));
+    up.uploadInBackground(photo(11));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 429, retryAfterMs: 5_000 }));
+    mockCalls[1].reject(Object.assign(new Error("busy"), { status: 429, retryAfterMs: 120_000 }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(up.uploadStatus(photo(11))).toBe("failed");
+    bumpAuthGeneration();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(mockCalls).toHaveLength(2);
   });
 
   it("a refused upload belongs only to the session that sent it", async () => {

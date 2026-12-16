@@ -526,6 +526,10 @@ The Operations console's Controls view links to this service's deployments and s
 
 Run the owner preparation and restricted verification for the new `cover_preferences` collection before merging #1159. The native clients include the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Testers need a fresh iOS or Android EAS build with the new runtime fingerprint to receive updates built for that runtime. The browser uses local WAV assets and its own audio player. Deploy the API before the picker.
 
+## Admission refusal code (#1023)
+
+When the server is already handling its limit of requests (`MAX_CONCURRENT_REQUESTS`), a request that waits past `ADMISSION_WAIT` gets a 503 with `Retry-After: 5` and `"code": "NOT_ADMITTED"` ([server](../../backend/server.py)). The code marks a request turned away before any handler ran, so the app may send a photo upload again after the wait. A database timeout in the middle of a request (`_busy`) keeps its 503 with no code, because it may already have stored something. Releases that change admission must keep this difference.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -598,6 +602,7 @@ Run the owner preparation and restricted verification for the new `cover_prefere
 | 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 | 2026-12-16 | 3.58 | Server dependency updates (#977): the image installs `libatomic1` before Playwright 1.66 installs Chromium; `zxing-cpp` stays at 3.1.0 (#1256). Only the Dockerfile paragraph was checked. |
 | 2026-12-16 | 3.59 | App dependency updates (#976): `barcode-detector` 3.2.6 brings zxing-wasm 3.1.9, so the copied `zxing_reader.wasm` changes (#1256). Only the package.json paragraph was checked. |
+| 2026-12-16 | 3.60 | Admission refusal code (#1023, review of #1260). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

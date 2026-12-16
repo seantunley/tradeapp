@@ -131,11 +131,13 @@ def test_a_new_car_and_a_new_disc_photo_go_to_the_store(monkeypatch):
         r = await api.patch("/api/submissions/sub-b/license-disk", headers=auth(tokens["b"]),
                             json={"license_disk_data": "%MVL1CC%", "license_disk_photo": DISC})
         record = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
-        return r.status_code, r.json(), record, await photo_store.originals("sub-b")
+        from routes import cartrust
+        recovered = await cartrust._disc_photo("sub-b")  # the plate recovery reads it from the real store (#597)
+        return r.status_code, r.json(), record, await photo_store.originals("sub-b"), recovered
 
-    status, body, record, stored = run(monkeypatch, scenario)
+    status, body, record, stored, recovered = run(monkeypatch, scenario)
     assert status == 200 and "license_disk_photo" not in body["submission"] and "license_disk_photo" not in record
-    assert stored == {"license_disk_photo": DISC}
+    assert stored == {"license_disk_photo": DISC} and recovered == DISC
 
 
 # What the seed script stores (#145): a real small JPEG, and the older JPEG-shaped placeholder no decoder can read.

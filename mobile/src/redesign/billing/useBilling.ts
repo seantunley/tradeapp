@@ -9,22 +9,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
+import { useFeatures } from "@/src/utils/features";
 import { useScopedLoad } from "../useScopedLoad";
 import { canSeeBilling, type Account, type Invoice, type InvoiceDetail } from "./model";
 
-/** null: not a manager, or billing is off on this server (its routes aren't there: 404). */
+/** null: not a manager, or billing is off on this server. The server says so in its app settings (#924), so the
+ *  account isn't asked for on every screen change; until they answer nothing is decided. An older server, or settings
+ *  that can't be read, leave the switch unknown: then the account is asked for as before (its routes 404 when off),
+ *  so a failed settings read never hides the on-hold notice. */
 export function useBillingAccount() {
   const { user } = useAuth();
   const allowed = canSeeBilling(user);
+  const { loaded, billingOff } = useFeatures();
+  const ask = allowed && loaded && !billingOff;
   return useScopedLoad<Account | null>(async (signal) => {
-    if (!allowed) return null;
+    if (!ask) return null;
     try {
       return (await apiFetch("/api/billing/account", { signal })) as Account;
     } catch (e: any) {
       if (e?.status === 403 || e?.status === 404) return null;
       throw e;
     }
-  });
+  }, { requestKey: String(ask), key: () => String(ask) });
 }
 
 /** `stamp`: outstandingStamp of the account; the list waits for the account's first answer. */
