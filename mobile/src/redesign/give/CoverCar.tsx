@@ -19,6 +19,7 @@ import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { rand } from "../format";
 import { useVehicleSupport } from "../dealerDialogContext";
 import { useDeskBack } from "../trading-desk/useDeskBack";
+import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
 import { PhoneHeader } from "../Phone";
@@ -166,7 +167,12 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   const go = (to: string) => feed ? feed.go(to) : router.replace(fromDesk
     ? { pathname: "/cover/[id]", params: { id: to, from: "trading-desk" } } : `/cover/${to}` as never);
   const back = feed ? feed.back : fromDesk ? backToDesk : () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
-  const done = (m: string) => { toast.success(m); d.retry(); feed?.reload(); }; // the page shows where the car stands now
+  const done = (m: string) => {
+    if (!desk && phoneMotion()) toast.success(m, undefined, "cover");
+    else toast.success(m);
+    d.retry();
+    feed?.reload();
+  };
   const declined = (m: string) => { toast.success(m); if (feed) { feed.back(); feed.reload(); } else router.replace("/cover" as never); };
   const navigation = at >= 0 && queue.length > 1 ? {
     previous: () => go(queue[(at - 1 + queue.length) % queue.length]),

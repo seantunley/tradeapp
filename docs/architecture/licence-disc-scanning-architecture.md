@@ -4,6 +4,12 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
+## Phone scan feedback (#1222, in review)
+
+16 December 2026, compared with `1eacefc`. [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) keeps the decoded-disc message. On supported phone web screens a decorative tick settles beside it over 200 ms when the VIN passes the existing 17-character pattern and there is no outstanding manual check. A printed VIN still requires the dealer's explicit confirmation. A registration alone, an invalid VIN or a pending review gets no tick. This cue indicates scan completion only and makes no ownership or vehicle-history claim.
+
+The [phone motion gate](../../mobile/src/redesign/phoneMotion.ts) leaves desktop, native apps and reduced-motion users on the existing path. The effect receives no VIN, camera image or scan-link data. Parsing, telemetry, the Continue button and handoff remain independent of playback. No new request or camera work occurs. Reverting the cue requires no backend change.
+
 ## 1. Source map and runtime paths
 
 [Decoder](../../backend/routes/licence_disc.py), [parser](../../backend/core/licence_disc_parser.py), [scan link routes](../../backend/routes/scan_links.py), [scan telemetry](../../backend/routes/scan_events.py), [web camera](../../mobile/src/redesign/scan/WebDiscCamera.web.tsx), [WASM reader](../../mobile/src/redesign/scan/zxingWasm.web.ts), [scanner screen](../../mobile/src/redesign/scan/ScanRedesign.tsx). Native/web camera and upload share parser semantics but differ in device permissions and barcode reader. No assumption that scan always succeeds or operates offline; manual path remains available.

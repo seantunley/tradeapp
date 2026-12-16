@@ -264,6 +264,22 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
 
+## Phone feedback (#1222, in review)
+
+16 December 2026, compared with `1eacefc`. The [motion helper](../../mobile/src/redesign/phoneMotion.ts) checks the web platform, a phone user agent (iPhone, iPod or Android Mobile), the dealer breakpoint below 960 CSS pixels, a coarse primary pointer, normal motion preference and Web Animations support. Phone browser tabs and installed phone PWAs use the same gate. A narrow desktop, desktop PWA, tablet or native app retains its existing feedback. Desktop-mode phone browsers may also retain the original treatment. The check controls decoration only.
+
+| Event | What moves | When |
+| --- | --- | --- |
+| Give cover | 260 ms shield on the existing success notice | The current car's save succeeds. Declines and errors keep their own text. |
+| Record a sale | 340 ms key fob | Both the outgoing outcome and the successful response say the deal is done. Reopening, saving an offer and recording no deal are excluded. |
+| Received offers | 280 ms envelope by the open count | Open covers appear or the leading cover changes in the vehicle view. Amounts stay inside the authorised view. No background notification or additional polling. |
+| Submit, report and scan | Car on the submission receipt, folded page on the ready PDF and tick on the decoded VIN | The existing outcome, current PDF URL or checked scan controls insertion. |
+| Controls and capture | Tab and bookmark press, changed photo after load, selected panel lift | These are local interactions. The existing optimistic bookmark and rollback still own its state. Reopening the photos step leaves restored shots still. |
+
+The [inline drawings](../../mobile/src/redesign/PhoneMark.tsx) are decorative. The text, live region, dismissal and action targets remain available immediately. The topmost toast host uses the same toast object when a confirmation sheet closes. A weak set prevents replay on that handoff. Marked confirmations skip the usual JavaScript drop animation. Other toasts follow the original path. The browser runs finite transforms and releases the preference listener on cancellation or completion. A reduced-motion change cancels active transforms. There are no new remote assets, timers, data stores or dependencies.
+
+[Phone motion tests](../../mobile/__tests__/phoneMotion.test.tsx) cover gating, replay, dismissal, animation lifetime and confirmed deals. [Cover tests](../../mobile/__tests__/redesignCoverCar.test.tsx) exercise pending, failed and successful writes. In an isolated Chromium comparison the phone cover notice scheduled zero JavaScript frame callbacks versus 23 on the previous version. Desktop and reduced-motion notice captures matched. Real-device timing and the deployed bundle remain unverified. Reverting this UI change restores the previous feedback without data changes.
+
 ## Dealer cover flows on phones (#1062, #1070, #1078)
 
 The phone tab bar stays visible on the Give cover feed. The full-screen car page at `/cover/{id}` hides it in the installed apps, mobile browsers and PWAs. This replaces the browser behaviour from #621. Full-screen sheets have their own opaque background while loading.
