@@ -614,6 +614,8 @@ async def seed_data():
     _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
     from routes import report_ai as _report_ai  # an ownership report's tyre estimate and recall check (#633)
     _report_ai.start(_BACKGROUND_TASKS)  # registered by job_loop.start
+    from routes import cartrust_reorder as _cartrust_reorder  # the checks of reports held without owners (#1114)
+    _cartrust_reorder.start(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 

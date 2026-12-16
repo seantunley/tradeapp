@@ -27,6 +27,21 @@ def test_the_history_is_arriving_until_the_owners_are_in_or_90_minutes_have_pass
     assert history_arriving("pending", NOW - timedelta(minutes=1), None, NOW)  # a datetime as stored by some paths
 
 
+def test_a_report_without_an_ownership_section_is_held_by_its_hold_and_never_past_90_minutes():
+    # #1114 (owner, 15 Dec 2026, review): a car's report delivered with no ownership section has a hold (written with
+    # its delivery). It stays held while the hold is open, however long the 15-minute waits and the re-order took, and is
+    # final once closed or 90 minutes after the ORIGINAL order. No hold (a standalone VIN order, an older report): 90.
+    at = (NOW - timedelta(minutes=20)).isoformat()
+    assert history_arriving("completed", at, "not_included", NOW, hold={"open": True})   # past 15 minutes: still held
+    assert not history_arriving("completed", at, "not_included", NOW, hold={"open": False})  # the check closed it
+    assert not history_arriving("completed", (NOW - timedelta(minutes=91)).isoformat(), "not_included", NOW,
+                                hold={"open": True})                                      # the 90-minute ceiling
+    assert not history_arriving("completed", at, "populated", NOW, hold={"open": True})   # owners in
+    for status, ownership in (("pending", None), ("completed", "no_record"), ("completed", "unknown"),
+                              ("completed", "not_included")):
+        assert history_arriving(status, at, ownership, NOW)                               # no hold: the 90 minutes
+
+
 def test_a_dealer_sees_the_ownership_report_in_progress_without_its_first_part():
     first_part = {"status": "completed", "ordered_at": ago(5), "completed_at": ago(4), "ownership_status": "no_record"}
     view = ownership_report_view(first_part)

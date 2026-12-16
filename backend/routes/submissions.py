@@ -16,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import business_events, live_changes, photo_store, user_photos
+from core import business_events, live_changes, photo_store, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -86,6 +86,8 @@ async def create_submission(
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
+    # A car the VIN doesn't fit (#1044).
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     preparing = time.monotonic()
     media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
     prepared = time.monotonic()
@@ -100,6 +102,7 @@ async def create_submission(
             await photo_store.put(sub_id, media, timings=timings)
             await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
                                        dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
+            await vin_match.log(doc)
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
@@ -390,6 +393,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     media = await _prepared_media(doc, current, payload.panel_photos)
     import docstore
     from core import condition_covers
@@ -429,6 +433,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
             await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
                                        version=doc.get("version"))
+            await vin_match.log(doc)
             if covers:
                 await _cancel_replaced_covers(now, covers, new_id, current)
 

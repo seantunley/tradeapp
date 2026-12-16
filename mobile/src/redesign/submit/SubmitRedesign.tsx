@@ -4,11 +4,11 @@
  * under the step bars, with the buttons at the foot. Form state, drafts and sending are the existing useSubmitVehicle;
  * this draws it. Opened from Get cover with ?link=ID (the phone scanned the disc), ?reg=&vin= (typed in) or ?draft=ID.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useIsFocused, useRouter } from "expo-router";
 
-import { dialog } from "@/src/components/feedback/dialog";
+import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
@@ -32,6 +32,7 @@ import { StepService } from "./StepService";
 import { StepVehicle } from "./StepVehicle";
 import { useCatalogue } from "./useCatalogue";
 import { useScanLink } from "./useScanLink";
+import { checkVin } from "./vinCheck";
 
 /** The lookup supplies reference figures for a vehicle submitted for cover. */
 const QUOTE_TEXT: Record<TuQuote["state"], (trade: number | null) => string> = {
@@ -74,9 +75,13 @@ export function SubmitRedesign() {
     if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
   }
   const [forId, setForId] = useState(submitDealershipId);
+  // The one dealership this car is for, named the way the submit names it (useSubmitAction): an edited car's own (#1117),
+  // else the scan link's, else the one picked. The TransUnion lookup, the VIN check and the submit all use it, so a
+  // quote paid for is a quote the submit can accept.
+  const dealership = (vm.resubmitFromId && vm.resubmitDealershipId) || linked || forId || null;
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction, mm: vm.manualEntry ? null : cat.mmCode },
-    step === last, linked ?? forId ?? null); // a quote is per dealership
+    step === last, dealership); // a quote is per dealership
 
   const { setError } = vm;
   const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
@@ -84,9 +89,26 @@ export function SubmitRedesign() {
   const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
     ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
-  const next = () => { const e = stepError(step); if (e) vm.setError(e); else go((step + 1) as Step); };
   const [checking, setChecking] = useState(false);
   const { feedDays: daysKept } = useFeatures();
+  const pageDialog = useDialog(); // its warnings close when the page does
+  const vinSeen = useRef(new Set<string>()); // the VIN warnings the dealer carried on past (#1044)
+  // Asked for the dealership the car is for, as the submit names it (an edited car's own, else the scan link's or the
+  // one picked), and at the last check for the TransUnion value the dealer accepted, so the model compared is the one
+  // the server records.
+  const vinCheck = (quoteId: string | null = null) => checkVin({
+    vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry,
+    dealership, quoteId }, vinSeen.current, pageDialog);
+  const next = async () => {
+    if (checking) return;
+    const e = stepError(step);
+    if (e) { vm.setError(e); return; }
+    if (step === 1) {
+      setChecking(true);
+      try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
+    }
+    go((step + 1) as Step);
+  };
   const submit = async () => {
     if (checking) return;
     for (const n of [1, 2, 3, 4] as Step[]) {
@@ -94,17 +116,20 @@ export function SubmitRedesign() {
       if (e) { go(n); vm.setError(e); return; }
     }
     if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
+    let vin: Awaited<ReturnType<typeof checkVin>>;
     setChecking(true);
     try {
       const bad = await cat.check(); // the catalogue selection still holds (#239)
       if (bad) { go(1); vm.setError(bad); return; }
       // A number other than the usual 14 goes only to a server that says now that it keeps it (#1063 review).
       if (daysKept && feedDaysOf(vm.feedDays) !== FEED_DAYS && !(await feedDaysConfirmed())) { vm.setError(FEED_DAYS_UNCONFIRMED); return; }
+      vin = await vinCheck(quote.id); // the model too, now that TransUnion has been asked
+      if (vin === "back") { go(1); return; }
     } finally {
       setChecking(false);
     }
     setSent(sentFrom(vm));
-    vm.handleSubmit(quote.id);
+    vm.handleSubmit(quote.id, vin);
   };
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).
@@ -138,7 +163,7 @@ export function SubmitRedesign() {
   }, [desk, focused, vm.submittedModalOpen, previous]);
   const back = <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />;
   const forward = step < last
-    ? <Btn kind="primary" label="Continue" disabled={!desk && busy} onPress={next} testID="continue" />
+    ? <Btn kind="primary" label="Continue" disabled={checking || (!desk && busy)} onPress={next} testID="continue" />
     : <Btn kind="primary" label={busy ? (editing ? "Saving…" : "Submitting…") : editing ? "Save changes" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
   const nextText = QUOTE_TEXT[quote.state](quote.trade);
 
