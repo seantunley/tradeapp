@@ -281,3 +281,30 @@ def test_a_mismatch_never_blocks_a_car_and_is_always_logged(monkeypatch):
     assert events[1]["summary"].startswith("The VIN doesn't match (no warning was shown) on ")
     assert (events[0]["actor_id"], events[0]["dealership_id"]) == ("ua", "DA") and "2010" in events[2]["summary"]
     assert seen.status_code == 200 and "vin_mismatch" not in seen.text and "warning_skipped" not in seen.text
+
+
+def test_a_check_that_didnt_answer_is_recorded_as_unknown(monkeypatch):
+    """The app's last check failed (#1047 review): the record says so, apart from a warning skipped or never shown, and
+    keeps that the dealer had skipped one for the same car earlier."""
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+                                                         "company_info": {"company_name": "A Motors"}}})
+        ids = []
+        for body in ({**CAR, "year_of_production": 2011, "vin_check_unavailable": True, "vin_warning_skipped": True},
+                     {**CAR, "year_of_production": 2011, "vin_check_unavailable": True}):
+            r = await api.post("/api/submissions", headers=a, json=body)
+            assert r.status_code == 200, r.text
+            ids.append(r.json()["id"])
+        stored = [await db.submissions.find_one({"id": i}, {"_id": 0}) for i in ids]
+        events = await db.audit_events.find({"op": "event", "event": "submission.vin_mismatch"}, {"_id": 0}).sort("at", 1).to_list(None)
+        return stored, events
+
+    (earlier, unknown), events = run(monkeypatch, _with_trail(scenario))
+    assert earlier["vin_mismatch"]["check_unavailable"] is True and earlier["vin_mismatch"]["warning_skipped"] is True
+    assert unknown["vin_mismatch"]["check_unavailable"] is True and unknown["vin_mismatch"]["warning_skipped"] is False
+    assert events[0]["summary"].startswith("The VIN doesn't match; the app's last check didn't answer, after the dealer "
+                                           "had skipped a warning for this car on ")
+    assert events[1]["summary"].startswith("The VIN doesn't match (the app's last check didn't answer, so a warning may "
+                                           "not have been shown) on ")
+    assert not any("no warning was shown" in e["summary"] for e in events)

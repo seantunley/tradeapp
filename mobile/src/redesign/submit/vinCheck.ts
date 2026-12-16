@@ -15,7 +15,8 @@ const WAIT_MS = 4000; // a check that takes longer is left out: it never holds t
 export type PickedCar = { vin: string | null; make: string | null; model: string | null; year: number | null; manual: boolean;
   dealership?: string | null; quoteId?: string | null };
 
-async function ask(car: PickedCar): Promise<{ field: string; text: string }[]> {
+/** The problems the server found ([] when it found none), or null when the check couldn't answer. */
+async function ask(car: PickedCar): Promise<{ field: string; text: string }[] | null> {
   if (!isVin(car.vin) || !car.make || !car.model || !car.year) return [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -27,23 +28,31 @@ async function ask(car: PickedCar): Promise<{ field: string; text: string }[]> {
     ]);
     return Array.isArray(r?.problems)
       ? r.problems.filter((p: any) => typeof p?.text === "string" && !!p.text).map((p: any) => ({ field: String(p.field ?? ""), text: p.text as string }))
-      : [];
+      : null; // timed out, or an answer without a list
   } catch {
-    return []; // the check is a help, never a gate
+    return null; // the check is a help, never a gate
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** "ok": nothing to warn about. "skipped": the dealer saw the warning and carried on, now or earlier for the very same
- *  difference (`seen` remembers those). "back": the dealer wants to fix it. */
-export async function checkVin(car: PickedCar, seen: Set<string>, dialog: Pick<Dialog, "confirm">): Promise<"ok" | "skipped" | "back"> {
+/** What a warning about `field` was about: this VIN, this dealership and the picks it compares. A model warning is
+ *  also about the accepted quote; make and year come from the VIN and the picks alone, so they hold whatever the quote. */
+const evidence = (car: PickedCar, field: string) => [typedVin(car.vin), car.dealership ?? "", field, car.make, car.year,
+  field === "model" ? `${car.model}|${car.quoteId ?? ""}` : ""].join("|");
+
+/** "ok": the check found nothing. "skipped": the dealer saw the warning and carried on, now or earlier for the very
+ *  same evidence (`seen` remembers those). "back": the dealer wants to fix it. "unchecked": the check couldn't answer,
+ *  so the dealer carries on and the server records that it isn't known whether a warning was shown;
+ *  "unchecked-skipped": the same, but the dealer had already carried on past a warning about this very evidence. */
+export type VinCheck = "ok" | "skipped" | "back" | "unchecked" | "unchecked-skipped";
+
+export async function checkVin(car: PickedCar, seen: Set<string>, dialog: Pick<Dialog, "confirm">): Promise<VinCheck> {
   const found = await ask(car);
+  if (!found) return ["make", "year", "model"].some((f) => seen.has(evidence(car, f))) ? "unchecked-skipped" : "unchecked";
   if (!found.length) return "ok";
   const texts = found.map((p) => p.text);
-  // What was seen is for this car and this dealership; a model warning is also for its evidence, the accepted quote.
-  // Make and year come from the VIN and the picks alone, so they are not asked again at Submit after the first step.
-  const keys = found.map((p) => `${typedVin(car.vin)}|${car.dealership ?? ""}|${p.field === "model" ? car.quoteId ?? "" : ""}|${p.field}|${p.text}`);
+  const keys = found.map((p) => evidence(car, p.field));
   if (keys.some((k) => !seen.has(k))) {
     const on = await dialog.confirm({
       title: "The VIN doesn’t match this car",

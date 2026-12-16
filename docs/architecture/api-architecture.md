@@ -864,7 +864,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 
 The check is made for the dealership the car is for: the app sends `X-Dealership-Id` as the TransUnion lookup and the submit do (sign-in already refuses a dealership the caller does not act for, and the route checks it against `dealership_scope` again). A caller viewing all dealerships names none and gets no model verdict. At the last check the body also carries the accepted quote as `tu_quote_id`, which is read through the same ownership, dealership and freshness tests as at submit, so the model the dealer is warned about is the one the server records.
 
-`POST /api/submissions` and the re-submit route accept `vin_warning_skipped`. The server makes the comparison again itself, so a car is saved whether or not the app sent the flag, and a mismatch is recorded either way. When the request names an accepted TransUnion quote, that quote alone is read for the model.
+`POST /api/submissions` and the re-submit route accept `vin_warning_skipped`, and `vin_check_unavailable` when the app's last check couldn't answer; the mismatch record and its audit entry then say it isn't known whether a warning was shown. The server makes the comparison again itself, so a car is saved whether or not the app sent the flag, and a mismatch is recorded either way. When the request names an accepted TransUnion quote, that quote alone is read for the model.
 
 ## Revision history
 
@@ -957,6 +957,7 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 | 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
 | 2026-12-16 | 3.79 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 3.80 | VIN check made for the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.81 | `vin_check_unavailable` on submit and re-submit (#1044 review). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

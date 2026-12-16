@@ -150,16 +150,19 @@ async def problems(*, vin, make: str, model: str, year: int, user_id: str, deale
     return out
 
 
-async def note(doc: dict, skipped: bool, user_id: str) -> Optional[dict]:
+async def note(doc: dict, skipped: bool, user_id: str, unchecked: bool = False) -> Optional[dict]:
     """For a car about to be saved: what its VIN says differently, kept on its record as `vin_mismatch` for staff, or
-    None. `skipped`: the dealer saw the warning and carried on; False for an app too old to show it."""
+    None. `skipped`: the dealer saw the warning and carried on; False for an app too old to show it. `unchecked`: the
+    app's last check couldn't answer, so it isn't known whether a warning would have shown (with `skipped`, the dealer
+    had already carried on past one for the same car)."""
     found = await problems(vin=doc.get("vin"), make=doc.get("make_name") or "", model=doc.get("model_name") or "",
                            year=int(doc.get("year_of_production") or 0), user_id=user_id, dealership_id=doc.get("dealership_id"),
                            quote_id=doc.get("tu_quote_id"), manual=bool(doc.get("manual_entry")))
     if not found:
         return None
     doc["vin_mismatch"] = {"problems": [{k: p[k] for k in ("field", "vin_says", "picked")} for p in found],
-                           "warning_skipped": bool(skipped), "by": user_id, "at": now_utc()}
+                           "warning_skipped": bool(skipped), **({"check_unavailable": True} if unchecked else {}),
+                           "by": user_id, "at": now_utc()}
     return doc["vin_mismatch"]
 
 
@@ -169,7 +172,12 @@ async def log(doc: dict) -> None:
     if not seen:
         return
     what = "; ".join(f"{p['field']}: the VIN says {p['vin_says']}, picked {p['picked']}" for p in seen["problems"])
-    how = "The dealer skipped the VIN warning" if seen["warning_skipped"] else "The VIN doesn't match (no warning was shown)"
+    if seen.get("check_unavailable"):
+        how = ("The VIN doesn't match; the app's last check didn't answer, after the dealer had skipped a warning for "
+               "this car" if seen["warning_skipped"] else
+               "The VIN doesn't match (the app's last check didn't answer, so a warning may not have been shown)")
+    else:
+        how = "The dealer skipped the VIN warning" if seen["warning_skipped"] else "The VIN doesn't match (no warning was shown)"
     await business_events.emit("submission.vin_mismatch", f"{how} on {doc.get('reference') or doc['id']}: {what}", "submissions", doc["id"],
                                dealership_id=doc.get("dealership_id"), problems=seen["problems"],
-                               warning_skipped=seen["warning_skipped"])
+                               warning_skipped=seen["warning_skipped"], check_unavailable=bool(seen.get("check_unavailable")))

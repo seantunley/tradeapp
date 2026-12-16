@@ -66,19 +66,45 @@ describe("checkVin", () => {
     expect(mockFetch.mock.calls.at(-1)![1].headers).toBeUndefined();
     expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).not.toHaveProperty("tu_quote_id");
   });
-  it("never holds the dealer up: no VIN, no answer, or a slow one", async () => {
+  it("never holds the dealer up: no VIN, no answer, or a slow one, and says when it couldn't check", async () => {
     expect(await check({ vin: "TBC" })).toBe("ok");
     expect(mockFetch).not.toHaveBeenCalled();
     mockFetch.mockRejectedValueOnce(new Error("offline"));
-    expect(await check()).toBe("ok");
+    expect(await check()).toBe("unchecked");
+    mockFetch.mockResolvedValueOnce({ detail: "Service unavailable" }); // an answer without a list is no answer
+    expect(await check()).toBe("unchecked");
     jest.useFakeTimers();
     try {
       mockFetch.mockReturnValueOnce(new Promise(() => {}));
       const slow = check();
       jest.advanceTimersByTime(4000);
-      expect(await slow).toBe("ok");
+      expect(await slow).toBe("unchecked");
     } finally {
       jest.useRealTimers();
     }
+    expect(confirm).not.toHaveBeenCalled();
+  });
+  it("a failed last check keeps a warning already accepted for the same evidence, and nothing else (#1047 review)", async () => {
+    const seen = new Set<string>();
+    confirm.mockResolvedValue(true);
+    mockFetch.mockResolvedValueOnce({ problems: [YEAR] });
+    expect(await check({ dealership: "D1" }, seen)).toBe("skipped");          // step one: accepted
+    mockFetch.mockRejectedValue(new Error("offline"));                     // every later check fails
+    expect(await check({ dealership: "D1", quoteId: "q1" }, seen)).toBe("unchecked-skipped"); // unchanged: still accepted
+    expect(await check({ dealership: "D1", year: 2014 }, seen)).toBe("unchecked");  // year edited
+    expect(await check({ dealership: "D1", make: "Audi" }, seen)).toBe("unchecked"); // make edited
+    expect(await check({ dealership: "D2" }, seen)).toBe("unchecked");               // another dealership
+    expect(await check({ dealership: "D1", vin: "WVWZZZAUZEW000002" }, seen)).toBe("unchecked"); // another VIN
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+  it("a model warning accepted for one quote isn't carried to another when the last check fails", async () => {
+    const seen = new Set<string>();
+    confirm.mockResolvedValue(true);
+    mockFetch.mockResolvedValueOnce({ problems: [{ field: "model", text: "TransUnion says this is a POLO. You picked Golf." }] });
+    expect(await check({ dealership: "D1", quoteId: "q1" }, seen)).toBe("skipped");
+    mockFetch.mockRejectedValue(new Error("offline"));
+    expect(await check({ dealership: "D1", quoteId: "q1" }, seen)).toBe("unchecked-skipped");
+    expect(await check({ dealership: "D1", quoteId: "q2" }, seen)).toBe("unchecked");
+    expect(await check({ dealership: "D1", quoteId: "q1", model: "Polo" }, seen)).toBe("unchecked");
   });
 });

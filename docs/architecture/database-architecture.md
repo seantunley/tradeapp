@@ -550,7 +550,7 @@ The [owner job](../../backend/scripts/database_roles.py) records a verified time
 
 ## VIN match warning (#1044)
 
-`submissions` documents gain an optional `vin_mismatch` object: `problems` (a list of `field`, `vin_says`, `picked`), `warning_skipped`, `by` and `at`. It is absent on a car that fits its VIN. There is no new table, index or migration, and cars saved earlier are not checked again.
+`submissions` documents gain an optional `vin_mismatch` object: `problems` (a list of `field`, `vin_says`, `picked`), `warning_skipped`, `check_unavailable` (only when the app's last check couldn't answer), `by` and `at`. It is absent on a car that fits its VIN. There is no new table, index or migration, and cars saved earlier are not checked again.
 
 A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven small fields, for the user, dealership and VIN), or the one accepted quote by its ID, and, when one names a vehicle code, one or two `vehicle_specs` rows (four columns). Only a fresh row with `mm_used` recorded as null counts; a row without `mm_used` is of unknown origin and is not used.
 
@@ -593,3 +593,4 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 | 2026-12-15 | 2.30 | Definition comparison batched per table (#1103). Only this change was reviewed. |
 | 2026-12-15 | 2.31 | Independent backup monitoring store (#1168, scoped review). |
 | 2026-12-16 | 2.32 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 2.33 | `check_unavailable` on `vin_mismatch` (#1044 review). Only this section was checked. |

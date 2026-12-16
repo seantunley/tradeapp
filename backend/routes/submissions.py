@@ -85,7 +85,8 @@ async def create_submission(
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
-    await vin_match.note(doc, payload.vin_warning_skipped, current["id"])  # a car the VIN doesn't fit (#1044)
+    # A car the VIN doesn't fit (#1044).
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     preparing = time.monotonic()
     media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
     prepared = time.monotonic()
@@ -391,7 +392,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
-    await vin_match.note(doc, payload.vin_warning_skipped, current["id"])
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     media = await _prepared_media(doc, current, payload.panel_photos)
     import docstore
     from core import condition_covers

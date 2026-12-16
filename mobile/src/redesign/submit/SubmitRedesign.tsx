@@ -129,7 +129,7 @@ export function SubmitRedesign() {
       setChecking(false);
     }
     setSent(sentFrom(vm));
-    vm.handleSubmit(quote.id, vin === "skipped");
+    vm.handleSubmit(quote.id, vin);
   };
   // A saved draft clears the form, so the link's car is gone with it: the next car is unbound. Opening the draft
   // again shows the picker, so its dealership is chosen afresh (#239 re-review).

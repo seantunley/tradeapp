@@ -99,5 +99,5 @@ it("resumes a desktop review draft at the final phone step and checks prior fiel
   await press("continue");
   await press("submit");
   expect(mockCheck).toHaveBeenCalledTimes(1);
-  expect(mockVehicle.handleSubmit).toHaveBeenCalledWith("quote", false); // no VIN warning was skipped
+  expect(mockVehicle.handleSubmit).toHaveBeenCalledWith("quote", "ok"); // how the VIN check ended: nothing to warn about
 });

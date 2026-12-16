@@ -14,6 +14,7 @@ import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFo
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
+import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
 /** Submitting (once, with an idempotency key) and the screen's UI helpers. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
@@ -92,8 +93,9 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   const submitKey = useRef<string | null>(null);
   // Editing a car that has active covers (#1117): the server names how many, and the dealer confirms before they are
   // cancelled. Sent again with the server's token, which binds the confirmation to those exact covers.
-  const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vinWarningSkipped: boolean } | null>(null);
-  const performSubmit = async (tuQuoteId: string | null = null, confirmCovers: string | null = null, vinWarningSkipped = false) => {
+  const [coverConfirm, setCoverConfirm] = useState<{ count: number; token: string; quoteId: string | null; vin: VinCheck | null } | null>(null);
+  // `vin`: how the VIN check ended (redesign/submit/vinCheck.ts, #1044); null for screens that don't run it.
+  const performSubmit = async (tuQuoteId: string | null = null, confirmCovers: string | null = null, vin: VinCheck | null = null) => {
     // A ref (set synchronously) stops a second tap before React re-renders; the key lets the server ignore a
     // repeat of this same attempt, e.g. a retry after a timeout (APP-4).
     if (submitInFlight.current) return;
@@ -216,7 +218,10 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           seeking_cover: seekingCover || params.intent === "cover",
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
-          ...(vinWarningSkipped ? { vin_warning_skipped: true } : {}), // the dealer carried on past it (#1044)
+          // The dealer carried on past the VIN warning (#1044); or the last check couldn't answer, so it isn't known
+          // whether a warning would have shown.
+          ...(vin === "skipped" || vin === "unchecked-skipped" ? { vin_warning_skipped: true } : {}),
+          ...(vin === "unchecked" || vin === "unchecked-skipped" ? { vin_check_unavailable: true } : {}),
         };
       // Photos uploaded in the background as they were taken (#565) are named by reference, so this request is small;
       // one still uploading gets a few seconds, then is sent as before. Everything goes under the session this submit
@@ -282,7 +287,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const ask = e?.data?.detail;
       if (e?.status === 409 && ask?.code === "confirm_cover_cancellation" && ask.count > 0 && ask.token) {
         // Nothing was saved: the dealer is asked, and a yes sends this same edit again with the token (#1117).
-        setCoverConfirm({ count: ask.count, token: ask.token, quoteId: tuQuoteId, vinWarningSkipped });
+        setCoverConfirm({ count: ask.count, token: ask.token, quoteId: tuQuoteId, vin });
         setSubmitting(false);
         return;
       }
@@ -425,19 +430,19 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
   }, [manualEntry, derivative, options.derivative_mm_codes]);
 
   /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
-  const handleSubmit = (tuQuoteId?: unknown, vinWarningSkipped = false) => {
+  const handleSubmit = (tuQuoteId?: unknown, vin: VinCheck | null = null) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
     // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
-    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, null, vinWarningSkipped === true);
+    performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, null, typeof vin === "string" ? vin : null);
   };
   /** The dealer agreed to cancel the covers the server named: the same edit, sent again with its token (#1117). */
   const confirmCoverCancellation = () => {
     if (!coverConfirm) return;
-    const { token, quoteId, vinWarningSkipped } = coverConfirm;
+    const { token, quoteId, vin } = coverConfirm;
     setCoverConfirm(null);
-    performSubmit(quoteId, token, vinWarningSkipped);
+    performSubmit(quoteId, token, vin);
   };
 
   return {

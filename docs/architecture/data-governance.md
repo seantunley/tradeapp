@@ -220,7 +220,7 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 
 ## VIN match warning (#1044)
 
-A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are. The check itself is a diagnostic: if its optional model read fails, nothing is recorded for the model and the car is saved.
+A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, `check_unavailable` when the app's last check couldn't answer (so it isn't known whether a warning was shown), the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are. The check itself is a diagnostic: if its optional model read fails, nothing is recorded for the model and the car is saved.
 
 ## Revision history
 
@@ -246,3 +246,4 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 | 2026-12-16 | 3.16 | Refused requests without sign-in: one trail row per address, method and status a minute (#311). Only this section was checked. |
 | 2026-12-16 | 3.17 | The minute's refusal count is said at the minute's end and at shutdown, naming the minute, repeats apart from overflow (#311 review). Only this section was checked. |
 | 2026-12-16 | 3.18 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.19 | `check_unavailable` on the VIN mismatch record (#1044 review). Only this section was checked. |
