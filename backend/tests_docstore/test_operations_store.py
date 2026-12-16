@@ -92,6 +92,95 @@ def test_replaced_servers_hand_over_and_only_an_operator_retires(monkeypatch):
     assert out["again"] is None
 
 
+def test_job_recovery_is_scoped_and_legacy_groups_require_every_named_job(monkeypatch):
+    import asyncpg
+    from core import operations_store as ops, ops_lifecycle as lifecycle
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        try:
+            # A pass finishes after sampling but before the failing snapshot gets the lock.
+            sample = datetime.now(timezone.utc) - timedelta(seconds=10)
+            success = (sample + timedelta(seconds=2)).isoformat()
+            failing = _snap(ops, [("P2", "job:billing"), ("P2", "job:other")])
+            await store.publish({**failing, "observed_at": sample.isoformat()})
+            await store.publish({**failing, "observed_at": (sample + timedelta(seconds=1)).isoformat()})
+            message = "Worker failed or last check incomplete: billing (LagoError: HTTP 404), other (Timeout)"
+            await lifecycle.raise_(conn, ops.INSTANCE, {"service": "background_jobs", "severity": "P2", "message": message})
+            snap = _snap(ops, cleared=["job:billing"])
+            snap["jobs"] = [{"id": "billing", "health": "healthy", "last_success": success}]
+            await store.publish(snap)
+            remaining = await conn.fetch("SELECT service FROM ops.incidents WHERE resolved_at IS NULL")
+            assert {r["service"] for r in remaining} == {"job:other", "background_jobs"}
+            snap["cleared"].append("job:other")
+            snap["jobs"][0]["last_success"] = datetime.now(timezone.utc).isoformat()
+            snap["jobs"].append({"id": "other", "health": "healthy", "last_success": datetime.now(timezone.utc).isoformat()})
+            await store.publish(snap)
+            assert not await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE resolved_at IS NULL")
+            assert not lifecycle._job_names("background_jobs", message + ", incomplete")
+        finally:
+            await store.close()
+            await conn.close()
+
+    asyncio.run(run())
+
+
+def test_job_handover_recovers_on_the_only_replacement_without_clearing_live_peers(monkeypatch):
+    import asyncpg
+    from core import operations_store as ops, ops_lifecycle as lifecycle
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+
+        async def report():
+            snap = _snap(ops, cleared=["job:billing"])
+            snap["jobs"] = [{"id": "billing", "health": "healthy", "last_success": success},
+                            {"id": "other", "health": "unknown"}]
+            await store.publish(snap)
+
+        async def unresolved():
+            return set(await conn.fetchval("SELECT array_agg(service) FROM ops.incidents WHERE resolved_at IS NULL"))
+
+        try:
+            old = "Worker failed or last check incomplete: billing (LagoError: HTTP 404)"
+            for key in ("background_jobs", "job:billing", "job:other", "disk"):
+                await lifecycle.raise_(conn, "previous", {"severity": "P2", "service": key, "message": old}, "old-host")
+            await conn.execute("UPDATE ops.incidents SET acknowledged_at=now() WHERE service='background_jobs'")
+            success = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            await lifecycle.hand_over(conn, ["previous"], "system", "release")
+            await report()
+            assert len(await unresolved()) == 4  # pre-handover success
+            await conn.execute("INSERT INTO ops.snapshots(instance, observed_at, payload) VALUES('peer',now(),'{}')")
+            success = datetime.now(timezone.utc).isoformat()
+            await report()
+            assert len(await unresolved()) == 4  # ambiguous ownership
+            await conn.execute("DELETE FROM ops.snapshots WHERE instance='peer'")
+            await report()
+            await report()
+            assert await unresolved() == {"job:other", "disk"}
+            assert await conn.fetchval("SELECT acknowledged_at IS NOT NULL FROM ops.incidents WHERE service='background_jobs'")
+            assert (await _events(conn)).count(("resolved", "P2")) == 2
+            await lifecycle.raise_(conn, "live", {"severity": "P2", "service": "job:billing", "message": "failed"}, "other")
+            success = datetime.now(timezone.utc).isoformat()
+            await report()
+            assert "job:billing" in await unresolved()  # no handover
+            await lifecycle.hand_over(conn, ["live"], "system", "replaced", successor="named")
+            success = datetime.now(timezone.utc).isoformat()
+            await report()
+            assert "job:billing" in await unresolved()  # a different server owns recovery
+        finally:
+            await store.close()
+            await conn.close()
+
+    asyncio.run(run())
+
+
 def test_incident_lifecycle_and_alert_events(monkeypatch):
     """Every change becomes an event; a problem back worse within 15 minutes is sent; unknown closes nothing; a
     shutdown during an outage hands over and the next server adopts it without a second page."""

@@ -115,6 +115,13 @@ SELECT has_schema_privilege(current_user,'backup','USAGE'),
 
 ## Failure handling and operations
 
+The [overview, total and progress ring](../../mobile/src/features/backups/Panels.tsx) share the same eight
+[coverage rows](../../mobile/src/features/backups/model.ts). TradeApp database uses native Neon snapshots.
+Offsite database copy and Photos & documents use the independent vault evidence. A native snapshot
+cannot verify either offsite row. A fresh inventory with zero retained snapshots shows **No backups**.
+**Off** means that the corresponding reader is disabled. The Neon status filter lists the two native databases.
+AWS includes the offsite database copy and media. Legacy Vercel remains in Status.
+
 The [heartbeat](../../backend/routes/backup_noc.py) returns HTTP 200 with `enabled: false` for an administrator
 when collection is off, without opening a database connection. A 404 on that request warrants checking the
 deployed routes and [threat classification](../../backend/core/threat.py) before investigating storage (#1185).
@@ -131,6 +138,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
 | 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
+| 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 
 ## Review and operation · #1168
 

@@ -147,6 +147,10 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
 
+## Independent scheduler observations (#1192)
+
+The Operations collector samples the existing job registry. Two distinct failing readings open an incident for the job. Two healthy readings and a later successful pass allow it to close. A gap in a job’s results resets its count. Other jobs keep their own counts. This changes neither the worker schedule nor its retry behaviour. For example, an overdue scan remains visible even when billing recovers.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -161,3 +165,4 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 | 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.6 | One attempt count for the outbox and the delivery log, and the `ON_DEAD` hook that closes a delivery when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-15 | 3.7 | Described scheduled evidence comparison (#641). Review limited to this change. |
+| 2026-12-16 | 3.8 | Separated job evidence and recovery from other tasks (#1192). |
