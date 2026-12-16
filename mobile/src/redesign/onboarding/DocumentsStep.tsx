@@ -48,7 +48,9 @@ const carriesFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types || []).i
 /** Desktop drag and drop onto one kind's row (web only). `onDrop` gets the dropped files; `setOver` lights the row. */
 function useFileDrop(target: React.RefObject<View | null>, enabled: boolean, onDrop: (files: File[]) => void, setOver: (on: boolean) => void) {
   const latest = useRef(onDrop);
-  latest.current = onDrop;
+  useEffect(() => {
+    latest.current = onDrop; // the newest handler, kept outside render
+  });
   useEffect(() => {
     const el = target.current as unknown as HTMLElement | null;
     if (Platform.OS !== "web" || !enabled || !el?.addEventListener) return;
