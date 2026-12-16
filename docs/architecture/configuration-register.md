@@ -100,7 +100,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PDF_SEAL_ALLOW_UNSIGNED` | Review classification | Private | Blank | A hosted server with no certificate refuses to build the report (it must never issue an unsealed one by accident). true allows unsealed reports on a hosted server that is not the commercial service (APP_STAGE=development), until its certificate is installed. Ignored on the commercial service. Local development and tests need neither. |
 | `MARKET_LISTINGS_STORE` | Review classification | Private | Blank | Keep the listings live listings read in TradeAPP's vehicle market database, and re-check cars open for cover (#345): true or false. OFF unless set to true, everywhere: keeping the sites' data needs its own permission, separate from reading them on demand. Never on while LIVE_LISTINGS_ENABLED is off. |
 | `KREDO_API_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). |
+| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). Asking again by the car's M&M code after the VIN found no car is a second lookup and counts against this limit (#1120). |
 | `KREDO_USERNAME` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `KREDO_CARTRUST_HMAC_HEADER` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -389,6 +389,10 @@ The [workflow](../../.github/workflows/ci.yml) has a separate development-only p
 
 Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
+## Development frontend recovery (#1176)
+
+The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. The separate Backup NOC change introduces its own optional backend bucket name when that reader lands. Its report policy grants no access to builds.
+
 ## Recovery configuration (#1158, in review)
 
 The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
@@ -407,6 +411,7 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -439,6 +444,7 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 | 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
 | 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
 | 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
+| 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
 
 
 ## Private cost dashboard · #1169
