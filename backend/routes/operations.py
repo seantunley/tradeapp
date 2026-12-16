@@ -338,7 +338,7 @@ async def snapshot(
             result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
         if workflows:
             from core.ops_workflows import workflows as read_workflows
-            result["workflows"] = read_workflows(th, client=samples)
+            result["workflows"] = read_workflows(th, client=samples, console=not wall)
     if _admin.get("security_operator"):
         from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
         from billing.config import enabled as billing_enabled

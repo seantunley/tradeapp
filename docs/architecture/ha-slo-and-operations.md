@@ -5,6 +5,10 @@ No figure is promised to anyone until it has been measured in drills under agree
 
 ## 1. How availability is measured
 
+### Desktop workflow diagnostics (#1166)
+
+Use Operations → Inspect to compare a workflow with the previous completed 15 minutes on the same server. Check the sample count before interpreting a change. A missing p95 or an unmonitored service cannot establish recovery. Check incident evidence separately and confirm external reachability. The diagnostic warning and critical pairs for each server workflow can differ from the shared API pair. Changing them affects the desktop comparison only. It does not adjust availability objectives, incident confirmation, notifications or the three wall displays. See the [Operations control centre](operations-control-centre.md) for the inheritance and reset contract.
+
 | Term | Definition |
 |---|---|
 | Measured service | The public API hostname and the static web hostname, probed from **outside** the hosting provider. |

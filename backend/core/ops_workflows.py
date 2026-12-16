@@ -55,7 +55,7 @@ def assess(reading: dict, thresholds: dict, *, screen: bool = False) -> dict:
     return {**reading, "status": status}
 
 
-def workflows(thresholds: dict, *, client=None, now: float | None = None) -> dict:
+def workflows(thresholds: dict, *, client=None, now: float | None = None, console: bool = True) -> dict:
     """Two adjacent windows from the six fixed group counters. Home includes client work
     and has no server latency threshold. Exclude the currently running minute.
     """
@@ -70,7 +70,14 @@ def workflows(thresholds: dict, *, client=None, now: float | None = None) -> dic
         meter = meter.trends
         if meter is None:
             continue
-        current = assess(meter.combined(PERIOD, end - 1, (key,)), thresholds, screen=screen)
+        levels = thresholds
+        if console and not screen:
+            levels = {f"api_{metric}": thresholds.get(f"workflow_{key}_{metric}", thresholds[f"api_{metric}"])
+                      for metric in ("p95_ms", "error_rate")}
+        current = assess(meter.combined(PERIOD, end - 1, (key,)), levels, screen=screen)
+        if console and not screen:
+            current["limits"] = {metric: {k: levels[f"api_{metric}"][k] for k in ("warn", "crit")}
+                                 for metric in ("p95_ms", "error_rate")}
         previous = meter.combined(PERIOD, end - PERIOD * 60 - 1, (key,))
         points = []
         for offset in range(PERIOD, 0, -1):
