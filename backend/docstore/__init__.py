@@ -780,7 +780,11 @@ def unaudited(reason: str):
 
 
 def _refuse_unaudited(name: str, op: str) -> None:
-    if AUDIT_HOOK is None and name != AUDIT_COLLECTION and _UNAUDITED.get() is None and _UNAUDITED_PROCESS is None:
+    # The one write the trail can't audit is its own entry: an insert into the audit table. An update, delete or drop
+    # of it is a change to the trail like any other, refused without a hook (#324 review).
+    if name == AUDIT_COLLECTION and op == "insert":
+        return
+    if AUDIT_HOOK is None and _UNAUDITED.get() is None and _UNAUDITED_PROCESS is None:
         raise UnauditedWrite(
             f"docstore: {op} on {name} refused: no audit hook is installed. Run the script through "
             "governance.run_script (or start governance) so the change is on the audit trail (#324).")
@@ -1531,10 +1535,12 @@ class Collection:
         went, in the same transaction (#296); the governance stores themselves can't be dropped."""
         if self.database._runtime_only:
             raise RuntimeError("Runtime may not drop collections")
+        # The governance stores can't be dropped through docstore at all, with or without a hook or an opt-out
+        # (#324 review): the check stands on its own, before anything that depends on the hook.
+        if self.name in PROTECTED_FROM_DROP:
+            raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
         _refuse_unaudited(self.name, "drop")
         audited = AUDIT_HOOK is not None
-        if audited and self.name in PROTECTED_FROM_DROP:
-            raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
         if audited:
             await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()
