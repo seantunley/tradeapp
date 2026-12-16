@@ -236,7 +236,12 @@ class OperationsStore:
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 cleared = [s for s in snapshot.get("cleared", []) if s not in active]
                 for item in active.values():
-                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started())
+                    # A job can finish while this snapshot waits for the lifecycle lock.
+                    # Compare its success with the sample, in the database clock.
+                    sampled = None
+                    if item["service"].startswith(JOB_PREFIX) and snapshot.get("observed_at"):
+                        sampled = datetime.fromisoformat(snapshot["observed_at"]) + self.clock_offset
+                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started(), sampled)
                 if recovered:
                     await lifecycle.clear_jobs(conn, INSTANCE, IDENTITY["host"], self.started(),
                                                recovered, snapshot["jobs"], self.clock_offset)

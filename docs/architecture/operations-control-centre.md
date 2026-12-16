@@ -379,6 +379,8 @@ Before the route peak change, in a local synthetic run with eight source keys, 2
 
 ### Background job incidents and recovery (#1192)
 
+The job failure time comes from the collector sample converted to the Operations database clock. A job that succeeds while its failing report waits for the lifecycle lock can therefore recover without waiting a whole extra interval. The wall shows acknowledgement alongside the previous-server or unconfirmed status.
+
 The service map summarises coverage of all enabled tasks under `background_jobs`. Incidents use `job:<scheduler id>` so the failure reason, acknowledgement and recovery belong to one job. [Evaluation](../../backend/core/ops_alerts.py) needs two distinct consecutive collector readings for that job. Missing, disabled or unknown breaks its streak. A different task cannot delay its recovery. These are scheduler observations, not two paid calls or two executions. A successful run must be newer than the recorded failure.
 
 [Lifecycle rules](../../backend/core/ops_lifecycle.py) keep a running replica's failure local. On shutdown the server removes its report and hands over its open records. A named replacement on the same host keeps its existing authority. Across hosts, a job can close only after an unassigned handover, with the replacement as the sole remaining reporter in the store. The named job must have succeeded after handover and have confirmed healthy readings. An old grouped incident must match the complete earlier message format and every named job must pass. Ambiguous records stay open for operator review.
@@ -527,6 +529,7 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-16 | 3.27 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
 | 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 | 2026-12-16 | 3.29 | Separated job failures and confirmed scheduler recovery after a host replacement (#1192). |
+| 2026-12-16 | 3.30 | Kept acknowledgement visible during recovery and dated failures from their sample (#1192). |
 
 
 ## Private cost dashboard · #1169

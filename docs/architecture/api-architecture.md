@@ -899,6 +899,7 @@ In the Operations snapshot, `services` continues to report overall `background_j
 | 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
 | 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
 | 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
+| 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
 
 ## Private cost dashboard · #1169
 

@@ -53,14 +53,15 @@ async def event(conn, incident_id: str, kind: str) -> None:
         SELECT id,$2,severity,service,instance,message FROM ops.incidents WHERE id=$1""", incident_id, kind)
 
 
-async def raise_(conn, instance: str, item: dict, host: str | None = None, started: datetime | None = None) -> str:
+async def raise_(conn, instance: str, item: dict, host: str | None = None, started: datetime | None = None,
+                 sampled: datetime | None = None) -> str:
     service, severity, message = item["service"], item["severity"], item["message"]
     local = _local(service)
     mine = await conn.fetchrow("""SELECT id, severity FROM ops.incidents
         WHERE instance=$1 AND service=$2 AND resolved_at IS NULL""", instance, service)
     if mine:
-        await conn.execute("""UPDATE ops.incidents SET last_seen=now(), severity=$2, message=$3, unconfirmed_since=NULL
-            WHERE id=$1""", mine["id"], severity, message)
+        await conn.execute("""UPDATE ops.incidents SET last_seen=coalesce($4,now()), severity=$2, message=$3,
+            unconfirmed_since=NULL WHERE id=$1""", mine["id"], severity, message, sampled)
         if severity < mine["severity"]:  # P1 sorts before P2: worse
             await event(conn, mine["id"], "escalated")
         return mine["id"]
@@ -69,25 +70,26 @@ async def raise_(conn, instance: str, item: dict, host: str | None = None, start
         ["service", "local", "me", "host", "started"]), service, local, instance, host, started)
     if handed:  # the outage its predecessor raised continues: the same incident, no new page unless worse
         await conn.execute("""UPDATE ops.incidents SET instance=$2, host=$3, handed_over_at=NULL, successor=NULL,
-            last_seen=now(), severity=$4, message=$5, unconfirmed_since=NULL WHERE id=$1""",
-            handed["id"], instance, host, severity, message)
+            last_seen=coalesce($6,now()), severity=$4, message=$5, unconfirmed_since=NULL WHERE id=$1""",
+            handed["id"], instance, host, severity, message, sampled)
         if severity < handed["severity"]:
             await event(conn, handed["id"], "escalated")
         return handed["id"]
     # Back within REOPEN of closing: a shared service's incident, whoever closed it; a local one, only this server's
     # own or its machine's.
-    reopened = await conn.fetchval(f"""UPDATE ops.incidents SET resolved_at=NULL, instance=$1, host=$5, last_seen=now(),
+    reopened = await conn.fetchval(f"""UPDATE ops.incidents SET resolved_at=NULL, instance=$1, host=$5, last_seen=coalesce($7,now()),
             severity=$3, message=$4, handed_over_at=NULL, successor=NULL, unconfirmed_since=NULL
         WHERE id=(SELECT id FROM ops.incidents WHERE service=$2 AND resolved_at > now()-interval '{REOPEN}'
                   AND (NOT (service = ANY($6::text[])) OR instance=$1 OR host=$5)
                   ORDER BY resolved_at DESC LIMIT 1)
-        RETURNING id""", instance, service, severity, message, host, local)
+        RETURNING id""", instance, service, severity, message, host, local, sampled)
     if reopened:
         await event(conn, reopened, "reopened")
         return reopened
     new = uuid.uuid4().hex
     await conn.execute("""INSERT INTO ops.incidents(id,instance,host,service,severity,message,opened_at,last_seen)
-        VALUES($1,$2,$3,$4,$5,$6,now(),now())""", new, instance, host, service, severity, message)
+        VALUES($1,$2,$3,$4,$5,$6,coalesce($7,now()),coalesce($7,now()))""",
+        new, instance, host, service, severity, message, sampled)
     await event(conn, new, "opened")
     return new
 

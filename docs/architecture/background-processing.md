@@ -165,3 +165,4 @@ The Operations collector samples the existing job registry. Two distinct failing
 | 2026-12-13 | 3.5 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.6 | One attempt count for the outbox and the delivery log, and the `ON_DEAD` hook that closes a delivery when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-15 | 3.7 | Described scheduled evidence comparison (#641). Review limited to this change. |
+| 2026-12-16 | 3.8 | Separated job evidence and recovery from other tasks (#1192). |

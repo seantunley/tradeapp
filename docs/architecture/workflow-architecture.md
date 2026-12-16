@@ -589,3 +589,4 @@ Open Operations → Incidents and select the job. For a current failure, compare
 | 2026-12-16 | 3.37 | The deal log gives how a TransUnion value was found no line of its own (#1120, third review of PR 1122). Only this sentence was checked. |
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
+| 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |

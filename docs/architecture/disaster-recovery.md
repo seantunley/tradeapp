@@ -289,6 +289,7 @@ After replacing a container, verify that the outgoing API handed over its open i
 | 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
 | 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
 | 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
+| 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
 
 
 ## Private cost dashboard · #1169

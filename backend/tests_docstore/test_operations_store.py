@@ -102,15 +102,21 @@ def test_job_recovery_is_scoped_and_legacy_groups_require_every_named_job(monkey
         conn = await asyncpg.connect(dsn)
         store = ops.OperationsStore()
         try:
-            await store.publish(_snap(ops, [("P2", "job:billing"), ("P2", "job:other")]))
+            # A pass finishes after sampling but before the failing snapshot gets the lock.
+            sample = datetime.now(timezone.utc) - timedelta(seconds=10)
+            success = (sample + timedelta(seconds=2)).isoformat()
+            failing = _snap(ops, [("P2", "job:billing"), ("P2", "job:other")])
+            await store.publish({**failing, "observed_at": sample.isoformat()})
+            await store.publish({**failing, "observed_at": (sample + timedelta(seconds=1)).isoformat()})
             message = "Worker failed or last check incomplete: billing (LagoError: HTTP 404), other (Timeout)"
             await lifecycle.raise_(conn, ops.INSTANCE, {"service": "background_jobs", "severity": "P2", "message": message})
             snap = _snap(ops, cleared=["job:billing"])
-            snap["jobs"] = [{"id": "billing", "health": "healthy", "last_success": datetime.now(timezone.utc).isoformat()}]
+            snap["jobs"] = [{"id": "billing", "health": "healthy", "last_success": success}]
             await store.publish(snap)
             remaining = await conn.fetch("SELECT service FROM ops.incidents WHERE resolved_at IS NULL")
             assert {r["service"] for r in remaining} == {"job:other", "background_jobs"}
             snap["cleared"].append("job:other")
+            snap["jobs"][0]["last_success"] = datetime.now(timezone.utc).isoformat()
             snap["jobs"].append({"id": "other", "health": "healthy", "last_success": datetime.now(timezone.utc).isoformat()})
             await store.publish(snap)
             assert not await conn.fetchval("SELECT count(*) FROM ops.incidents WHERE resolved_at IS NULL")
