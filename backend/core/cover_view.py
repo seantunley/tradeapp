@@ -33,9 +33,8 @@ All allowed text is length-capped and also passes `redact_contacts`, which hides
 defence in depth, not the boundary.
 
 Images: an inline data:image/{jpeg,png,webp} photo up to 3 MB and 25 megapixels (checked before decoding), re-encoded so no
-camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB; or an existing link to a Cloudinary-hosted image
-(https://res.cloudinary.com/<cloud>/image/upload/..., query and fragment removed) from data made before Cloudinary was
-removed on 2 December 2026: shown as before, never created now. The six
+camera metadata (EXIF, GPS) survives, and dropped if the result is over 3 MB. A link is never passed on: the old
+Cloudinary pass-through went with #148 (the owner confirmed Cloudinary holds no files, 16 December 2026). The six
 known photo slots, five photos per reconditioning line. Raw upstream error text is never passed on."""
 from __future__ import annotations
 
@@ -45,7 +44,6 @@ import re
 from anyio import CapacityLimiter, to_thread
 from anyio.lowlevel import RunVar
 from typing import Any, Callable, Optional
-from urllib.parse import urlsplit
 
 from models.submission import EXTRAS, EXTRAS_OTHER_MAX, MICRONS_MAX, OTHER_MAX, PANEL_STATES, PANELS, TREAD_MAX
 
@@ -131,20 +129,13 @@ def _list(f: Field, cap: int) -> Field:  # entries with nothing allowed in them 
 
 
 # Images ------------------------------------------------------------------------------------------------------
-_LEGACY_CLOUDINARY = re.compile(r"/[\w-]+/image/upload/[\w\-./,%]+")
 _DATA_IMAGE = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
 def _image(v: Any) -> Optional[str]:
     if not isinstance(v, str) or len(v) > 3_000_000:
         return None
-    if v.startswith("data:"):
-        return _data_image(v)
-    # New files stay in the database (core.storage); existing Cloudinary links (imported data) still show.
-    u = urlsplit(v.strip())
-    if u.scheme != "https" or u.netloc != "res.cloudinary.com" or not _LEGACY_CLOUDINARY.fullmatch(u.path) or len(v) > 1000:
-        return None
-    return f"https://res.cloudinary.com{u.path}"
+    return _data_image(v) if v.startswith("data:") else None  # links are never passed on (#148)
 
 
 MAX_INLINE_PIXELS = 25_000_000   # a 3 MB photo that declares more is a decompression bomb, not a photo

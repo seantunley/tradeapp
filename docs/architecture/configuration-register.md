@@ -182,7 +182,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PHOTO_UPLOAD_MAX_MB` | Review classification | Private | 8 | Photos uploaded while the dealer works (#565): largest upload in MB, photos processed at once, and how many hours an upload no submission used is kept. |
 | `PHOTO_UPLOAD_SLOTS` | Review classification | Private | 2 | See source and feature-specific reference. |
 | `PHOTO_UPLOAD_HOURS` | Review classification | Private | 24 | See source and feature-specific reference. |
-| `IMAGE_URL_HOSTS` | Review classification | Private | Blank | Extra https hosts whose image links may be stored and fetched for PDFs (comma-separated). Empty: legacy host only. |
+| `IMAGE_URL_HOSTS` | Review classification | Private | Blank | Https hosts whose image links may be stored and fetched for PDFs (comma-separated). Empty (the default): no link is accepted or fetched; the old Cloudinary host was removed (#148). |
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 

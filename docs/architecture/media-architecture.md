@@ -167,6 +167,10 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 After individual access checks, [photo_store](../../backend/core/photo_store.py) joins reads for the same immutable display key within one event loop. At most 128 different in-flight reads are tracked. Additional distinct misses take the ordinary storage path. One cancelled viewer cannot cancel another's download. Failures leave the registry on completion so a retry can read again. Only successful bytes enter the existing memory budget. The registry contains no grants or access decisions.
 
+## Cloudinary removed (#148, in review)
+
+The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -190,3 +194,4 @@ After individual access checks, [photo_store](../../backend/core/photo_store.py)
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
 | 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
 | 2026-12-16 | 3.13 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
+| 2026-12-16 | 3.14 | Cloudinary removed (#148, in review). Only that section was checked. |
