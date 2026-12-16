@@ -601,6 +601,10 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The same route refuses the link once the car is a draft, a replaced version or deleted. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
 
+## Stock transfer under the lock (#1137)
+
+Inside `_car_stock_lock` every stock write first checks the user is still a manager. Transfer re-reads the car under the car's lock and checks again that it is valued (`priced_at` or a dealer offer) and that the stock number is free at the dealership. A car whose `stock_item_id` is an explicit null counts as not in stock. An edit checks a changed stock number again under the lock.
+
 ## Workflow events commit with their step (#326)
 
 Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
@@ -670,4 +674,5 @@ Placing, re-pricing and declining a cover, recording an outcome (and the accepte
 | 2026-12-16 | 3.50 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
 | 2026-12-16 | 3.51 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
-| 2026-12-16 | 3.53 | Workflow steps and their named events commit together (#326). Only this section was checked. |
+| 2026-12-16 | 3.53 | Stock transfer and edit recheck under the lock (#1137). Only that section was checked. |
+| 2026-12-16 | 3.54 | Workflow steps and their named events commit together (#326). Only this section was checked. |

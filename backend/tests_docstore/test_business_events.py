@@ -25,6 +25,8 @@ def test_every_event_emitted_in_code_is_listed():
     assert emitted - set(EVENTS) == set(), "emitted but not listed in core/business_events.EVENTS"
     assert len(emitted) >= 35
     assert set(EVENTS) - emitted == set(), "listed but never emitted"
+    from core.business_events import RETIRED
+    assert set(RETIRED) & (emitted | set(EVENTS)) == set(), "a retired event is emitted or listed as live (#638)"
 
 
 def _with_trail(scenario):
@@ -72,6 +74,9 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
     assert by["user.deactivated"]["entity_id"] == "ub" and by["auth.logout"]["actor_id"] == "ua"
     groups = {g["group"]: [e["event"] for e in g["events"]] for g in listed["groups"]}
     assert "cover.reduced" in groups["Covers"] and "report.ordered" in groups["Reports"]
+    # retired events stay findable, after the live ones in their group (#638)
+    assert groups["Covers"][-1] == "cover.expired" and groups["Submissions"][-2:] == ["submission.priced", "submission.repriced"]
+    assert all(e.get("retired") for g in listed["groups"] for e in g["events"] if e["event"] in ("cover.expired", "submission.priced"))
 
 
 # ----------------------------------------------------------------------------- review of #306

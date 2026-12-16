@@ -69,14 +69,24 @@ describe("requests go out under the session they were asked for", () => {
     }
   });
 
+  test("a refusal's code and wait reach the caller, so it can tell one turned away before handling (#1023 review)", async () => {
+    const upload = api.apiFetch("/api/photo-uploads", { method: "POST", body: "bytes" });
+    await flush();
+    replies.shift()!({ status: 503, body: { detail: "busy", code: "NOT_ADMITTED" }, retryAfter: "5" });
+    await expect(upload).rejects.toMatchObject({ status: 503, retryAfterMs: 5_000, data: { code: "NOT_ADMITTED" } });
+  });
+
   test("a retry deadline pauses repeated polls in this session without replaying requests", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
     try {
       const first = api.apiFetch("/api/stock?page=1");
       await flush();
       replies.shift()!({ status: 429, body: {}, retryAfter: "60" });
-      await expect(first).rejects.toMatchObject({ status: 429, retryAfterMs: 60_000 });
-      await expect(api.apiFetch("/api/stock?page=2")).rejects.toMatchObject({ status: 429 });
+      const refused: any = await first.catch((e: unknown) => e);
+      expect(refused).toMatchObject({ status: 429, retryAfterMs: 60_000 });
+      expect(refused.notSent).toBeUndefined(); // it was sent: only its answer says whether anything was stored
+      // #1023 review: one held back by the deadline says it was never sent, so a photo upload may try it again later
+      await expect(api.apiFetch("/api/stock?page=2")).rejects.toMatchObject({ status: 429, notSent: true });
       expect(sent).toHaveLength(1);
       now.mockReturnValue(1_800_000_060_000);
       const next = api.apiFetch("/api/stock");

@@ -145,7 +145,6 @@ A new web session requests the same compact dealer view as a restored session. T
 | --- | --- | --- |
 | EXPO_PUBLIC_BACKEND_URL | Web build | API base URL, public |
 | EXPO_PUBLIC_APP_ECONOMY_MODE | Web build | Development manual monitoring behavior |
-| EXPO_PUBLIC_DEALER_REDESIGN | Web build | UI rollout; visible preview and production names |
 | EXPO_PUBLIC_WEB_SESSION_COOKIE | Web build | exact true; paired with backend WEB_SESSION_COOKIE |
 | WEB_PUSH_VAPID_PRIVATE_KEY / WEB_PUSH_CONTACT | Railway | both required to enable Web Push; private key never frontend |
 | PUSH_IMAGE_URL | Railway | optional public notification logo |

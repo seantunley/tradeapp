@@ -19,7 +19,7 @@ import { downloadCsv, rangeBounds, usePaged, when, type Range } from "./data";
 import { Changes, Chips, Field, Json, Line, Problem, RangePicker } from "./parts";
 
 export type AuditLink = { request_id?: string; collection?: string; entity_id?: string };
-type Group = { group: string; events: { event: string; meaning: string }[] };
+type Group = { group: string; events: { event: string; meaning: string; retired?: boolean }[] };
 const OP_TONE: Record<string, Tone> = { delete: "danger", bulk_delete: "danger", drop: "danger", insert: "ok", update: "info", bulk_update: "warn" };
 
 export function AuditPanel({ link, onLink, onOpenLogs }: { link: AuditLink; onLink: (l: AuditLink) => void; onOpenLogs: (requestId: string) => void }) {
@@ -78,7 +78,7 @@ export function AuditPanel({ link, onLink, onOpenLogs }: { link: AuditLink; onLi
           ) : null}
           {events.length ? (
             <Chips label={group} testID="audit-event" value={event as any} onChange={setEvent}
-              options={[{ value: "", label: "All of these" }, ...events.map((e) => ({ value: e.event, label: e.event.split(".")[1].replace(/_/g, " ") }))]} />
+              options={[{ value: "", label: "All of these" }, ...events.map((e) => ({ value: e.event, label: e.event.split(".")[1].replace(/_/g, " ") + (e.retired ? " (retired)" : "") }))]} />
           ) : null}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
             <Field label="Search" placeholder="summary, person, path" value={draft.q} onChange={(q) => setDraft({ ...draft, q })} onSubmit={apply} testID="audit-q" />

@@ -900,6 +900,13 @@ The same permission protects `GET /api/cover/preferences/makes`. It returns only
 
 See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
 
+## Small fixes, 16 December 2026
+
+- `PATCH /api/admin/users/{id}/permissions` accepts only JSON `true` or `false` for `is_manager` and `is_cover_agent`; a string, number or null is refused with 400 and changes nothing (#1089).
+- `GET /api/app-config` `features` carries `billing` (true when the billing module is installed). Managers' apps skip `GET /api/billing/account` when it is false (#924).
+- `GET /api/admin/audit/events` lists retired events (`submission.priced`, `submission.repriced`, `cover.expired`) after the live ones in their group, with `retired: true` (#638).
+- `GET /api/notifications/preferences` no longer offers `vehicle_priced`, which had no sender (#1075).
+
 ## Named events commit with their change (#326)
 
 The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
@@ -1009,7 +1016,8 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 | 2026-12-16 | 3.88 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
 | 2026-12-16 | 3.89 | Operations console fix routes (#96). Only this section was checked. |
 | 2026-12-16 | 3.90 | A legacy dealer whose stored ID number fails verification is not linked; every identity field is matched as read (#363 review). Only that paragraph was checked. |
-| 2026-12-16 | 3.91 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
+| 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
+| 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

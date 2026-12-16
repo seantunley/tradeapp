@@ -479,7 +479,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     if (remaining > 0) {
       const seconds = Math.ceil(remaining / 1000);
       throw Object.assign(new Error(`Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`),
-        { status: wait.status, retryAfterMs: remaining });
+        { status: wait.status, retryAfterMs: remaining, notSent: true }); // never sent: nothing was stored
     }
     cooldowns.delete(action);
   }

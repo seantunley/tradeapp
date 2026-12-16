@@ -223,6 +223,13 @@ async def _car_stock_lock(sub_id: Optional[str], dealership_id: Optional[str], c
     # Before the transaction takes its connection; the audit table too, for the named events written inside it (#326).
     await docstore.prepare(db, ["submissions", "stock_items", trash.TRASH, "audit_events"])
     async with write_guard(dealership_id, current):
+        # Every caller needs a manager. The session's flag was read when the request started; write_guard has just
+        # locked the user row, so an admin removing the right meanwhile has committed or waits (#1137).
+        if current.get("role") != "admin":
+            me = await db.users.find_one({"id": current.get("id")}, {"_id": 0, "role": 1, "is_manager": 1,
+                                                                    "is_pricing_agent": 1})
+            if not me or not is_manager(me):
+                raise HTTPException(403, "Only managers can change stock.")
         if sub_id:
             await docstore.lock(cover_state_lock(sub_id))
         yield
@@ -235,6 +242,18 @@ def _being_replaced(sub: dict) -> Optional[str]:
     if sub.get("retracted") is True:
         return "This vehicle has been replaced by a new version."
     return None
+
+
+def _require_fully_valued(sub: dict) -> None:
+    """A car moves into stock only once it has a price: TradeAPP's (``priced_at``) or the dealer's own offer."""
+    offer = (sub.get("deal") or {}).get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
+    try:
+        offer = int(offer or 0)
+    except Exception:  # silent-ok: a value that won't read counts as no offer
+        offer = 0
+    if not sub.get("priced_at") and offer <= 0:
+        raise HTTPException(400, "This valuation has not been fully valued yet — enter your own dealer offer or wait "
+                                 "for TradeAPP to price the vehicle before transferring to stock.")
 
 
 def _norm_stock_number(raw: str) -> str:
@@ -314,85 +333,26 @@ async def _can_write_stock(current: dict, item: dict) -> bool:
 
 # ==================== Transfer / Un-transfer ====================
 
+# What the transfer checks and copies (#555), read before and again under the car's lock (#1137).
+_TRANSFER_FIELDS = car_fields(
+    "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "retracted", "resubmit_in_progress", "dealership_name",
+    "year", "make_name", "model_name", "derivative_name", "market_values.mm_code", "mileage", "vin", "colour",
+    "condition_score")
 
-@router.post("/submissions/{sid}/transfer-to-stock")
-async def transfer_to_stock(
-    sid: str,
-    body: TransferIn,
-    current: dict = Depends(get_current_user),
-):
-    """Create a new stock item from a fully-valued submission.
 
-    Business rules enforced:
-      1. Submission must be **fully valued** — either TradeAPP has
-         priced it (``priced_at`` set) OR the managerial user has
-         committed their own dealer offer (``deal.dealer_offer_zar``).
-      2. Caller must be managerial (``is_pricing_agent``) on the
-         owning dealership — or an admin.
-      3. The submission must not already be transferred (has
-         ``stock_item_id``).
-      4. Stock number must be unique within the caller's dealership
-         (case-insensitive, stored upper-case).
-    """
-    sub = await db.submissions.find_one({"id": sid}, car_fields(  # what the transfer checks and copies (#555)
-        "deal", "dealer_offer_zar", "priced_at", "stock_item_id", "dealership_name", "year", "make_name", "model_name",
-        "derivative_name", "market_values.mm_code", "mileage", "vin", "colour", "condition_score"))
-    if not sub:
-        raise HTTPException(404, "Valuation not found")
-
-    # Caller must be managerial on this dealership (or admin).
-    if current.get("role") != "admin":
-        if not is_manager(current):
-            raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
-        if not await owns(current, sub):
-            raise HTTPException(403, "You can only transfer valuations from your dealership.")
-
-    # Rule 1 — must have a committed price we can transfer against.
-    # Aug 2026 update: either TradeAPP's price OR a dealer-committed
-    # offer is enough. Some dealerships close deals off their own
-    # valuation without waiting for TradeAPP to price the file.
-    _deal = sub.get("deal") or {}
-    _dealer_offer = _deal.get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
-    try:
-        _dealer_offer_int = int(_dealer_offer or 0)
-    except Exception:  # silent-ok: display fallback for a value that won't format
-        _dealer_offer_int = 0
-    if not sub.get("priced_at") and _dealer_offer_int <= 0:
-        raise HTTPException(
-            400,
-            "This valuation has not been fully valued yet — enter your "
-            "own dealer offer or wait for TradeAPP to price the vehicle "
-            "before transferring to stock.",
-        )
-
-    # Rule 3 — already transferred?
-    if sub.get("stock_item_id"):
-        raise HTTPException(400, "This valuation is already in the stock list.")
-
-    # Rule 4 — stock-number uniqueness.
-    stock_number = _norm_stock_number(body.stock_number)
-    if not stock_number:
-        raise HTTPException(400, "Stock number is required.")
-    dealership_id = sub.get("dealership_id")
-    if await _stock_number_taken(dealership_id, stock_number):
-        raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
-
-    # Snapshot the vehicle info (per product spec — only these fields).
-    deal = sub.get("deal") or {}
-    my_offer = sub.get("dealer_offer_zar") or deal.get("dealer_offer_zar") or 0
-    now_iso = now_utc()
-    new_id = str(uuid.uuid4())
-    doc = {
+def _stock_snapshot(sub: dict, new_id: str, dealer_id: Optional[str], stock_number: str,
+                    target_sell: Optional[int], now_iso: str) -> dict:
+    """The new stock row: the car's details as they stand (per product spec, only these fields)."""
+    my_offer = sub.get("dealer_offer_zar") or (sub.get("deal") or {}).get("dealer_offer_zar") or 0
+    return {
         "id": new_id,
-        "dealership_id": dealership_id,
+        "dealership_id": sub.get("dealership_id"),
         "dealership_name": sub.get("dealership_name"),
-        "dealer_id": current.get("id"),
-        "submission_id": sid,
+        "dealer_id": dealer_id,
+        "submission_id": sub.get("id"),
         # Dealer-supplied at transfer:
         "stock_number": stock_number,
-        "target_sell_price_zar": _sanitise_deal_int(
-            body.target_sell_price_zar, "target_sell_price_zar"
-        ),
+        "target_sell_price_zar": target_sell,
         # Vehicle snapshot (editable within stock):
         "year": sub.get("year"),
         "make_name": sub.get("make_name"),
@@ -416,16 +376,78 @@ async def transfer_to_stock(
         "created_at": now_iso,
         "updated_at": now_iso,
     }
+
+
+@router.post("/submissions/{sid}/transfer-to-stock")
+async def transfer_to_stock(
+    sid: str,
+    body: TransferIn,
+    current: dict = Depends(get_current_user),
+):
+    """Create a new stock item from a fully-valued submission.
+
+    Business rules enforced:
+      1. Submission must be **fully valued** — either TradeAPP has
+         priced it (``priced_at`` set) OR the managerial user has
+         committed their own dealer offer (``deal.dealer_offer_zar``).
+      2. Caller must be managerial (``is_pricing_agent``) on the
+         owning dealership — or an admin.
+      3. The submission must not already be transferred (has
+         ``stock_item_id``).
+      4. Stock number must be unique within the caller's dealership
+         (case-insensitive, stored upper-case).
+    """
+    sub = await db.submissions.find_one({"id": sid}, _TRANSFER_FIELDS)
+    if not sub:
+        raise HTTPException(404, "Valuation not found")
+
+    # Caller must be managerial on this dealership (or admin).
+    if current.get("role") != "admin":
+        if not is_manager(current):
+            raise HTTPException(403, "Only managerial users can transfer vehicles to stock.")
+        if not await owns(current, sub):
+            raise HTTPException(403, "You can only transfer valuations from your dealership.")
+
+    # Rule 1 — must have a committed price we can transfer against.
+    # Aug 2026 update: either TradeAPP's price OR a dealer-committed
+    # offer is enough. Some dealerships close deals off their own
+    # valuation without waiting for TradeAPP to price the file.
+    _require_fully_valued(sub)
+
+    # Rule 3 — already transferred?
+    if sub.get("stock_item_id"):
+        raise HTTPException(400, "This valuation is already in the stock list.")
+
+    # Rule 4 — stock-number uniqueness.
+    stock_number = _norm_stock_number(body.stock_number)
+    if not stock_number:
+        raise HTTPException(400, "Stock number is required.")
+    dealership_id = sub.get("dealership_id")
+    if await _stock_number_taken(dealership_id, stock_number):
+        raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
+
+    target_sell = _sanitise_deal_int(body.target_sell_price_zar, "target_sell_price_zar")
+    now_iso = now_utc()
+    new_id = str(uuid.uuid4())
     async with _car_stock_lock(sid, dealership_id, current):
         # Checked again under the car's lock (#1117 review): not being saved as a new version, not replaced, not
         # already in stock. An edit of the car takes the same lock, so it can't trash or replace it meanwhile.
-        held = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id", "retracted", "resubmit_in_progress"))
+        held = await db.submissions.find_one({"id": sid}, _TRANSFER_FIELDS)
         if not held:
             raise HTTPException(404, "Valuation not found")
+        if held.get("dealership_id") != dealership_id:  # moved to another dealership meanwhile (#1137)
+            raise HTTPException(409, "This vehicle changed while it was being moved into stock. Try again.")
+        if current.get("role") != "admin" and not await owns(current, held):
+            raise HTTPException(403, "You can only transfer valuations from your dealership.")
         if _being_replaced(held):
             raise HTTPException(409, _being_replaced(held))
         if held.get("stock_item_id"):
             raise HTTPException(400, "This valuation is already in the stock list.")
+        _require_fully_valued(held)  # an offer cleared meanwhile (#1137)
+        if await _stock_number_taken(dealership_id, stock_number):  # the dealership's write lock is held (#1137)
+            raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
+        # The snapshot comes from the locked read, so an offer or detail changed meanwhile is the one stored (#1137).
+        doc = _stock_snapshot(held, new_id, current.get("id"), stock_number, target_sell, now_iso)
         try:
             await db.stock_items.insert_one(doc)
         except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
@@ -435,8 +457,8 @@ async def transfer_to_stock(
 
         # Flag the submission so the vehicle-detail screen shows the badge
         # and locks the My Offer price.
-        linked = await db.submissions.update_one(
-            {"id": sid, "stock_item_id": {"$exists": False}},
+        linked = await db.submissions.update_one(  # an explicit null counts as not linked, as above (#1137)
+            {"id": sid, "$or": [{"stock_item_id": {"$exists": False}}, {"stock_item_id": None}]},
             {
                 "$set": {
                     "stock_item_id": new_id,
@@ -650,6 +672,9 @@ async def patch_stock(
             raise HTTPException(404, "Stock item not found")
         if rows[0].get("sold") is True:
             raise HTTPException(400, "Sold vehicles cannot be edited from the stock list.")
+        sn = payload.get("stock_number")
+        if sn and sn != rows[0].get("stock_number") and await _stock_number_taken(item.get("dealership_id"), sn, exclude_id=sid):
+            raise HTTPException(409, f"Stock number '{sn}' is already in use.")  # again, under the write lock (#1137)
         await db.stock_items.update_one({"id": sid}, {"$set": payload})
         # Denormalised stock_number on the submission for the badge, only while it still links this row.
         if "stock_number" in payload and item.get("submission_id"):

@@ -15,8 +15,20 @@ import { authGeneration } from "@/src/context/authGeneration";
 
 const AT_ONCE = 3;
 const KEEP = 10; // photos remembered that no open form holds (removed, replaced, an earlier form's): the oldest go first
+const RETRIES = 2; // sends again after a definite refusal (#1023)
+const MAX_WAIT_MS = 60_000; // a longer Retry-After: leave it to Submit's fallback instead of holding the photo
 
-type State = { generation: number; status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<void> };
+type State = {
+  generation: number; status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<void>;
+  stop: () => void; // Submit sent the photo itself: no later try, even after an upload still on its way (#1023 review)
+  inline?: boolean; // set by stop(): this photo is never sent again here
+};
+// Refusals that prove nothing was stored, so the photo may be sent again (#1023 review): a rate limit, a request the
+// gateway (its limiter down) or the server (no room to take it) turned away before handling it, or one apiFetch never
+// sent because of an earlier Retry-After. Any other 503 (a database timeout mid-request) may have stored it.
+const NOT_HANDLED = new Set(["RATE_LIMIT_UNAVAILABLE", "NOT_ADMITTED"]);
+const nothingStored = (e: any) =>
+  e?.notSent === true || e?.status === 429 || (e?.status === 503 && NOT_HANDLED.has(e?.data?.code));
 const photos = new Map<string, State>(); // by data URL: the form's own string, so nothing is copied
 const forms = new Set<{ current: string[] }>(); // the photos each open form holds now
 const queue: (() => void)[] = [];
@@ -65,25 +77,47 @@ export function uploadInBackground(dataUrl: string): void {
   const generation = authGeneration();
   if (!dataUrl?.startsWith("data:image/") || stateOf(dataUrl, generation)) return;
   let settle!: () => void;
-  const state: State = { generation, status: "waiting", done: new Promise((r) => (settle = r)) };
+  const state: State = {
+    generation, status: "waiting", done: new Promise((r) => (settle = r)),
+    stop: () => { state.inline = true; end(); },
+  };
+  function end() { if (state.status === "waiting") { state.status = "failed"; settle(); } }
   photos.delete(dataUrl); // an earlier session's: this one is the newest again
   photos.set(dataUrl, state);
-  queue.push(async () => {
+  let tries = 0;
+  const attempt = async () => {
+    // Stopped by Submit, let go of, or another session's by now: nothing is sent.
+    const live = state.status === "waiting" && authGeneration() === generation && photos.get(dataUrl) === state;
     state.status = "uploading";
-    if (authGeneration() === generation) {
+    let again = 0;
+    if (live) {
       try {
         state.ref = await send(dataUrl, generation);
         state.status = "done";
-      } catch {
-        // A lost answer can already have created an upload reference. Keep the original
-        // for Submit's existing fallback without automatically repeating this POST.
-        state.status = "failed";
+      } catch (e: any) {
+        // A refusal that proves nothing was stored is sent again once its Retry-After has passed, a bounded number of
+        // times (#1023). Anything else (a lost answer can already have created an upload reference) keeps the
+        // original for Submit's fallback, never sent again here.
+        const wait = Number(e?.retryAfterMs) || 0;
+        if (wait > 0 && wait <= MAX_WAIT_MS && tries < RETRIES && nothingStored(e) && !state.inline) {
+          tries += 1;
+          again = wait;
+          state.status = "waiting";
+        } else state.status = "failed";
       }
     } else state.status = "failed";
     running -= 1;
-    settle();
+    if (again) {
+      setTimeout(() => {
+        if (state.status !== "waiting") return; // Submit sent it itself meanwhile
+        if (authGeneration() === generation && photos.get(dataUrl) === state) queue.push(attempt);
+        else end(); // the session ended, or the photo was let go: no more tries
+        next();
+      }, again);
+    } else settle();
     next();
-  });
+  };
+  queue.push(attempt);
   next();
 }
 
@@ -122,7 +156,9 @@ export async function withUploadRefs(slots: Record<string, string>, waitMs = 0, 
   }
   if (authGeneration() !== generation) throw sessionChanged();
   return Object.fromEntries(Object.entries(slots).map(([k, v]) => {
-    const ref = stateOf(v, generation)?.ref;
+    const state = stateOf(v, generation);
+    if (!state?.ref) state?.stop(); // sent as it is: a retry waiting for its time would only upload it again
+    const ref = state?.ref;
     return [k, ref ? (k.startsWith(RECON) ? ref.replace("upload:", "upload://") : ref) : v];
   }));
 }

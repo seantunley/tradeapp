@@ -58,3 +58,7 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 ## Verification and rollback
 
 [API tests](../../backend/tests_docstore/test_cover_picks.py) exercise permissions, skip, scope, explicit ordering, caps, distinct interactions and mileage edges in ephemeral schemas. [Ranking tests](../../mobile/__tests__/coverPicks.test.ts) and [refresh tests](../../mobile/__tests__/redesignGiveRefresh.test.tsx) cover explanations, ties, manual sort and tab changes. The personalised SQL trades extra work ordering active candidates for a bounded response and no per-car requests. Disable learning in My picks to omit the history read. To revert the capability, remove the personal query flag and setup UI before retiring the write endpoint. Old clients ignore the two optional user fields.
+
+## Shared route file
+
+[`routes/cover.py`](../../backend/routes/cover.py) also holds the admin permissions endpoint. Since 16 December 2026 it accepts only JSON `true` or `false` for `is_manager` and `is_cover_agent` and refuses anything else with 400 (#1089). Cover picks are unchanged by that.

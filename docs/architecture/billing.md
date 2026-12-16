@@ -198,6 +198,10 @@ Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/625
 
 The ownership report is charged once, with its first completion, as in the table above. The system's one automatic re-order of a car's report without an ownership section (`routes/cartrust_reorder.py`) adds no charge. Its callbacks, and any late callback of the first order, are matched to the same report by either order's client GUID and take the existing path for a report that is already completed, which never calls billing capture. The re-order is placed as the dealer who ordered the report, only after that dealer, their access to the car and the car's VIN are checked again, and it is counted against `KREDO_AUTO_REORDER_PER_HOUR`.
 
+## The app asks for the account only while billing is on (#924)
+
+`GET /api/app-config` says `features.billing`. A manager's app reads `GET /api/billing/account` (on focus and on returning to the front) only once that answer has arrived and does not say false. An older server, or settings that can't be read, leave the switch unknown, and the account is asked for as before, so a failed settings read never hides the on-hold notice. Balances are never kept between users. Where billing is off this saves one small request per manager screen change.
+
 ## Balances after a restart (#1255)
 
 `GET /api/admin/billing/balances?defer=true` returns invoice figures immediately after local reads. A missing estimate is `loading`, with `month_known=false`, a null row total and an incomplete summary. While `refreshing` is true, the tab rechecks after 1.5, 3, 4.5 and 6 seconds, stopping on completion, error, manual refresh or unmount. The original blocking read remains available. `fresh=true` keeps the ten-second guard and waits for the result.
@@ -242,6 +246,7 @@ For VIN reports, vehicle reports and the accident and claim history lookup, the 
 | 2026-12-16 | #1253 | The sync to Lago runs once a day at 15:00 SAST, plus Sync now, and on each charge only on a UTC month's last day; the hourly backstop is gone (sections 4 and 9). Only these two places were checked. |
 | 2026-12-16 | #1254 review | A restart runs a pass only if the day's slot was missed (recorded in `billing_state`); retries aren't stretched by economy mode, and a charge queued during a failed pass doesn't skip the wait (section 4). Only section 4 was checked. |
 | 2026-12-16 | #1254 review 2 | A pass that stops at its limit records that with its finish time, so a restart before the follow-on pass still sends the rest (section 4). Only that bullet was checked. |
+| 2026-12-16 | #924 | The app skips the account read when the server says billing is off (#924). Only that section was checked. |
 | 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | #326 review | A delivery and its charge are kept when only their event fails; the event is owed through the outbox. Only this section was checked. |
 | 2026-12-16 | #326 review 3 | Billing tables are opened before the paid-report transaction and before the supplier call. Only this section was checked. |
