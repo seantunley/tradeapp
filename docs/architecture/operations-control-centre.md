@@ -123,7 +123,7 @@ polls are needed.
 
 ## 4. Incident evidence and lifecycle
 
-MIN_CALLS=20 or MIN_FAILURES=5 for rate, MIN_FOR_LATENCY=5, MIN_TO_CLEAR=5 successful observations context; CONFIRM=2 distinct failing/good observations; freshness900s, cert7200s. Same observation never counts twice; stale resets confirmation. DB failure P1, DB latency P2, TLS policy fail P1, API/provider/job/probe failures evaluated by scope; unknown cannot resolve incident. Evidence state process-local. Collector produces candidate and clear maps, shared store persists confirmed transitions. Shared services can be adopted/closed by eligible successor; local services disk, database_pool, api, background_jobs restricted to same instance or successor on same host. Do not treat lack of traffic as recovery.
+MIN_CALLS=20 or MIN_FAILURES=5 for rate, MIN_FOR_LATENCY=5, MIN_TO_CLEAR=5 successful observations context; CONFIRM=2 distinct failing/good observations; freshness900s, cert7200s. Same observation never counts twice; stale resets confirmation. DB failure P1, DB latency P2, TLS policy fail P1, API/provider/job/probe failures evaluated by scope; unknown cannot resolve incident. Evidence state process-local. Collector produces candidate and clear maps, shared store persists confirmed transitions. A replacement can take over a shared service. Disk, database pool and API incidents stay with the reporting instance or a successor on the same host. Scheduled jobs have the narrow handover rule below. Do not treat lack of traffic as recovery.
 
 ```mermaid
 stateDiagram-v2
@@ -138,6 +138,7 @@ stateDiagram-v2
  Open --> HandedOver: Instance replaced
  HandedOver --> Open: Eligible successor adopts
  HandedOver --> Resolved: Eligible successor confirms recovery
+ HandedOver --> Resolved: Sole replacement confirms a newer job success
  Open --> Resolved: Two good observations
  Acknowledged --> Resolved: Two good observations
  Unconfirmed --> Resolved: Confirmed recovery
@@ -376,6 +377,16 @@ A solid path indicates requests in the last five minute buckets, including the c
 
 Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
+### Background job incidents and recovery (#1192)
+
+The service map summarises coverage of all enabled tasks under `background_jobs`. Incidents use `job:<scheduler id>` so the failure reason, acknowledgement and recovery belong to one job. [Evaluation](../../backend/core/ops_alerts.py) needs two distinct consecutive collector readings for that job. Missing, disabled or unknown breaks its streak. A different task cannot delay its recovery. These are scheduler observations, not two paid calls or two executions. A successful run must be newer than the recorded failure.
+
+[Lifecycle rules](../../backend/core/ops_lifecycle.py) keep a running replica's failure local. On shutdown the server removes its report and hands over its open records. A named replacement on the same host keeps its existing authority. Across hosts, a job can close only after an unassigned handover, with the replacement as the sole remaining reporter in the store. The named job must have succeeded after handover and have confirmed healthy readings. An old grouped incident must match the complete earlier message format and every named job must pass. Ambiguous records stay open for operator review.
+
+In **Operations → Incidents**, distinguish a live failure, unconfirmed recovery and a previous server. Check the job name, previous failure, last success and next scheduled check. Acknowledging records the investigation. Automatic resolution preserves the original message and acknowledgement and queues one resolution event. For a confirmed decommission with no successor, verify every open incident on that server before using the audited retirement action. Never retire a reporting server to clear a job.
+
+Verification covers independent jobs and missing readings in [scheduler tests](../../backend/tests_docstore/test_deployment_audit.py), handovers and grouped records in [PostgreSQL tests](../../backend/tests_docstore/test_operations_store.py), and [incident explanations](../../mobile/__tests__/operationsExplain.test.tsx).
+
 ### Investigating alerts (#1148, 15 December 2026)
 
 Open an incident to compare its age at the snapshot, last observation and latest alert. Age is unknown for missing or reversed timestamps. The incident store projects the most recent alert event’s scheduled retry as `last_attempt`. A send timestamp records transmission only. Check the outbox when a retry is due and reach the on-call operator separately if retries stopped. Handover and unconfirmed recovery stay visible on the timeline until the collector updates the incident.
@@ -515,6 +526,7 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-16 | 3.26 | Confirm frontend incidents across the 15-minute collection interval (#1176). |
 | 2026-12-16 | 3.27 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
 | 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
+| 2026-12-16 | 3.29 | Separated job failures and confirmed scheduler recovery after a host replacement (#1192). |
 
 
 ## Private cost dashboard · #1169

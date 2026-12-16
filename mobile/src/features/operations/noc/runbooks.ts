@@ -67,7 +67,7 @@ export const RUNBOOKS: Runbook[] = [
   { id: "jobs", title: "Background task failed or fell behind", seen: "A scheduled job missed or failed a run", view: "infrastructure", steps: [
     "Identify the failed task and compare its last success, next run and queue size.",
     "Check whether it is still running and whether a dependency is unavailable. Avoid duplicate jobs that send notices or apply billing.",
-    "Confirm a later successful run and a stable or falling backlog. Check the affected records separately." ] },
+    "Confirm a later successful run and two healthy readings for this job. For an old server, check the handover and replacement before retiring anything." ] },
   { id: "email", title: "Notification service problem", seen: "Sending failed or timed out", view: "topology", steps: [
     "Check which channel failed and compare send times with the notification queue.",
     "Match each attempt with the sender’s record. Check pending retries before resending anything.",

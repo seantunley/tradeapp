@@ -138,11 +138,12 @@ export function IncidentDetails(props: DetailProps) {
   const ack = f.operator && !!i.incidentId && !i.acknowledged && w.live;
   const stored = f.incidents.find((x) => x.id === i.incidentId);
   const related = w.sameServer(i);
+  const jobReading = i.jobId && (related || i.handedOver) ? f.jobs.find(job => job.id === i.jobId) : undefined;
   const guide = runbookFor(i.service);
   const view = guide.view === "security" ? null : guide.view;
   const api = i.service === "api";
   const failedJobs = related && i.service === "background_jobs"
-    ? f.jobs.filter(jobFailed)
+    ? f.jobs.filter(job => (!i.jobId || job.id === i.jobId) && jobFailed(job))
     : [];
   // The store projects the outbox next_attempt under the legacy last_attempt field.
   const retry = i.alert === "retrying" ? parseTime(stored?.last_attempt) : null;
@@ -157,7 +158,8 @@ export function IncidentDetails(props: DetailProps) {
   const destination = provider ? "flow:" + provider : i.service === "background_jobs" ? "jobs"
     : i.service === "database_tls" ? "tls" : i.service.startsWith("database") ? "database"
     : api ? "api" : w.node(i.service) ? "node:" + i.service : "services";
-  const status = i.acknowledged ? "Acknowledged" : i.incidentId ? "Open" : "Live observation";
+  const status = i.jobState === "historical" ? "Previous server" : i.jobState === "pending" ? "Recovery unconfirmed"
+    : i.acknowledged ? "Acknowledged" : i.incidentId ? "Open" : "Live observation";
   return (
     <>
       <p className="lede">{i.message}</p>
@@ -181,7 +183,19 @@ export function IncidentDetails(props: DetailProps) {
         </Part>
       ) : (
         <>
-          {related && <Steps plan={diagnosis(i.service, w)} />}
+          {i.jobId ? (
+            <Note>
+              {i.jobState === "historical" ? "This record belongs to a stopped server. Check the replacement’s last successful run."
+                : i.jobState === "pending" ? "Recovery needs two consecutive healthy readings for this job."
+                : i.jobId === "billing" ? "Check the Billing NOC for pending or rejected charges. Compare the sync time with Lago’s API logs before retrying."
+                : "Check this job’s latest error and next scheduled run in the job list."}
+            </Note>
+          ) : related && <Steps plan={diagnosis(i.service, w)} />}
+          {jobReading && <Readouts rows={[
+            ["Current server · " + jobLabel(jobReading.id), jobReading.health ?? "Unknown"],
+            ["Last success · SAST", formatDateTime(parseTime(jobReading.last_success))],
+            ["Next check · SAST", formatDateTime(parseTime(jobReading.next_run))],
+          ]} />}
           {stored && (
             <>
               <Readouts rows={[

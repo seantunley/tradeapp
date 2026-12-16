@@ -13,7 +13,7 @@ MIN_FAILURES failures, so one failed request in a quiet minute isn't a 100% erro
 from __future__ import annotations
 
 import time
-from core.ops_jobs import assess, service_health
+from core.ops_jobs import JOB_PREFIX, assess
 
 MIN_CALLS = 20  # requests (API) or calls (a provider) before an error rate counts on its own
 MIN_FAILURES = 5  # ...or this many failures, however few the calls
@@ -89,12 +89,14 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
             add("P2", probe["id"], reason, obs)
         elif probe.get("status") == "healthy":
             clear[probe["id"]] = obs
-    failed = [(j, reason) for j in jobs for status, reason in [assess(j)] if status == 'failed']
-    if failed:
-        add("P2", "background_jobs", "Worker failed or last check incomplete: " + ", ".join(
-            f"{j['id']} ({reason})" for j, reason in failed), reading)
-    elif service_health(jobs) == "healthy":
-        clear["background_jobs"] = reading
+    # Service coverage still considers all tasks. Incident evidence belongs to one job.
+    for job in jobs:
+        status, reason = assess(job)
+        key = JOB_PREFIX + job["id"]
+        if status == "failed":
+            add("P2", key, f"{job['id']} ({reason})", reading)
+        elif status == "healthy":
+            clear[key] = reading
 
     # Each provider on its own: a busy healthy one can't hide another that is down.
     for row in flows:
@@ -139,7 +141,7 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
 class Evidence:
     """Opens an incident only after CONFIRM distinct failing readings in a row, and confirms it cleared only after
     CONFIRM distinct good readings in a row. A reading seen again (the same observation) doesn't count twice; a
-    service with no reading keeps its count."""
+    service with no reading keeps its count except for the jobs sampled on every pass."""
 
     def __init__(self, needed: int = CONFIRM) -> None:
         self.needed = needed
@@ -157,6 +159,12 @@ class Evidence:
 
     def update(self, incidents: list[dict], clear: dict[str, str]) -> tuple[list[dict], list[str]]:
         """(the incidents confirmed open, the services confirmed clear)."""
+        # Every pass samples all local jobs. Missing, disabled or unknown breaks
+        # the streak for that job, including between two successful readings.
+        observed = clear.keys() | {i["service"] for i in incidents}
+        for key in list(self.state):
+            if key.startswith(JOB_PREFIX) and key not in observed:
+                del self.state[key]
         confirmed = [i for i in incidents if self._see(i["service"], "failing", i["observation"]) >= self.needed]
         cleared = [s for s, obs in clear.items() if self._see(s, "clear", obs) >= self.needed]
         return confirmed, cleared

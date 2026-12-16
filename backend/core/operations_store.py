@@ -13,6 +13,7 @@ import asyncpg
 import httpx
 
 from core import economy, ops_lifecycle as lifecycle, ops_outbox
+from core.ops_jobs import JOB_PREFIX
 from core.ops_telemetry import bucket_ms
 from docstore import _tls_options
 
@@ -219,6 +220,12 @@ class OperationsStore:
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                # Keep the per-job confirmation list off the stored snapshot and
+                # process all successful jobs together, even on large installs.
+                confirmations = snapshot.get("cleared", [])
+                recovered = {k[len(JOB_PREFIX):] for k in confirmations if k.startswith(JOB_PREFIX)}
+                if recovered:
+                    snapshot = {**snapshot, "cleared": [k for k in confirmations if not k.startswith(JOB_PREFIX)]}
                 await conn.execute(
                     """INSERT INTO ops.snapshots(instance, observed_at, payload)
                     VALUES($1,now(),$2::jsonb) ON CONFLICT(instance) DO UPDATE
@@ -230,6 +237,9 @@ class OperationsStore:
                 cleared = [s for s in snapshot.get("cleared", []) if s not in active]
                 for item in active.values():
                     await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started())
+                if recovered:
+                    await lifecycle.clear_jobs(conn, INSTANCE, IDENTITY["host"], self.started(),
+                                               recovered, snapshot["jobs"], self.clock_offset)
                 for service in cleared:
                     await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], self.started())
                 await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
