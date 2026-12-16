@@ -13,8 +13,8 @@ type Props = {
 };
 const sourceLabels = {
   ...labels,
-  billing: "Railway · database",
-  redis: "Railway · cache",
+  billing: "Billing database",
+  redis: "Billing cache",
   db: "Neon · TradeApp",
   ops: "Neon · operations",
   aws: "AWS · jobs",

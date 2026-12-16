@@ -8,13 +8,15 @@ import { Btn } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
-import { timeLeft } from "./filters";
+import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
 
 export type FeedOpening = {
+  listing?: GiveCar;
+  ready: (id: string) => void;
   back: () => void;
   go: (id: string) => void;
   price: boolean;
@@ -60,7 +62,20 @@ export function AppDetail({
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
   const sub = d.sub;
+  const ready = feed?.ready;
   const index = queue.indexOf(id);
+  const following = index >= 0 ? queue[index + 1] : undefined;
+  // Give the current car the first frame. A quick Next still opens from the live feed.
+  React.useEffect(() => {
+    if (!ready || sub?.id !== id || !following) return;
+    const prepare = () => ready(id);
+    if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
+      const task = requestIdleCallback(prepare, { timeout: 250 });
+      return () => cancelIdleCallback(task);
+    }
+    const timer = setTimeout(prepare, 32);
+    return () => clearTimeout(timer);
+  }, [id, sub?.id, ready, following]);
   const step = (i: number) => {
     if (!d.pending() && queue[i]) go(queue[i]);
   };
@@ -100,6 +115,8 @@ export function AppDetail({
         <Gallery
           sub={sub}
           title={title}
+          thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
+          warmNext
           height={190}
           thumbs={false}
           flat

@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -19,24 +19,62 @@ import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { rand } from "../format";
 import { useVehicleSupport } from "../dealerDialogContext";
 import { useDeskBack } from "../trading-desk/useDeskBack";
+import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
-import { PhoneHeader } from "../Phone";
+import { phone, PhoneHeader } from "../Phone";
+import { IdentityHeading } from "./AppControls";
 import { Sheet } from "../Sheet";
 import type { FeedOpening } from "./AppDetail";
-import { C, LAYOUT, useDesk } from "../tokens";
+import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
 import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
+import { conditionLabel } from "../vehicle/model";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { TrustReportSheet } from "../TrustReportSheet";
 import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
+
+// Only the current feed card can stand in. The full response owns all prices, reports and actions.
+function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back?: () => void }) {
+  const ahead = !back;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (ahead) return;
+    const delay = setTimeout(() => setSlow(true), 900);
+    return () => clearTimeout(delay);
+  }, [ahead]);
+  const specs = listing && [listing.colour, listing.fuel_type, listing.transmission].filter(Boolean).join(" · ");
+  const condition = listing && conditionLabel(listing);
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={[phone.frame, ahead && s.ahead]}
+      pointerEvents={ahead ? "none" : "auto"} aria-hidden={ahead} importantForAccessibility={ahead ? "no-hide-descendants" : "auto"}>
+      {back ? <PhoneHeader title="Give cover" back={back} /> : null}
+      <View testID={ahead ? "next-car-preview" : "cover-car-loading"} accessibilityState={{ busy: true }}>
+        <View style={{ height: 190, backgroundColor: HOME.panel }}>
+          {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
+            fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
+        </View>
+        <View style={[phone.page, { gap: 10 }]}>
+          {listing ? <>
+            <Text style={phone.meta}>{listing.reference}</Text>
+            <IdentityHeading car={listing} />
+          </> : <View style={[s.placeholder, { width: "70%" }]} />}
+          {specs ? <Text style={phone.small}>{specs}</Text> : null}
+          {condition ? <Text style={phone.label}>Condition · {condition}</Text> : null}
+          <View style={s.placeholder} />
+          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text> : null}
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
 
 /** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure.
  *  Held by the route (app/(app)/cover/[id]), above the page, so it loads once per user and dealership. */
@@ -113,16 +151,28 @@ function CoverStatus({ d }: { d: CarDetail }) {
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
  * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
  */
-export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDesk = false, feed }: {
+type Opening = {
   feed?: FeedOpening;
   id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean; fromDesk?: boolean;
-}) {
+};
+
+export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
+  const { prepare, id, opening, feed } = props;
+  // A prepared opening has no detail id, write lock, view, history check or report work.
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare);
+  React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
+  if (prepare) return <PhoneOpening listing={prepare} />;
+  if (feed && d.loading) {
+    return <PhoneOpening back={feed.back} listing={feed.listing?.id === id ? feed.listing : undefined} />;
+  }
+  return <ActiveCar {...props} d={d} />;
+}
+
+function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, feed, d }: Opening & { d: CarDetail }) {
   const desk = useDesk();
   const router = useRouter();
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
-  const d = useCarDetail(id, `${opening}#car`, true);
-  React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]); // Android hardware Back must honour the same write lock.
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
@@ -166,7 +216,12 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   const go = (to: string) => feed ? feed.go(to) : router.replace(fromDesk
     ? { pathname: "/cover/[id]", params: { id: to, from: "trading-desk" } } : `/cover/${to}` as never);
   const back = feed ? feed.back : fromDesk ? backToDesk : () => (router.canGoBack() ? router.back() : router.replace("/cover" as never));
-  const done = (m: string) => { toast.success(m); d.retry(); feed?.reload(); }; // the page shows where the car stands now
+  const done = (m: string) => {
+    if (!desk && phoneMotion()) toast.success(m, undefined, "cover");
+    else toast.success(m);
+    d.retry();
+    feed?.reload();
+  };
   const declined = (m: string) => { toast.success(m); if (feed) { feed.back(); feed.reload(); } else router.replace("/cover" as never); };
   const navigation = at >= 0 && queue.length > 1 ? {
     previous: () => go(queue[(at - 1 + queue.length) % queue.length]),
@@ -187,6 +242,9 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     </View>
   );
   if (!sub) {
+    if (!desk && d.loading) {
+      return <PhoneOpening back={back} />;
+    }
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
     ) : <View style={s.line} testID="cover-car-loading"><TradeAppLoading /><Text style={sand}>Loading the car…</Text></View>;
@@ -237,6 +295,8 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
 }
 
 const s = StyleSheet.create({
+  ahead: { ...StyleSheet.absoluteFill, opacity: 0 },
+  placeholder: { height: 40, backgroundColor: HOME.panel, borderRadius: 10 },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },

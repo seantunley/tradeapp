@@ -505,13 +505,15 @@ describe("market tab figures (useMarket, #377)", () => {
     const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });
     await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
     const first = mockApiFetch.mock.calls.map(([, options]) => options!.signal);
-    expect(first).toHaveLength(3);
+    expect(first).toHaveLength(2);
+    expect(mockApiFetch.mock.calls.every(([url]) => url.includes("card=1") && !url.includes("source=carscoza"))).toBe(true);
+    expect(hook.result.current[1]).toMatchObject({ site: "carscoza", loading: false, count: null });
     await hook.rerender({ sub: { ...SUB } });
-    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     await hook.rerender({ sub: { ...SUB, year_of_production: 2022 } });
     expect(first.every(signal => signal.aborted)).toBe(true);
-    expect(mockApiFetch).toHaveBeenCalledTimes(6);
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
     expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
     await hook.unmount();
     expect(mockApiFetch.mock.calls.every(([, options]) => options!.signal.aborted)).toBe(true);
@@ -523,7 +525,7 @@ describe("market tab figures (useMarket, #377)", () => {
     await waitFor(() => expect(hook.result.current[0].price).toBe(300000));
     mockApiFetch.mockImplementation(() => new Promise(() => {}));
     await hook.rerender({ sub: { ...SUB, mm_code: "B" } });
-    expect(mockApiFetch).toHaveBeenCalledTimes(6);
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
     expect(hook.result.current[0]).toMatchObject({ price: null, loading: true });
   });
 

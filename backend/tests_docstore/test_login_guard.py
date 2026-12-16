@@ -26,6 +26,21 @@ def test_a_success_keeps_other_attempts_in_flight(monkeypatch):
     assert left == {ids[2]: "pending"}  # its own row and the failure gone; the attempt still in flight still counts
 
 
+def test_issued_session_only_clears_its_completed_failures(monkeypatch):
+    from core import login_guard
+
+    async def scenario(api, tokens, db):
+        keys = ["a@example.com", "mfa:ua", "b@example.com", "mfa:ub"]
+        await db.login_failures.insert_many([
+            {"email": key, "state": state, "id": key + state} for key in keys for state in ("failed", "pending")
+        ])
+        await login_guard.clear_sign_in(keys[0], "ua")
+        return {r["id"] for r in await db.login_failures.find({}).to_list(None)}, keys
+
+    left, keys = run(monkeypatch, scenario)
+    assert left == {key + "pending" for key in keys} | {key + "failed" for key in keys[2:]}
+
+
 def test_each_process_admits_a_bounded_number_a_minute(monkeypatch):
     from core import login_guard
     monkeypatch.setattr(login_guard, "MAX_ADMISSIONS", 3)

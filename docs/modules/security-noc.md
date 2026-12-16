@@ -174,6 +174,29 @@ Land #1052 first, refresh this change against main, then release the API before 
 
 This view supports triage. It cannot reconstruct records lost before ingestion, resolve cross-process aliases or replace a full forensic export. HTTP evidence is limited to one configured hostname. Separate host coverage, alert transport, plan decisions and activation belong to #1055–#1057.
 
+## Reading incidents before Cloudflare responds (#1204)
+
+Open a live incident as soon as the application records appear. Checking means the first Cloudflare reading is pending. On refresh, the charts, totals and events keep the previous Cloudflare or Worker sample with its own timestamps while local incidents update. Delayed still reflects the age of that sample. If the provider request fails, the wall removes the old sample and shows Unavailable. Inspect application evidence independently and refresh to check the provider again. Manual mode starts no recurring polling.
+
+```mermaid
+flowchart TD
+  A[Open security wall] --> B{Replay}
+  B -->|Yes| R[Single frozen snapshot]
+  B -->|No| L[Local incidents and audit state]
+  L --> S[Show local records immediately]
+  S --> P{Provider reading requested}
+  P -->|Already included| F[Keep complete response]
+  P -->|First read| C[Show Checking]
+  P -->|Refresh| K[Keep previous provider sample and times]
+  C --> E[Read analytics once]
+  K --> E
+  E -->|Success| G[Update provider information only]
+  E -->|Provider unavailable| U[Keep local time and mark gap]
+  E -->|Access denied| X[Clear reading]
+```
+
+The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) accepts a complete response from an older API without issuing another request. Test a delayed analytics response while changing to replay. The late result must not change the replay.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -185,3 +208,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
 | 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |
 | 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |
+| 2026-12-16 | 1.7 | Reading incidents before Cloudflare responds (#1204, scoped review). |

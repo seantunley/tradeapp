@@ -78,17 +78,25 @@ Each task writes structured start and outcome events with an attempt identifier.
 
 [Backup NOC implementation and activation](backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
-## Revision history
+## Public chunk retention during recovery (#1201, #1202)
 
-16 December 2026. Recorded the PostgreSQL 18 Alpine build and repeatable image checks for #1158.
+A recovery archive contains the files in that checkout. Only the normal development publisher may additionally carry forward a previous release’s available public chunks. A restored site cannot assume those extra objects exist. Verify the restored entry script and lazy screens in a fresh tab. A previous tab with unsaved work should be kept open until the user has saved it. No API or private photo data belongs in the web archive.
+
+## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
+| 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
+| 2026-12-16 | 1.4 | PostgreSQL 18 Alpine recovery build and CI rehearsal (#1158, #1179). |
 
 ## Review checks for #1158
+
+The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs. The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run.
+
+The base tag and Alpine updates can change between builds. Re-scan the reviewed digest for the reported high-severity libxslt finding before promotion. Keep both recovery inputs mandatory and retain all seven status reads in the [existing reader](../../infrastructure/web-recovery/identity.yaml), including billing and Redis.
 
 A transient R2 error gets one retry before a paid mirror read. S3 clients share the botocore model loader. An unreadable verified pointer is cached as unavailable for one minute independently of status counters. A successful Worker challenge may be reused for 30 seconds only on the same isolate with unchanged host, revision and credentials. Disable routing before moving a hostname. Negative challenges never authorise a read.
 

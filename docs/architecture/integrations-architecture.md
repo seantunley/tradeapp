@@ -234,6 +234,23 @@ Look up again takes it from the answer instead of reading the car again: that re
 supplier fetch when a retry is due. No supplier call is added: one small projected read of the car, after the claim is
 let go, for a fresh or a reused answer.
 
+## Provider reads for vehicle cards (#1203)
+
+[Live Listings](../../backend/services/live_listings.py) shares raw results between the compact card and the full popup. Projection follows per-car comparison, leaving the full cached rows intact. Existing provider limits and failure pauses apply. An unavailable fresh provider can still take time to answer.
+
+```mermaid
+flowchart TD
+  A[Validate submission access] --> Q[Check owner and storage eligibility]
+  Q -->|Eligible| S[Remember search]
+  Q --> R[Read drive and search with existing budget]
+  R --> M[Match against this vehicle]
+  M --> C[Select compact or full response]
+  S --> F[Finish after attempted save]
+  C --> F
+```
+
+The link-only source stays out of automatic requests. An explicit click uses its existing link endpoint. A failed eligibility check never starts a search on a forbidden car.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -259,6 +276,7 @@ let go, for a fresh or a reused answer.
 | 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.16 | “TransUnion by M&M code”: unknown is never the VIN; a failure records how it asked (#1182). Only that section was checked. |
+| 2026-12-16 | 3.17 | Provider reads for vehicle cards (#1203, scoped review). |
 
 ## Private cost dashboard · #1169
 

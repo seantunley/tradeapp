@@ -5,29 +5,15 @@ Metadata:
     AWSAgentToolkit: aws-cloudformation@3
 Parameters:
   ArchiveBucket: {Type: String, AllowedPattern: '[a-z0-9-]{3,63}'}
+  RecoveryBucket: {Type: String, AllowedPattern: 'tradeapp-dev-recovery-vault-[a-z0-9]+'}
+  RecoveryJobLogGroup: {Type: String, AllowedPattern: 'tradeapp-dev-recovery-Logs-[A-Za-z0-9]+'}
   WebSiteBucket: {Type: String, AllowedPattern: '[a-z0-9-]{3,63}'}
   WebKvsArn: {Type: String, AllowedPattern: 'arn:aws:cloudfront::[0-9]{12}:key-value-store/[a-zA-Z0-9-]+'}
   ExistingIssuer:
     Type: String
     Default: ''
     AllowedPattern: '(|arn:aws:iam::[0-9]{12}:oidc-provider/token\.actions\.githubusercontent\.com)'
-  RecoveryBucket:
-    Type: String
-    Default: ''
-    AllowedPattern: '(|tradeapp-dev-recovery-vault-[a-z0-9-]+)'
-  RecoveryJobLogGroup:
-    Type: String
-    Default: ''
-    AllowedPattern: '(|tradeapp-dev-recovery-Logs-[A-Za-z0-9-]+)'
-Rules:
-  PairedEvidenceInputs:
-    Assertions:
-      - Assert: !Or
-          - !And [!Equals [!Ref RecoveryBucket, ''], !Equals [!Ref RecoveryJobLogGroup, '']]
-          - !And [!Not [!Equals [!Ref RecoveryBucket, '']], !Not [!Equals [!Ref RecoveryJobLogGroup, '']]]
-        AssertDescription: Provide both development recovery resources or leave both empty.
 Conditions:
-  IncludeDevelopmentEvidence: !Not [!Equals [!Ref RecoveryBucket, '']]
   CreateIssuer: !Equals [!Ref ExistingIssuer, '']
 Resources:
   Issuer:
@@ -118,6 +104,8 @@ Resources:
                   - cloudfront-keyvaluestore:PutKey
                   - cloudfront-keyvaluestore:DeleteKey
                 Resource: !Ref WebKvsArn
+  # The existing dedicated reader uses this same policy as grant and permissions boundary.
+  # Keep the managed policy identity stable. User and boundary association are external.
   Reports:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -136,39 +124,29 @@ Resources:
               - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/archive.json'
               - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/verify.json'
               - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/deploy.json'
-          - !If
-            - IncludeDevelopmentEvidence
-            - Effect: Allow
-              Action: s3:GetObject
-              Resource:
-                - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/copy.json'
-                - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/verified.json'
-                - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/restore.json'
-                - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/efficiency.json'
-                - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/kit.json'
-            - !Ref 'AWS::NoValue'
-          - !If
-            - IncludeDevelopmentEvidence
-            - Effect: Allow
-              Action: s3:ListBucket
-              Resource: !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}'
-              Condition:
-                StringEquals: {s3:prefix: [points/, archives/]}
-            - !Ref 'AWS::NoValue'
-          - !If
-            - IncludeDevelopmentEvidence
-            - Effect: Allow
-              Action: logs:FilterLogEvents
-              Resource: !Sub 'arn:${AWS::Partition}:logs:af-south-1:${AWS::AccountId}:log-group:${RecoveryJobLogGroup}:*'
-            - !Ref 'AWS::NoValue'
-          - !If
-            - IncludeDevelopmentEvidence
-            - Effect: Allow
-              Action: cloudwatch:GetMetricStatistics
-              Resource: '*'
-              Condition:
-                StringEquals: {aws:RequestedRegion: af-south-1}
-            - !Ref 'AWS::NoValue'
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/copy.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/verified.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/restore.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/efficiency.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/kit.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/billing-offsite.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/redis-offsite.json'
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}'
+            Condition:
+              StringEquals: {s3:prefix: [points/, archives/]}
+          - Effect: Allow
+            Action: logs:FilterLogEvents
+            Resource: !Sub 'arn:${AWS::Partition}:logs:af-south-1:${AWS::AccountId}:log-group:${RecoveryJobLogGroup}:*'
+          - Effect: Allow
+            Action: cloudwatch:GetMetricStatistics
+            Resource: '*'
+            Condition:
+              StringEquals: {aws:RequestedRegion: af-south-1}
 Outputs:
   WebReportsPolicy: {Value: !Ref Reports}
   WebArchiveRole: {Value: !GetAtt Archive.Arn}
