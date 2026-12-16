@@ -269,6 +269,9 @@ Deploy the API before the UI. Check that an administrator can request a five-min
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
+## Regional managers open cars, view only (#1054)
+
+[server.py](../../backend/server.py) loads one more router, [regional_cars.py](../../backend/routes/regional_cars.py). There is no migration, setting, secret or new package. Deploy the API before the web app: the web app's **View the cars** button needs the two new reads. Going back to the previous release removes the button and the reads; nothing is stored apart from audit entries.
 ## NOC wall rollout (#1050)
 
 Deploy the compatible [API read options](api-architecture.md#operations-wall-read-contracts-1050) before releasing the console. Build web and both device bundles with the [Metro asset list](../../mobile/metro.config.js). The [wall](../../mobile/src/features/operations/wall/WallSurface.tsx) includes the existing logo and a local Schibsted Grotesk font with its [licence](../../mobile/assets/fonts/OFL-SchibstedGrotesk.txt). Native builds use the bundled Expo DOM view. No external font host, migration, new provider or new environment setting is required.
@@ -579,6 +582,7 @@ After review, deploy the backend support for the separate recovery credential on
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.54 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
 
 
 ## Private cost dashboard · #1169
