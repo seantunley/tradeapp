@@ -46,7 +46,7 @@ beforeEach(() => { mockConfirmed = true; mockDays = "21"; mockAsked.mockClear();
 it("sends another number once the server confirms it keeps it", async () => {
   await submit();
   expect(mockAsked).toHaveBeenCalledTimes(1);
-  expect(mockSend).toHaveBeenCalledWith("q1");
+  expect(mockSend).toHaveBeenCalledWith("q1", false);
 });
 
 it("sends nothing and says so when the server doesn't confirm it", async () => {
