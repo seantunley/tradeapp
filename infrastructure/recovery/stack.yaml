@@ -547,6 +547,9 @@ Resources:
                 Condition:
                   StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
   # The optional operator cannot run arbitrary tasks, override roles, or select images.
+  DrillLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
   DrillRole:
     Type: AWS::IAM::Role
     Properties:
@@ -561,6 +564,9 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt DrillLogs.Arn
               - Effect: Allow
                 Action: ecs:RunTask
                 Resource: !Ref VerifyTask
@@ -578,6 +584,8 @@ Resources:
       Handler: index.handler
       Timeout: 15
       Role: !GetAtt DrillRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref DrillLogs
       Environment:
         Variables:
           CLUSTER: !Ref Cluster

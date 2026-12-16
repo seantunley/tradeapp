@@ -8,7 +8,7 @@ from core import backup_aws, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "vercel": 900, "kit": 3600, "spend": 21600}
-DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [60, 120], "task": [15, 20]}
+DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [600, 1080], "task": [15, 20]}
 OPTIONAL = {"spend", "requests", "kit", "vercel"}
 _log = logging.getLogger(__name__)
 _last = None
@@ -29,7 +29,7 @@ def fresh(source, item, now):
     return item.get("code") == "ok" and 0 <= now-item["at"] <= INTERVAL[source]*2+120
 
 
-def issues(values, now):
+def issues(values, now, *, include_drills=True):
     limits = values.get("settings", {}).get("limits", DEFAULTS)
     found = {}
 
@@ -72,15 +72,18 @@ def issues(values, now):
                 if key not in found and key != "kit" and not data.get("schedules"):
                     add(key, "Schedule unknown" if data.get("schedules") is None else "No snapshot schedule",
                         "Confirm that automatic snapshots cover this workload and that you can read its schedule.", "warning")
+        elif key == "events" and data.get("rejected"):
+            add(key, f"{data['rejected']} backup log entries could not be read",
+                "Check the job image and log format. Valid events were retained.", "warning")
         elif key == "points" and not data.get("points"):
             add(key, "No retained points", "Check the vault lifecycle and the copy task before attempting verification.")
         elif key == "web":
-            operations = ("archive", "verify", "deploy")
+            operations = ("archive", "verify")
             failed = [op for op in operations if data.get(op+"_status") == "failed"]
             running = [op for op in operations if data.get(op+"_status") == "started"]
             if failed:
                 add(key, "Frontend " + ", ".join(failed) + " failed",
-                    "Inspect the failed GitHub run and prior release. Confirm the API origin before retrying deployment.")
+                    "Inspect the failed GitHub run and verify the last good archive before recovery.")
             elif any(now-data[op+"_at"] > 1200 for op in running):
                 add(key, "Frontend job has no final report", "Check for cancellation or lost report access in GitHub Actions.")
             elif running:
@@ -91,6 +94,10 @@ def issues(values, now):
                 add(key, "Frontend restore test overdue", "Run Development frontend recovery with verify and latest.", "warning")
             elif data["verify_digest"] != data["archive_digest"] or data["verify_commit"] != data["archive_commit"]:
                 add(key, "Latest build awaits a restore test", "Verify latest in GitHub Actions before relying on it.", "warning")
+            elif include_drills and data.get("deploy_status") == "failed":
+                add(key, "Frontend drill deploy failed", "Check the isolated site and API origin before retrying.", "warning")
+            elif include_drills and data.get("deploy_status") == "started" and now-data["deploy_at"] > 1200:
+                add(key, "Frontend drill has no final report", "Check the recovery workflow and site pointer.", "warning")
         elif key == "vercel":
             if not data.get("latest"):
                 add(key, "Active deployment unconfirmed", "Check the project target and domain assignment in Vercel.", "warning")
@@ -99,7 +106,9 @@ def issues(values, now):
             elif data.get("rollback_candidate") is not True:
                 add(key, "Previous rollback candidate unconfirmed", "Review domain history and other eligible builds in Vercel.", "warning")
         elif key == "spend":
-            if not data.get("at") or now-data["at"] > 36*3600:
+            if not data.get("at") and time.gmtime(now).tm_mday == 1 and time.gmtime(now).tm_hour < 6:
+                add(key, "Waiting for the first monthly estimate", "Recheck after the next billing poll.", "warning")
+            elif not data.get("at") or now-data["at"] > 36*3600:
                 add(key, "Estimate not reported", "Check billing alerts and the separate US East metrics read grant.", "warning")
             elif (limit := spend_limit()) is not None and data["usd"] >= limit:
                 add(key, "Estimated AWS charges reached the configured limit", "Reconcile account-wide costs and credits in AWS Billing.")
@@ -163,7 +172,8 @@ def signals(values, now):
     # One outage must not mask a recovery on a different provider. Re-reading
     # the same snapshot is not new evidence. Unknown inputs never clear alarms.
     result = []
-    active = issues(values, now)
+    # A drill warning must neither page Operations nor block clearance of a recovered archive.
+    active = issues(values, now, include_drills=False)
     for key in [*INTERVAL, "copy", "verify", "restore", "collect", "journal", "collector"]:
         problem = active.get(key)
         record = (values.get("heartbeat") if key == "collector" else values.get("integrity") if key == "journal"

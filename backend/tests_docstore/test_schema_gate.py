@@ -52,8 +52,30 @@ def test_a_definition_changed_under_the_same_name_fails_even_when_declared():
     assert decide(base, renamed, body(f"Owner job: done in development for shape {shape_hash(renamed)}"))[0]
 
 
+def test_backup_script_edit_needs_a_new_version_and_current_declaration(monkeypatch):
+    from scripts import database_roles as roles
+
+    base = roles.deployment_shape()
+    business = roles.shape()
+    version = roles.BACKUP_SCHEMA_VERSION
+    assert any(item.startswith(f"operations:backup-v{version}:") for item in base)
+    edited = roles.backup_sql() + "\n-- documentation change\n"
+    monkeypatch.setattr(roles, "backup_sql", lambda: edited)
+    unchanged_version = roles.deployment_shape()
+    declaration = "Owner job: done in development for shape "
+    ok, reason = decide(base, unchanged_version, body(declaration + shape_hash(unchanged_version)))
+    assert not ok and "Changed under the same name" in reason
+
+    monkeypatch.setattr(roles, "BACKUP_SCHEMA_VERSION", version + 1)
+    head = roles.deployment_shape()
+    assert roles.shape() == business
+    assert not decide(base, head, "")[0]
+    assert not decide(base, head, body(declaration + shape_hash(base)))[0]
+    assert decide(base, head, body(declaration + roles.shape_hash(head)))[0]
+
+
 def test_the_hash_matches_the_owner_jobs():
     from scripts import database_roles
 
-    items = database_roles.shape()
+    items = database_roles.deployment_shape()
     assert shape_hash(items) == database_roles.shape_hash(items)

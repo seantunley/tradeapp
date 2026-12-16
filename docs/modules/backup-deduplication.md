@@ -111,3 +111,11 @@ A candidate must be unreachable and at least 48 hours old, measured from upload.
 | Date | Version | Scope |
 | --- | --- | --- |
 | 2026-12-15 | 1.0 | Format 2, version-aware retention, NOC readings and isolated tests for #1162. Independent review pending. |
+
+## Interruption and capacity checks · #1162
+
+SIGALRM and SIGTERM unwind the exclusive section and conditionally release only its ETag. Exit 75 means another task owns the lock. Check running tasks and their logs before retrying. Never force-delete a lock. A hard kill, failed delete or loss of a PUT acknowledgement can still require lifecycle cleanup.
+
+The raw directory dump has a 1 GiB limit including metadata. Measure all member sizes on the first development copy. Record the verify duration and object count privately before setting schedules. Database restore fetches at most four blocks ahead in member order. Retain checksum checks on existing standby objects to catch wrong bytes of the right length. Never assume a deduplication ratio from synthetic data. Listing permissions can disclose the presence of predictable content by hash.
+
+Before enabling collection, use an isolated disposable key to confirm that a mismatched conditional delete fails and that the exact ETag succeeds under the deployed policy. A report-only preview does not exercise deletion. Keep apply disabled until this passes. Rehearsal CI is tracked in #1179.

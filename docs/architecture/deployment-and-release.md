@@ -287,6 +287,16 @@ Release the administrator API route before the matching web and native clients. 
 
 Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
 
+### Production launch checklist — switch back to zone analytics (#1155)
+
+- [ ] Set the commercial API stage to `production`. Do not copy the development script selection or `TRADEAPP_DEV_SIGNALS` binding. Preserve the separate Operations Worker configuration for the intended environment.
+- [ ] Under #1055, confirm that normal traffic actually reaches the approved production hostname through the intended Cloudflare zone. Obtain separate approval for any routing or DNS change.
+- [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
+- [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
+- [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+
+The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
+
 ## Vehicle page pill wording (#1097)
 
 The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
@@ -303,19 +313,23 @@ Opening the car in the installed app from a link needs the app's associated doma
 
 A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
 
-**The shape.** `database_roles.py shape` lists every table, unique index and query index the owner job prepares, each index by name with a short hash of its definition. `shape-hash` prints its 16-character fingerprint.
+**The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
+
+Increment `BACKUP_SCHEMA_VERSION` in `scripts/database_roles.py` whenever `backup_schema.sql` changes, even for a comment. A version bump lets the gate recognise a new script without weakening the index rule. Keep the SQL safe to repeat on an existing installation and preserve the journal.
 
 **A changed index gets a new name.** The owner job never drops or rebuilds an index. A rebuild would race other jobs and the app's own index builds, and an older build rolled back to would lose its index, or a uniqueness rule, without warning. So a changed definition is additive: give it a new name, release it, and remove the old index in a later PR once no build in use needs it. The `schema-migration` check fails any PR that changes a definition under the same name, whatever its body says.
 
 **Before merging a PR that adds or changes a table or an index:**
 
 1. The `schema-migration` check runs `shape` on the PR head and on its base and lists the difference. Nothing listed means nothing to do. The check fails closed. If the head can't produce its shape, it fails. If the base has shape support but can't run it, it fails. Only a base from before #1103, with no shape support at all, is skipped as the one-time bootstrap.
-2. If it lists anything, run the owner job in development from a checkout of the PR head: `DATABASE_URL` set to the owner connection (`sslmode=verify-full`), `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`, then `PYTHONPATH=backend python backend/scripts/database_roles.py prepare`. The owner credentials stay with the person running the job, never in the API, a file in the repo or a log. Creating tables and indexes ahead of the merge is safe: the running build ignores tables it doesn't use. The job prints the shape fingerprint.
-3. Run `check` with the restricted login (`DB_SCHEMA_MODE=runtime`). It must pass. Keep its output for the reviewer.
-4. Put the line the `schema-migration` check prints, `Owner job: done in development for shape <fingerprint>`, alone in the PR body's "## Database migration" section. Only that exact line, for this head's fingerprint, passes. A line outside the section, with extra text, inside a comment, or for an older shape does not. A later commit that changes the shape changes the fingerprint, so the line must be renewed.
+2. Use the PR head in development. Prepare each store listed in the difference. Keep owner credentials out of the API, repository and logs. Use `sslmode=verify-full` on hosted connections.
+   - For business changes, set the owner `DATABASE_URL`, `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`. From `backend`, run `python -m scripts.database_roles prepare`.
+   - For an Operations backup entry, set `OPS_DATABASE_URL` to the independent Operations owner connection. From `backend`, run `python -m scripts.database_roles prepare --backup`. See the [Backup NOC runbook](../modules/backup-noc.md) for prerequisites and grants.
+3. Switch each affected connection to its restricted login. Run `python -m scripts.database_roles check` with `DB_SCHEMA_MODE=runtime` for business changes and `python -m scripts.database_roles check --backup` with the restricted `OPS_DATABASE_URL` for backup changes. If both stores changed, both checks must pass. Keep each complete JSON line including `shape` for review.
+4. Confirm each reported `shape` matches `python -m scripts.database_roles shape-hash` and CI. Put `Owner job: done in development for shape <fingerprint>` alone in the PR body's "## Database migration" section. Only that exact line passes. Repeat the affected jobs and renew the declaration if the deployment fingerprint changes.
 5. The reviewer confirms the declaration against the `check` output. Merge. The deploy's pre-deploy check passes.
 
-**A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The proof is the restricted `check`: the reviewer reads its output before merging, and Railway runs it again before every deploy. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
+**A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The reviewer reads the restricted output for each affected store before merge. Railway repeats the business check before deployment. The separate Operations check requires the explicit `--backup` step above. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
 
 **Owner job results.**
 - **One at a time.** `prepare` holds a lock on the schema (`owner_job:<schema>`) from its first change to its record. A second job finds the lock taken and stops before changing anything.
@@ -331,7 +345,7 @@ A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as develop
 
 **Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
 
-**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: about a hundred empty-table builds, rolled back, a few seconds. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: one statement per table builds its empty copy and expected definitions, all in one rolled-back transaction, and each side is read once. The job's time is set by round trips, because it may run far from the database. Measured on 15 Dec from South Africa to the EU development database (250 to 680 ms a round trip): one definition and its table at a time took 232 seconds; batched like this, 10 seconds. The unique-index step still takes about two minutes from there (a few round trips per index), and well under that when run near the database. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
 
 ## Dealer application rollout (#968, in review)
 
@@ -351,6 +365,87 @@ Pausing and draining: switching email off holds optional messages only; required
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Secrets register rollout (#1163, in review)
+
+No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
+
+After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
+
+From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
+
+## When Vercel builds the web app (#1171, in review)
+
+**Development update, 16 December 2026.** Vercel is disconnected from GitHub. The rules below describe the fallback if reconnected. [Current release path](#cloudflare-development-web-origin-1174).
+
+[mobile/vercel.json](../../mobile/vercel.json) carries an `ignoreCommand`, which Vercel runs before each build in the `mobile/` folder: [scripts/vercel-ignore.sh](../../mobile/scripts/vercel-ignore.sh). Exit 0 skips the build; exit 1 builds.
+
+- A push to a named branch other than `main` is skipped. Branch previews are not built; testing uses the test site and the local preview.
+- The web export is proved before merge by CI instead. The required `mobile` job runs Vercel's own build command (read from `vercel.json`) on any pull request that changes a file under `mobile/`, so a broken bundle or a missing exported WASM file fails the pull request. Backend-only and documentation-only pull requests skip that step.
+- A push to `main` is skipped when nothing under `mobile/` differs from the last commit Vercel deployed for `main` (`VERCEL_GIT_PREVIOUS_SHA`).
+- Anything unknown builds: no branch name, no previous commit, or a previous commit that is not in Vercel's shallow clone. The script skips only on a known branch name, and turns every comparison failure into exit 1. [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs each case against a real Git repository.
+
+A skipped build leaves the current deployment serving. To force a build (for example after changing only a Vercel setting or variable), choose Redeploy in the Vercel dashboard and untick "Use project's Ignore Build Step" in the dialog before confirming. Without that, redeploying the same commit compares it with itself and is skipped again. The build machine size and concurrent builds are dashboard settings, not in the repository.
+
+## Cloudflare development web origin (#1174)
+
+Development switched on 16 December 2026 (SAST). [GitHub Actions run 2843](https://github.com/seantunley/tradeapp/actions/runs/49668328073) published 188 assets from `d95678e` to the private web Worker. Gateway v14 sends all development web traffic through WEB_DEV and preserves v13 API routing and decision counts. [Gateway release and fallback](../../infrastructure/cloudflare/README.md#development-web-switch-16-december-2026) records the exact release boundary. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
+
+```mermaid
+flowchart LR
+  G[GitHub main] --> C[CI mobile export and checks]
+  C --> A[One-day web artifact]
+  A --> D[Protected development publish job]
+  D --> S[tradeapp-web-dev static origin]
+  T[Installed PWA] --> W[tradeapp-test gateway]
+  W -->|API| R[Railway]
+  W -->|WEB_DEV bound| S
+  W -->|Binding absent| V[Vercel fallback]
+```
+
+The original address rendered sign-in and /why. The API reported alive and ready. A temporary service binding verified 19 asset, header, error and video range checks and was removed. Real-device sign-in, passkeys, scanner, offline updates, rollback rehearsal and regional timings remain open under #1174.
+
+Vercel's Git connection for tradeapp-dev was removed after the switch. Its last ready main build (2e28090c) contained the same mobile tree at cutover. It will age independently. Retain the project and access settings until at least 23 December 2026 SAST and verify compatibility before any rollback. A later incompatible backend or frontend change requires a new fallback build.
+
+### Build and publish
+
+[CI](../../.github/workflows/ci.yml) uses the web export already produced in the mobile job. It validates the [dist directory](../../infrastructure/cloudflare/web/validate.mjs) and checks the public API address and Turnstile site key in the actual JS before retaining a deployable build. The development URL defaults to `https://tradeapp-test.infrastructure-040.workers.dev`. Only trusted main pushes or manual main runs with `CLOUDFLARE_WEB_DEV_ENABLED=true` upload `tradeapp-web-${{ github.sha }}`. It contains the public contents of `mobile/dist` for **one day**, with no source checkout, server environment or deployment token. Never promote this development bundle to production. PR builds receive no deployment credentials and publish nothing.
+
+The dependent job uses the same run's artifact and the [direct upload client](../../infrastructure/cloudflare/web/publish.mjs) after mobile, backend, secret scan and both audits pass. The [configuration register](configuration-register.md#development-web-deployment-1174) covers the protected environment and required variables. A fingerprint of the mobile tree, web publisher, workflow and public settings avoids a release for unchanged inputs. Manual dispatch on main forces a release. A failed comparison must never authorize a stale release. The publisher checks the current main SHA immediately before attaching a completed asset session. Uploads use SHA-256-derived file IDs and send only the buckets requested by Cloudflare. A failure before the script PUT leaves the current version intact. Check Cloudflare deployment history before retrying an ambiguous PUT timeout.
+
+### Activate and verify
+
+1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Keep its direct public URL disabled and exercise the private service binding. The public API remains on the existing gateway.
+2. Verify the active gateway against the reviewed [gateway change](../../infrastructure/cloudflare/worker.mjs). Preserve telemetry, origin settings, API rate limits, secrets, routes and any intervening deployed changes. **Do not publish a stale gateway snapshot.** Run the [limiter preflight](../../infrastructure/cloudflare/README.md) and record previous gateway and web version IDs.
+3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
+4. Keep the existing Vercel deployment and its access settings usable for seven days after a successful switch. Verify its build contains the expected release before relying on it. Retirement requires a separate decision.
+
+### Binding and header checks before switching testers
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) emits the asset rules and embeds the same policy in the uploaded [Worker module](../../infrastructure/cloudflare/web/origin.mjs). A script response sets CSP, frame, MIME sniffing, referrer, permissions and index controls independently of Cloudflare's static header processing. The existing public-page indexing exceptions apply only to successful responses. Verify both paths, including an installed phone's deep link.
+
+```sh
+base=https://tradeapp-test.infrastructure-040.workers.dev
+curl -fsSI "$base/"
+curl -fsSI "$base/login"
+curl -fsSI "$base/sw.js"
+curl -fsSI "$base/manifest.webmanifest"
+curl -fsSI "$base/zxing_reader.wasm"
+```
+
+Check that both HTML responses include all six controls and revalidate. Fetch the exact hashed entry JS referenced by that release's HTML through WEB_DEV. Verify a 200 and JavaScript MIME with immutable caching, service worker revalidation, manifest MIME and application/wasm for the scanner. Compare body hashes with the exported files. A 200 HTML fallback is a failure. Confirm a missing JS path returns 404. The script can serve files from ASSETS directly when the service binding invokes it first.
+
+The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and late seeks, 206 and 416 responses, and Workers CPU and memory for concurrent seeks before activation. Range delivery streams chunks and cancels the source at the requested end. Late seeks can still read and discard a prefix. For unchanged inputs confirm the deployed tag in the scripts list and the skip message after a backend-only merge. The account's list response included a tags array on 16 December. The new origin's tag round-trip still needs live verification.
+
+### Rollback and cost
+
+Disable further releases with the repository switch. Roll back the static Worker to its previous **Cloudflare version** in deployment history. Do not rely on the expired Actions artifact. For a gateway or binding failure restore the recorded previous gateway version with its original bindings, or remove WEB_DEV to return web traffic to Vercel. Confirm login, SW refresh and API health again. The gateway returns 502 on a broken binding instead of silently mixing two releases.
+
+The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The disconnected fallback receives no automatic Git builds. The Vercel build skip rules apply only if Git is reconnected. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
+
 ## Recovery rollout order (#1158, in review)
 
 Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
@@ -367,11 +462,12 @@ Apply the standalone owner migration to the independent store and verify restric
 
 Apply the web archive and identity stacks, attach WebReportsPolicy only to the dedicated reader and configure `BACKUP_WEB_BUCKET`. Deploy the collector after the Backup NOC dependencies. Verify the matching release and test digest under Frontend recovery. Remove the optional bucket mapping and grant to stop these reads without deleting evidence.
 
+Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-15 | 3.35 | Recovery rollout order for development (#1158). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
@@ -411,4 +507,20 @@ Apply the web archive and identity stacks, attach WebReportsPolicy only to the d
 | 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
 | 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
 | 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
-| 2026-12-15 | 3.35 | Development Backup NOC rollout (#1168, scoped review). |
+| 2026-12-15 | 3.35 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
+| 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |
+| 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
+| 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |
+| 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |
+| 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
+| 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
+| 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
+
+
+## Private cost dashboard · #1169
+
+Deploy with the owner ID unset, then set it consistently across replicas once the operator role and field keys have been confirmed. Test a denied account, a verified settings write and a provider failure in development. Enable AWS separately only after confirming Cost Explorer access and the allocation tag. Unset the owner and restart to disable new collection and access. Preserve the sealed records and keys on rollback. There is no schema migration. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

@@ -1,5 +1,14 @@
 -- Owner migration on the independent operations database. Never run by the API.
 BEGIN;
+SET LOCAL lock_timeout = '3s';
+DO $guard$
+BEGIN
+  IF current_database() <> 'tradeapp_ops' OR current_user <> 'tradeapp_ops_owner'
+     OR to_regclass('ops.actions') IS NULL OR to_regnamespace('tradeapp') IS NOT NULL THEN
+    RAISE EXCEPTION 'Use the independent Operations database owner';
+  END IF;
+END
+$guard$;
 SELECT pg_advisory_xact_lock(hashtext('tradeapp-backup-schema'));
 CREATE SCHEMA IF NOT EXISTS backup;
 CREATE TABLE IF NOT EXISTS backup.state (
@@ -35,6 +44,7 @@ CREATE TRIGGER backup_link BEFORE INSERT ON backup.journal
 FOR EACH ROW EXECUTE FUNCTION backup.chain();
 REVOKE ALL ON SCHEMA backup FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA backup FROM PUBLIC;
+GRANT USAGE ON SCHEMA backup TO tradeapp_ops_app;
+GRANT SELECT, INSERT, UPDATE ON backup.state TO tradeapp_ops_app;
+GRANT SELECT, INSERT ON backup.journal TO tradeapp_ops_app;
 COMMIT;
--- Grant only USAGE on schema backup, SELECT/INSERT/UPDATE on backup.state
--- and SELECT/INSERT on backup.journal to the restricted operations login.

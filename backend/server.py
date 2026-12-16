@@ -296,6 +296,8 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from routes import running_costs  # noqa: E402
+api_router.include_router(running_costs.router)
 from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
@@ -319,6 +321,8 @@ from routes.admin_staff import router as admin_staff_router  # noqa: E402
 app.include_router(admin_staff_router)
 from notifications.admin import router as notifications_admin_router  # noqa: E402  (#866; importing it registers the "notify.v1" sender)
 app.include_router(notifications_admin_router)
+from routes.admin_secrets import router as admin_secrets_router  # noqa: E402  (#1163: the secrets register, never a value)
+app.include_router(admin_secrets_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
@@ -618,12 +622,14 @@ async def seed_data():
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
     if backup_monitor.enabled():
         _BACKGROUND_TASKS.add(asyncio.create_task(backup_monitor.loop(), name="backup-collector"))
+    running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped

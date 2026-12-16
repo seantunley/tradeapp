@@ -102,6 +102,8 @@ export type Styles = ReturnType<typeof makeStyles>;
 
 /** A palette forced on part of the console (the NOC wall is always dark), whatever the app's theme. */
 export const PaletteOverride = React.createContext<Palette | null>(null);
+// The three full-screen walls are outside this provider.
+export const DesktopConsole = React.createContext(false);
 
 /**
  * The app is monochrome by design (success is white, warning grey), which makes a console unreadable at a glance.
@@ -125,7 +127,16 @@ function isDark(p: Palette): boolean {
 export function useOpsColors(): OpsPalette {
   const themed = useThemeColors();
   const base = React.useContext(PaletteOverride) ?? themed;
-  return useMemo(() => ({ ...base, ...(isDark(base) ? STATUS.dark : STATUS.light) }), [base]);
+  const desktop = React.useContext(DesktopConsole);
+  return useMemo(() => {
+    const dark = isDark(base);
+    const palette = { ...base, ...(dark ? STATUS.dark : STATUS.light) };
+    if (!desktop) return palette;
+    return dark ? { ...palette, bg: "#0D1013", paper: "#12161A", card: "#171B20", cardElev: "#20262D",
+      border: "#2B3037", borderLight: "#323A43", primary: "#88E9B0", onPrimary: "#09251A",
+      text: "#F4F6F8", textSecondary: "#A9B4C0", success: "#80E6AF", warning: "#FFBF68",
+      danger: "#FF838A", info: "#89BAFF" } : { ...palette, primary: "#126644", onPrimary: "#FFFFFF" };
+  }, [base, desktop]);
 }
 
 /** `hex` (#RRGGBB) at `alpha` opacity: a status colour as a tint behind a card or pill. */
