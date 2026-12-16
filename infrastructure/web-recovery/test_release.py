@@ -90,6 +90,15 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(ValueError):
             select([], "../bad")
 
+    def test_sound_assets_are_archived_and_served_as_audio(self):
+        sound = "assets/assets/sounds/pop." + "e"*32 + ".wav"
+        s = Vault()
+        s.put_object = Mock(side_effect=lambda **kw: {"ChecksumSHA256": kw["ChecksumSHA256"]})
+        raw = pack({**FILES, sound: b"RIFF"}, REV)
+        stage(s, "static", "f"*64, verify(raw, REV, sha(raw)))
+        types = {c.kwargs["Key"]: c.kwargs["ContentType"] for c in s.put_object.call_args_list}
+        self.assertEqual(types["site/" + "f"*64 + "/" + sound], "audio/wav")
+
     def test_deployment_never_receives_primary(self):
         s = Vault()
         key, tree = archive(s, "vault", REV, FILES)
