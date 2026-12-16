@@ -424,6 +424,10 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 
 `mobile/app.json` loads the `expo-router` plugin with `{ "sitemap": false }`. Without it expo-router adds a `/_sitemap` route that lists every route of the app, admin pages included, and the hosted web app served it to anyone. Unknown addresses show the branded `mobile/app/+not-found.tsx` page instead of Expo's default.
 
+## Development recovery gateway settings (#1176)
+
+`TRADEAPP_RECOVERY_ORIGIN_SECRET` is optional and requires `APP_STAGE=development` and `TRADEAPP_ORIGIN_MODE=enforce`. Hosted development keeps `APP_ENV=production` for its safety checks. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
+
 ## Revision history
 
 | Date | Version | Change |

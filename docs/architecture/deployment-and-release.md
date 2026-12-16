@@ -506,6 +506,10 @@ The Python audit job in [CI](../../.github/workflows/ci.yml) runs the developmen
 
 From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
 
+## Independent development recovery gateway rollout (#1176)
+
+After review, deploy the backend support for the separate recovery credential on the hosted development API (`APP_ENV=production`, `APP_STAGE=development`, `TRADEAPP_ORIGIN_MODE=enforce`), then update the isolated CloudFront site stack with the matching Secrets Manager name and permitted tester IPs. The existing [restore workflow](../modules/web-recovery.md#deployment-and-recovery) checks the CloudFront app-config endpoint before staging. The workflow archives retain their original format and select by archive digest. Confirm user authentication, media and the rollback receipt separately.
+
 ## Revision history
 
 | Date | Version | Change |
