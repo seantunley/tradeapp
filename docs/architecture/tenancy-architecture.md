@@ -211,7 +211,7 @@ A regional manager may open the cars of the dealerships assigned to them, view o
 | Photos | Signed links to the car's main photos, never the licence disc or inspection photos. | [`is_car_photo`](../../backend/core/tenancy.py), [auth.py](../../backend/core/auth.py) |
 | Changes | None. The two reads are added to `REGIONAL_REQUESTS`; every address that is not on it is refused before its route runs. | [tenancy.py](../../backend/core/tenancy.py) |
 
-A photo link is the only download link a regional manager can use. It is tied to that one address and to the session, and the photo route checks the dealership again on every view, so the link stops working as soon as the assignment is removed. Opening a car writes `regional_manager.car_viewed` to the audit trail. On a computer the first car of a list opens by itself and is recorded too, because its details are shown.
+A photo link is the only download link a regional manager can use. It is tied to that one address and to the session, and the photo route checks the dealership again on every view, so the link stops working as soon as the assignment is removed. It also checks that the car is still one the regional report counts (`counted` in [regional.py](../../backend/core/regional.py)), so a link handed out earlier answers 404 once the car is replaced by a new version, deleted or back to a draft. A cover's dealership is the one recorded with the offer, not where its agent is now. Opening a car writes `regional_manager.car_viewed` to the audit trail. On a computer the first car of a list opens by itself and is recorded too, because its details are shown.
 
 ## Revision history
 
@@ -233,3 +233,4 @@ A photo link is the only download link a regional manager can use. It is tied to
 | 2026-12-13 | 3.10 | Regional network performance (#751). |
 | 2026-12-14 | 3.11 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
 | 2026-12-14 | 3.12 | Added “A regional manager's view of the cars (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.13 | Photo links end with the car; covers keep their recorded dealership (#1054 review). Only this section was checked. |

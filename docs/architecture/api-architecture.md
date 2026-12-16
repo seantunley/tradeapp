@@ -664,7 +664,7 @@ The server remains authoritative for `POST /api/operations/incidents/acknowledge
 | `GET /api/admin/dealer-directory/cars` | `dealership_id`, `days` (30, 60 or 90), `outcome` (`all`, `deal`, `none`, `open`) and `offset`. Returns `cars` (50 at most, newest first) and `next_offset`, which is null on the last page. |
 | `GET /api/admin/dealer-directory/car` | `id`. Returns `car` (allowlisted fields, signed photo links and the outcome) and `covers` (100 at most: dealership, amount, status, time and which one bought the car). |
 
-Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list counts the same cars as the regional report, so the numbers on the two screens agree. It reads only the fields it shows; photos are links, and no supplier is called. The [tenancy reference](tenancy-architecture.md) has the access rules.
+Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list decides which cars are in the period with the regional report's own rules and date expression ([regional.py](../../backend/core/regional.py): not a draft, replaced or deleted; `created_at`, else `submitted_at`, read as an instant with its offset; from the start of the period up to now), so the numbers on the two screens agree for legacy, offset and future-dated records too. Only then are the fifty cars of the page read, and only the fields it shows; photos are links, and no supplier is called. Each cover's dealership is the one recorded with the offer (`agent_dealership_id`); only an older offer without one falls back to where its agent is now. The [tenancy reference](tenancy-architecture.md) has the access rules.
 ## Operations wall read contracts (#1050)
 
 Both options below are opt-in on existing admin GET routes. Keep the normal session and private, no-store response policy. Other consumers retain their existing response shape.
@@ -724,3 +724,4 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
 | 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
 | 2026-12-14 | 3.33 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.34 | Regional car list uses the report's cohort rules; covers keep their recorded dealership (#1054 review). Only this section was checked. |

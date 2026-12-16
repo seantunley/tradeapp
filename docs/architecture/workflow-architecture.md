@@ -461,7 +461,7 @@ Each photo on the reconditioning step uploads straight away. On Submit for cover
 
 ## Regional managers open cars, view only (#1054)
 
-Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
+Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The same route refuses the link once the car is a draft, a replaced version or deleted. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
 
 ## Revision history
 
@@ -498,3 +498,4 @@ Regional managers can look at a dealership's valuations; the workflow itself doe
 | 2026-12-13 | 3.23 | Regional invitation storage at startup (#748). |
 | 2026-12-14 | 3.24 | One attempt count for a message, and the delivery closed when the outbox gives up (#1038). Only this section was checked. |
 | 2026-12-14 | 3.25 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.26 | A regional photo link ends with its car (#1054 review). Only this section was checked. |
