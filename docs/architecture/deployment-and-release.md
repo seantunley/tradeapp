@@ -498,10 +498,15 @@ flowchart TD
 
 Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
 
+## Container rehearsal for a restricted login (#1103)
+
+[Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Add the restricted API boot rehearsal to container CI. |
 | 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
