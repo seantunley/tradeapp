@@ -123,6 +123,10 @@ On failure, check the verifier's private log for the last fixed stage. Check buc
 
 A recovery archive contains the files in that checkout. Only the normal development publisher may additionally carry forward a previous release’s available public chunks. A restored site cannot assume those extra objects exist. Verify the restored entry script and lazy screens in a fresh tab. A previous tab with unsaved work should be kept open until the user has saved it. No API or private photo data belongs in the web archive.
 
+## Vercel removed (#1265)
+
+The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Recovery of the web app is the static web Worker's release or archive.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -133,6 +137,7 @@ A recovery archive contains the files in that checkout. Only the normal developm
 | 2026-12-16 | 1.2.1 | Extended isolated verification to the development configuration kit (#1197). |
 | 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
 | 2026-12-16 | 1.4 | PostgreSQL 18 Alpine recovery build and CI rehearsal (#1158, #1179). |
+| 2026-12-16 | 1.5 | Gateway without the Vercel route (#1265). Only this section was checked. |
 
 ## Review checks for #1158
 

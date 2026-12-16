@@ -423,6 +423,10 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
 
+## Vercel removed (#1265)
+
+The secrets register drops the Vercel bypass secret, billing reader, read-only token and account. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -486,3 +490,4 @@ The Operations console adds four audited controls, all for a security operator w
 | 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
 | 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
+| 2026-12-16 | 3.53 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |

@@ -264,6 +264,10 @@ For the database portion of a rehearsal, verify the restored schema using the sa
 
 During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. These actions change no data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
 
+## Vercel removed (#1265)
+
+The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. A web restore therefore means restoring the static web Worker (an earlier verified release or the archive), never re-pointing the gateway at another host.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -307,6 +311,7 @@ During an incident an operator can contain without a deploy: pull a kill switch 
 | 2026-12-16 | 3.29 | Stored profit PDF rows stay and nothing serves them (#833). Only this sentence was checked. |
 | 2026-12-16 | 3.30 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
 | 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
+| 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

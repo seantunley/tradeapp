@@ -43,7 +43,6 @@ Operations is not separate deployed monitoring service by default. Local snapsho
 | Readiness/status | [operations_status.py](../../backend/routes/operations_status.py), [ops_readiness.py](../../backend/core/ops_readiness.py) |
 | Operator | [ops_operator.py](../../backend/core/ops_operator.py): role/session and recent strong auth |
 | Alert delivery | [ops_outbox.py](../../backend/core/ops_outbox.py): claims, ordering, retry, replay |
-| Deployment adapter | [operations_deployments.py](../../backend/core/operations_deployments.py) read-only inventory |
 | UI | [operations feature](../../mobile/src/features/operations/): snapshot, NOC, insights, incidents, security |
 | Menu timing | [navigationPerformance.ts](../../mobile/src/utils/navigationPerformance.ts): one attempt per menu press; a web click with a key held is not counted (#952) |
 
@@ -181,7 +180,6 @@ All below under /api/operations. Admin reads require current app session, except
 | POST /switches/{name} | Recent strong operator and reason. Pull or release `live_listings` or `threat_enforce`; 409 when already in that state (#96) |
 | POST /queries/{pid}/stop | Recent strong operator and reason. `cancel` or `terminate`, only while that pid still runs the exact execution the console showed (`execution_id`: connection start, statement start and statement id, keyed), checked again in the signalling statement itself; 409 otherwise or when the database refuses (#96) |
 | POST /incidents/assign | Recent strong operator and note. Assignee must be a usable operator; recorded as an `assign` action on the incident (#96) |
-| GET /deployments | Legacy Operations inventory only. Independent of Backup NOC |
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
@@ -211,7 +209,6 @@ On web the operations route can load the view separately from the initial dealer
 | OPS_HA_ENABLED | Catalogue switch, name present; not proof HA |
 | OPS_HEALTH_ENDPOINTS | JSON trusted service IDs to safe nonbillable HTTPS |
 | OPS_ALERT_WEBHOOK_URL/TOKEN | Trusted receiver, never arbitrary URLs |
-| OPS_VERCEL_TOKEN / PROJECT_ID / TEAM_ID | Read-only deployment adapter |
 | OPS_API_HOST / OPS_TLS_HOSTS | Certificate/probe hosts; source variable names |
 | CLOUDFLARE_ZONE_ID | Topology switch; provider configuration private |
 | OPS_BACKUP_STATUS_URL / OPS_EXTERNAL_MONITOR_URL | Catalogue planned/enabled switches, not proof health |
@@ -517,6 +514,10 @@ Operate > Controls gathers the fixes. Each one needs a security operator signed 
 
 Speed and cost: the remediation read is one small query when Controls, Database or an Assign form opens, never polled. Kill-switch checks are in-memory. No paid call, no new table or index.
 
+## Vercel removed (#1265)
+
+The Vercel release list (`core/operations_deployments.py`, `GET /operations/deployments`, the Infrastructure view's "Recent releases" card) and the catalogue's "Web deployment inventory" service are removed. Releases are checked on Railway (Controls) and in the static web Worker's release records. Running costs no longer have a Vercel row, build chart or build-savings pane.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -560,6 +561,7 @@ Speed and cost: the remediation read is one small query when Controls, Database 
 | 2026-12-16 | 3.33 | Fixing from the console: kill switches, stopping a query, blocking an address, assigning an incident and Railway links (#96). Scoped to this change. |
 | 2026-12-16 | 3.34 | Stopping a statement names the exact run the console showed and re-checks it when signalling (#96 review). Only that row and bullet were checked. |
 | 2026-12-16 | 3.35 | The Stop form pins the chosen run and closes when the pid moves on (#96 re-review). Only that bullet was checked. |
+| 2026-12-16 | 3.36 | Vercel release list and cost row removed (#1265). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

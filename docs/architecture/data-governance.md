@@ -200,7 +200,7 @@ flowchart TD
 
 No automated DSAR system verified. Proposed accountable privacy lead register: request type, verified requester, purpose, relevant data categories and systems, lawful-basis/legal review, supplier transfer, approved retention exceptions, correction/deletion/export action, date, reviewer and evidence. Do not store unnecessary identity proof in ticket. For deletion inspect primary/related records, trash, media refs, report versions, auth/session state, audit redaction limits, logs, backups and suppliers; verify after completion. Explain restricted retained records rather than promise all data physically erased.
 
-Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU destination, Vercel deployment project observed but data processing locations not fully established; Cloudflare edge may process requests globally; external provider and subprocessors not individually verified. Assess POPIA section 72, processor contracts, transfer safeguards, security, data subject rights and retention with qualified privacy/legal owner; no certification. Actual key, connection, operator scope and supplier contracts require private review. Public doc contains only names/defaults and nonsecret provider metadata.
+Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU destination; Cloudflare serves the web app and its edge may process requests globally (Vercel retired 16 December 2026, #1265); external provider and subprocessors not individually verified. Assess POPIA section 72, processor contracts, transfer safeguards, security, data subject rights and retention with qualified privacy/legal owner; no certification. Actual key, connection, operator scope and supplier contracts require private review. Public doc contains only names/defaults and nonsecret provider metadata.
 
 ## 7. Acceptance and operational evidence
 
@@ -249,6 +249,10 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 
 Each cover agent's choices and learning switch live in a separate per-user row. The personalised Waiting route reads that row after normal cover-agent and dealership checks. Preference values are excluded from audit entries. Reset replaces the choices with an empty selection and turns learning off on save. Account deletion moves the row to the same trash entry as the account, so restore and permanent purge cover both. Learning reads existing operational activity in the current dealership scope. Its aggregate cache expires after 45 seconds and creates no durable activity profile. See [Give cover preferences](../modules/cover-picks.md).
 
+## Vercel removed (#1265)
+
+The web app's host is Cloudflare. The privacy policy (app, prototype copy and `docs/privacy-policy.md`) no longer lists Vercel as a processor and names web hosting under Cloudflare. The running-cost store ignores a Vercel reading or override saved before the removal.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -279,3 +283,4 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 | 2026-12-16 | 3.22 | The business data list no longer names deal profit details (#833). Only this section was checked. |
 | 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
+| 2026-12-16 | 3.25 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
