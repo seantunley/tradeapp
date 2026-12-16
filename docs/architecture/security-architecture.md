@@ -401,6 +401,10 @@ Both phases of [the wall](../../backend/core/security_wall.py) require the admin
 
 expo-router's `/_sitemap` page, which listed every route of the app including the admin pages, is switched off (`mobile/app.json`, expo-router `sitemap: false`). Unknown addresses render `mobile/app/+not-found.tsx`, which is public in `mobile/app/_layout.tsx` (`PUBLIC_ROUTES`); it shows no data and offers only Home and Help & support. Access to every real page is unchanged: the server still checks each request.
 
+## Isolated development recovery access (#1176)
+
+The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. The origin guard requires the validated `APP_STAGE=development`, an enforced primary gate and a distinct strong recovery credential. Hosted development keeps `APP_ENV=production` so production-mode safety checks still apply.
+
 ## Revision history
 
 | Date | Version | Change |
