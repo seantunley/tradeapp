@@ -111,11 +111,13 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
     """End the subscriptions of payers no longer wanted (the client stopped, or who pays changed), each only once all its
     usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent.
 
-    Before each ending, the client keeps `ended.<payer>`: when it was asked for (#1188). It is written first and never
-    moved, so it is no later than Lago's termination time, which ends the period of the final invoice; the Balances
-    tab shows the payer as awaiting that invoice until a subscription invoice whose period covers this time arrives."""
+    Before each ending, the client keeps when it was asked for (#1188): one time per subscription lifecycle, appended to
+    `ended.<payer>`. A lifecycle starts when the payer is set up again (`started.<payer>`, _provision), so a retried
+    DELETE adds nothing and a stop after a restart adds a second time. Each is written before Lago is asked, so it is no
+    later than Lago's termination time, which ends the period of that lifecycle's final invoice; the Balances tab waits
+    for one such invoice per time."""
     waiting = []
-    ended = rec.get("ended") or {}
+    ended, started = rec.get("ended") or {}, rec.get("started") or {}
     for pid in synced:
         if pid in keep:
             continue
@@ -123,8 +125,9 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
             waiting.append(pid)
             continue
         await _hold()
-        if pid not in ended:
-            await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": now_utc()}})
+        times = ended.get(pid) or []
+        if not times or (started.get(pid) and times[-1] < started[pid]):  # none yet for this lifecycle
+            await db[clients.COLL].update_one({"id": rec["id"]}, {"$push": {f"ended.{pid}": now_utc()}})
         await provision.end_payer(lago, pid)
     return waiting
 
@@ -139,6 +142,8 @@ async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
         wanted = []
         for p in payers:
             await _hold()
+            if p["id"] not in synced:  # a new subscription lifecycle for this payer (#1188)
+                await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"started.{p['id']}": now_utc()}})
             digest = await provision.provision_payer(lago, {**rec, "lago_prices": prices}, p, cat,
                                                      await _since(p["id"]) if p["id"] not in synced else "")
             wanted.append(p["id"])

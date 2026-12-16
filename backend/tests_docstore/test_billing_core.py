@@ -821,11 +821,20 @@ def test_an_ending_is_recorded_before_lago_is_asked_and_never_moved(monkeypatch)
         first = await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
         fake.fail_prefix = None
         await _pass(fake)
-        return first, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
+        after = await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
+        # Restarted, then stopped again with the DELETE failing once: a second lifecycle, so a second ending, once.
+        for active, fail in ((True, None), (False, "/subscriptions"), (False, None)):
+            await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": active, "sync_pending": True}})
+            clients.forget()
+            fake.fail_prefix = fail
+            await _pass(fake)
+        return first, after, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "started": 1})
 
-    first, after = run(monkeypatch, scenario)
-    assert first["synced"] == ["dlr-DA"] and list(first["ended"]) == ["dlr-DA"]  # written before the DELETE that failed
+    first, after, again = run(monkeypatch, scenario)
+    assert first["synced"] == ["dlr-DA"] and len(first["ended"]["dlr-DA"]) == 1  # written before the DELETE that failed
     assert after["ended"] == first["ended"] and after["synced"] == [] and "sub-dlr-DA" not in fake.subs
+    one, two = again["ended"]["dlr-DA"]
+    assert one == first["ended"]["dlr-DA"][0] and one < again["started"]["dlr-DA"] < two and "sub-dlr-DA" not in fake.subs
 
 
 def test_a_pass_records_when_it_finished_so_sync_now_can_wait_for_it(monkeypatch):
@@ -888,10 +897,19 @@ def test_changing_who_pays_ends_the_old_payers_subscription(monkeypatch):
         await _pass(fake)                       # the group's charge still goes out; its subscription waits for that
         mid = sorted(fake.subs)
         await _pass(fake)
-        return mid, await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0}), await charges(db)
+        rec = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0})
+        for mode in ("group", "dealership"):    # switched back and forth again: one ending per payer per lifecycle
+            await db.billing_clients.update_one({"id": "grp-G1"}, {"$set": {"payer_mode": mode, "sync_pending": True}})
+            clients.forget()
+            await _pass(fake)
+            await _pass(fake)
+        switched = await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0, "ended": 1, "synced": 1})
+        return mid, rec, await charges(db), switched
 
-    mid, rec, rows = run(monkeypatch, scenario)
-    assert list(rec["ended"]) == ["grp-G1"]          # the old payer's ending is kept, with no usage of its own needed (#1188)
+    mid, rec, rows, switched = run(monkeypatch, scenario)
+    assert {p: len(t) for p, t in rec["ended"].items()} == {"grp-G1": 1}  # the old payer's ending, no usage needed (#1188)
+    assert {p: len(t) for p, t in switched["ended"].items()} == {"grp-G1": 2, "dlr-DA": 1, "dlr-DB": 1}
+    assert sorted(switched["synced"]) == ["dlr-DA", "dlr-DB"]
     assert "sub-grp-G1" in mid and {"sub-dlr-DA", "sub-dlr-DB"} <= set(mid)
     assert sorted(fake.subs) == ["sub-dlr-DA", "sub-dlr-DB"] and sorted(rec["synced"]) == ["dlr-DA", "dlr-DB"]
     assert rec["sync_pending"] is False and fake.events["report:g"]["external_subscription_id"] == "sub-grp-G1"

@@ -21,10 +21,13 @@ incomplete. The states:
 - "unavailable": Lago failed, refused for another reason, or sent something malformed or for another period;
 - "not_in_lago": TradeAPP bills the payer (a started client, or charges recorded for it) but Lago doesn't run its
   subscription yet;
-- "final_invoice_due": the payer's subscription has ended (the client stopped, or who pays changed) and its final
-  invoice hasn't arrived. The sync records every ending on the client before it asks Lago for it (`ended.<payer>`, kept
-  for good, whatever the usage), so this lasts until a non-void subscription invoice whose period runs over that time
-  arrives, however long that takes. An issue date, a void invoice or another kind of invoice is no evidence.
+- "final_invoice_due": a subscription of the payer has ended (the client stopped, or who pays changed) and its final
+  invoice hasn't arrived, and Lago runs no subscription for it now. The sync records one ending per subscription
+  lifecycle on the client before it asks Lago for it (`ended.<payer>`, a list kept for good), and each ending waits
+  for its own non-void subscription invoice whose period runs over that time, however long that takes; one invoice
+  answers one ending. An issue date, a void invoice or another kind of invoice is no evidence. A payer billed again
+  (a restart) still counts its earlier missing final invoices: the row's `final_invoices_due` keeps it incomplete,
+  whatever its month's state.
 Charges recorded but not yet in Lago (pending or refused) are counted per payer; a row with any is incomplete too (the
 estimate covers what Lago has received), and every payer with such charges is listed.
 
@@ -212,7 +215,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     cat = await items.current()
     in_lago: dict = {}  # payer -> its client's record
     billed: set = set()  # payers a started client bills through now
-    ended: dict = {}  # payer -> when its subscription was ended (None: not known), which its final invoice must cover
+    ended: dict = {}  # payer -> [when each of its subscription lifecycles was ended (None: not known)]
     for r in recs:
         for p in r.get("synced") or []:
             in_lago[p] = r
@@ -221,8 +224,8 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
                 billed |= {p["id"] for p in await clients.describe(r)}
             else:
                 billed |= set(r.get("synced") or [])
-        for p, at in (r.get("ended") or {}).items():  # written by the sync before each ending, kept for good
-            ended[p] = _when(at)
+        for p, times in (r.get("ended") or {}).items():  # written by the sync before each ending, kept for good
+            ended.setdefault(p, []).extend(_when(t) for t in times)
     waiting: dict = {}  # charges not yet in Lago, of any age
     for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
         waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
@@ -235,31 +238,40 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     usage = {}
     if config.enabled() and in_lago:
         usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh, today)
-    # A stopped client's payer that Lago no longer runs, with no ending recorded (ended before #1188, or outside the sync):
-    # its stop time stands in for the ending, or nothing (then it stays unknown).
+    # A stopped client's payer that Lago no longer runs, with no ending recorded (it ended before the sync recorded endings,
+    # #1188): its stop time stands in for the ending, or nothing (then it stays unknown). Coverage of older endings, whose
+    # payers have already left `synced`, starts with the recorded ones: see docs/architecture/billing.md, section 11.
     for p, u in usage.items():
         rec = in_lago[p]
         if u == "none" and not rec.get("active") and p not in ended:
-            ended[p] = _when(rec["stopped_at"]) if rec.get("stopped_at") else None
-    candidates = {p for p in ended if p not in billed and (p not in in_lago or usage.get(p) == "none")
-                  and not (waiting.get(p) and p not in in_lago)}  # charges Lago never got: "not_in_lago"
-    # The final invoice: a subscription invoice, not void, whose period runs over the ending (Lago ends the period of a
-    # terminated subscription at its termination time, which is never before the recorded ending). An issue date, a void
-    # invoice or another kind of invoice is no evidence. ponytail: every ended payer's subscription invoices are read on
-    # each look; mark the match on the client if that list grows large.
-    covered: set = set()
-    if candidates:
-        for inv in await db[invoices.COLL].find({"payer": {"$in": list(candidates)}, "state": {"$ne": "void"}, "type": "subscription"},
+            ended[p] = [_when(rec["stopped_at"]) if rec.get("stopped_at") else None]
+    # Each ending needs its own final invoice: a subscription invoice, not void, whose period runs over that ending (Lago
+    # ends the period of a terminated subscription at its termination time, never before the recorded ending), each invoice
+    # used once. An issue date, a void invoice or another kind of invoice is no evidence. This holds whether or not the
+    # payer is billed again now (a restart): an earlier lifecycle's missing final invoice still counts.
+    # ponytail: every ended payer's subscription invoices are read on each look; mark matches on the client if that grows.
+    periods: dict = {}
+    if ended:
+        for inv in await db[invoices.COLL].find({"payer": {"$in": list(ended)}, "state": {"$ne": "void"}, "type": "subscription"},
                                                 {"_id": 0, "payer": 1, "period_from": 1, "period_to": 1}).to_list(None):
-            need = ended.get(inv["payer"])
             try:
-                if need and _when(inv["period_from"]) <= need <= _when(inv["period_to"]):
-                    covered.add(inv["payer"])
+                periods.setdefault(inv["payer"], []).append((_when(inv["period_from"]), _when(inv["period_to"])))
             except (KeyError, TypeError, ValueError):
                 continue  # an invoice without its period proves nothing
-    final_due = candidates - covered
+    finals_due: dict = {}
+    for p, times in ended.items():
+        free = sorted(periods.get(p, []))
+        missing = sum(t is None for t in times)  # an ending of unknown time can't be matched
+        for t in sorted(t for t in times if t):
+            match = next((iv for iv in free if iv[0] <= t <= iv[1]), None)
+            if match:
+                free.remove(match)
+            else:
+                missing += 1
+        if missing:
+            finals_due[p] = missing
 
-    payers = set(in_lago) | billed | final_due | set(by_payer) | set(waiting)
+    payers = set(in_lago) | billed | set(finals_due) | set(by_payer) | set(waiting)
     names = await _names(payers)
     rows = []
     for p in sorted(payers, key=lambda p: (names.get(p) or p).lower()):
@@ -268,25 +280,27 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
         overdue = sum(c for o, c in due if o.get("due_date") and o["due_date"] < today.isoformat())
         u = usage.get(p) if p in in_lago else None
         pending_price = False
-        if p in final_due:
-            month = {"state": "final_invoice_due"}
-        elif isinstance(u, dict):
+        if isinstance(u, dict):
             month = month_so_far(u["usage"], u["plan_cents"], today)  # checked when it was read, for this same day
             rec = in_lago[p]
             pending_price = bool(rec.get("sync_pending")) or provision.prices(rec, cat)["subscription"] != u["plan_cents"]
         elif u == "unavailable" or (p in in_lago and not config.enabled()):
             month = {"state": "unavailable"}
-        elif p in billed or waiting.get(p):
+        elif waiting.get(p) or (p in billed and p not in finals_due):
             month = {"state": "not_in_lago"}  # billed by TradeAPP, but Lago runs no subscription for it
+        elif p in finals_due:
+            month = {"state": "final_invoice_due"}
         else:
             month = {"state": "none"}
         known = month["state"] not in UNKNOWN
         month_cents = month.get("total_cents") or 0
-        n_waiting = waiting.get(p, 0)
+        n_waiting, n_finals = waiting.get(p, 0), finals_due.get(p, 0)
         rows.append({"payer": p, "name": names.get(p) or p, "open_invoices": len(due), "unpaid_cents": unpaid,
-                     "overdue_cents": overdue, "month": month, "month_known": known, "complete": known and not n_waiting,
-                     "total_cents": unpaid + month_cents if known else None, "known_cents": unpaid + month_cents,
-                     "charges_waiting": n_waiting, "price_change_pending": pending_price})
+                     "overdue_cents": overdue, "month": month, "month_known": known,
+                     "complete": known and not n_waiting and not n_finals,
+                     "total_cents": unpaid + month_cents if known and not n_finals else None,
+                     "known_cents": unpaid + month_cents, "charges_waiting": n_waiting, "final_invoices_due": n_finals,
+                     "price_change_pending": pending_price})
     return {"as_of": today.isoformat(), "currency": config.CURRENCY, "vat_percent": config.VAT_PERCENT,
             "cache_seconds": CACHE_S, "payers": rows,
             "summary": {"unpaid_cents": sum(r["unpaid_cents"] for r in rows),
@@ -297,4 +311,5 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
                         "incomplete_payers": sum(not r["complete"] for r in rows),
                         "months_unknown": sum(not r["month_known"] for r in rows),
                         "charges_waiting": sum(r["charges_waiting"] for r in rows),
+                        "final_invoices_due": sum(r["final_invoices_due"] for r in rows),
                         "last_sync_done_at": sync.STATUS.get("last_done_at"), "last_sync_ok": sync.STATUS.get("last_pass_ok")}}

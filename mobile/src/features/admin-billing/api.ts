@@ -39,15 +39,17 @@ export type BalanceLine = { name: string; units: number; amount_cents: number; v
 export type BalanceMonth =
   | { state: "ok"; from: string; to: string; lines: BalanceLine[]; subtotal_cents: number; vat_cents: number; total_cents: number }
   | { state: "none" | "unavailable" | "not_in_lago" | "final_invoice_due" };
-/** `total_cents` is null when the month couldn't be read (`complete` false): never shown as a zero. */
+/** `total_cents` is null when the month couldn't be read, or a final invoice of an ended subscription hasn't arrived
+ *  (`complete` false): never shown as a zero. */
 export type Balance = {
   payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
   month_known: boolean; complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number;
-  price_change_pending: boolean;
+  final_invoices_due: number; price_change_pending: boolean;
 };
 export type BalancesSummary = {
   unpaid_cents: number; overdue_cents: number; month_known_cents: number; known_cents: number; complete: boolean;
-  incomplete_payers: number; months_unknown: number; charges_waiting: number; last_sync_done_at?: string | null;
+  incomplete_payers: number; months_unknown: number; charges_waiting: number; final_invoices_due: number;
+  last_sync_done_at?: string | null;
   last_sync_ok?: boolean | null;
 };
 export type Balances = {

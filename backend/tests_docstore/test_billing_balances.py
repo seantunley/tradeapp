@@ -103,8 +103,8 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
                   "dlr-DM": {**current, "amount_cents": None}, "dlr-DL": ("raw", ["not", "an", "object"]),
                   "dlr-DP": {**current, "from_datetime": prev_start, "to_datetime": start},  # last month's, not this one
                   "dlr-DX": (405, "no_active_subscription"), "dlr-DT": (405, "no_active_subscription"),
-                  "dlr-DA2": (405, "no_active_subscription"), "dlr-DQ": current}
-    for p in ("grp-G1", "dlr-DM", "dlr-DL", "dlr-DP", "dlr-DQ"):
+                  "dlr-DA2": (405, "no_active_subscription"), "dlr-DQ": current, "dlr-DJ": current}
+    for p in ("grp-G1", "dlr-DM", "dlr-DL", "dlr-DP", "dlr-DQ", "dlr-DJ"):
         fake.plans[f"tradeapp_monthly__{p}"] = {"code": f"tradeapp_monthly__{p}", "amount_cents": 31000, "charges": []}
     now = datetime.now(timezone.utc)
     ago = lambda days: (now - timedelta(days=days)).isoformat()  # noqa: E731
@@ -114,17 +114,23 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
         await db.dealer_groups.insert_many([{"id": "G1", "name": "The Group", "dealership_ids": ["DA"]},
                                             {"id": "G2", "name": "Second Group", "dealership_ids": ["DQ"]}])
         await db.dealerships.insert_many([{"id": d, "name": f"{d[1:]} Motors"}
-                                          for d in ("DC", "DX", "DY", "DM", "DL", "DP", "DS", "DN", "DT", "DW", "DA2", "DQ", "DR")])
+                                          for d in ("DC", "DX", "DY", "DM", "DL", "DP", "DS", "DN", "DT", "DW", "DA2", "DQ", "DR",
+                                                    "DK", "DJ")])
         await db.billing_settings.update_one({"id": "plan"}, {"$set": {"subscription_cents": 49900}}, upsert=True)
         # The admin changed the group's price to R400, which hasn't reached Lago yet: Lago's plan still has R310.
         await bill(db, "grp-G1", mode="group", overrides={"subscription": 40000}, synced_at="s1")
         for cid in ("dlr-DB", "dlr-DY", "dlr-DM", "dlr-DL", "dlr-DP", "dlr-DA2"):
             await bill(db, cid)
+        # Stopped, restarted 2 days ago and running: the first lifecycle's final invoice never came.
+        await bill(db, "dlr-DJ", ended={"dlr-DJ": [ago(4)]}, started={"dlr-DJ": ago(2)})
         await db.billing_clients.insert_many([
-            {"id": "dlr-DS", "active": False, "stopped_at": ago(3), "synced": [], "ended": {"dlr-DS": ago(3)}},  # no final invoice
-            {"id": "dlr-DR", "active": False, "stopped_at": ago(100), "synced": [], "ended": {"dlr-DR": ago(100)}},  # none, 100 days on
-            # Who pays changed: the group's own subscription ended (it had no usage at all); the dealership pays now.
-            {"id": "grp-G2", "active": True, "payer_mode": "dealership", "synced": ["dlr-DQ"], "ended": {"grp-G2": ago(1)}},
+            {"id": "dlr-DS", "active": False, "stopped_at": ago(3), "synced": [], "ended": {"dlr-DS": [ago(3)]}},  # no final invoice
+            {"id": "dlr-DR", "active": False, "stopped_at": ago(100), "synced": [], "ended": {"dlr-DR": [ago(100)]}},  # none, 100 days on
+            # Stopped, restarted, stopped again: the first final invoice is in, the second isn't.
+            {"id": "dlr-DK", "active": False, "stopped_at": ago(5), "synced": [], "ended": {"dlr-DK": [ago(40), ago(5)]}},
+            # Who pays changed twice: group -> dealerships -> group -> dealerships. The first ending's invoice is in.
+            {"id": "grp-G2", "active": True, "payer_mode": "dealership", "synced": ["dlr-DQ"],
+             "ended": {"grp-G2": [ago(30), ago(1)], "dlr-DQ": [ago(20)]}},
             {"id": "dlr-DT", "active": False, "stopped_at": ago(3), "synced": ["dlr-DT"]},  # ended; its final invoice is in
             {"id": "dlr-DX", "active": False, "stopped_at": ago(100), "synced": ["dlr-DX"]},  # ended long ago
             {"id": "dlr-DN", "active": True, "sync_pending": True, "synced": []}])
@@ -154,7 +160,14 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
             {"id": "i9", "payer": "dlr-DT", "type": "subscription", "state": "open", "due_date": today.isoformat(),
              "total_cents": 2000, "period_from": ago(20), "period_to": ago(2)},       # over the stop: the final invoice
             {"id": "i10", "payer": "dlr-DX", "type": "subscription", "state": "paid", "total_cents": 900, "paid_cents": 900,
-             "period_from": ago(110), "period_to": ago(99)}])
+             "period_from": ago(110), "period_to": ago(99)},
+            # One invoice answers one ending: i13 covers dlr-DK's first only; i14 covers grp-G2's first, i15 dlr-DQ's.
+            {"id": "i13", "payer": "dlr-DK", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(45), "period_to": ago(39)},
+            {"id": "i14", "payer": "grp-G2", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(31), "period_to": ago(29)},
+            {"id": "i15", "payer": "dlr-DQ", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(21), "period_to": ago(19)}])
         get = lambda q="": api.get(f"/api/admin/billing/balances{q}", headers=a)  # noqa: E731
         out = {"dealer": (await api.get("/api/admin/billing/balances", headers=auth(tokens["a"]))).status_code}
         first = await get()
@@ -181,14 +194,20 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
     assert out["dealer"] == 403 and out["no-store"] == "no-store"
     rows = {r["payer"]: r for r in out["first"]["payers"]}
     assert sorted(rows) == sorted(["grp-G1", "dlr-DA2", "dlr-DB", "dlr-DC", "dlr-DL", "dlr-DM", "dlr-DN", "dlr-DP", "dlr-DS",
-                                   "dlr-DT", "dlr-DW", "dlr-DX", "dlr-DY", "grp-G2", "dlr-DQ", "dlr-DR"])
+                                   "dlr-DT", "dlr-DW", "dlr-DX", "dlr-DY", "grp-G2", "dlr-DQ", "dlr-DR", "dlr-DK", "dlr-DJ"])
     state = {p: r["month"]["state"] for p, r in rows.items()}
     assert state == {"grp-G1": "ok", "dlr-DB": "unavailable", "dlr-DY": "unavailable", "dlr-DM": "unavailable",
                      "dlr-DL": "unavailable", "dlr-DP": "unavailable",           # failed, another 405, malformed, last month's
                      "dlr-DA2": "not_in_lago", "dlr-DN": "not_in_lago", "dlr-DW": "not_in_lago",  # billed, Lago has none
                      "dlr-DS": "final_invoice_due", "dlr-DR": "final_invoice_due",  # no matching final invoice, however long
                      "grp-G2": "final_invoice_due", "dlr-DQ": "ok",                # the old payer waits; the new one runs
+                     "dlr-DK": "final_invoice_due", "dlr-DJ": "ok",                # second ending open; restarted and running
                      "dlr-DT": "none", "dlr-DX": "none", "dlr-DC": "none"}       # final invoice in, ended long ago, just owing
+    finals = {p: r["final_invoices_due"] for p, r in rows.items() if r["final_invoices_due"]}
+    assert finals == {"dlr-DS": 1, "dlr-DR": 1, "dlr-DK": 1, "grp-G2": 1, "dlr-DJ": 1}
+    # A restart doesn't hide the earlier lifecycle's missing final invoice: the month reads, the total stays unknown.
+    assert rows["dlr-DJ"]["month_known"] is True and rows["dlr-DJ"]["total_cents"] is None and rows["dlr-DJ"]["complete"] is False
+    assert rows["dlr-DQ"]["complete"] is True                               # its earlier ending's invoice is in
 
     g = rows["grp-G1"]
     assert (g["open_invoices"], g["unpaid_cents"], g["overdue_cents"]) == (2, 40000, 30000)
@@ -205,13 +224,14 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
     assert rows["dlr-DC"]["total_cents"] == 4000 and rows["dlr-DX"]["total_cents"] == 0
 
     s = out["first"]["summary"]
-    assert s["complete"] is False and s["months_unknown"] == 11 and s["incomplete_payers"] == 12 and s["charges_waiting"] == 3
+    assert s["complete"] is False and s["months_unknown"] == 12 and s["incomplete_payers"] == 14 and s["charges_waiting"] == 3
+    assert s["final_invoices_due"] == 5
     assert s["unpaid_cents"] == 40000 + 4000 + 7000 + 35650 + 2000 and s["known_cents"] == sum(r["known_cents"] for r in rows.values())
     assert {r["payer"]: r["month"]["state"] for r in out["second"]["payers"]}["dlr-DM"] == "ok"  # recovered on the next look
-    # Reads of current usage. First: G1, DB (503, tried 3 times), DY, DM, DL, DP, DX, DT, DA2, DQ = 12. Again: only those
-    # not kept (DB 3, DY, DM, DL, DP) = 7; DM is now fine and kept. Fresh too soon: DB 3, DY, DL, DP = 6. Fresh: all 12. A
-    # new day: all 12. Then, with the cooldown on, a look straight after reads none of the failed ones again, and
+    # Reads of current usage. First: G1, DB (503, tried 3 times), DY, DM, DL, DP, DX, DT, DA2, DQ, DJ = 13. Again: only
+    # those not kept (DB 3, DY, DM, DL, DP) = 7; DM is now fine and kept. Fresh too soon: DB 3, DY, DL, DP = 6. Fresh: all
+    # 13. A new day: all 13. Then, with the cooldown on, a look straight after reads none of the failed ones again, and
     # they still show as unknown, never as a balance.
-    assert out["reads"] == [12, 19, 25, 37, 49, 49]
+    assert out["reads"] == [13, 20, 26, 39, 52, 52]
     assert all(out["cooling"][p] == "unavailable" for p in ("dlr-DB", "dlr-DY", "dlr-DL", "dlr-DP"))
     assert out["cooling"]["grp-G1"] == "ok"

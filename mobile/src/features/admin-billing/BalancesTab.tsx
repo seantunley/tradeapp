@@ -32,11 +32,14 @@ function Month({ r }: { r: Balance }) {
   return label ? <Badge label={label} tone="warn" /> : <Text style={s.td}>—</Text>;
 }
 
-/** A total that leaves something out says so: "R 70.00 + unknown" (the month couldn't be read), "R 70.00 + unsent
- *  charges" (charges not in Lago yet). */
+/** A total that leaves something out says so: "R 70.00 + unknown" (the month couldn't be read, or a final invoice
+ *  hasn't arrived), "R 70.00 + unsent charges" (charges not in Lago yet). */
 const totalText = (r: Balance) =>
   r.total_cents == null ? `${formatCents(r.known_cents)} + unknown`
     : r.charges_waiting ? `${formatCents(r.total_cents)} + unsent charges` : formatCents(r.total_cents);
+
+const finalsText = (n: number) =>
+  `${n} final invoice${n === 1 ? "" : "s"} for ended subscriptions ${n === 1 ? "hasn't" : "haven't"} arrived from Lago yet`;
 
 function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   const { c } = useAdminUi();
@@ -53,6 +56,7 @@ function Notes({ r }: { r: Balance }) {
   const notes = [
     r.price_change_pending ? "A price change hasn't reached Lago yet. This estimate uses the price Lago has now." : null,
     r.charges_waiting ? `${r.charges_waiting} charge${r.charges_waiting === 1 ? " hasn't" : "s haven't"} reached Lago yet and ${r.charges_waiting === 1 ? "is" : "are"} not in this estimate.` : null,
+    r.final_invoices_due ? `${finalsText(r.final_invoices_due)}, so this total is incomplete.` : null,
   ].filter(Boolean) as string[];
   return notes.length ? (
     <View style={{ gap: 4 }}>
@@ -127,7 +131,7 @@ export function BalancesTab() {
     return <Card><EmptyState icon={Wallet} title={error ? "Couldn't load the balances" : "Loading balances…"} detail={error?.message} /></Card>;
   }
   const sum = data.summary;
-  const plus = sum.months_unknown ? " + unknown" : sum.charges_waiting ? " + unsent charges" : "";
+  const plus = sum.months_unknown || sum.final_invoices_due ? " + unknown" : sum.charges_waiting ? " + unsent charges" : "";
   return (
     <View style={{ gap: 16 }}>
       <Card>
@@ -149,6 +153,11 @@ export function BalancesTab() {
           {sum.months_unknown ? (
             <Text testID="billing-balances-incomplete" style={{ color: c.danger, fontSize: 13 }}>
               {`${sum.months_unknown} client${sum.months_unknown === 1 ? "'s month" : "s' months"} couldn't be read, so these totals are incomplete.`}
+            </Text>
+          ) : null}
+          {sum.final_invoices_due ? (
+            <Text testID="billing-balances-finals" style={{ color: c.danger, fontSize: 13 }}>
+              {`${finalsText(sum.final_invoices_due)}, so these totals are incomplete.`}
             </Text>
           ) : null}
           {sum.charges_waiting ? (
