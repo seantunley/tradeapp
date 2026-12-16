@@ -376,6 +376,10 @@ jobs:
         run: node --test .github/scripts/pip-audit-gate.test.mjs
       - name: Development release archive and recovery tests
         run: python -m unittest discover -s infrastructure/web-recovery -v
+      - name: Check the development configuration kit and render the verifier
+        run: |
+          node --test infrastructure/recovery/kit/test.mjs
+          node infrastructure/recovery/kit/template.cjs > "$RUNNER_TEMP/recovery-kit.json"
       - name: Cloudflare Worker cache policy tests
         run: node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudflare/web/origin.test.mjs
       # Fail closed, like the mobile gate (#102): expired, malformed or unused exceptions are reported, and a pip-audit

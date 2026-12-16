@@ -4,7 +4,7 @@ Version 1.0 · 15 December 2026 · [#1168](https://github.com/seantunley/tradeap
 
 ## Architecture
 
-The full-screen administrator route `/backups` owns the overview, provider status, wall mode, points, journal and alerts. The wide admin shell links directly to it. Compact Operations navigation links to the same route. The existing team receives incident delivery through the established outbox. No observer needs access to cloud credentials.
+The full-screen administrator route `/backups` owns the overview, provider status, wall mode, points, journal and alerts. The wide admin shell links directly to it. Compact Operations navigation links to the same route on supported devices. The [layout check](../../mobile/src/features/admin-shell/nocLayout.ts) hides both routes on phones. A direct phone visit returns an administrator to Home before the backup host mounts or reads the pulse. The existing team receives incident delivery through the established outbox. No observer needs access to cloud credentials.
 
 ```mermaid
 flowchart TD
@@ -44,6 +44,8 @@ flowchart TD
 | Recovery kit | 1 h | An optional external configuration backup writer can provide a sealed-copy receipt. Without a writer there is no configuration backup claim. |
 
 ## Data model
+
+The [independent configuration verifier](../../infrastructure/recovery/kit/verify.cjs) writes the sealed-copy receipt after it decrypts and checks the package in memory. The timestamp records capture time. Replaying an older package cannot refresh the current receipt.
 
 [Owner SQL](../../backend/backup_schema.sql) installs a **separate** schema in the independent operations database. No startup DDL. [Store](../../backend/core/backup_store.py) materialises one current reading per source in `backup.state`, including the timestamp of the last successful query. Failed readings retain earlier evidence with an explicit non-current status. No payload contains provider errors, deployment URLs, secret values, database rows, object paths or resource names. The application keeps bounded counts, task identifiers, deployment revisions, safe stages and event times.
 
@@ -138,6 +140,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
 | 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
+| 16 December 2026 | #1197 documents the sealed configuration receipt and its limits. |
 | 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 
 ## Review and operation · #1168
@@ -158,7 +161,9 @@ An archive or verification failure, or either job left started beyond 20 minutes
 
 ## Interactive map of development backups (#1224)
 
-16 December 2026. The [overview](../../mobile/src/features/backups/BackupMap.tsx) shows eight [routes](../../mobile/src/features/backups/routes.ts). The shared TradeApp database tile opens both options. Selecting a destination or its timestamp opens its evidence, provider details and logs. On a phone the two database routes have separate source tiles. Backup coverage opens the 14 or 30 day SAST journal. Gaps mean no recorded event in the returned history, which can be limited to 750 events. Monitoring expands to metrics, findings, CloudWatch and recent activity.
+16 December 2026. The [overview](../../mobile/src/features/backups/BackupMap.tsx) shows eight [routes](../../mobile/src/features/backups/routes.ts). The shared TradeApp database tile opens both options. Selecting a destination or its timestamp opens its evidence, provider details and logs. On a phone the two database routes have separate source tiles. Backup coverage opens the 14 or 30 day SAST journal. Gaps mean no recorded event in the returned history, which can be limited to 750 events.
+
+The [overview layout](../../mobile/src/features/backups/BackupSurface.tsx) keeps Current backups, Last verified point, Restore test and Deduplication savings above the map. At 1240 CSS pixels and wider, Needs attention sits to the right of the map. On narrower screens it follows the map. It shows the first unacknowledged finding or the first acknowledged one when all are acknowledged. The recommendation, investigation and log controls are available without expanding the CloudWatch and recent activity panel. The [map styles](../../mobile/src/features/backups/mapStyles.ts) adapt the route columns to the space available inside the map.
 
 ```mermaid
 flowchart LR
@@ -174,7 +179,7 @@ flowchart LR
     S["Selected app settings"] --> E["Encrypted recovery kit"]
 ```
 
-The admin overview and revision pulse remain the only data inputs. Each arrow shows successful capture time and age in SAST. For the joint copy, the protected point drives the age limit and the arrow shows completion. The database and media share restore proof. Media also requires archived and mirrored objects. Blue indicates a native capture. Green refers to the specific check shown, including a matching frontend test within eight days or a sealed kit receipt. A receipt alone cannot establish application recovery. The map separates missing snapshots, stale evidence, denied access and disabled collectors. Automatic monitoring marks the routes as last known when the heartbeat goes silent. A server pulse ahead of a slow display clock stays valid. Manual mode checks the heartbeat against the overview time and shows the snapshot age. The routes retain their recorded status while idle. Changes pause after four minutes without a current heartbeat. Failed reads and snapshots collected with a stale heartbeat still show last known. The overview and wall show the leading unacknowledged finding outside the map and its recommended action above the routes. When all such findings have been acknowledged, the first remains visible with its acknowledgement. Red indicates missed limits or critical findings. Amber requests review. The R2 simulation clears on refresh, navigation, loss of eligibility or a new overview reading. Only the operator can restart it. It never changes stored evidence, counts in the coverage menu, alerts or controls.
+The admin overview and revision pulse remain the only data inputs. Each arrow shows successful capture time and age in SAST. For the joint copy, the protected point drives the age limit and the arrow shows completion. The database and media share restore proof. Media also requires archived and mirrored objects. Blue indicates a native capture. Green refers to the specific check shown, including a matching frontend test within eight days or a sealed kit receipt. A receipt alone cannot establish application recovery. The map separates missing snapshots, stale evidence, denied access and disabled collectors. Automatic monitoring marks the routes as last known when the heartbeat goes silent. A server pulse ahead of a slow display clock stays valid. Manual mode checks the heartbeat against the overview time and shows the snapshot age. The routes retain their recorded status while idle. Changes pause after four minutes without a current heartbeat. Failed reads and snapshots collected with a stale heartbeat still show last known. Current backups counts the same recorded routes as Backup coverage, using the latest heartbeat in automatic mode. During a pause, the card shows Unconfirmed in grey and withholds the count. The overview and wall show the leading finding outside the map in a banner unless Needs attention already displays it. In that case the panel retains the link to all findings. Both prefer unacknowledged findings and fall back to the first acknowledged one. Red indicates missed limits or critical findings. Amber requests review. The R2 simulation clears on refresh, navigation, loss of eligibility or a new overview reading. Only the operator can restart it. It never changes stored evidence, counts in the coverage menu, alerts or controls.
 
 The [provider readers](../../backend/core/backup_providers.py) can add an optional `data.location` city to an existing reading. The source is Neon project `region_id` or the Railway volume instance region. These fields describe the running resource. The location of managed snapshot storage is unspecified. A single Neon branch schedule with whole-day retention supplies `data.retention_days` independently of point-in-time history. Unknown locations and ambiguous retention are omitted. If the optional Railway field is rejected the reader can fall back once to its original read. Capture mutations never use this fallback.
 

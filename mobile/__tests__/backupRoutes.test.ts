@@ -1,6 +1,6 @@
 import { expect, test } from "@jest/globals";
 import { backupRoutes, isCurrent, type RouteId } from "../src/features/backups/routes";
-import { overviewFinding, overviewState } from "../src/features/backups/overview";
+import { overviewFinding, overviewProgress, overviewState } from "../src/features/backups/overview";
 import { day, evidence, type Summary } from "../src/features/backups/model";
 
 const now = 1800000000;
@@ -70,6 +70,35 @@ test("the overview surfaces unacknowledged findings even when the map has its ow
   expect(overviewFinding([alert, journal, verify])?.problem).toBe("Restore failed");
   expect(overviewFinding([alert, journal])?.source).toBe("journal");
   expect(overviewFinding([alert])).toBe(undefined);
+  expect(overviewFinding([verify, alert])).toBeUndefined();
+  expect(overviewFinding([journal])).toBeUndefined();
+});
+
+test("Current backups follows the pulse across a threshold and never claims paused coverage", () => {
+  const current = {
+    ...sample,
+    sources: {
+      ...sample.sources,
+      ops: sample.sources.db,
+      billing: { ...reading, data: { latest: now, schedules: 1 } },
+      redis: { ...reading, data: { latest: now, schedules: 1 } },
+      web: { ...reading, data: { ...web, verify_at: now - 8 * day } },
+    },
+  };
+  const live = backupRoutes(current, false);
+  expect(overviewProgress(live, false)).toEqual({
+    count: 8, total: 8, percent: 100, color: "green", note: "All current",
+  });
+  const next = backupRoutes({ ...current, now: now + 1 }, false);
+  expect(next.find((r) => r.id === "web")?.status).toBe("Stale");
+  expect(overviewProgress(next, false)).toEqual({
+    count: 7, total: 8, percent: 87.5, color: "amber", note: "Check 1 workload",
+  });
+  for (const routes of [live, backupRoutes(current, true)]) {
+    expect(overviewProgress(routes, true)).toEqual({
+      count: "—", total: 8, percent: 0, color: "grey", note: "Unconfirmed",
+    });
+  }
 });
 
 test("native snapshots and the two offsite paths retain distinct evidence", () => {
