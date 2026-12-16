@@ -805,6 +805,12 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Backup API boundaries · #1168
+
+The five administrator-only routes under `/api/backups` separate the revision check from the overview and cursor-based journal. Filtered CSV export is a recorded POST. Only a freshly authenticated security operator can acknowledge, adjust thresholds or request an external action. An accepted submission returns before the provider completes the task. The existing outage route exposes an aggregate only.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -878,10 +884,11 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
 | 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
 | 2026-12-15 | 3.62 | Restricted standby API for development (#1158). |
-| 2026-12-15 | 3.63 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |
-| 2026-12-15 | 3.64 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
-| 2026-12-16 | 3.65 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
-| 2026-12-16 | 3.66 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
+| 2026-12-15 | 3.63 | Backup API boundaries (#1168, scoped review). |
+| 2026-12-15 | 3.64 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |
+| 2026-12-15 | 3.65 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -225,6 +225,12 @@ For five dealer GETs the opt-in Worker path retries once after transport failure
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Private Backup NOC refresh and offline behaviour · #1168
+
+The focused administrator route loads the Backup NOC separately from dealer traffic. Provider credentials remain on the server. Responses are private and no-store. The console pauses hidden polling and respects manual refresh in economy mode. Missing connectivity marks previous readings stale and blocks operator controls. Snapshot and recovery commands have no offline replay queue.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -249,3 +255,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-16 | 3.14 | Covered development origin changes and installed app checks (#1174). Review limited to this section. |
 | 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |
 | 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |
+| 2026-12-15 | 3.17 | Private backup evidence (#1168, scoped review). |

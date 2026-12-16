@@ -202,13 +202,71 @@ async def check(db) -> dict:
             "audit_privilege_problems": audit_integrity.STATE["privilege_problems"]}
 
 
-async def main(action: str) -> None:
+def backup_sql():
+    from pathlib import Path
+    return (Path(__file__).resolve().parents[1] / "backup_schema.sql").read_text(encoding="utf-8")
+
+
+# Increment for every backup_schema.sql edit, including comments. The gate
+# rejects a different definition under the same name, just as for indexes.
+BACKUP_SCHEMA_VERSION = 1
+
+
+def deployment_shape() -> list[str]:
+    # The independent Operations store participates in CI, never in the business DB migration record.
+    return sorted(shape() + [f"operations:backup-v{BACKUP_SCHEMA_VERSION}:{_h(backup_sql())}"])
+
+
+BACKUP_CHECK = """SELECT current_database()='tradeapp_ops' AND current_user='tradeapp_ops_app'
+    AND session_user=current_user AND to_regclass('ops.actions') IS NOT NULL AS restricted_login,
+    has_schema_privilege('backup','USAGE') AND NOT has_schema_privilege('backup','CREATE')
+    AND NOT pg_has_role(current_user,'tradeapp_ops_owner','MEMBER') AS isolated,
+    has_table_privilege('backup.state','SELECT') AND has_table_privilege('backup.state','INSERT')
+    AND has_table_privilege('backup.state','UPDATE')
+    AND NOT has_table_privilege('backup.state','DELETE,TRUNCATE,TRIGGER,REFERENCES') AS state_grants,
+    has_table_privilege('backup.journal','SELECT') AND has_table_privilege('backup.journal','INSERT')
+    AND NOT has_table_privilege('backup.journal','UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+    AND NOT has_any_column_privilege('backup.journal','UPDATE') AS append_only,
+    (SELECT count(*)=4 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+        WHERE i.indrelid='backup.journal'::regclass AND i.indisvalid AND i.indisready
+        AND c.relname IN ('backup_recent','backup_run','backup_attempt','backup_source')) AS indexes_valid,
+    EXISTS (SELECT FROM pg_trigger WHERE tgrelid='backup.journal'::regclass AND tgname='backup_link'
+        AND tgfoid='backup.chain()'::regprocedure AND tgenabled IN ('O','A') AND tgtype=7) AS chain_enabled,
+    (SELECT count(*)=15 FROM information_schema.columns WHERE table_schema='backup'
+        AND table_name IN ('state','journal') AND is_nullable='NO') AS required_columns"""
+
+
+async def backup_job(action):
+    import asyncpg
+    url = os.environ["OPS_DATABASE_URL"]
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if parsed.hostname not in ("127.0.0.1", "::1", "localhost") and (
+            query.get("sslmode") != ["verify-full"] or {"ssl", "sslrootcert", "sslcert", "sslkey"} & query.keys()):
+        raise RuntimeError("Use a verified Operations database connection")
+    conn = await asyncpg.connect(url, timeout=10, command_timeout=30)
+    try:
+        if action == "prepare":
+            await conn.execute(backup_sql())
+            print("Operations backup schema prepared. Run check --backup with the restricted login.")
+        else:
+            checks = dict(await conn.fetchrow(BACKUP_CHECK))
+            if not all(checks.values()):
+                raise RuntimeError("Backup schema or privileges differ from the required deployment")
+            print(json.dumps({**checks, "shape": shape_hash(deployment_shape())}))
+    finally:
+        await conn.close()
+
+
+async def main(action: str, backup: bool = False) -> None:
     if action == "shape":  # no database: CI compares this build with its base (#1103)
-        print("\n".join(shape()))
+        print("\n".join(deployment_shape()))
         return
     if action == "shape-hash":  # what a PR declares once the owner job has prepared this shape
-        print(shape_hash(shape()))
+        print(shape_hash(deployment_shape()))
         return
+    if backup:
+        return await backup_job(action)
     url, name = os.environ["DATABASE_URL"], os.environ["DB_NAME"]
     parsed = urlsplit(url)
     query = parse_qs(parsed.query, keep_blank_values=True)
@@ -221,10 +279,11 @@ async def main(action: str) -> None:
     try:
         if action == "prepare":
             await prepare(client[name])
-            print(f"Owner preparation complete: {len(shape())} schema items, shape {shape_hash(shape())}. "
+            print(f"Owner preparation complete: {len(shape())} business items, deployment shape {shape_hash(deployment_shape())}. "
                   "Verify with the restricted login, then declare the shape in the PR body.")
         else:
-            print(json.dumps(await check(client[name])))
+            report = await check(client[name])
+            print(json.dumps({**report, "shape": shape_hash(deployment_shape())}))
     finally:
         await client._pool.close()
 
@@ -232,8 +291,10 @@ async def main(action: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "check", "shape", "shape-hash"))
+    parser.add_argument("--backup", action="store_true", help="Target the independent Operations schema only")
+    args = parser.parse_args()
     try:
-        asyncio.run(main(parser.parse_args().action))
+        asyncio.run(main(args.action, args.backup))
     except runtime.MigrationNeeded as exc:  # names only schema objects: safe to print, and says what to do (#1103)
         raise SystemExit(f"Database role job failed: {exc}") from None
     except Exception as exc:

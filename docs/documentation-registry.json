@@ -2,6 +2,17 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "backup-noc",
+      "doc": "docs/modules/backup-noc.md",
+      "globs": [
+        "backend/backup_schema.sql",
+        "backend/core/backup_*.py",
+        "backend/routes/backup_noc.py",
+        "mobile/app/backups.tsx",
+        "mobile/src/features/backups/**"
+      ]
+    },
+    {
       "id": "backup-deduplication",
       "doc": "docs/modules/backup-deduplication.md",
       "globs": [

@@ -136,6 +136,12 @@ Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes b
 
 The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
 
+## Backup records outside the document store · #1168
+
+The operations database now has two separately managed relations. `backup.state` contains claim times, current provider evidence, thresholds, the heartbeat and findings. `backup.journal` orders attempts and operator activity by event time and append sequence. It has a unique event identity, source and run indexes and no automatic expiry. These relations are excluded from the business collection count.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -170,3 +176,4 @@ The daily retention job removes expired rows. See the [draft and submission life
 | 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |
 | 2026-12-15 | 3.27 | notification_settings also keeps edited template rows (#1130). Only this paragraph was reviewed. |
 | 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |

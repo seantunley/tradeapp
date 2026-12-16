@@ -156,7 +156,7 @@ async def collect(*, background: bool = False):
         th, th_source = await effective()
         db = await database_probe()
         providers = await provider_health()
-    from core import recovery_status
+    from core import recovery_status, backup_monitor
     if recovery_status.configured():
         providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
     api = request_metrics()
@@ -171,7 +171,7 @@ async def collect(*, background: bool = False):
     block = int(time.time() // 300)
     incidents, clear = ops_alerts.evaluate(
         db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"
-                               or (p["id"] == "backups" and p.get("recovery"))], jobs=jobs,
+                               or (p["id"] == "backups" and p.get("recovery"))] + backup_monitor.probe(), jobs=jobs,
         flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
