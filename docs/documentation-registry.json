@@ -664,6 +664,7 @@
       "globs": [
         "backend/core/ad_images.py",
         "backend/core/draft_photos.py",
+        "backend/core/legacy_images.py",
         "backend/core/media_safety.py",
         "backend/core/pdf_seal.py",
         "backend/core/photo_store.py",
@@ -672,6 +673,7 @@
         "backend/core/stored_documents.py",
         "backend/core/user_photos.py",
         "backend/scripts/build_media_kit.py",
+        "backend/scripts/cloudinary_import.py",
         "backend/scripts/photos_back_on_records.py",
         "backend/scripts/photos_cutover.py",
         "backend/scripts/r2_back_to_postgres.py",
