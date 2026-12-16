@@ -1,5 +1,5 @@
 import { expect, test } from "@jest/globals";
-import { access, coverageSystems, evidence, filterQuery, sastDay, trail, type Summary } from "../src/features/backups/model";
+import { access, coverageProgress, coverageSystems, evidence, filterQuery, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
 
 const now = 1799990000;
 const source = { fresh: true, code: "ok", at: now };
@@ -74,4 +74,22 @@ test("overview keeps native database snapshots separate from the offsite databas
     expect(trail(data, key, 14).every((day) => day.color === "grey")).toBe(true);
   }
   expect(trail(data, "db", 14)[13].color).toBe("blue");
+});
+
+test("the progress ring fills only when every coverage row is current", () => {
+  const point = { ...source, data: { latest: now } };
+  const sources = { ...sample.sources, db: point, ops: point, web: point };
+  const six = { ...sample, sources };
+  expect(coverageProgress(six)).toEqual({ count: 6, total: 8, percent: 75 });
+  const seven = { ...six, alerts: [] };
+  expect(coverageProgress(seven)).toEqual({ count: 7, total: 8, percent: 87.5 });
+  expect(coverageProgress({ ...seven, sources: { ...sources, kit: point } })).toEqual({
+    count: 8, total: 8, percent: 100,
+  });
+});
+
+test("Neon shows native databases and AWS retains offsite database and media coverage", () => {
+  expect(statusSystems("neon").map((w) => w.id)).toEqual(["db", "ops"]);
+  expect(statusSystems("aws").map((w) => w.id)).toEqual(["vault", "media", "web"]);
+  expect(statusSystems("all").some((w) => w.id === "vercel")).toBe(true);
 });

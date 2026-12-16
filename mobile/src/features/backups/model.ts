@@ -218,6 +218,16 @@ export const systems: Source[] = [
 ];
 export const coverageSystems = systems.filter((source) => source.id !== "vercel");
 
+export function coverageProgress(s: Summary) {
+  const total = coverageSystems.length;
+  const count = coverageSystems.filter((w) => ["green", "blue"].includes(evidence(s, w.id).color)).length;
+  return { count, total, percent: total ? (count / total) * 100 : 0 };
+}
+
+export function statusSystems(group: string) {
+  return systems.filter((w) => group === "all" || w.group === group || (group === "aws" && w.id === "media"));
+}
+
 export const providers: Record<string, string> = {
   all: "All systems",
   aws: "AWS",

@@ -14,7 +14,9 @@ import {
   providers,
   bytes,
   systems,
+  coverageProgress,
   coverageSystems,
+  statusSystems,
   evidence,
   sourceKey,
   trail,
@@ -94,8 +96,7 @@ function Spark({ values, color }: { values: number[]; color: string }) {
   );
 }
 export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
-  const workloads = coverageSystems;
-  const count = workloads.filter((w) => ["green", "blue"].includes(evidence(s, w.id).color)).length;
+  const { count, total, percent } = coverageProgress(s);
   const vault = s.sources.vault,
     r = vault?.data.recovery,
     eff = r?.efficiency;
@@ -114,13 +115,13 @@ export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
         value={
           <>
             {count}
-            <span>/ {workloads.length}</span>
+            <span>/ {total}</span>
           </>
         }
         note={
-          count === workloads.length
+          count === total
             ? "All current"
-            : "Check " + (workloads.length - count) + (workloads.length - count === 1 ? " workload" : " workloads")
+            : "Check " + (total - count) + (total - count === 1 ? " workload" : " workloads")
         }
         color="green"
         onClick={() => nav.category("all")}
@@ -137,7 +138,7 @@ export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
                 stroke="currentColor"
                 transform="rotate(-90 35 35)"
                 strokeWidth="6"
-                strokeDasharray={(count / 6) * 100 + " 100"}
+                strokeDasharray={percent + " 100"}
               />
             </svg>
             <Icon name="ListChecks" />
@@ -506,13 +507,7 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
   );
 }
 export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string }) {
-  const items = systems.filter(
-    (w) =>
-      group === "all" ||
-      w.group === group ||
-      (group === "neon" && w.id === "vault") ||
-      (group === "aws" && w.id === "media"),
-  );
+  const items = statusSystems(group);
   const ids = [
     ...items.map((w) => w.id),
     ...(["all", "aws"].includes(group) ? ["storage", "requests", "points", "events", "spend"] : []),
