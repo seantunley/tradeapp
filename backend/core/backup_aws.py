@@ -113,6 +113,8 @@ def tasks(now, since):
 def collect(source, now, last):
     if os.getenv("APP_STAGE") != "development":
         raise ValueError()
+    if source == "web":
+        return web_reports(now)
     if source == "spend":
         # AWS/Billing is account-wide, reported in Virginia. No inference of credits or backup-only spend.
         end = datetime.fromtimestamp(now, timezone.utc)
@@ -153,3 +155,46 @@ def verify(run, op):
     with closing(invocation["Payload"]) as stream:
         if invocation.get("FunctionError") or json.loads(stream.read(2048)).get("accepted") is not True:
             raise ValueError()
+
+
+def web_reports(now):
+    """Read bounded status objects. The monitoring role never downloads frontend archives."""
+    bucket = required(os.getenv("BACKUP_WEB_BUCKET"), identifier=True)
+    s3 = client("s3")
+    page = s3.list_objects_v2(Bucket=bucket, Prefix="reports/", MaxKeys=10)
+    if page.get("IsTruncated"):
+        raise ValueError("Unexpected report inventory")
+    keys = {row["Key"] for row in page.get("Contents", [])}
+    data, events = {}, []
+    for action in ("archive", "verify", "deploy"):
+        key = "reports/" + action + ".json"
+        if key not in keys:
+            continue
+        obj = s3.get_object(Bucket=bucket, Key=key)
+        with closing(obj["Body"]) as stream:
+            raw = stream.read(2049)
+        if len(raw) > 2048:
+            raise ValueError("Oversized release report")
+        report = json.loads(raw)
+        state, at = report["status"], timestamp(report["at"], now)
+        if (type(report["version"]) is not int or report["version"] != 1 or report["action"] != action
+                or state not in ("started", "failed", "passed")
+                or abs(obj["LastModified"].timestamp()-at) > 300):
+            raise ValueError("Invalid release report")
+        data[action+"_at"] = at
+        data[action+"_status"] = state
+        digest = ""
+        if state == "passed" or "digest" in report:
+            digest, commit = report["digest"], report["commit"]
+            files, count = report["files"], report["count"]
+            if (not re.fullmatch("[0-9a-f]{64}", digest) or not re.fullmatch("[0-9a-f]{40}", commit)
+                    or type(files) is not int or not 1 <= files <= 3000
+                    or type(count) is not int or not 1 <= count <= 30):
+                raise ValueError("Invalid release identity")
+            data[action+"_digest"] = digest
+            data[action+"_commit"] = commit
+            if action == "archive" and state == "passed":
+                data.update(latest=at, count=count, files=files)
+        events.append(event("web", "web_"+action, state, at=at, run=digest,
+                            key=fingerprint("web", action, digest, state, at)))
+    return data, events

@@ -462,6 +462,10 @@ The existing recovery probe remains in Operations for continuity. The separate b
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Frontend archive incidents (#1176)
+
+`backup_web` uses a 30-minute window for the 15-minute collector. Operations requires two distinct failures to open and two distinct healthy readings to clear. Re-reading the same receipt snapshot cannot advance the counter. Trouble on the isolated drill site stays in the Backup NOC.
+
 ## Desktop investigation views · #1180
 
 On web at 1,000 px and wider, [OperationsScreen](../../mobile/src/features/operations/OperationsScreen.tsx) supplies desktop styles and section navigation. The wall hosts leave this context before rendering. The 13 desktop sections use the same permissions and existing routes as the compact console.
@@ -508,8 +512,9 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
 | 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
 | 2026-12-15 | 3.25 | Dedicated Backup NOC boundary (#1168, scoped review). |
-| 2026-12-16 | 3.26 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
-| 2026-12-16 | 3.27 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
+| 2026-12-16 | 3.26 | Confirm frontend incidents across the 15-minute collection interval (#1176). |
+| 2026-12-16 | 3.27 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
+| 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 
 
 ## Private cost dashboard · #1169

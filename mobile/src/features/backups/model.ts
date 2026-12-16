@@ -11,6 +11,18 @@ export type Payload = {
   source?: string;
   latest?: number;
   count?: number;
+  files?: number;
+  archive_status?: string;
+  archive_commit?: string;
+  archive_digest?: string;
+  verify_status?: string;
+  verify_at?: number;
+  verify_commit?: string;
+  verify_digest?: string;
+  deploy_status?: string;
+  deploy_at?: number;
+  deploy_commit?: string;
+  deploy_digest?: string;
   history?: number;
   schedules?: number;
   commit?: string;
@@ -165,6 +177,16 @@ export const systems: Source[] = [
     advice: "Check pending jobs separately. Do not replay an old queue into a working billing service.",
   },
   {
+    id: "web",
+    title: "Frontend recovery",
+    info: "AWS S3 · Cape Town",
+    icon: "GitBranch",
+    color: "aqua",
+    group: "aws",
+    advice:
+      "Run verify on latest in GitHub Actions to test the archive. A deployment checks the separate AWS site. Test sign-in and media before sending users there.",
+  },
+  {
     id: "kit",
     title: "Configuration",
     info: "Encrypted recovery kit",
@@ -185,7 +207,7 @@ export const systems: Source[] = [
   },
   {
     id: "vercel",
-    title: "Frontend recovery",
+    title: "Legacy deployment",
     info: "Vercel · deployment",
     icon: "GitBranch",
     color: "grey",
@@ -196,7 +218,7 @@ export const systems: Source[] = [
 ];
 export const providers: Record<string, string> = {
   all: "All systems",
-  aws: "AWS CloudWatch",
+  aws: "AWS",
   neon: "Neon",
   r2: "Cloudflare R2",
   rail: "Railway",
@@ -227,7 +249,10 @@ export const kinds: Record<string, string> = {
   collection: "Collector",
   alert: "Alert",
   snapshot: "Volume snapshot",
-  release: "Frontend deployment",
+  release: "Legacy deployment",
+  web_archive: "Frontend archive",
+  web_verify: "Frontend archive test",
+  web_deploy: "Recovery site deployment",
   limits: "Threshold change",
   retry: "Snapshot request",
   ack: "Acknowledgement",
@@ -291,6 +316,10 @@ export function evidence(s: Summary, id: string) {
   if (issue?.severity === "critical")
     return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Check", color: "red" };
   if (issue) return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Review", color: "amber" };
+  if (key === "web" && at && d?.archive_status === "passed" && d.verify_status === "passed" &&
+      d.archive_digest && d.verify_digest === d.archive_digest && d.archive_commit && d.verify_commit === d.archive_commit &&
+      d.verify_at && s.now - d.verify_at <= 8 * day)
+    return { at, label: "Archive tested", color: "green" };
   if (verified) return { at, label: "Verified", color: "green" };
   if (at) return { at, label: key === "vercel" ? "Build listed" : "Captured", color: "blue" };
   return { at, label: "Unknown", color: "grey" };
