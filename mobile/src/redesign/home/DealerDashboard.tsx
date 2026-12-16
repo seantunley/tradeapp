@@ -1,11 +1,13 @@
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Layers from "lucide-react-native/icons/layers";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
 import { body, TYPE } from "../fonts";
@@ -22,6 +24,7 @@ import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
 import { PlatformActivity } from "./PlatformActivity";
 import { HomeAnalytics } from "./HomeAnalytics";
 import { useHomeAnalytics } from "./dashboardAnalytics";
+import type { LookupForm } from "./TuLookupSheet";
 import { NO_AGENT, type Home } from "./useHome";
 
 const Lookup = React.lazy(() => import("./TuLookupSheet"));
@@ -127,7 +130,25 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     clearShortcut();
     setLocalFilter(next);
   }
-  const [lookup, showLookup] = useState(false);
+  // The value lookup's form, open with what it holds. Scan disc closes it (its layer would cover the scan screen) and
+  // keeps the form in `away`; back on Home it reopens, with the disc's VIN and plate if one was read (#1231).
+  const [lookup, showLookup] = useState<LookupForm | null>(null);
+  const away = useRef<LookupForm | null>(null);
+  const owner = useAuth().user?.id;
+  useFocusEffect(useCallback(() => {
+    const form = away.current;
+    if (!form) return;
+    away.current = null;
+    let live = true;
+    takeScannedDisc(owner, "tuLookup").catch(() => null)
+      .then(d => live && showLookup({ vin: d?.vin || form.vin, plate: d?.plate || form.plate }));
+    return () => { live = false; };
+  }, [owner]));
+  const scanForLookup = (form: LookupForm) => {
+    away.current = form;
+    showLookup(null);
+    router.push({ pathname: "/(app)/scan", params: { returnPath: "tuLookup" } } as never);
+  };
   const [period, showPeriod] = useState(false);
   const [choice, select] = useState<DealPeriod>("rolling");
   const rolling = choice === "rolling";
@@ -171,7 +192,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
   const total = count(breakdown.deals.length, dealsCut);
-  const buttons = { get, give, tu: () => { clearShortcut(); showLookup(true); } };
+  const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
   const myValuations = () => router.push("/submissions" as never);
   const myCovers = () => open("covered");
@@ -347,7 +368,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </Pressable>)}
     </Sheet>}
     {lookup && <React.Suspense fallback={<Text style={s.muted}>Opening lookup…</Text>}>
-      <Lookup onClose={() => showLookup(false)} />
+      <Lookup initial={lookup} onScan={scanForLookup} onClose={() => showLookup(null)} />
     </React.Suspense>}
     {data && filter && !(filter === "covered" && data.detailsPending) && <DashboardDetails key={filter} filter={filter}
       onClose={() => open(null)}

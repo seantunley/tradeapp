@@ -480,8 +480,21 @@ describe("Home dashboard", () => {
     expect(screen.getByText(/Closed · R 290 000/)).toBeTruthy();
   });
 
+  it("Scan disc hands the typed form over, and a scanned form opens filled (#1231)", async () => {
+    const onScan = jest.fn();
+    await render(<TuLookupSheet initial={{ vin: "", plate: "" }} onScan={onScan} onClose={() => {}} />);
+    await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    await fireEvent.press(screen.getByTestId("tu-guide-scan"));
+    expect(onScan).toHaveBeenCalledWith({ vin: "", plate: "CA123456" });
+    await render(<TuLookupSheet initial={{ vin: "wvwzzz1kzaw000001", plate: "CA 482-913" }} onScan={onScan} onClose={() => {}} />);
+    expect(screen.getByTestId("tu-guide-vin-input")).toHaveDisplayValue("WVWZZZ1KZAW000001");
+    expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA482-913");
+    expect(screen.getByTestId("tu-guide-fetch-btn")).toBeEnabled();
+    expect(mockApiFetch).not.toHaveBeenCalledWith("/api/kredo/tu-values", expect.anything()); // never looked up by itself
+  });
+
   it("only requests a lookup after valid input and explicit submission, and shows an unmatched answer", async () => {
-    await render(<TuLookupSheet onClose={() => {}} />);
+    await render(<TuLookupSheet initial={{ vin: "", plate: "" }} onScan={() => {}} onClose={() => {}} />);
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
     await fireEvent.changeText(screen.getByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
     await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");

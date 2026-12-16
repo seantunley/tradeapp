@@ -31,6 +31,10 @@ Dealer tabs retain visit history. When Get cover opens Scan, closing the reader 
 
 On iOS and Android, Continue after a successful scan handoff and Type it both remove the camera visit before opening Submit. Opening the new valuation removes the completed wizard visit the same way. Back then returns to Get cover for a scan started there. Attaching a disc to an existing vehicle and returning to a VIN report keep their own destinations.
 
+### Entry from the TransUnion value lookup (#1231)
+
+The value lookup sheet on Home opens Scan with `returnPath: "tuLookup"`. The scan is left under the target `tuLookup` (`scanTarget` in `features/scan/discScan.ts`), and Use these details goes back (`router.back()`, or Home when there is no history) instead of replacing the route. Home reopens the sheet when it is focused again and reads the disc with `takeScannedDisc(owner, "tuLookup")`: the VIN and the licence number, never the register number. Home reads the stash only after its own Scan disc, so a scan left for another screen is never removed. For every caller other than Submit (a VIN report, a car's disc, the lookup), Type it goes back to the caller instead of opening Submit, and the decoded sheet's button reads "Use these details".
+
 Get cover offers three independent starts. Scan licence disc opens the existing reader. Enter manually opens the submission wizard directly. Upload photo sends a one-use request from `getcover/GetCoverApp.tsx` to `scan/ScanRedesign.tsx`. The route carries only a selector. The request in `scan/galleryRequest.ts` is local to the running app, expires after 30 seconds and is bound to the authentication generation. A restored route or a copied URL alone cannot trigger the photo picker. Scan links, return paths and existing submission scans cannot consume it.
 
 On native phones, Scan opens the picker after focus settles. Cancellation leaves Upload photo and Use camera available. In phone browser tabs and the installed PWA, the Get cover button opens the file chooser immediately to retain browser user activation. Cancelling stays on Get cover. A later selection, loss of focus, or a change of account or dealership invalidates a pending choice. After selection, only the current request holds the image in memory. Consumption, expiry, replacement or an authentication generation change releases the pending image.
@@ -125,3 +129,4 @@ Validate camera permission denial, WASM asset missing, native/web browser varian
 | 2026-12-14 | 1.2 | Recorded the return to Get cover from Scan after the navigation fix in #1064. |
 | 2026-12-14 | 1.3 | Documented the native handoff to Submit and Back from the newly submitted vehicle (#1064). |
 | 2026-12-14 | 1.4 | Documented the phone browser and PWA chooser, cancellation and lifetime of the selected image (#1070). |
+| 2026-12-16 | 1.5 | Entry from the TransUnion value lookup, and Type it back to the caller (#1231). Review limited to this change. |
