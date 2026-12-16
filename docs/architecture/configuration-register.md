@@ -413,10 +413,22 @@ Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the develo
 
 The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
 
+## Private development configuration kit (#1197)
+
+Only the separate, scheduled Railway writer holds KIT_ACCESS_ID and KIT_ACCESS_SECRET.
+They permit conditional creation of sealed kit objects. The job also takes KIT_BUCKET and the
+base64 public wrapping key KIT_PUBLIC_DER. No signing material belongs in this register.
+The [allowlist](../../infrastructure/recovery/kit/capture.mjs) references application settings.
+The independent Lambda reads its own KIT_KEY identifier, KIT_BUCKET and RECOVERY_BUCKET.
+The private key remains with KMS. Rotate the writer key on the isolated service, confirm a new
+sealed point and a successful restore, then retire its predecessor. See the
+[recovery procedure](../modules/development-recovery.md) for verifier key changes.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 2.32 | Registered the configuration kit writer and isolated verifier (#1197). |
 | 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
