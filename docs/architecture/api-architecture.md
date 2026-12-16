@@ -457,6 +457,8 @@ On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional
 
 The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
 
+Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/cover/mine` for standing covers and `GET /api/cover/declined-submissions` (#1240). [The handlers](../../backend/routes/cover.py) apply it to the final authorised rows after the image checks. A match suppresses only `thumbnail`. Visits, viewed flags, prices and list versions still come from each read. History (`all=1`) remains unchanged.
+
 ### Paged worklists (#586)
 
 | Read | Worklist contract |
@@ -920,6 +922,7 @@ The admin-only [security wall](../../backend/routes/security_ops.py) accepts par
 | 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
 | 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
+| 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 
 ## Private cost dashboard · #1169
 

@@ -10,7 +10,7 @@ import More from "@/app/(app)/more";
 import GetCover from "@/app/(app)/get-cover";
 import { SavedDrafts } from "@/src/redesign/getcover/SavedDrafts";
 import { GiveMobile, swipeDirection } from "@/src/redesign/give/GiveMobile";
-import { useGiveCover } from "@/src/redesign/give/useGiveCover";
+import { loadGive, useGiveCover } from "@/src/redesign/give/useGiveCover";
 import { VehicleMobile } from "@/src/redesign/vehicle/VehicleMobile";
 import { CoverItem } from "@/src/redesign/vehicle/ReceivedApp";
 
@@ -316,6 +316,45 @@ it.each([
   }
   expect(screen.getByTestId("card-one")).toBeTruthy();
 });
+it("restores confirmed thumbnails across all three fresh Give lists before preparing Next", async () => {
+  bumpAuthGeneration();
+  const signal = new AbortController().signal;
+  const ids = ["two", "given", "declined"];
+  const keys = ids.map((_, index) => String(index + 1).repeat(32));
+  const images = ["AAAA", "BBBB", "CCCC"].map(value => "data:image/jpeg;base64," + value);
+  const mode = "application/json; thumbs=v1";
+  const load = async (first: boolean) => {
+    ids.forEach((id, i) => mockFetch.mockResolvedValueOnce({
+      submissions: [...(i === 0 ? [demo("one")] : []), {
+        ...demo(id), thumbnail: first ? images[i] : null, thumbnail_key: keys[i], mileage: first ? 100 : 200,
+      }],
+      change_version: first ? "old" : "new",
+    }));
+    const result = await loadGive(signal, first);
+    expect(mockFetch.mock.calls.slice(-3).map(([path]) => path)).toEqual([
+      "/api/cover/submissions?worklist=1" + (first ? "&visit=1" : ""), "/api/cover/mine", "/api/cover/declined-submissions",
+    ]);
+    for (const [, init] of mockFetch.mock.calls.slice(-3)) {
+      expect(init.headers.Accept).toBe(first ? mode : [mode, ...keys].join("."));
+    }
+    return result;
+  };
+  await load(true);
+  mockCars = await load(false);
+  expect(mockCars.version).toBe("new");
+  ["waiting", "given", "declined"].forEach((tab, i) => {
+    expect(mockCars.lists[tab].at(-1)).toEqual({ ...demo(ids[i]), thumbnail: images[i], mileage: 200 });
+  });
+  expect(mockFetch).toHaveBeenCalledTimes(6);
+  await render(<Feed />);
+  const prepared = screen.getByTestId("next-feed-photo", { includeHiddenElements: true });
+  expect(prepared.props.source.uri).toBe(images[0]);
+  await press("cover-next");
+  expect(screen.getByTestId("feed-photo") === prepared).toBe(true);
+  await act(async () => { bumpAuthGeneration(); });
+  await load(true);
+});
+
 it("reuses exactly one inline Waiting image on Next without requesting detail or marking a view", async () => {
   const thumbnail = "data:image/jpeg;base64,AAAA";
   mockCars.lists.waiting = [demo("one"), { ...demo("two"), thumbnail }, { ...demo("three"), thumbnail: "https://example.test/content.jpg" }];
@@ -331,6 +370,27 @@ it("reuses exactly one inline Waiting image on Next without requesting detail or
   expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/cover/saved-searches"]);
 });
 
+it("defers preparation and cancels it if Next is tapped before idle", async () => {
+  const request = globalThis.requestIdleCallback;
+  const cancel = globalThis.cancelIdleCallback;
+  const cancelled = jest.fn();
+  try {
+    globalThis.requestIdleCallback = () => 123;
+    globalThis.cancelIdleCallback = cancelled;
+    await render(<Feed />);
+    await press("details-one");
+    const detail = within(await screen.findByTestId("cover-car"));
+    expect(screen.queryByTestId("next-car-preview", { includeHiddenElements: true })).toBeNull();
+    mockFetch.mockImplementation(() => new Promise(() => {}));
+    await fireEvent.press(detail.getByTestId("cover-next"));
+    expect(cancelled).toHaveBeenCalledWith(123);
+    expect(within(screen.getByTestId("cover-car-loading")).getByText("TA-two")).toBeTruthy();
+  } finally {
+    globalThis.requestIdleCallback = request;
+    globalThis.cancelIdleCallback = cancel;
+  }
+});
+
 it("keeps just one inactive car from the frozen order and evicts removed listings", async () => {
   const thumb = "data:image/jpeg;base64,AAAA";
   const two = { ...demo("two"), thumbnail: thumb, colour: "Lime", overall_condition: "Excellent", vin: "private-vin" };
@@ -341,6 +401,7 @@ it("keeps just one inactive car from the frozen order and evicts removed listing
   await screen.findByTestId("cover-car");
   const hidden = { includeHiddenElements: true };
   const preview = () => within(screen.getByTestId("next-car-preview", hidden));
+  await screen.findByTestId("next-car-preview", hidden);
   expect(screen.queryByTestId("next-car-preview")).toBeNull();
   expect(preview().getByText("Lime", hidden)).toBeTruthy();
   expect(preview().getByText("Condition · Excellent", hidden)).toBeTruthy();
@@ -400,7 +461,7 @@ it("Next shows only the selected feed card until a fresh detail arrives and drop
   await press("details-one");
   const first = within(await screen.findByTestId("cover-car"));
   expect(mockFetch.mock.calls.some(([path]) => path.endsWith("/two"))).toBe(false);
-  const warmed = screen.getByTestId("opening-thumbnail", { includeHiddenElements: true });
+  const warmed = await screen.findByTestId("opening-thumbnail", { includeHiddenElements: true });
   await fireEvent(warmed, "load");
   await fireEvent.press(first.getByTestId("cover-next"));
   const pending = within(screen.getByTestId("cover-car-loading"));

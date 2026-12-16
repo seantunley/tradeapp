@@ -646,6 +646,10 @@ flowchart TD
 
 ## Preparing the next Give cover car (#1237)
 
+[Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) uses the same bounded in-memory image map as My Valuations for Waiting, Given and Declined (#1240). It restores confirmed images before the pager selects a preview. Only a successful detail with a following vehicle schedules preparation. The app requests an idle callback with a 250 ms timeout or uses a 32 ms timer where idle callbacks are unavailable. Leaving the detail cancels pending work. An earlier tap still opens the selected feed row.
+
+The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
+
 [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps one inline image ready in Waiting. Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
 
 ```mermaid
@@ -776,3 +780,4 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 | 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
 | 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |
 | 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
+| 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |

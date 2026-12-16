@@ -135,6 +135,20 @@ The phone feed moves the next thumbnail decode and summary render earlier. Prepa
 
 In a local React Native test renderer with phone web selected, two warmups and 11 measured openings per revision, the median initial open went from 21.26 to 28.60 ms. The median Next render went from 10.47 to 8.79 ms. The destination reused an already loaded image in 11 of 11 trials, previously zero. Both used one 65,874-byte synthetic detail response after the tap and zero detail bytes before it. These are component timings with simulated loads. They exclude device image decoding, network time and painting.
 
+The timings above describe the initial implementation at `507579f7`. The review change schedules preparation during idle time. The [phone tests](../../mobile/__tests__/nativeDealer.test.tsx) cover both a tap before preparation runs and reuse of a prepared image.
+
+### Give Cover refresh cost (#1240)
+
+The [local route test](../../backend/tests_docstore/test_give_cover_lists.py) used 24 synthetic JPEG thumbnails across Waiting, Given and Declined. One warmed run with PostgreSQL and the in-process API gave the following totals for three concurrent reads.
+
+| Read | JSON bytes | Combined Accept value bytes | Elapsed |
+| --- | ---: | ---: | ---: |
+| Original | 377,690 | 9 | 50.9 ms |
+| First with image keys | 378,914 | 81 | 55.1 ms |
+| Repeat with 24 matches | 11,442 | 2,457 | 39.7 ms |
+
+The first response adds keys. A repeat saves image transfer and parsing while retaining all database reads and image checks. Only 96 images and 4 MiB of image text fit across dealer lists. Misses still travel inline. These figures exclude compression, network transit and phone rendering.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -153,3 +167,4 @@ In a local React Native test renderer with phone web selected, two warmups and 1
 | 2026-12-16 | 3.7 | Development web delivery and API reads (#1196, scoped review). |
 | 2026-12-16 | 3.8 | Phone gallery timing and transfer trade-off (#1230). |
 | 2026-12-16 | 3.9 | Phone feed preview work and measured trade-off (#1237). |
+| 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |

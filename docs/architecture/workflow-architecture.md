@@ -544,6 +544,12 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 [List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
 
+## Refreshing Give Cover and moving to the next car (#1237, #1240)
+
+When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) requests Waiting, Given and Declined together. The API determines the visible cars, visit status and current offers before checking whether the client already holds each thumbnail. A replaced image arrives with its new key. A removed image has no key and stays empty. Changing dealerships clears the image map.
+
+The phone uses the refreshed list to prepare the following car when idle. Preparing the preview records no view. Tapping Next opens the selected car immediately from available list data and requests its current detail. A refusal removes the preview. Only the fresh detail can enable cover actions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -595,3 +601,4 @@ Open Operations → Incidents and select the job. For a current failure, compare
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
 | 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
+| 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
