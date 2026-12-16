@@ -497,10 +497,15 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 
 [useInsight](../../mobile/src/features/operations/noc/useInsight.ts) publishes local evidence and then makes one metered follow-up read on supported servers. Both requests share cancellation and one polling cycle. Each gets its own timeout (8 seconds normally, 45 seconds in manual mode). The follow-up preserves the local receipt time. During refresh, the previous Cloudflare sample stays visible with its original timestamps. A provider failure replaces that sample with unavailable coverage and leaves local incidents visible. All views using this hook clear their reading on 401, 403 or a session conflict (409). A pause, unmount or replay change prevents an old result from overwriting the next screen.
 
+## Database migration readiness (#1103)
+
+Operations > Database shows the latest recorded preparation, last passing restricted check and any newer recorded refusal. Evidence comes from one bounded lookup on the existing database diagnostics connection. A missing record or failed read has its own display state. The panel cannot see a refusal if the deployment never reached a writable migration record. Use the deployment log for the failed prerequisite, and do not treat the last successful rollout as evidence that a later rollout passed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Display the latest migration verification evidence. |
 | Earlier | stages 1–5 | Initial WIP reference retained in Git history |
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
