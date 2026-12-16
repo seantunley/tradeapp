@@ -132,6 +132,21 @@ describe("background photo uploads", () => {
     expect(up.uploadStatus(photo(13))).toBe("failed");
   });
 
+  it("an upload still on its way when Submit sends the photo itself is never sent again after a refusal", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(18));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(up.uploadStatus(photo(18))).toBe("uploading");
+    const send = jest.fn(async (p: Record<string, string>) => p);
+    const submitting = up.sendWithUploads({ front: photo(18) }, authGeneration(), send);
+    await jest.advanceTimersByTimeAsync(15_000); // Submit's wait runs out while the POST is still pending
+    expect(await submitting).toEqual({ front: photo(18) });
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 503, retryAfterMs: 5_000, data: { code: "NOT_ADMITTED" } }));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(1); // the car already carries the photo: no second POST
+    expect(up.uploadStatus(photo(18))).toBe("failed");
+  });
+
   it("a photo still queued when Submit sends it itself is never sent afterwards", async () => {
     [14, 15, 16, 17].forEach((n) => up.uploadInBackground(photo(n)));
     await flush();
