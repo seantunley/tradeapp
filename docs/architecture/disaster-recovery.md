@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Verify monitoring settings after restoration (#1166)
+
+On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -194,6 +198,12 @@ Check the timestamp and server identity before using a [wall reading](../../mobi
 
 Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
 
+## Restoring development Worker monitoring (#1155)
+
+After replacing a development API, confirm the intended stage before restoring the test script and read-only analytics configuration. Compare one completed minute of traffic and screening decisions after benign activity. Early gaps may reflect reporting delay or the restart. These optional counters carry no customer state and require no database restore. If a release affects traffic, roll back the Worker separately using its deployment history and check both health responses. Record the time range of any gap.
+
+For commercial recovery, keep the development binding out of the replacement. Restore the approved hostname and verify zone analytics through the [production checklist](deployment-and-release.md). Never treat the test counters as proof that firewall protection recovered.
+
 ## Recovering security monitoring (#1053, in review)
 
 Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
@@ -213,6 +223,14 @@ Recover the business ledger through the existing recovery process. Compare an in
 ## Postmark after a restart (#1141)
 
 Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
+
+## Rehearsal of an encrypted recovery point (#1158, in review)
+
+The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
+
+The second storage format in #1162 keeps a complete encrypted manifest for every logical dump. Verification needs that manifest, its referenced data and the relevant keys. Earlier manifests and the source inventory cache are unnecessary. Losing a shared block can affect multiple points. Suspend cleanup on an integrity error, preserve version history and identify affected points before recovery. Rehearse an older point with the same verifier. Only the current successful restore may select a media generation. The old single-archive reader stays available during the transition.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
 
 ## Revision history
 
@@ -245,3 +263,11 @@ Check the responding instance and wait for its next authorised send. The local E
 | 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
+| 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
+| 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+| 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

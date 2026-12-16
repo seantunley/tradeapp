@@ -168,7 +168,8 @@ All below under /api/operations. Admin reads require current app session, except
 | GET /topology | Catalogue and measured/planned/unknown source |
 | GET /database | Database diagnostics and fingerprinted queries, no raw SQL/value disclosure intended |
 | GET /encryption | Database TLS, certificates, application security/visitor-IP evidence |
-| GET /thresholds | Effective levels/revision, permission/change_needs |
+| GET /thresholds | Effective levels, revision and change permissions. Desktop requests `workflows=true` for ten additional level pairs. |
+| GET /thresholds/history | Admin with security operator grant. Last ten threshold changes, private and uncached. |
 | PATCH /thresholds | Recent strong operator, reason and optimistic revision |
 | POST /incidents/acknowledge | Operator, note3–500, current session locked recheck; no recent-step-up requirement stated for this route; 409 already ack/resolved/missing |
 | POST /incidents/close-retired | Recent strong operator, reason, incident/instance/action ID |
@@ -278,6 +279,29 @@ The Authentication node and Sign-in row both use `ops_workflows.assess`. Below 2
 
 Home counts failed client samples even at low volume. It prompts a check only with at least five failures and a failure rate at or above the configured API warning rate. It never grades device latency against backend targets. Provider cards use inclusive warning and critical thresholds for both failure rate and p95. For example, at the default 5,000 ms critical limit the card reads Critical even with zero failures. The provider paging rule still depends on failures and confirmation.
 
+### Desktop inspection and workflow overrides (#1166)
+
+The web console at 1,000 px and wider opens on Overview. The header retains all three wall launchers, subject to the existing security feature flag. Selecting a dealer row opens Inspect with its original workflow key. Traffic and release links preserve the server and SAST interval for comparison. The inspector shows the completed window, previous p95, chart gaps, failure counts and the limits used for that measurement. The service ring counts measured services separately from unknowns. In economy mode Refresh requests a new reading. Review setup explains the missing store or webhook without treating a configured destination as confirmed receipt.
+
+`views/ResponseHistory.tsx` separates servers and aligns the previous 15 or 30 minutes to the same horizontal scale. The one-hour view uses the whole available hour. `views/DesktopPlot.tsx` splits lines at missing values or gaps over 90 seconds. Only measured values appear in the traces. `useOperationsData.ts` requests workflow rows while Thresholds is visible on desktop, with the same reuse boundary as Overview. A view change, server switch, sampling grant change or explicit refresh invalidates local reuse. The live wall keeps the existing aggregate API rules. The map also continues to use those aggregate thresholds.
+
+```mermaid
+flowchart LR
+    A[Shared API threshold pair] --> B{Workflow override stored?}
+    B -->|No| C[Inherit current API pair]
+    B -->|Yes| D[Use stored pair]
+    C --> E[Grade completed workflow window]
+    D --> E
+    E --> F[Desktop overview and inspector]
+    A --> G[Existing collector and wall rules]
+```
+
+For each of `sign_in`, `get_cover`, `photos`, `trust_report` and `give_cover`, the settings keys are `workflow_<name>_p95_ms` and `workflow_<name>_error_rate`. Each inherits the corresponding API pair independently. A PATCH value containing warn and crit pins that pair. A null value removes the override, including when the same transaction changes its API parent. The response names the parent in `inherits`, reports `overridden` and returns the effective parent as `default`. Error rates are fractions. The alert flag remains false for every workflow pair. The underlying global rules, optional Home sampling and the three wall surfaces are unchanged.
+
+On the desktop Thresholds page, the last completed minute supplies API readings and the highest observed provider values. These are context for tuning. Provider incident evaluation uses independent five-minute blocks. Workflow rows with incomplete windows have no comparison reading. An explicit diagnostics request reads the existing database and encryption endpoints for plan capacity, disk, locks, query duration and certificate expiry. They are timestamped, and a failed read leaves missing values blank. Opening change history reads only threshold audit events for the operator, newest first, with actor, reason, revision and before/after pairs. A missing stored pair means default inheritance. No new collection, index, polling loop or supplier request is required. A changed revision blocks editing until the draft is discarded. After a timeout verify the stored revision before retrying.
+
+Verification on isolated PostgreSQL 18 covers inheritance, override removal, audit projection, role checks and unchanged wall grading in `backend/tests_docstore/test_operations_insights.py`. The UI tests in `mobile/__tests__/operationsNoc.test.tsx` exercise resets, on-demand history and missing data. In a local five-workflow fixture with 20 requests per workflow per minute, the JSON workflow result grew from 4,318 to 4,733 bytes. Five batches of 100 reads including serialisation took a median 0.62 and 0.59 ms per read respectively. These are local costs. See [overview](../design/operations-1166/overview-1440.jpg) and [inspector](../design/operations-1166/inspect-1440.jpg) for desktop comparisons with synthetic data.
+
 ### Investigation and incident lifecycle
 
 Start with the named workflow and open its endpoint, topology, releases or the relevant runbook. The investigation banner retains sample count, failures, p95, server and SAST interval. Subsequent panels are live and may come from a different process. Use the server labels to check comparability. A nearby release is evidence to investigate, not proof of cause.
@@ -352,6 +376,25 @@ A solid path indicates requests in the last five minute buckets, including the c
 
 Before the route peak change, in a local synthetic run with eight source keys, 25 samples per key per minute and 15 minutes of data, the source object used 1,462 JSON bytes and 289 bytes compressed independently with gzip. Recording an additional source averaged about 3.2 microseconds across 100,000 calls. Reading the source groups averaged about 0.23 ms across 1,000 snapshots. This isolates the in-memory meter and excludes HTTP, optional Home samples and rendering.
 
+### Investigating alerts (#1148, 15 December 2026)
+
+Open an incident to compare its age at the snapshot, last observation and latest alert. Age is unknown for missing or reversed timestamps. The incident store projects the most recent alert event’s scheduled retry as `last_attempt`. A send timestamp records transmission only. Check the outbox when a retry is due and reach the on-call operator separately if retries stopped. Handover and unconfirmed recovery stay visible on the timeline until the collector updates the incident.
+
+For the reporting server, compare one-minute API p95 with its limit and five-minute server errors with request volume. Database incidents show probe status, latency and the server threshold when present. Job incidents show up to five failed or stopped jobs with backlog, last success and next run. These are current snapshot readings. Other servers’ incidents exclude local measurements. No extra polling, provider calls or raw job errors are needed.
+
+### Verifying recovery (#1154)
+
+For email incidents, use **Postmark sends** to check unconfirmed submissions, message refusals and retries. The separate connection check verifies access only. Confirm receipt independently before retrying an uncertain send. Where the mail service has no Postmark provider, the drawer keeps its existing email activity link.
+
+Use the recorded message and time to establish what triggered the alert. The investigation panel adds the latest evidence for the reporting server, the next check and how to confirm recovery. The runbook opens the relevant console view. Connection pool saturation, database encryption, background jobs, heartbeat, storage and delivery each have their own guidance. An unknown check opens service investigation. Local measurements and shortcuts are withheld on another server’s incident.
+
+* For API incidents, inspect failures, request count, time, the slowest route and its sample size in the last complete minute. Compare five-minute endpoint activity and 15-minute dealer workflows separately. The server checks the failure rate above its critical limit from 20 calls or five failures, and latency above its limit from five calls. Check two distinct complete minutes with sufficient activity before relying on recovery.
+* For providers, compare the rolling five-minute view with the collector’s completed five-minute blocks. Look for two distinct blocks, each with five or more successes and a failure rate below the limit. No traffic leaves the outcome unknown.
+* For a full pool, compare the busy connections with the limit on that API server and check waiting locks. For a failed job check the last success, the next run and whether processing is still active before intervening. Check the delivery queue and receiver separately. Older stopped retries remain visible for seven days.
+* Refresh uses the existing server read. A closed incident needs a fresh stored resolution for the exact record. A disappearing observation, acknowledgement or a send timestamp cannot establish that the dealer workflow recovered. Verify the workflow after the recorded closure.
+
+The guidance reads the existing snapshot. It adds no polling or provider calls and performs no restarts, resends or configuration changes.
+
 ## Web and supplier diagnostics (#1060)
 
 Open **Web app** to see the active latency limit on a slow reading and the longest response for each of the five slowest routes. The [source meter](../../backend/core/ops_inbound.py) retains five distinct template peaks per minute for up to 15 minute buckets. Merging by route before ranking prevents a single repeated request type from filling the list. The [inspector](../../mobile/src/features/operations/wall/InboundDetails.tsx) displays the response code and time of the peak in SAST.
@@ -393,13 +436,25 @@ The [send adapter](../../backend/notifications/channels/email/postmark.py) recor
 
 Open Operations → Security NOC to examine sign-in sequences, priority findings, application detections, firewall signals, automation and verification posture together. Select a reading to inspect its evidence. Protect → Security retains the investigation and response tools. If the server disables Security, both the shortcut and tab disappear. The host pauses the general snapshot, reads the security wall once per minute when visible and maintains on-demand operation in economy mode. Replay changes to a single 24-hour read. Its event log and outcomes advance only as far as the selected timestamp. Compare the separate provider and application times before relating signals.
 
+During development a [separate reader](../../backend/core/security_worker.py) can compare two 15-minute windows for the test Worker and show the latest screening decisions. It shares the Worker account configuration, uses a separate bounded cache and never alters readiness or paging. The wall distinguishes Worker execution errors, rate limits, early refusals, missing proxy credentials, missing visitor addresses and limiter failures. The last three conditions return 503. The two setup categories require the updated development Worker. It keeps application and firewall evidence separate. Production has no Worker fallback.
+
 See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+Select an individual footer control to inspect detector actions, MFA scope, rule results, queued notices, application coverage or zone configuration. The [investigation reference](../modules/security-noc.md#investigating-an-alert-1145) describes when to follow an account alias into the restricted findings register. The general coverage screen remains available from the wall summary.
 
 Open **Audit integrity** on the live Security NOC for the most recent signed comparison, scheduler timing, lock evidence and recent verified uploads. Only the scheduled job contacts independent storage. A local manual check does not clear an incomplete comparison. An upload time is different from the last check time because unchanged fingerprints need no upload.
 
 ## Billing NOC investigation (#1066)
 
 Open Operations → Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Recovery on the wall and in Protection (#1158, in review)
+
+The private recovery reader replaces the generic backups probe when configured. The wall uses the resulting state and short reason. Encryption & backups distinguishes copy completion from the last verified snapshot and restore time, shows row and file totals, and provides the next action. A failed restore retains the earlier verified time. A partial or malformed response cannot clear an incident. Fallback counters cover the current API process. Confirm delivery independently if the external operations store is paused.
+
+Under Encryption & backups, the last verified transfer shows source downloads, database blocks reused and bytes uploaded for new content and the manifest. The separate storage scan covers retained format 2 points. Logical size counts every reference. Unique size counts each address once before compression. Stored size counts encrypted blocks reachable from current points and their manifests. The standby pool is separate. Deduplication savings equal logical minus unique size. They exclude compression, retained versions, old archives and request charges.
+
+A delayed scan leaves recovery health intact. A missing reading after 90 minutes calls for checking the collector's exit status, versioning and listing rights. Preserve both pools if any manifest is missing or unreadable. The readout distinguishes a preview from objects marked for expiry. It cannot start a cleanup. See [backup deduplication](../modules/backup-deduplication.md) and [development recovery](../modules/development-recovery.md) for verification and rollback.
 
 ## Revision history
 
@@ -425,3 +480,15 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.15 | Added the Operations wall header exit (#1142). Tested in Chromium from 320 to 1440 px against the changes from 4490e8f. |
 | 2026-12-15 | 3.16 | Separated message refusals from service failures and clarified the idle Email display (#1141). |
 | 2026-12-15 | 3.17 | Added independent audit investigation steps (#1144). |
+| 2026-12-15 | 3.18 | Detailed incident investigation and billing register links (#1148). |
+| 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
+| 2026-12-15 | 3.20 | Documented Security NOC control and incident details (#1145). |
+| 2026-12-16 | 3.21 | Separated development gateway decisions from zone evidence (#1155). |
+| 2026-12-15 | 3.22 | Desktop workflow inspection, diagnostic thresholds, inheritance and history (#1166). Scoped to this change. |
+| 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
+| 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
+
+
+## Private cost dashboard · #1169
+
+The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx) reads a private snapshot every five minutes while open. The normal wall poll pauses. Review missing sources, check a service window and compare the current AI mix with production API prices. The owner can change forecast assumptions and export a CSV on web. Returning restores the prior Operations view. Billing NOC continues to track customer invoicing separately. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

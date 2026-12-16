@@ -202,6 +202,14 @@ No supplier call is added or changed. The days are chosen beside the TransUnion 
 
 The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or finance house holding the title) as well as its OWNER rows, each with its role. No new supplier call: stored reports are derived again from the PDFs already held. The dealer allowlist passes `role` as a closed value; names stay as before and ID cells are still dropped. Title holders alone are not owner evidence: such a delivery keeps the status it would have had without them (populated only from owners in the PDF or JSON), so the owner-details wait (#838) and billing are unchanged, and it never replaces owners already stored. Policy: once owners are on record, a later delivery that lists no owner (title holders alone, or owners only in its JSON) keeps the stored owners, their count and last change, and adds its title holders. The callback leaves such a delivery to the background worker, which reads the stored summary and merges. A delivery listing owners replaces the summary as before; one carrying nothing keeps the existing authoritative no-record rule.
 
+## The TransUnion lookup's estimate (#1126)
+
+A car's TransUnion lookup (`POST /api/kredo/tu-values` with `submission_id`) also answers with `value_estimate`, the
+estimate dealers see, worked out from the car after the answer by `core.value_estimate.estimate`. The admin car page's
+Look up again takes it from the answer instead of reading the car again: that read can start the market guide's own
+supplier fetch when a retry is due. No supplier call is added: one small projected read of the car, after the claim is
+let go, for a fresh or a reused answer.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -221,5 +229,10 @@ The ownership derivation reads the report PDF's TITLE_HOLDER rows (the bank or f
 | 2026-12-14 | 3.8 | Signature verification and duplicate telemetry (#1050). |
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
+| 2026-12-15 | 3.11 | The TransUnion lookup answers with the dealer estimate; no supplier call added (#1126). Only that section was checked. |
 | 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
 | 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
+
+## Private cost dashboard · #1169
+
+[Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

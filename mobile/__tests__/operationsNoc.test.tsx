@@ -6,7 +6,13 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { createRoot } from "test-renderer";
+import { DesktopConsole } from "@/src/features/operations/ui";
+import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
+import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
+import { thresholdReadings } from "@/src/features/operations/views/thresholdReadings";
+import { OperationsRefresh } from "@/src/features/operations/economy";
 
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
@@ -48,6 +54,39 @@ const lazyLoader = jest.spyOn(react, "lazy").mockImplementation(() =>
 const { OperationsScreen } = require("@/src/features/operations/OperationsScreen");
 lazyLoader.mockRestore();
 const { DEFAULT_THRESHOLDS } = require("@/src/features/operations/noc/thresholds");
+const { runbookFor } = require("@/src/features/operations/noc/runbooks");
+const { apiEvidence, diagnosis, delivery } = require("@/src/features/operations/wall/diagnosis");
+
+test("operator steps distinguish the failing component from an external outage", () => {
+  for (const [service, expected] of Object.entries({
+    database_pool: "pool", background_jobs: "jobs", database_tls: "tls", heartbeat: "heartbeat",
+    certificates: "certificate", "provider:E-mail": "email", "provider:Storage": "storage",
+    "provider:Postmark": "email", "provider:Postmark check": "email", "provider:New supplier": "provider", unknown: "probe",
+  })) expect(runbookFor(service).id).toBe(expected);
+  const frame = { db: { poolBusy: 9, poolMax: 10 }, limits: { db_connections_pct: 85 } };
+  const live = diagnosis("database_pool", { live: true, frame });
+  expect(live.evidence).toContain("9 of 10");
+  expect(live.evidence).toContain("85%");
+  expect(diagnosis("database_pool", { live: false, held: true, frame }).next).toContain("Resume");
+  expect(delivery({ store: "available", alerting: { webhook: true }, outbox: { dead: 1, pending: 2 } }).next)
+    .toContain("on-call");
+});
+
+test("API diagnosis uses the actual minute, sample gates and strict server limits", () => {
+  const read = (requests: number | null, errors: number | null, p95_ms: number | null) => apiEvidence({
+    limits: { api_error_rate: 0.1, api_p95_ms: 600 },
+    api: { requests, errors, p95_ms, minute: "2026-12-15T18:11:00Z" },
+  });
+  expect(read(null, null, null)).toContain("No complete minute");
+  expect(read(0, 0, null)).toContain("unconfirmed");
+  expect(read(4, 4, 700)).not.toContain("exceeded");
+  expect(read(19, 4, 600)).not.toContain("exceeded");
+  expect(read(20, 2, 600)).not.toContain("exceeded");
+  expect(read(20, 3, 600)).toContain("Failures exceeded 10%");
+  expect(read(5, 5, 700)).toContain("5 of 5 requests failed");
+  expect(read(5, 5, 700)).toContain("Response time exceeded 600 ms");
+  expect(read(5, 5, 700)).toContain("20:11");
+});
 let mockStored: any;
 
 const minute = (i: number, requests: number, errors = 0) =>
@@ -206,12 +245,46 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("backups-planned")).toBeTruthy());
   });
 
+  test("a failed restore retains the previous point and gives the operator the next check", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "failed", source: "Restore failed", recovery: {
+        action: "Keep the last verified copy.", copied: 1796112000, point: 1796025600, restored: 1796025750,
+        tables: 2, rows: 18, objects: 8, mirrored: 6, enabled: true, served: 3, errors: 1, last_served: null,
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-evidence")).toBeTruthy());
+    expect(screen.getByText("Keep the last verified copy.")).toBeTruthy();
+    expect(screen.getByText(/2 tables · 18 rows · 8 files · 6 mirrored/)).toBeTruthy();
+    expect(screen.getByText(/3 served · 1 failed/)).toBeTruthy();
+    expect(screen.getByText(/Last verified recovery point.*SAST/)).toBeTruthy();
+  });
+
+  test("the recovery view separates deduplication savings, compressed storage and mirror size", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "healthy", source: "Verified", recovery: {
+        action: "Verified restore.", restored: 1796025750, tables: 3, rows: 210, objects: 20, mirrored: 19,
+        enabled: true, served: 1, errors: 0, transfer: { logical_bytes: 8192, new_bytes: 1024,
+          uploaded_bytes: 900, manifest_bytes: 124, db_blocks: 14, reused_blocks: 13, fetched: 0 },
+        efficiency: { points: 4, logical_bytes: 32768, unique_bytes: 8192, physical_bytes: 7168,
+          mirror_bytes: 4096, applied: false, marked_bytes: 0, candidates: 2, at: 1796025850 },
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-efficiency")).toBeTruthy());
+    expect(screen.getByText(/32 KB logical · 8 KB unique · 7 KB stored/)).toBeTruthy();
+    expect(screen.getByText(/4[.,]00× deduplication · 75[.,]0% less data/)).toBeTruthy();
+    expect(screen.getByText(/24 KB before compression/)).toBeTruthy();
+    expect(screen.getByText(/13 of 14 database blocks reused · 0 of 20/)).toBeTruthy();
+    expect(screen.getByText(/Preview only · 2 unreferenced/)).toBeTruthy();
+  });
+
   test("runbooks open their steps and lead to the view that shows the problem", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
     await fireEvent.press(screen.getByTestId("runbook-database"));
     expect(screen.getByText(/connections against the maximum/)).toBeTruthy();
-    await fireEvent.press(screen.getByText("Open the view"));
+    await fireEvent.press(screen.getByText("Open Database"));
     await waitFor(() => expect(screen.getByTestId("db-gauge-connections")).toBeTruthy());
   });
 
@@ -240,6 +313,8 @@ describe("operations NOC views", () => {
     const wall = buildWall(mockWall.input, Date.now());
     expect(wall.status).toContainEqual(expect.objectContaining({ id: "email", name: "Email · Postmark", tone: "red" }));
     expect(wall.linked(mail)).toEqual([sends, check]);
+    expect(diagnosis("provider:Postmark", wall).evidence).toContain("3 of 30 attempts were unconfirmed");
+    expect(diagnosis("provider:Postmark check", wall).next).toContain("sends no message");
     const topology = { ...state.data.topology, nodes: [{ ...mail, status: "unknown" }], flows: [check] };
     const frame = snapshotView({ ...state.data, topology }, "live");
     const idle = buildWall({ ...mockWall.input, frame }, Date.now());
@@ -404,6 +479,64 @@ describe("operations NOC views", () => {
     const wall = buildWall(mockWall.input, Date.now());
     expect(wall.status).toContainEqual(expect.objectContaining({name:"Database TLS",value:"Verified"}));
     expect(wall.status).toContainEqual(expect.objectContaining({id:"jobs",tone:"red"}));
+  });
+
+  test("desktop reset removes just the workflow override and history loads only on request", async () => {
+    const key = "workflow_get_cover_p95_ms";
+    mockStored.thresholds = { ...DEFAULT_THRESHOLDS, [key]: { ...DEFAULT_THRESHOLDS.api_p95_ms,
+      warn: 900, crit: 1200, overridden: true, inherits: "api_p95_ms", alerts: false } };
+    mockStored.can_view_history = true;
+    mockApiFetch.mockImplementation((path, options) => path.endsWith("/thresholds/history")
+      ? Promise.resolve({ changes: [{ revision: 3, reason: "A slower upload", before: { [key]: null }, after: { [key]: { warn: 900, crit: 1200 } } }] })
+      : respond(path, options));
+    await render(<DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>);
+    await fireEvent.press(await screen.findByTestId("th-reset-" + key));
+    expect(screen.getByTestId("th-" + key + "-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(["/api/operations/thresholds?workflows=true"]);
+    await fireEvent.press(screen.getByText("Change history"));
+    expect(await screen.findByText("A slower upload")).toBeTruthy();
+    expect(screen.getByText(/Follows API → 900 \/ 1200/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Use shared levels");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    const sent = mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")!;
+    expect(JSON.parse(sent[1].body)).toEqual({ revision: 3, values: { [key]: null }, reason: "Use shared levels" });
+  });
+
+  test("a background refresh cannot silently move an existing draft to a new revision", async () => {
+    const editor = (revision: number) => <OperationsRefresh.Provider value={{ revision, refresh: jest.fn() }}>
+      <DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>
+    </OperationsRefresh.Provider>;
+    const view = await render(editor(0));
+    await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "420");
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Review timing");
+    mockStored = { ...mockStored, revision: 4 };
+    await view.rerender(editor(1));
+    expect(await screen.findByText(/Another operator changed/)).toBeTruthy();
+    expect(screen.getByTestId("th-save").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByText("Discard draft"));
+    expect(screen.getByTestId("th-api_p95_ms-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+
+  test("desktop separates missing values, incomplete workflows and measured zero failures", () => {
+    const state = ops().data;
+    const values = thresholdReadings({ ...state, workflows: { minutes: 15, end: 1000, rows: [
+      { key: "photos", requests: 15, complete: false, p95_ms: null, server_errors: 0, client_errors: 0,
+        previous_ms: null, status: "unknown", route: null, series: [] }] } });
+    expect(values.api_error_rate).toBe(0);
+    expect(values.workflow_photos_error_rate).toBeUndefined();
+    expect(values.db_connections_pct).toBe(30);
+    expect(values.provider_error_rate).toBeNull();
+  });
+
+  test("history comparison excludes other servers and preserves holes", () => {
+    const end = Date.parse("2026-12-15T19:00:00Z");
+    const points = [0, 1, 15, 25].map(minutes => ({ instance: "a", api_p95_ms: minutes || null,
+      database_ms: null, at: new Date(end - minutes * 60000).toISOString() }));
+    const window = historyWindow([...points, { ...points[0], instance: "b" }], "a", "api_p95_ms", end, 15);
+    expect(window.current.map(p => p.v)).toEqual([1, null]);
+    expect(window.previous.map(p => p.v)).toEqual([25, 15]);
+    expect(window.previous[1].t).toBe(end);
   });
 
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {

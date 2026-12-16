@@ -156,6 +156,9 @@ async def collect(*, background: bool = False):
         th, th_source = await effective()
         db = await database_probe()
         providers = await provider_health()
+    from core import recovery_status
+    if recovery_status.configured():
+        providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
     api = request_metrics()
     jobs = job_health()
     if jobs:
@@ -167,7 +170,8 @@ async def collect(*, background: bool = False):
     # in a row are two separate stretches of calls, not the same calls counted twice.
     block = int(time.time() // 300)
     incidents, clear = ops_alerts.evaluate(
-        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
+        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"
+                               or (p["id"] == "backups" and p.get("recovery"))], jobs=jobs,
         flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
@@ -300,6 +304,8 @@ async def snapshot(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    from core.running_costs.store import permitted
+    result["features"] = {**result.get("features", {}), "running_costs": permitted(_admin)}
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
     # still sees every reading, so an incident opens after two in a row, as before).
     if any(s["id"] == "api" and s.get("note") for s in result["services"]):
@@ -336,7 +342,7 @@ async def snapshot(
             result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
         if workflows:
             from core.ops_workflows import workflows as read_workflows
-            result["workflows"] = read_workflows(th, client=samples)
+            result["workflows"] = read_workflows(th, client=samples, console=not wall)
     if _admin.get("security_operator"):
         from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
         from billing.config import enabled as billing_enabled
@@ -345,7 +351,7 @@ async def snapshot(
             "mfa_exception": MFA_TEST_OFF,
             "billing": "configured" if billing_enabled() else (
                 "incomplete" if os.getenv("BILLING_ENABLED", "").strip().lower() == "true" else "disabled"),
-            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip()),
+            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip() or os.getenv("RECOVERY_BUCKET")),
             "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
         }
         result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",

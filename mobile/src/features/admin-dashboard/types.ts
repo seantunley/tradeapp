@@ -176,27 +176,22 @@ export type SubmissionFull = Submission & {
   }[];
   // Dealer-private deal tracking. Admin sees this READ-ONLY. Pricing
   // agents never see it (backend strips it upstream).
+  // The outcome (#211): done + buyer + agreed price, or no_deal_reason; My Offer is dealer_offer_zar. Buy-in and
+  // profit are retired (#819, #833).
   deal?: {
     done?: boolean | null;
-    purchased_at?: string | null;
-    purchase_price_zar?: number | null;
     sold?: boolean | null;
-    sold_at?: string | null;
-    recon_cost_zar?: number | null;
+    buyer?: { kind?: "cover" | "outside" | "stock"; cover_id?: string | null } | null;
     sale_price_zar?: number | null;
+    no_deal_reason?: string | null;
+    dealer_offer_zar?: number | null;
+    dealer_offer_at?: string | null;
+    dealer_offer_history?: { price_zar: number; at?: string; by_name?: string }[];
     updated_at?: string | null;
     updated_by_name?: string | null;
-  } | null;
-  deal_profit?: {
-    purchase_price_zar: number | null;
-    recon_cost_zar: number | null;
-    sale_price_zar: number | null;
-    cost_basis_zar: number | null;
-    profit_zar: number | null;
-    margin_pct: number | null;
   } | null;
 };
 
 export type Bucket = "incoming" | "priced" | "archived";
 
-export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "billing" | "notifications";
+export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "billing" | "notifications" | "secrets";
