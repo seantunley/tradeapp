@@ -30,6 +30,16 @@ describe("Reveal", () => {
     expect(screen.getByTestId("reveal")).not.toHaveStyle({ overflow: "hidden" });
   });
 
+  it("opens a section that has sat closed for a while", async () => {
+    const r = await render(view(false));
+    await settle();
+    await r.rerender(view(true));
+    expect(screen.getByText("Body")).toBeTruthy();
+    await settle();
+    expect(screen.getByText("Body")).toBeTruthy();
+    expect(screen.getByTestId("reveal")).not.toHaveStyle({ overflow: "hidden" });
+  });
+
   it("closing keeps the body until the animation ends", async () => {
     const r = await render(view(true));
     await r.rerender(view(false));

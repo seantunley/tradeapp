@@ -16,34 +16,24 @@ export function Reveal({ open, style, children, testID }: {
   open: boolean; style?: StyleProp<ViewStyle>; children: React.ReactNode; testID?: string;
 }) {
   const reduce = useReduceMotion();
-  const [was, setWas] = useState(open);
-  const [shown, setShown] = useState(open);
-  const [settled, setSettled] = useState(open); // fully open: natural height, no clipping
+  // Where the last run ended: true is fully open. Open, or still closing, the body is on screen; fully open it is unclipped.
+  const [ended, setEnded] = useState(open);
   const [height, setHeight] = useState(0);
   const [p] = useState(() => new Animated.Value(open ? 1 : 0));
-  if (open !== was) { // a change starts a run: opening mounts the body at once, closing waits for the animation
-    setWas(open);
-    setSettled(false);
-    if (open) setShown(true);
-  }
 
   useEffect(() => {
     if (reduce) { p.setValue(open ? 1 : 0); return; }
     // Height can't use the native driver; the body is small and the run is short.
     const run = Animated.timing(p, { toValue: open ? 1 : 0, duration: MOTION.reveal, easing: ease, useNativeDriver: false });
-    run.start(({ finished }) => {
-      if (!finished) return;
-      if (open) setSettled(true);
-      else setShown(false);
-    });
+    run.start(({ finished }) => { if (finished) setEnded(open); });
     return () => run.stop();
   }, [open, reduce, p]);
 
   if (reduce) return open ? <View testID={testID}><View style={style}>{children}</View></View> : null;
-  if (!shown) return null;
+  if (!open && !ended) return null;
   const onLayout = (e: LayoutChangeEvent) => setHeight(e.nativeEvent.layout.height);
   return (
-    <Animated.View testID={testID} style={settled ? null : {
+    <Animated.View testID={testID} style={open && ended ? null : {
       overflow: "hidden", opacity: p, height: p.interpolate({ inputRange: [0, 1], outputRange: [0, height] }),
     }}>
       <View onLayout={onLayout} style={style}>{children}</View>

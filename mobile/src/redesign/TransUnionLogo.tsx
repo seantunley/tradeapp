@@ -33,7 +33,7 @@ export function TransUnionLogo({ height, color }: { height: number; color: strin
 export function TransUnionMark({ size, color }: { size: number; color: string }) {
   return (
     <Svg width={size} height={size} viewBox="797.9 463.1 9.6 9.6" fill={color} accessibilityRole="image" accessibilityLabel="TransUnion">
-      <Path d={PATHS[16]} /><Path d={PATHS[17]} />
+      <Path d={PATHS[10]} /><Path d={PATHS[11]} />
     </Svg>
   );
 }
