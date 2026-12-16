@@ -4,6 +4,24 @@ The [static mapping](../../src/redesign/give/pickLogos.ts) uses local files. The
 
 The SEAT, LDV and Maybach PNGs are downscaled to a maximum edge of 256 pixels for the picker. The source artwork and its aspect ratio are preserved.
 
+## Picker assets for #1262
+
+The [offline builder](../../scripts/build-picker-art.cjs) reads the static mapping, the four stock photos and the header mark. With sharp 0.34.5 available to Node, run `node scripts/build-picker-art.cjs` from `mobile` after changing the badges. Commit the resulting `assets/picker` files together. The sheet uses the same light and dark backgrounds as the individual bubbles. The grid records the exact badge order. Store only confirmed artwork. The remaining names in the checked catalogue are AIM, Asia Wing, Brandt BRV, Dmc, Dtv, Haise, Hajadu, Meiya and Nanfeng.
+
+The grid expands to the smallest square that fits all badges. [The picker tests](../../__tests__/coverPicks.test.ts) verify SHA-256 fingerprints for the source artwork, mapping and background choices, and for the encoded sheet. Run the builder again after replacing an image even when its filename stays the same.
+
+| Badge | Source artwork and identification |
+| --- | --- |
+| birkin.png | Upper wordmark from the [Birkin Direct USA header](https://birkindirect-usa.com/wp-content/uploads/2014/03/Best-BIRKIN-Logo.png) on the [distributor website](https://birkindirect-usa.com/), cropped above the distributor name. |
+| cam.jpg | [CAM](https://mpdm.co.za/wp-content/uploads/2023/04/cam.jpg) for the [Inyathi, Rhino and Leo](https://mpdm.co.za/cam/) |
+| cmc.jpg | [CMC](https://mpdm.co.za/wp-content/uploads/2023/04/cmc.jpg) for the [Amandla, Cyrus and Plutus](https://mpdm.co.za/cmc/) |
+| everione.png | [EVerione artwork](https://static.wixstatic.com/media/59a660_13a5ea76f0694999a04d7a256237588b~mv2.png) from [EV1 Happy](https://www.everione.africa/ev1happy) |
+| jiayuan.png | [Jiayuan header](http://www.jiayuan-ev.com/images/logo.png) from the [manufacturer](http://www.jiayuan-ev.com/) |
+| polarsun.jpg | [Polarsun](https://mpdm.co.za/wp-content/uploads/2023/04/polarsun.jpg) from [MPDM](https://mpdm.co.za/polarsun/) |
+| soyat.jpg | [Soyat](https://mpdm.co.za/wp-content/uploads/2023/04/soyat.jpg) from [MPDM](https://mpdm.co.za/soyat/) |
+| srm.png | [SRM wordmark](https://static.wixstatic.com/media/3ec61a_876f73edfd1d4a7893e6166ddc1492a2~mv2.png) from [the South African T3 distributor](https://www.enviroauto.co.za/srm-t3-electric-bakkie) |
+| us-truck.png | [US Trucks header](https://ustrucks.co.za/wp-content/themes/ustrucks/assets/images/logo-dark.png) from [US Trucks South Africa](https://ustrucks.co.za/) |
+
 ## Source records
 
 The ten additional files from [car-logos-dataset v2.8.0](https://github.com/filippofilip95/car-logos-dataset/tree/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized) use the [same MIT notice as the report pack](../make-logos/LICENSE). The six numbered JPGs match the [Cars_Data brand table](https://github.com/utf6/Cars_Data/blob/6ef6168838cf0ec9ebfb9442b4203e7706edbad8/csv/1.csv) and include its [MIT notice](LICENSE). Other marks come from the linked manufacturer or local distributor. These datasets' licences do not transfer trademark rights.
