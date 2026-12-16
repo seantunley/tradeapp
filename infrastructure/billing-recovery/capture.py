@@ -63,7 +63,7 @@ def capture(target, output):
             raise ValueError()
         env.update(PGHOST=url.hostname, PGPORT=str(url.port or 5432), PGUSER=unquote(url.username),
                    PGPASSWORD=unquote(url.password), PGDATABASE=name, PGCONNECT_TIMEOUT="12",
-                   PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=120000")
+                   PGOPTIONS="-c timezone=UTC -c default_transaction_read_only=on -c statement_timeout=120000")
         cmd = ["pg_dump", "--no-password", "--format=custom", "--no-owner", "--no-acl",
                "--lock-wait-timeout=5s", "--file", str(output)]
         magic = b"PGDMP"

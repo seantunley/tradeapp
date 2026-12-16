@@ -481,4 +481,6 @@ The [billing recovery workflow](../modules/backup-noc.md#independent-billing-rec
 | Private billing job | `CACHE_SOURCE`, `CACHE_PORT`, `CACHE_PASSWORD` | Reference the private Redis service. Rotate at the source. No public database proxy is required. |
 | Private billing job | `DEPOSIT_ID`, `DEPOSIT_SECRET` | Only create new encrypted billing objects. Rotate the pair together and verify both uploads before revoking the old pair. |
 | Private billing job | `BILLING_PUBLIC`, `BILLING_BUCKET`, `BILLING_SCRIPT` | Base64 DER public key, fixed stack bucket and reviewed export source. Restrict edit privileges. Preserve old keys until the corresponding objects expire. |
+| AWS identity stack | `RecoveryBucket`, `RecoveryJobLogGroup` | Use the corresponding development recovery stack outputs for the reader policy and boundary. Keep the web archive bucket separate. |
+| AWS billing stack | `PostgresDigest`, `RedisDigest` | Required approved engine digests. Passed to the verifier as `POSTGRES_DIGEST` and `REDIS_DIGEST`. Tags are rejected. |
 | AWS verifier | `BILLING_BUCKET`, `BILLING_KEY`, `REPORT_BUCKET` | Stack outputs and report destination. The project uses a service role. No static key or source database password belongs here. |

@@ -36,9 +36,11 @@ def stack():
         # Buildspec shell runs only the fixed verifier, with no repository, artifacts or user-supplied commands.
         return "umask 077 && printf %s '" + source.replace("'", "'\\''") + "' > verify.py && /tmp/verifier/bin/python -I verify.py"
 
+    lock = Path(__file__).with_name("requirements.txt").read_text(encoding="utf-8")
     build = json.dumps({"version": "0.2", "phases": {"install": {"runtime-versions": {"python": "3.12"}, "commands": [
         "python3 -m venv /tmp/verifier",
-        "/tmp/verifier/bin/pip install --quiet --only-binary=:all: boto3==1.42.60 cryptography==46.0.7"]},
+        "printf %s '" + lock.replace("'", "'\\''") + "' > /tmp/verifier/requirements.txt",
+        "/tmp/verifier/bin/pip install --quiet --only-binary=:all: --require-hashes -r /tmp/verifier/requirements.txt"]},
         "build": {"commands": [
         execute(Path(__file__).with_name("verify.py").read_text(encoding="utf-8"))]}}})
     objects = [sub("${Vault.Arn}/sealed/" + name + "/*") for name in ("billing", "redis")]
@@ -48,6 +50,10 @@ def stack():
         "Description": "Development billing recovery in Cape Town",
         "Parameters": {
             "ReportBucket": {"Type": "String", "AllowedPattern": "tradeapp-dev-recovery-vault-[a-z0-9]+"},
+            "PostgresDigest": {"Type": "String", "AllowedPattern": "sha256:[0-9a-f]{64}",
+                               "Description": "Reviewed linux/amd64 digest for getlago/postgres-partman:15.0-alpine"},
+            "RedisDigest": {"Type": "String", "AllowedPattern": "sha256:[0-9a-f]{64}",
+                            "Description": "Reviewed linux/amd64 digest for redis:8.2"},
             "ScheduleState": {"Type": "String", "Default": "DISABLED", "AllowedValues": ["ENABLED", "DISABLED"]}},
         "Rules": {"Region": {"Assertions": [{"Assert": {"Fn::Equals": [ref("AWS::Region"), "af-south-1"]},
                                               "AssertDescription": "Cape Town only"}]}},
@@ -85,7 +91,9 @@ def stack():
                 "Environment": {"Image": "aws/codebuild/standard:7.0", "Type": "LINUX_CONTAINER",
                     "ComputeType": "BUILD_GENERAL1_SMALL", "PrivilegedMode": True,
                     "EnvironmentVariables": [env("BILLING_BUCKET", ref("Vault")), env("BILLING_KEY", arn("Key")),
-                                             env("REPORT_BUCKET", ref("ReportBucket"))]}}),
+                                             env("REPORT_BUCKET", ref("ReportBucket")),
+                                             env("POSTGRES_DIGEST", ref("PostgresDigest")),
+                                             env("REDIS_DIGEST", ref("RedisDigest"))]}}),
             "TriggerRole": role("events", allow("codebuild:StartBuild", arn("Restore"))),
             "Daily": item("Events::Rule", {
                 "State": ref("ScheduleState"), "ScheduleExpression": "cron(50 0 * * ? *)",

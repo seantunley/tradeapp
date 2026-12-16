@@ -342,6 +342,11 @@ export function evidence(s: Summary, id: string) {
   const issue = s.alerts.find((a) => a.source === key);
   if (issue?.severity === "critical")
     return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Check", color: "red" };
+  if (d?.offsite && d.stage === "prepare") {
+    if (d.point && s.now - d.point >= s.settings.limits.railway[1] * 3600)
+      return { at, label: "Overdue", color: "red" };
+    return { at, label: "Test unavailable", color: "amber" };
+  }
   if (issue) return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Review", color: "amber" };
   if (key === "web" && at && d?.archive_status === "passed" && d.verify_status === "passed" &&
       d.archive_digest && d.verify_digest === d.archive_digest && d.archive_commit && d.verify_commit === d.archive_commit &&

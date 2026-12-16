@@ -16,10 +16,11 @@ def receipt(source, now):
         raise ValueError()
     item = json.loads(recovery_status.read("state/" + source + "-offsite.json", 2048)[0])
     at, stage = item["at"], item["stage"]
+    expected = {"inventory": "failed", "prepare": "unavailable", "decrypt": "failed",
+                "restore": "failed", "verified": "passed"}
     if (item["target"] != source or type(item["version"]) is not int or item["version"] != 1
             or type(at) is not int or not 0 < at <= now + 60
-            or stage not in ("inventory", "decrypt", "restore", "verified")
-            or item["status"] != ("passed" if stage == "verified" else "failed")):
+            or not isinstance(stage, str) or stage not in expected or item["status"] != expected[stage]):
         raise ValueError()
     data = {"offsite": True, "stage": stage, "status": item["status"], "at": at}
     if stage == "inventory":

@@ -681,7 +681,8 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
     <>
       <h2>{labels[id] ?? id}</h2>
       <p>
-        {d?.offsite ? "Preserve the previous verified archive until a fresh isolated restore passes. Check pending jobs separately before reconnecting any workers." : systems.find((w) => w.id === id)?.advice ??
+        {d?.offsite && d.stage === "prepare" ? "Check the verifier image digest and registry access, then rerun the test. The restore did not start." :
+          d?.offsite ? "Preserve the previous verified archive until a fresh isolated restore passes. Check pending jobs separately before reconnecting any workers." : systems.find((w) => w.id === id)?.advice ??
           "Check the reader policy, regional source and timestamp. Missing evidence cannot confirm a backup."}
       </p>
       <Facts pairs={facts} />

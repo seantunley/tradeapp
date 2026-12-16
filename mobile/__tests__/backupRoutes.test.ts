@@ -1,7 +1,7 @@
 import { expect, test } from "@jest/globals";
 import { backupRoutes, isCurrent, type RouteId } from "../src/features/backups/routes";
 import { overviewFinding, overviewState } from "../src/features/backups/overview";
-import { day, type Summary } from "../src/features/backups/model";
+import { day, evidence, type Summary } from "../src/features/backups/model";
 
 const now = 1800000000;
 const reading = { code: "ok", fresh: true, at: now };
@@ -175,4 +175,15 @@ test("billing archives are verified independently of native inventory and old re
   };
   expect(route("redis", failed).tone).toBe("bad");
   expect(route("billing", failed).tone).toBe("ok");
+  const pending = {
+    ...live,
+    sources: { ...live.sources, redis: { ...reading, data: {
+      offsite: true, latest: data.latest, point: data.point, stage: "prepare", status: "unavailable",
+    } } },
+  };
+  expect(route("redis", pending).status).toBe("Test unavailable");
+  expect(route("redis", pending).tone).toBe("review");
+  expect(evidence(pending, "redis").color).toBe("amber");
+  expect(route("redis", { ...pending, now: past.now }).status).toBe("Stale");
+  expect(route("billing", pending).status).toBe("Verified");
 });

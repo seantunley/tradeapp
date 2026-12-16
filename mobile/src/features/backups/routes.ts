@@ -112,6 +112,7 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
         (key === "web" && d?.verify_at && s.now - d.verify_at > 8 * 86400)
       )
         return ["bad", "Stale"];
+      if (offsite && d?.stage === "prepare") return ["review", "Test unavailable"];
       if (problem?.severity === "critical" || d?.status === "failed") return ["bad", "Check"];
       if (problem || (key !== "web" && elapsed >= limit[0])) return ["review", "Review"];
       if (!at || at > s.now + 60) return ["unknown", "Unknown"];

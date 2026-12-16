@@ -28,12 +28,25 @@ def docker(*args, data=None, timeout=120):
                           timeout=timeout, check=True).stdout
 
 
+def prepare(target):
+    repository, variable = {
+        "billing": ("getlago/postgres-partman", "POSTGRES_DIGEST"),
+        "redis": ("redis", "REDIS_DIGEST"),
+    }[target]
+    digest = os.environ[variable]
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest))
+    image = repository + "@" + digest
+    docker("pull", image, timeout=175)
+    return image
+
+
 @contextmanager
 def engine(image, user):
     name = "check-" + uuid.uuid4().hex
-    docker("pull", image, timeout=175)
     try:
-        docker("run", "-d", "--name", name, "--user", user, "--network", "none", "--cap-drop", "ALL",
+        options = ("--env", "PGOPTIONS=-c timezone=UTC") if user == "postgres" else ()
+        docker("run", "--pull=never", "-d", "--name", name, "--user", user, *options,
+               "--network", "none", "--cap-drop", "ALL",
                "--security-opt", "no-new-privileges", "--memory", "2g", "--pids-limit", "128",
                "--entrypoint", "sleep", image, "600")
 
@@ -61,9 +74,9 @@ def table_proof(sql):
     return tables
 
 
-def postgres(data):
+def postgres(data, image):
     require(data.startswith(b"PGDMP"))
-    with engine("getlago/postgres-partman:15.0-alpine", "postgres") as run:
+    with engine(image, "postgres") as run:
         run("initdb", "-D", "/tmp/pg", "--no-locale", "-E", "UTF8", "-U", "postgres",
             "--auth-local=trust", "--auth-host=reject")
         run("pg_ctl", "-D", "/tmp/pg", "-l", "/tmp/pg.log", "-o", "-k /tmp -c listen_addresses=''", "-w", "start")
@@ -80,9 +93,9 @@ def postgres(data):
         return {"tables": len(after), "rows": sum(t[0] for t in after.values())}
 
 
-def redis(data):
+def redis(data, image):
     require(data.startswith(b"REDIS"))
-    with engine("redis:8.2", "redis") as run:
+    with engine(image, "redis") as run:
         run("sh", "-ec", "umask 077; cat > /tmp/dump.rdb", data=data)
         check = run("redis-check-rdb", "/tmp/dump.rdb")
         require(b"Checksum OK" in check)
@@ -123,17 +136,21 @@ def verify(s3, kms, target, restore):
     report = {"version": 1, "target": target, "status": "failed", "stage": "inventory"}
     try:
         path, point, copied = newest(s3, bucket, target)
-        report.update(point=point, copied=copied, stage="decrypt")
+        report.update(point=point, copied=copied, stage="prepare", status="unavailable")
+        image = prepare(target)
+        report.update(stage="decrypt", status="failed")
         response = s3.get_object(Bucket=bucket, Key=path)
         require(response["ContentLength"] <= 64 * 1024 * 1024 + 416)
         data = decrypt(kms, os.environ["BILLING_KEY"], bucket, path, response["Body"].read())
         report.update(stage="restore")
-        stats = restore(data)
+        stats = restore(data, image)
         report.update(status="passed", stage="verified", **stats)
     except Exception as exc:
         print(target, report["stage"], type(exc).__name__, getattr(exc, "returncode", ""), flush=True)
         if isinstance(exc, subprocess.CalledProcessError):
-            print("Engine operation", exc.cmd[1], exc.cmd[5] if exc.cmd[1] == "exec" else "", flush=True)
+            # Never print command arguments, command output or database contents.
+            program = exc.cmd[4] if exc.cmd[1] == "exec" else exc.cmd[1]
+            print("Engine operation", program, flush=True)
     report["at"] = int(time.time())
     s3.put_object(Bucket=os.environ["REPORT_BUCKET"], Key="state/" + target + "-offsite.json",
                   ServerSideEncryption="AES256", Body=json.dumps(report).encode(), ContentType="application/json")

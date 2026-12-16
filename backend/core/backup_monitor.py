@@ -62,12 +62,17 @@ def issues(values, now, *, include_drills=True):
                 measure(key, (now-info["point"])/3600, "age", "Recovery point is ageing",
                         "Check the copy task and confirm the verifier has run on the newest point.")
         elif key in ("billing", "redis") and data.get("offsite"):
-            if data.get("status") != "passed" or not data.get("restored"):
+            untested = data.get("stage") == "prepare"
+            if not untested and (data.get("status") != "passed" or not data.get("restored")):
                 add(key, "Billing backup unavailable" if data.get("stage") == "inventory" else "Billing restore failed",
                     "Inspect the private export and Cape Town restore job. Preserve the previous verified archive.")
-            else:
-                measure(key, (now-data["point"])/3600, "railway", "Offsite billing backup overdue",
-                        "Check the billing export and scheduled isolated restore. Rechecking an old copy cannot refresh it.")
+                continue
+            measure(key, (now-data["point"])/3600, "railway", "Offsite billing backup overdue",
+                    "Check the billing export and scheduled isolated restore. Rechecking an old copy cannot refresh it.")
+            if untested and key not in found:
+                add(key, "Billing restore test unavailable",
+                    "Check the verifier image digest and registry access. Rerun the test once the engine is available.",
+                    "warning")
         elif key in ("db", "ops", "billing", "redis", "kit"):
             if key in ("db", "ops") and not data["history"]:
                 add(key, "No point-in-time history", "Review the project recovery window and independent snapshot policy.")

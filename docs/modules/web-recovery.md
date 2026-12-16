@@ -17,7 +17,7 @@ Before writing any receipt or release, the archive job resolves the current main
 ## Configuration and access
 
 1. In af-south-1 provision [vault.yaml](../../infrastructure/web-recovery/vault.yaml) and [site.yaml](../../infrastructure/web-recovery/site.yaml) separately. Both block public S3 access. CloudFront can read only the dedicated site prefix. The distribution returns 503 until an active release is set.
-2. Provision [identity.yaml](../../infrastructure/web-recovery/identity.yaml) using the three corresponding bucket and key-value store outputs. Pass the existing issuer ARN when GitHub federation already exists. Trust checks the audience, owner and repository IDs, exact environment subject, workflow name and main ref. Review changes to these names together. Only the archive role retires versions by adding delete markers. Only the restore role stages the site and changes the dedicated pointer.
+2. Provision [identity.yaml](../../infrastructure/web-recovery/identity.yaml) using the three corresponding bucket and key-value store outputs plus `RecoveryBucket` and `RecoveryJobLogGroup` from the [recovery stack](../../infrastructure/recovery/stack.yaml). Pass the existing issuer ARN when GitHub federation already exists. Trust checks the audience, owner and repository IDs, exact environment subject, workflow name and main ref. Review changes to these names together. Only the archive role retires versions by adding delete markers. Only the restore role stages the site and changes the dedicated pointer.
 3. On GitHub restrict both deployment environments to the main branch. Use the following Actions variables. Store no long-lived AWS credential in the repository.
 
 | Scope | Variable | Value |
@@ -30,7 +30,9 @@ Before writing any receipt or release, the archive job resolves the current main
 | web-recovery-dev | WEB_KVS_ARN | WebKvsArn output |
 | Repository | WEB_RECOVERY_ENABLED | Set to `true` for automatic archive and weekly checks. Manual recovery remains separately available. |
 
-The optional Backup NOC reader uses `BACKUP_WEB_BUCKET` and the WebReportsPolicy grant. It can read only the three fixed status objects and list their prefix. Keep monitoring permissions separate from restore and publication.
+The optional Backup NOC reader uses the [identity template](../../infrastructure/web-recovery/identity.yaml) managed policy `Reports`, exported as `WebReportsPolicy`. The existing development reader has that policy attached and uses the same ARN as its permissions boundary. The IAM user, its inline grants and boundary association are administered separately. Keep the policy ARN stable and confirm both associations before and after updates.
+
+In `BACKUP_WEB_BUCKET` this allows the three frontend report objects and listing their prefix. In `RECOVERY_BUCKET` it allows seven named status objects including the two billing receipts, and listing the points and archives prefixes. The reader can also filter one recovery log group and read metric statistics in Cape Town. It cannot read a release ZIP or encrypted archive. See the [billing reader and rollback instructions](backup-noc.md#independent-billing-recovery-in-development-1227).
 
 ## Deployment and recovery
 

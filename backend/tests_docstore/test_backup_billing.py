@@ -54,6 +54,28 @@ class BillingReceipts(TestCase):
         self.assertIn("overdue", monitor.issues({"billing": {"at": later, "code": "ok", "data": data}},
                                                 later)["billing"]["problem"])
 
+    def test_engine_unavailable_is_neither_a_restore_failure_nor_a_recovery(self):
+        for key in ("billing", "redis"):
+            doc = record(key, stage="prepare", status="unavailable")
+            data, events = self.read(key, doc)
+            self.assertEqual([e["result"] for e in events], ["captured", "unavailable"])
+            self.assertEqual(data["latest"], doc["copied"])
+            self.assertNotIn("restored", data)
+            values = {key: {"at": NOW, "code": "ok", "data": data}}
+            issue = monitor.issues(values, NOW)[key]
+            self.assertEqual(issue["severity"], "warning")
+            self.assertIn("registry", issue["action"])
+            self.assertFalse(any(s["id"] == "backup_"+key for s in monitor.signals(values, NOW)))
+            later = NOW + 31*3600
+            values[key]["at"] = later
+            self.assertEqual(monitor.issues(values, later)[key]["severity"], "critical")
+            self.assertIn("overdue", monitor.issues(values, later)[key]["problem"])
+            for status in ("failed", "passed"):
+                with self.assertRaises(ValueError):
+                    self.read(key, {**doc, "status": status})
+            with self.assertRaises(ValueError):
+                self.read(key, {**doc, "stage": "restore"})
+
     def test_native_inventory_is_supplementary(self):
         for response in (AsyncMock(return_value=({"count": 0, "schedules": 0}, [])),
                          AsyncMock(side_effect=TimeoutError())):
