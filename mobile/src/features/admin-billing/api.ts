@@ -42,11 +42,13 @@ export type BalanceMonth =
 /** `total_cents` is null when the month couldn't be read (`complete` false): never shown as a zero. */
 export type Balance = {
   payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
-  complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number; price_change_pending: boolean;
+  month_known: boolean; complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number;
+  price_change_pending: boolean;
 };
 export type BalancesSummary = {
   unpaid_cents: number; overdue_cents: number; month_known_cents: number; known_cents: number; complete: boolean;
-  incomplete_payers: number; charges_waiting: number; last_sync_done_at?: string | null; last_sync_ok?: boolean | null;
+  incomplete_payers: number; months_unknown: number; charges_waiting: number; last_sync_done_at?: string | null;
+  last_sync_ok?: boolean | null;
 };
 export type Balances = {
   as_of: string; currency: string; vat_percent: string; cache_seconds: number; payers: Balance[]; summary: BalancesSummary;

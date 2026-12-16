@@ -55,14 +55,18 @@ jest.mock("@/src/api", () => ({
     if (p === "/balances" || p === "/balances?fresh=true") {
       return { as_of: "2026-12-16", currency: "ZAR", vat_percent: "15", cache_seconds: 300, payers: [
         { payer: "grp-g1", name: "North Motors", open_invoices: 1, unpaid_cents: 100000, overdue_cents: 100000, total_cents: 127025,
-          known_cents: 127025, complete: true, charges_waiting: 2, price_change_pending: true,
+          known_cents: 127025, month_known: true, complete: false, charges_waiting: 2, price_change_pending: true,
           month: { state: "ok", from: "2026-12-01", to: "2026-12-31", subtotal_cents: 23500, vat_cents: 3525, total_cents: 27025, lines: [
             { name: "TradeAPP monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
             { name: "VIN report", units: 3, amount_cents: 7500, vat_cents: null }] } },
         { payer: "dlr-d9", name: "South Cars", open_invoices: 1, unpaid_cents: 7000, overdue_cents: 0, total_cents: null,
-          known_cents: 7000, complete: false, charges_waiting: 0, price_change_pending: false, month: { state: "unavailable" } },
+          known_cents: 7000, month_known: false, complete: false, charges_waiting: 0, price_change_pending: false,
+          month: { state: "unavailable" } },
+        { payer: "dlr-d7", name: "West Cars", open_invoices: 0, unpaid_cents: 0, overdue_cents: 0, total_cents: null,
+          known_cents: 0, month_known: false, complete: false, charges_waiting: 0, price_change_pending: false,
+          month: { state: "final_invoice_due" } },
       ], summary: { unpaid_cents: 107000, overdue_cents: 100000, month_known_cents: 27025, known_cents: 134025, complete: false,
-        incomplete_payers: 1, charges_waiting: 2, last_sync_done_at: "2026-12-16T06:34:08Z", last_sync_ok: true } };
+        incomplete_payers: 3, months_unknown: 2, charges_waiting: 2, last_sync_done_at: "2026-12-16T06:34:08Z", last_sync_ok: true } };
     }
     if (p === "/overdue") {
       return { invoices: [{ ...INVOICE, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }], holds: [] };
@@ -208,12 +212,17 @@ describe("cockpit Billing", () => {
     expect(screen.getByTestId("billing-balances-sum-Unpaid")).toHaveTextContent("R 1 070.00");
     expect(screen.getByTestId("billing-balances-sum-This month so far (estimate)")).toHaveTextContent("R 270.25 + unknown");
     expect(screen.getByTestId("billing-balances-sum-Total")).toHaveTextContent("R 1 340.25 + unknown");
-    expect(screen.getByTestId("billing-balances-incomplete")).toHaveTextContent("1 client's month couldn't be read, so these totals are incomplete.");
+    expect(screen.getByTestId("billing-balances-incomplete")).toHaveTextContent("2 clients' months couldn't be read, so these totals are incomplete.");
     expect(screen.getByTestId("billing-balances-waiting")).toHaveTextContent("2 charges haven't reached Lago yet and are not in the estimate.");
     expect(screen.getByText("Lago didn't answer")).toBeTruthy();
+    expect(screen.getByText("Final invoice on its way")).toBeTruthy();
     expect(screen.getByTestId("billing-balance-total-dlr-d9")).toHaveTextContent("R 70.00 + unknown");
+    expect(screen.getByTestId("billing-balance-total-dlr-d7")).toHaveTextContent("R 0.00 + unknown");   // never a plain R 0.00
+    expect(screen.getByTestId("billing-balance-total-grp-g1")).toHaveTextContent("R 1 270.25 + unsent charges");
     await fireEvent.press(screen.getByTestId("billing-balance-row-dlr-d9"));
     expect(screen.getByTestId("billing-balance-month-note")).toHaveTextContent(/didn't answer/);
+    await fireEvent.press(screen.getByTestId("billing-balance-row-dlr-d7"));
+    expect(screen.getByTestId("billing-balance-month-note")).toHaveTextContent(/final invoice for the days used hasn't arrived/);
     await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
     const panel = screen.getByTestId("billing-balance-panel");
     expect(panel).toHaveTextContent(/TradeAPP monthly subscription \(16 of 31 days\)/);

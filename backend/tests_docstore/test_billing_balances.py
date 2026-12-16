@@ -1,8 +1,9 @@
 """The admin's Balances tab (#1188): per payer, unpaid on open invoices (and the overdue part) plus an estimate of this month so
 far: Lago's usage with VAT plus the subscription to date at the price of the plan Lago holds, which current usage leaves
-out. Never a silent zero: a month that can't be read leaves the total unknown and the summary incomplete, and "no
-subscription" is only Lago's own error code. Lago's answers are kept a few minutes per payer and day (an outage is not);
-admins only. Lago is faked at the HTTP layer."""
+out. Never a silent zero: a month that can't be read, isn't for today's period or doesn't check out leaves the total
+unknown and the summary incomplete; "no subscription" is only Lago's own code, and an ended subscription waits for a
+final invoice that really covers it. Every payer with charges is listed. Lago's answers are kept a few minutes per payer
+and day (a failure or a malformed answer is not); admins only. Lago is faked at the HTTP layer."""
 import calendar
 from datetime import date, datetime, timedelta, timezone
 
@@ -24,7 +25,7 @@ USAGE = {"from_datetime": "2026-11-30T22:00:00Z", "to_datetime": "2026-12-31T21:
               "billable_metric": {"name": "Ownership history report", "code": "ownership_report"}}]}
 
 
-def test_the_estimate_adds_the_subscription_to_date_within_lagos_period():
+def test_the_estimate_adds_the_subscription_to_date_and_checks_every_field():
     out = balances.month_so_far(USAGE, 31000, date(2026, 12, 16))
     assert (out["from"], out["to"]) == ("2026-12-01", "2026-12-31")            # Lago's UTC period, as SAST dates
     assert out["lines"][0] == {"name": "TradeAPP monthly subscription (16 of 31 days)", "units": 16,
@@ -34,17 +35,26 @@ def test_the_estimate_adds_the_subscription_to_date_within_lagos_period():
     bare = {**USAGE, "charges_usage": [], "amount_cents": 0, "taxes_amount_cents": 0}
     started = balances.month_so_far({**bare, "from_datetime": "2026-12-10T08:00:00Z"}, 31000, date(2026, 12, 16))
     assert started["lines"][0]["units"] == 7 and started["total_cents"] == 7000 + 1050  # started on the 10th: 7 days
-    # A reply from an earlier period never counts more than that period's days, over that month's days (November: 30).
-    late = balances.month_so_far({**bare, "from_datetime": "2026-10-31T22:00:00Z", "to_datetime": "2026-11-30T21:59:59Z"},
-                                 30000, date(2026, 12, 2))
-    assert late["lines"][0]["name"].endswith("(30 of 30 days)") and late["subtotal_cents"] == 30000
-    for bad in ({**USAGE, "currency": "USD"}, {**USAGE, "to_datetime": "2026-11-01T00:00:00Z"}):
-        with pytest.raises(ValueError):
-            balances.month_so_far(bad, 31000, date(2026, 12, 16))
+    november = {**bare, "from_datetime": "2026-10-31T22:00:00Z", "to_datetime": "2026-11-30T21:59:59Z"}
+    charge = USAGE["charges_usage"][0]
+    bad = [november,                                                        # another period: never "this month"
+           {**USAGE, "currency": "USD"}, {k: v for k, v in USAGE.items() if k != "currency"},
+           {k: v for k, v in USAGE.items() if k != "amount_cents"}, {k: v for k, v in USAGE.items() if k != "taxes_amount_cents"},
+           {k: v for k, v in USAGE.items() if k != "charges_usage"}, {**USAGE, "charges_usage": "x"},
+           {**USAGE, "charges_usage": ["x"]}, {**USAGE, "charges_usage": [{**charge, "units": "nan"}]},
+           {**USAGE, "charges_usage": [{**charge, "units": "inf"}]}, {**USAGE, "charges_usage": [{**charge, "charge": "x"}]},
+           {**USAGE, "amount_cents": 10 ** 30}, {**USAGE, "amount_cents": "7500"}, {**USAGE, "amount_cents": True},
+           {**USAGE, "taxes_amount_cents": -1}, "not an object"]
+    for usage in bad:
+        with pytest.raises((ValueError, KeyError, TypeError)):
+            balances.month_so_far(usage, 31000, date(2026, 12, 16))
+    with pytest.raises(ValueError):
+        balances.month_so_far(USAGE, 10 ** 30, date(2026, 12, 16))
 
 
 class Lago(FakeLago):
-    """FakeLago plus current usage: `usage[payer]` is Lago's customer_usage, or (status, error code) it answers with."""
+    """FakeLago plus current usage: `usage[payer]` is Lago's customer_usage, or (status, error code) it answers with, or
+    ("raw", body) for a 200 whose body is `body` as it is."""
 
     def __init__(self):
         super().__init__()
@@ -56,101 +66,122 @@ class Lago(FakeLago):
             payer = path.split("/")[2]
             self.calls.append(("GET", path, dict(request.url.params)))
             got = self.usage.get(payer, (404, "customer_not_found"))
+            if isinstance(got, tuple) and got[0] == "raw":
+                return httpx.Response(200, json=got[1])
             if isinstance(got, tuple):
                 return httpx.Response(got[0], json={"status": got[0], "code": got[1]})
             return httpx.Response(200, json={"customer_usage": got})
         return super().handler(request)
 
-    def usage_reads(self):
+    def reads(self):
         return len([p for p in self.paths() if p.endswith("/current_usage")])
 
 
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
-def test_balances_never_turn_an_unknown_month_into_zero(monkeypatch):
+def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypatch):
     fake = Lago()
     monkeypatch.setattr(balances, "Lago", lambda url, key: fake.lago())
     monkeypatch.setattr(lago_client, "BACKOFF_S", 0)
+    monkeypatch.setattr(balances, "FRESH_MIN_S", balances.FRESH_MIN_S)
+    monkeypatch.setattr(balances, "today_sast", balances.today_sast)
     balances.forget()
     today = datetime.now(timezone.utc).astimezone(SAST).date()
-    start = datetime(today.year, today.month, 1, tzinfo=SAST).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     nxt = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
-    end = (datetime(nxt.year, nxt.month, 1, tzinfo=SAST) - timedelta(seconds=1)).astimezone(timezone.utc).isoformat()
-    fake.usage = {"grp-G1": {**USAGE, "from_datetime": start, "to_datetime": end.replace("+00:00", "Z")},
-                  "dlr-DB": (503, None), "dlr-DX": (405, "no_active_subscription"), "dlr-DY": (405, "other_reason"),
-                  "dlr-DM": {"from_datetime": "not a time"}}
-    fake.plans["tradeapp_monthly__grp-G1"] = {"code": "tradeapp_monthly__grp-G1", "amount_cents": 31000, "charges": []}
-    fake.plans["tradeapp_monthly__dlr-DM"] = {"code": "tradeapp_monthly__dlr-DM", "amount_cents": 1000, "charges": []}
+    z = lambda t: t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")  # noqa: E731
+    start, end = z(datetime(today.year, today.month, 1, tzinfo=SAST)), z(datetime(nxt.year, nxt.month, 1, tzinfo=SAST) - timedelta(seconds=1))
+    prev_start = z(datetime((today.replace(day=1) - timedelta(days=1)).year, (today.replace(day=1) - timedelta(days=1)).month, 1, tzinfo=SAST))
+    current = {**USAGE, "from_datetime": start, "to_datetime": end}
+    fake.usage = {"grp-G1": current, "dlr-DB": (503, None), "dlr-DY": (405, "other_reason"),
+                  "dlr-DM": {**current, "amount_cents": None}, "dlr-DL": ("raw", ["not", "an", "object"]),
+                  "dlr-DP": {**current, "from_datetime": prev_start, "to_datetime": start},  # last month's, not this one
+                  "dlr-DX": (405, "no_active_subscription"), "dlr-DT": (405, "no_active_subscription"),
+                  "dlr-DA2": (405, "no_active_subscription")}
+    for p in ("grp-G1", "dlr-DM", "dlr-DL", "dlr-DP"):
+        fake.plans[f"tradeapp_monthly__{p}"] = {"code": f"tradeapp_monthly__{p}", "amount_cents": 31000, "charges": []}
     now = datetime.now(timezone.utc)
+    ago = lambda days: (now - timedelta(days=days)).isoformat()  # noqa: E731
 
     async def scenario(api, tokens, db):
         a = auth(tokens["admin"])
         await db.dealer_groups.insert_one({"id": "G1", "name": "The Group", "dealership_ids": ["DA"]})
-        await db.dealerships.insert_many([{"id": d, "name": f"{d[1]} Motors"} for d in ("DC", "DX", "DY", "DM", "DS", "DN")])
+        await db.dealerships.insert_many([{"id": d, "name": f"{d[1:]} Motors"}
+                                          for d in ("DC", "DX", "DY", "DM", "DL", "DP", "DS", "DN", "DT", "DW", "DA2")])
         await db.billing_settings.update_one({"id": "plan"}, {"$set": {"subscription_cents": 49900}}, upsert=True)
         # The admin changed the group's price to R400, which hasn't reached Lago yet: Lago's plan still has R310.
         await bill(db, "grp-G1", mode="group", overrides={"subscription": 40000}, synced_at="s1")
-        for cid in ("dlr-DB", "dlr-DX", "dlr-DY", "dlr-DM"):
+        for cid in ("dlr-DB", "dlr-DY", "dlr-DM", "dlr-DL", "dlr-DP", "dlr-DA2"):
             await bill(db, cid)
         await db.billing_clients.insert_many([
-            {"id": "dlr-DS", "active": False, "stopped_at": (now - timedelta(days=3)).isoformat(), "synced": []},
+            {"id": "dlr-DS", "active": False, "stopped_at": ago(3), "synced": []},      # ended; only a void and an older invoice
+            {"id": "dlr-DT", "active": False, "stopped_at": ago(3), "synced": ["dlr-DT"]},  # ended; its final invoice is in
+            {"id": "dlr-DX", "active": False, "stopped_at": ago(100), "synced": ["dlr-DX"]},  # ended long ago
             {"id": "dlr-DN", "active": True, "sync_pending": True, "synced": []}])
         await db.billing_charges.insert_many([
-            {"id": "c1", "payer": "grp-G1", "status": "pending", "at": now.isoformat()},
-            {"id": "c2", "payer": "grp-G1", "status": "rejected", "at": now.isoformat()},
-            {"id": "c3", "payer": "grp-G1", "status": "sent", "at": now.isoformat()}])
+            {"id": "c1", "payer": "grp-G1", "status": "pending", "at": ago(0)},
+            {"id": "c2", "payer": "grp-G1", "status": "rejected", "at": ago(0)},
+            {"id": "c3", "payer": "grp-G1", "status": "sent", "at": ago(0)},
+            {"id": "c4", "payer": "dlr-DW", "status": "pending", "at": ago(1)}])          # a payer with nothing else
         old = (today - timedelta(days=20)).isoformat()
         await db.billing_invoices.insert_many([
             {"id": "i1", "payer": "grp-G1", "state": "open", "due_date": old, "total_cents": 50000, "paid_cents": 20000},
-            {"id": "i2", "payer": "grp-G1", "state": "open", "due_date": (today + timedelta(days=3)).isoformat(),
-             "total_cents": 10000},
+            {"id": "i2", "payer": "grp-G1", "state": "open", "due_date": (today + timedelta(days=3)).isoformat(), "total_cents": 10000},
             {"id": "i3", "payer": "grp-G1", "state": "paid", "due_date": old, "total_cents": 99999, "paid_cents": 99999},
             {"id": "i4", "payer": "dlr-DC", "state": "open", "due_date": old, "total_cents": 4000, "paid_cents": 0},
-            {"id": "i5", "payer": "dlr-DB", "state": "open", "due_date": old, "total_cents": 7000, "paid_cents": 0}])
+            {"id": "i5", "payer": "dlr-DB", "state": "open", "due_date": old, "total_cents": 7000, "paid_cents": 0},
+            {"id": "i6", "payer": "dlr-DP", "state": "open", "due_date": old, "total_cents": 35650, "period_to": start},  # last month's, issued
+            {"id": "i7", "payer": "dlr-DS", "state": "void", "issuing_date": today.isoformat(), "total_cents": 100, "period_to": ago(0)},
+            {"id": "i8", "payer": "dlr-DS", "state": "paid", "issuing_date": today.isoformat(), "total_cents": 100, "paid_cents": 100,
+             "period_to": ago(10)},                                                     # issued after the stop, but ends before it
+            {"id": "i9", "payer": "dlr-DT", "state": "open", "due_date": today.isoformat(), "total_cents": 2000, "period_to": ago(2)}])
         get = lambda q="": api.get(f"/api/admin/billing/balances{q}", headers=a)  # noqa: E731
         out = {"dealer": (await api.get("/api/admin/billing/balances", headers=auth(tokens["a"]))).status_code}
         first = await get()
-        out["first"], out["no-store"], out["reads"] = first.json(), first.headers.get("cache-control"), [fake.usage_reads()]
-        await get()                                                          # cached, except what Lago couldn't answer
-        out["reads"].append(fake.usage_reads())
+        out["first"], out["no-store"], out["reads"] = first.json(), first.headers.get("cache-control"), [fake.reads()]
+        fake.usage["dlr-DM"] = current                                      # Lago's answer is fine again: read, not cached
+        out["second"] = (await get()).json()
+        out["reads"].append(fake.reads())
         await get("?fresh=true")                                             # too soon after the last read: cached
-        out["reads"].append(fake.usage_reads())
+        out["reads"].append(fake.reads())
         balances.FRESH_MIN_S = 0
         await get("?fresh=true")
-        out["reads"].append(fake.usage_reads())
+        out["reads"].append(fake.reads())
         tomorrow = (today + timedelta(days=1)).isoformat()
         balances.today_sast = lambda: tomorrow                               # a new day: nothing of yesterday's is used
         await get()
-        out["reads"].append(fake.usage_reads())
+        out["reads"].append(fake.reads())
         return out
 
-    monkeypatch.setattr(balances, "FRESH_MIN_S", balances.FRESH_MIN_S)
-    monkeypatch.setattr(balances, "today_sast", balances.today_sast)
     out = _admin_app_scenario(monkeypatch, scenario)
     assert out["dealer"] == 403 and out["no-store"] == "no-store"
     rows = {r["payer"]: r for r in out["first"]["payers"]}
-    assert sorted(rows) == ["dlr-DB", "dlr-DC", "dlr-DM", "dlr-DN", "dlr-DS", "dlr-DX", "dlr-DY", "grp-G1"]
+    assert sorted(rows) == sorted(["grp-G1", "dlr-DA2", "dlr-DB", "dlr-DC", "dlr-DL", "dlr-DM", "dlr-DN", "dlr-DP", "dlr-DS",
+                                   "dlr-DT", "dlr-DW", "dlr-DX", "dlr-DY"])
+    state = {p: r["month"]["state"] for p, r in rows.items()}
+    assert state == {"grp-G1": "ok", "dlr-DB": "unavailable", "dlr-DY": "unavailable", "dlr-DM": "unavailable",
+                     "dlr-DL": "unavailable", "dlr-DP": "unavailable",           # failed, another 405, malformed, last month's
+                     "dlr-DA2": "not_in_lago", "dlr-DN": "not_in_lago", "dlr-DW": "not_in_lago",  # billed, Lago has none
+                     "dlr-DS": "final_invoice_due",                              # a void or earlier invoice isn't the final one
+                     "dlr-DT": "none", "dlr-DX": "none", "dlr-DC": "none"}       # final invoice in, ended long ago, just owing
 
     g = rows["grp-G1"]
     assert (g["open_invoices"], g["unpaid_cents"], g["overdue_cents"]) == (2, 40000, 30000)
-    assert g["month"]["state"] == "ok" and g["complete"] is True
     sub = g["month"]["lines"][0]                                             # Lago's price, not the one waiting to sync
     assert sub["units"] == today.day and sub["amount_cents"] == round(31000 * today.day / calendar.monthrange(today.year, today.month)[1])
     assert g["price_change_pending"] is True and g["charges_waiting"] == 2
+    assert g["month_known"] is True and g["complete"] is False                # the estimate leaves out 2 unsent charges
     assert g["total_cents"] == g["known_cents"] == 40000 + g["month"]["total_cents"]
-
-    b = rows["dlr-DB"]                                                       # Lago failed: the total is unknown, not R70
-    assert b["month"] == {"state": "unavailable"} and b["complete"] is False
-    assert b["total_cents"] is None and b["known_cents"] == 7000
-    assert rows["dlr-DY"]["month"] == {"state": "unavailable"}              # a 405 for another reason isn't "none"
-    assert rows["dlr-DM"]["month"] == {"state": "unavailable"}              # malformed: that payer only
-    assert rows["dlr-DX"]["month"] == {"state": "none"} and rows["dlr-DX"]["total_cents"] == 0  # Lago's own code
-    assert rows["dlr-DC"]["month"] == {"state": "none"} and rows["dlr-DC"]["total_cents"] == 4000  # stopped long ago, owing
-    assert rows["dlr-DS"]["month"] == {"state": "final_invoice_due"} and rows["dlr-DS"]["total_cents"] is None
-    assert rows["dlr-DN"]["month"] == {"state": "not_in_lago"} and rows["dlr-DN"]["complete"] is False
+    for p in ("dlr-DB", "dlr-DP", "dlr-DS", "dlr-DW"):
+        assert rows[p]["total_cents"] is None and rows[p]["complete"] is False
+    assert rows["dlr-DP"]["known_cents"] == 35650                           # last month's invoice once, never twice
+    assert rows["dlr-DW"]["charges_waiting"] == 1
+    assert rows["dlr-DT"]["total_cents"] == 2000 and rows["dlr-DT"]["complete"] is True
+    assert rows["dlr-DC"]["total_cents"] == 4000 and rows["dlr-DX"]["total_cents"] == 0
 
     s = out["first"]["summary"]
-    assert s["complete"] is False and s["incomplete_payers"] == 5 and s["charges_waiting"] == 2
-    assert s["unpaid_cents"] == 40000 + 4000 + 7000 and s["known_cents"] == sum(r["known_cents"] for r in rows.values())
-    # Reads of current usage: G1, DB (503, tried 3 times), DX, DY, DM. Again: only DB and DY, which aren't kept. Fresh
-    # too soon: the same. Fresh: all five again. A new day: everything again.
-    assert out["reads"] == [7, 11, 15, 22, 29]
+    assert s["complete"] is False and s["months_unknown"] == 9 and s["incomplete_payers"] == 10 and s["charges_waiting"] == 3
+    assert s["unpaid_cents"] == 40000 + 4000 + 7000 + 35650 + 2000 and s["known_cents"] == sum(r["known_cents"] for r in rows.values())
+    assert {r["payer"]: r["month"]["state"] for r in out["second"]["payers"]}["dlr-DM"] == "ok"  # recovered on the next look
+    # Reads of current usage. First: G1, DB (503, tried 3 times), DY, DM, DL, DP, DX, DT, DA2 = 11. Again: only those not
+    # kept (DB 3, DY, DM, DL, DP) = 7; DM is now fine and kept. Fresh too soon: DB 3, DY, DL, DP = 6. Fresh: all 11. A new
+    # day: all 11.
+    assert out["reads"] == [11, 18, 24, 35, 46]

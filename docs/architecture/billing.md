@@ -135,7 +135,8 @@ The wall uses issue month for invoice totals and settlement, receipt date for ma
 `billing/balances.py`, `GET /api/admin/billing/balances` (admins only, `no-store`), shown as the Balances tab in the cockpit's Billing. One row per payer:
 - every payer Lago knows (a started client's payers, and a stopped client's payers whose last charges are still being sent);
 - a started client's payers the sync hasn't set up in Lago yet;
-- a recently stopped client's payers (stopped within 62 days) whose final invoice hasn't arrived;
+- payers whose subscription ended recently (the client stopped within 62 days, or who pays changed) and whose final invoice hasn't arrived;
+- every payer with a charge not yet in Lago;
 - every payer with an open invoice.
 
 No list is capped, so no payer is dropped.
@@ -143,22 +144,26 @@ No list is capped, so no payer is dropped.
 - **Unpaid** is the still-due amount on that payer's open invoices, from `billing_invoices`. **Overdue** is the part whose due date has passed (SAST).
 - **This month so far** is an *estimate* of the next invoice, from what Lago has received:
   - Lago v1.57.0's current usage (`GET /customers/:id/current_usage`) gives the period and the usage charges with VAT, but not the plan's own monthly fee.
-  - So TradeAPP adds the subscription to date the way Lago bills a calendar month. It takes the monthly price of the plan Lago holds for the payer (`GET /plans/:code`), so a price change that hasn't reached Lago yet is not counted early. It multiplies that by the period's days so far (never more than the period has), divides by the days in that month, and adds 15% VAT.
+  - So TradeAPP adds the subscription to date the way Lago bills a calendar month. It takes the monthly price of the plan Lago holds for the payer (`GET /plans/:code`), so a price change that hasn't reached Lago yet is not counted early. It multiplies that by the period's days so far, divides by the days in that month, and adds 15% VAT.
+  - Only a reply for the period that contains today counts. An earlier or later period is never called this month, so last month's figure can't be added on top of last month's invoice.
+  - Every field is checked before a reply is used or kept: the currency is rands; the amounts are present whole cents in range; the units are finite numbers; the charges are a list of objects.
   - Opening a row shows these lines.
 - **Never a silent zero.** Some months can't be known:
-  - Lago failed for that payer, refused it, or sent something unreadable;
-  - the payer isn't in Lago yet;
-  - its final invoice is still on the way.
+  - Lago failed for that payer, refused it, or sent something unreadable or for another period;
+  - TradeAPP bills the payer but Lago isn't running its subscription;
+  - its subscription ended and the final invoice is still on the way.
 
-  Each case is shown by name. That row's total is unknown (null, shown as "R x + unknown"), and the totals at the top say how many clients they leave out.
-- **No subscription.** "No running subscription" is used only when Lago's error code says so (`customer_not_found`, `no_active_subscription`).
-- **Also shown:** charges recorded but not yet in Lago (pending or refused), which the estimate leaves out; a price change still waiting to reach Lago; and the last sync time.
-- **Total** is unpaid plus this month so far, when both are known.
+  Each case is shown by name. That row's total is unknown (null, shown as "R x + unknown"), and the totals at the top say how many clients they leave out. One payer's bad answer never stops the others.
+- **Final invoice.** An ended subscription counts as invoiced only when a non-void invoice's period reaches both the stop and the payer's last charge. An issue date alone doesn't count, and nor does a void invoice. Until then the row shows "Final invoice on its way".
+- **No subscription.** "No running subscription" is used only when Lago's error code for current usage says so (`customer_not_found`, `no_active_subscription`), and only when nothing says an invoice is still to come.
+- **Charges not yet in Lago** (pending or refused) are counted per payer and listed. The estimate leaves them out, so such a row is marked incomplete and its total shows "+ unsent charges".
+- **Also shown:** a price change still waiting to reach Lago, and the last sync time.
+- **Total** is unpaid plus this month so far, when the month is known.
 - **Speed and cost.** Lago is TradeAPP's own server, so a read has no supplier cost.
   - Each payer's Lago answers (current usage and plan) are kept 5 minutes on the API server, keyed by the SAST day and the client's last set-up in Lago. So a new day or a re-provisioned subscription reads again, and reopening the tab makes no Lago call.
   - "Read Lago again" reads fresh figures, at most once every 10 seconds.
   - One read of Lago runs at a time on the server, for at most 6 payers at once. A failed answer is not kept, and expired answers are cleared.
-  - The database reads are small projected ones: clients, prices, open invoices, unsent charges and payer names.
+  - The database reads are small projected ones: clients, prices, open invoices, unsent charges, the last 62 days' charges of payers Lago no longer runs (usually none), the invoice periods of ended payers, and payer names.
 
 ## Revision history
 
@@ -169,3 +174,4 @@ No list is capped, so no payer is dropped.
 | 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |
 | 2026-12-16 | #1188 | Balances: what each client owes now (section 11) and the Balances tab (section 7). |
 | 2026-12-16 | #1188 | Balances review round 1: never a silent zero, Lago's plan price and period, the cache by day and set-up, every payer included (section 11). |
+| 2026-12-16 | #1188 | Balances review round 2: only today's period, every field checked, the final invoice matched by period, payers with unsent charges listed (section 11). |

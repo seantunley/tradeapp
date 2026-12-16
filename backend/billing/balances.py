@@ -10,25 +10,36 @@
 (Invoices::CustomerUsageService builds fees from the plan's charges only). So the subscription to date is added here as
 Lago bills a calendar month (provision.py): the monthly price of the plan Lago holds for the payer (`GET /plans/:code`,
 so a price change that hasn't reached Lago yet is not counted early) times the period's days so far, over the days in
-that month, plus VAT.
+that month, plus VAT. Only a reply for the period that contains today counts, and only once every field is checked
+(currency, whole-cent amounts in range, finite units): anything else is "unavailable", and is never kept.
 
-**Never a silent zero.** A month that can't be read leaves the row's total unknown (None) and the row incomplete, and the
-summary counts such rows. The states: "ok"; "none" (Lago says the payer has no customer or no running subscription, by
-its error code); "unavailable" (Lago failed, refused for any other reason or sent something malformed); "not_in_lago" (a
-started client whose payer the sync hasn't set up yet); "final_invoice_due" (a client stopped this month or last whose
-final invoice hasn't arrived from Lago). Charges recorded but not yet in Lago (pending or refused) are counted per payer:
-the estimate leaves them out, and the screen says so.
+**Never a silent zero.** A month that can't be read leaves the row's total unknown (None), and the row and the summary
+incomplete. The states:
+- "ok";
+- "none": Lago's own code says the payer has no customer or running subscription, and nothing says an invoice is still
+  to come;
+- "unavailable": Lago failed, refused for another reason, or sent something malformed or for another period;
+- "not_in_lago": TradeAPP bills the payer (a started client, or charges recorded for it) but Lago doesn't run its
+  subscription yet;
+- "final_invoice_due": the payer's subscription has ended (the client stopped, or who pays changed) and no invoice that
+  covers its last activity has arrived from Lago yet. Only a non-void invoice whose period reaches the stop and the
+  payer's last charge counts as that final invoice; an issue date alone doesn't.
+Charges recorded but not yet in Lago (pending or refused) are counted per payer; a row with any is incomplete too (the
+estimate covers what Lago has received), and every payer with such charges is listed.
 
 Lago is TradeAPP's own server (no supplier cost). Its answers are kept CACHE_S per payer, keyed also by the SAST day and
 the client's last set-up in Lago, so a new day or a re-provisioned subscription reads again. `fresh` reads again, but not
 more than once every FRESH_MIN_S. One read of Lago runs at a time on this server (a second request waits and is served
-from the cache), at most AT_ONCE payers at once. A failure is never cached."""
+from the cache), at most AT_ONCE payers at once. A failure is never cached, and one payer's failure never stops the
+others."""
 from __future__ import annotations
 
 import asyncio
 import calendar
+import logging
+import math
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Response
@@ -41,14 +52,17 @@ from billing import capture, clients, config, invoices, items, provision, sync
 from billing.client import Lago, LagoError
 from billing.dunning import today_sast
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["billing"])
 CACHE_S = 300
 FRESH_MIN_S = 10
 AT_ONCE = 6
-STOPPED_WINDOW_DAYS = 62  # a client stopped within this long may still have its final invoice on the way
+RECENT_DAYS = 62  # a subscription ended within this long may still have its final invoice on the way
+MAX_CENTS = 10 ** 12  # far above any real amount: a larger one is a malformed reply
+MAX_UNITS = 10 ** 9
 _cache: dict = {}  # (payer, SAST day, client's synced_at) -> (when read, {"usage", "plan_cents"} or "none")
 _lock = asyncio.Lock()
-NONE_CODES = {(404, "customer_not_found"), (405, "no_active_subscription"), (404, "plan_not_found")}
+NO_SUBSCRIPTION = {(404, "customer_not_found"), (405, "no_active_subscription")}  # current_usage only
 UNKNOWN = ("unavailable", "not_in_lago", "final_invoice_due")
 
 
@@ -60,85 +74,113 @@ def _vat(cents: int) -> int:
     return round(cents * int(config.VAT_PERCENT) / 100)
 
 
+def _when(stamp: str) -> datetime:
+    t = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 def _sast_date(stamp: str) -> date:
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(SAST).date()
+    return _when(stamp).astimezone(SAST).date()
+
+
+def _cents(v) -> int:
+    if type(v) is not int or not 0 <= v <= MAX_CENTS:
+        raise ValueError("amount")
+    return v
+
+
+def _units(v) -> float:
+    u = float(v)
+    if not math.isfinite(u) or not 0 <= u <= MAX_UNITS:
+        raise ValueError("units")
+    return u
 
 
 def month_so_far(usage: dict, sub_cents: int, today: date) -> dict:
     """The next invoice as it stands today, from Lago's period and usage and the plan's monthly price. Lago's price per day
-    for a calendar month is the monthly price over the days in that month; the days so far are clamped to the period.
-    Raises ValueError on a reply that isn't Lago's shape."""
-    if usage.get("currency") not in (None, config.CURRENCY):
+    for a calendar month is the monthly price over the days in that month. Raises ValueError (or KeyError, TypeError) on
+    a reply that isn't Lago's shape, isn't in rands or isn't for the period that contains today."""
+    if not isinstance(usage, dict) or usage.get("currency") != config.CURRENCY:
         raise ValueError("currency")
     start, end = _sast_date(usage["from_datetime"]), _sast_date(usage["to_datetime"])
-    if end < start:
-        raise ValueError("period")
+    if not start <= today <= end:
+        raise ValueError("not the current period")
     month_days = calendar.monthrange(end.year, end.month)[1]
-    days = min(max(0, (today - start).days + 1), (end - start).days + 1)
-    sub = round(int(sub_cents) * days / month_days)
+    days = (today - start).days + 1
+    sub = round(_cents(sub_cents) * days / month_days)
     lines = [{"name": f"{config.SUBSCRIPTION_NAME} ({days} of {month_days} days)", "units": days,
               "amount_cents": sub, "vat_cents": _vat(sub)}]
-    for c in usage.get("charges_usage") or []:
-        cents, units = int(c.get("amount_cents") or 0), float(c.get("units") or 0)
+    charges = usage["charges_usage"]
+    if not isinstance(charges, list):
+        raise ValueError("charges")
+    for c in charges:
+        if not isinstance(c, dict):
+            raise ValueError("charge")
+        cents, units = _cents(c["amount_cents"]), _units(c["units"])
         if not cents and not units:
             continue
-        name = (c.get("charge") or {}).get("invoice_display_name") or (c.get("billable_metric") or {}).get("name") or "Charge"
+        charge, metric = c.get("charge") or {}, c.get("billable_metric") or {}
+        if not isinstance(charge, dict) or not isinstance(metric, dict):
+            raise ValueError("charge")
+        name = charge.get("invoice_display_name") or metric.get("name") or "Charge"
         lines.append({"name": str(name)[:120], "units": units, "amount_cents": cents, "vat_cents": None})
-    subtotal = sub + int(usage.get("amount_cents") or 0)
-    vat = _vat(sub) + int(usage.get("taxes_amount_cents") or 0)
+    subtotal = sub + _cents(usage["amount_cents"])
+    vat = _vat(sub) + _cents(usage["taxes_amount_cents"])
     return {"state": "ok", "from": start.isoformat(), "to": end.isoformat(), "lines": lines,
             "subtotal_cents": subtotal, "vat_cents": vat, "total_cents": subtotal + vat}
 
 
-async def _get(lago: Lago, path: str):
-    """Lago's JSON, "none" for an answer that means no customer, subscription or plan, or raises LagoError."""
+async def _get(lago: Lago, path: str, none_codes: set = frozenset()):
+    """Lago's JSON object, "none" for one of `none_codes` (status, Lago's error code), else raises."""
     r = await lago.request("GET", path)
-    if r.status_code == 200:
-        return r.json()
     try:
-        code = (r.json() or {}).get("code")
+        body = r.json()
     except ValueError:
-        code = None
-    if (r.status_code, code) in NONE_CODES:
+        body = None
+    if r.status_code == 200:
+        if not isinstance(body, dict):
+            raise ValueError("not an object")
+        return body
+    if (r.status_code, body.get("code") if isinstance(body, dict) else None) in none_codes:
         return "none"
     raise LagoError(f"HTTP {r.status_code}")
 
 
-async def _read(lago: Lago, gate: asyncio.Semaphore, payer: str):
-    """{"usage", "plan_cents"} for a payer, "none", or "unavailable" (not kept)."""
+async def _read(lago: Lago, gate: asyncio.Semaphore, payer: str, today: date):
+    """{"usage", "plan_cents"} for a payer (checked), "none", or "unavailable" (not kept). One payer's failure, of any
+    kind, is that payer's alone."""
     async with gate:
         try:
             usage = await _get(lago, f"/customers/{quote(payer)}/current_usage?external_subscription_id="
-                                     f"{quote(clients.sub_id(payer))}")
+                                     f"{quote(clients.sub_id(payer))}", NO_SUBSCRIPTION)
             if usage == "none":
                 return "none"
             plan = await _get(lago, f"/plans/{quote(config.plan_code(payer))}")
-            if plan == "none":
-                return "unavailable"  # a running subscription without its plan: not a state to guess from
-            return {"usage": usage["customer_usage"], "plan_cents": int(plan["plan"]["amount_cents"])}
-        except (LagoError, ValueError, KeyError, TypeError):
+            got = {"usage": usage["customer_usage"], "plan_cents": _cents(plan["plan"]["amount_cents"])}
+            month_so_far(got["usage"], got["plan_cents"], today)  # checked before it is kept
+            return got
+        except Exception as e:  # noqa: BLE001 - isolate the payer; class name only, never Lago's body
+            logger.warning("billing balances: Lago's answer for %s is unusable (%s)", payer, type(e).__name__)
             return "unavailable"
 
 
-async def _lago_reads(keys: dict, fresh: bool) -> dict:
+async def _lago_reads(keys: dict, fresh: bool, today: date) -> dict:
     """payer -> Lago's answer, from the cache where it is current. One read of Lago at a time on this server."""
     async with _lock:
         now = time.monotonic()
         for k in [k for k, (at, _) in _cache.items() if now - at >= CACHE_S]:
             del _cache[k]
         want = [p for p, k in keys.items() if k not in _cache or (fresh and now - _cache[k][0] >= FRESH_MIN_S)]
+        fetched = {}
         if want:
             gate = asyncio.Semaphore(AT_ONCE)
             async with Lago(config.api_url(), config.api_key()) as lago:
-                got = await asyncio.gather(*(_read(lago, gate, p) for p in want))
-            for p, g in zip(want, got):
+                fetched = dict(zip(want, await asyncio.gather(*(_read(lago, gate, p, today) for p in want))))
+            for p, g in fetched.items():
                 if g != "unavailable":
                     _cache[keys[p]] = (time.monotonic(), g)
                 else:
                     _cache.pop(keys[p], None)
-            fetched = dict(zip(want, got))
-        else:
-            fetched = {}
         return {p: fetched[p] if p in fetched else _cache[k][1] for p, k in keys.items()}
 
 
@@ -152,81 +194,108 @@ async def _names(payers: set[str]) -> dict:
     return out
 
 
+def _later(a: datetime | None, b: datetime | None) -> datetime | None:
+    return max(x for x in (a, b) if x) if (a or b) else None
+
+
 @router.get("/admin/billing/balances")
 async def balances(response: Response, fresh: bool = False, current: dict = Depends(require_admin)):
     response.headers["Cache-Control"] = "no-store"
     today = date.fromisoformat(today_sast())
+    since = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).isoformat()
     recs = await db[clients.COLL].find({}, {"_id": 0, "id": 1, "active": 1, "synced": 1, "synced_at": 1, "sync_pending": 1,
-                                            "stopped_at": 1, "payer_mode": 1, "overrides": 1, "lago_prices": 1}).to_list(None)
+                                            "stopped_at": 1, "payer_mode": 1, "overrides": 1}).to_list(None)
     cat = await items.current()
     in_lago: dict = {}  # payer -> its client's record
-    waiting_setup: set = set()
-    stopped: dict = {}  # payer -> stopped date, for clients stopped within STOPPED_WINDOW_DAYS
+    billed: set = set()  # payers a started client bills through now
+    ended: dict = {}  # payer -> when its subscription ended or stopped being wanted (None: not known), for a final invoice
     for r in recs:
         for p in r.get("synced") or []:
             in_lago[p] = r
-        if r.get("active") and r.get("sync_pending"):
-            waiting_setup |= {p["id"] for p in await clients.describe(r)} - set(r.get("synced") or [])
-        if not r.get("active") and r.get("stopped_at") and _sast_date(r["stopped_at"]) >= today - timedelta(days=STOPPED_WINDOW_DAYS):
+        if r.get("active"):
+            if r.get("sync_pending") or not r.get("synced"):
+                billed |= {p["id"] for p in await clients.describe(r)}
+            else:
+                billed |= set(r.get("synced") or [])
+        elif r.get("stopped_at") and r["stopped_at"] >= since:
             for p in await clients.describe(r):
-                stopped.setdefault(p["id"], _sast_date(r["stopped_at"]))
-    owing = await db[invoices.COLL].find({"state": "open"}, {"_id": 0, "payer": 1, "due_date": 1, "total_cents": 1,
-                                                             "paid_cents": 1}).to_list(None)
-    finals = {}
-    if stopped:
-        for inv in await db[invoices.COLL].find({"payer": {"$in": list(stopped)}}, {"_id": 0, "payer": 1, "issuing_date": 1}).to_list(None):
-            if inv.get("issuing_date") and inv["issuing_date"] >= stopped[inv["payer"]].isoformat():
-                finals[inv["payer"]] = True
-    final_due = {p for p in stopped if p not in finals and p not in in_lago}
+                ended[p["id"]] = _when(r["stopped_at"])
+    # Charges not yet in Lago (any age), and recent charges of payers Lago no longer runs (who pays changed, or stopped).
     waiting: dict = {}
     for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
         waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
-
+    last_charge: dict = {}
+    for ch in await db[capture.CHARGES].find({"payer": {"$nin": list(in_lago)}, "at": {"$gte": since}},
+                                             {"_id": 0, "payer": 1, "at": 1}).to_list(None):
+        last_charge[ch["payer"]] = _later(last_charge.get(ch["payer"]), _when(ch["at"]))
+    owing = await db[invoices.COLL].find({"state": "open"}, {"_id": 0, "payer": 1, "due_date": 1, "total_cents": 1,
+                                                             "paid_cents": 1}).to_list(None)
     by_payer: dict = {}
     for o in owing:
         by_payer.setdefault(o["payer"], []).append(o)
-    payers = set(in_lago) | waiting_setup | final_due | set(by_payer)
+
     usage = {}
     if config.enabled() and in_lago:
-        usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh)
-    names = await _names(payers)
+        usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh, today)
+    # Payers whose subscription has ended (Lago says none, or Lago no longer has them) and that had recent activity: their
+    # final invoice must cover that activity.
+    for p, u in usage.items():
+        rec = in_lago[p]
+        if u != "none" or rec.get("active"):
+            continue  # an active client's payer without a subscription is "not_in_lago", below
+        if not rec.get("stopped_at"):
+            ended.setdefault(p, None)  # ended, but when isn't known: unknown until an invoice can't be matched
+        elif rec["stopped_at"] >= since:
+            ended[p] = _later(ended.get(p), _when(rec["stopped_at"]))
+    for p, at in last_charge.items():
+        ended[p] = _later(ended.get(p), at)
+    candidates = {p for p in ended if p not in billed and (p not in in_lago or usage.get(p) == "none")
+                  and not (waiting.get(p) and p not in in_lago)}  # charges Lago never got: "not_in_lago"
+    covered: set = set()
+    if candidates:
+        for inv in await db[invoices.COLL].find({"payer": {"$in": list(candidates)}, "state": {"$ne": "void"}},
+                                                {"_id": 0, "payer": 1, "period_to": 1}).to_list(None):
+            need = ended.get(inv["payer"])
+            if inv.get("period_to") and need and _when(inv["period_to"]) >= need:
+                covered.add(inv["payer"])
+    final_due = candidates - covered
 
+    payers = set(in_lago) | billed | final_due | set(by_payer) | set(waiting)
+    names = await _names(payers)
     rows = []
     for p in sorted(payers, key=lambda p: (names.get(p) or p).lower()):
         due = [(o, o["total_cents"] - int(o.get("paid_cents") or 0)) for o in by_payer.get(p, [])]
         unpaid = sum(c for _, c in due)
         overdue = sum(c for o, c in due if o.get("due_date") and o["due_date"] < today.isoformat())
+        u = usage.get(p) if p in in_lago else None
         pending_price = False
-        if p in in_lago:
-            u = usage.get(p, "unavailable")
-            month = {"state": u} if isinstance(u, str) else None
-            if month is None:
-                try:
-                    month = month_so_far(u["usage"], u["plan_cents"], today)
-                except (KeyError, TypeError, ValueError):
-                    month = {"state": "unavailable"}
-            rec = in_lago[p]
-            pending_price = bool(rec.get("sync_pending")) or (
-                isinstance(u, dict) and provision.prices(rec, cat)["subscription"] != u["plan_cents"])
-        elif p in waiting_setup:
-            month = {"state": "not_in_lago"}
-        elif p in final_due:
+        if p in final_due:
             month = {"state": "final_invoice_due"}
+        elif isinstance(u, dict):
+            month = month_so_far(u["usage"], u["plan_cents"], today)  # checked when it was read, for this same day
+            rec = in_lago[p]
+            pending_price = bool(rec.get("sync_pending")) or provision.prices(rec, cat)["subscription"] != u["plan_cents"]
+        elif u == "unavailable" or (p in in_lago and not config.enabled()):
+            month = {"state": "unavailable"}
+        elif p in billed or waiting.get(p):
+            month = {"state": "not_in_lago"}  # billed by TradeAPP, but Lago runs no subscription for it
         else:
             month = {"state": "none"}
         known = month["state"] not in UNKNOWN
         month_cents = month.get("total_cents") or 0
+        n_waiting = waiting.get(p, 0)
         rows.append({"payer": p, "name": names.get(p) or p, "open_invoices": len(due), "unpaid_cents": unpaid,
-                     "overdue_cents": overdue, "month": month, "complete": known,
+                     "overdue_cents": overdue, "month": month, "month_known": known, "complete": known and not n_waiting,
                      "total_cents": unpaid + month_cents if known else None, "known_cents": unpaid + month_cents,
-                     "charges_waiting": waiting.get(p, 0), "price_change_pending": pending_price})
-    unknown = [r for r in rows if not r["complete"]]
+                     "charges_waiting": n_waiting, "price_change_pending": pending_price})
     return {"as_of": today.isoformat(), "currency": config.CURRENCY, "vat_percent": config.VAT_PERCENT,
             "cache_seconds": CACHE_S, "payers": rows,
             "summary": {"unpaid_cents": sum(r["unpaid_cents"] for r in rows),
                         "overdue_cents": sum(r["overdue_cents"] for r in rows),
                         "month_known_cents": sum(r["month"].get("total_cents") or 0 for r in rows),
                         "known_cents": sum(r["known_cents"] for r in rows),
-                        "complete": not unknown, "incomplete_payers": len(unknown),
-                        "charges_waiting": sum(waiting.get(r["payer"], 0) for r in rows),
+                        "complete": all(r["complete"] for r in rows),
+                        "incomplete_payers": sum(not r["complete"] for r in rows),
+                        "months_unknown": sum(not r["month_known"] for r in rows),
+                        "charges_waiting": sum(r["charges_waiting"] for r in rows),
                         "last_sync_done_at": sync.STATUS.get("last_done_at"), "last_sync_ok": sync.STATUS.get("last_pass_ok")}}
