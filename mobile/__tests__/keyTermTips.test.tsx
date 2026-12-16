@@ -137,18 +137,18 @@ describe("Valuation History and Deal outcomes: the Recorded value column", () =>
     await opensOnPress(VALUATION_TIP);
   });
 
-  it("Deal outcomes (desktop) explains the valuation where the column shows it, and not under Profit", async () => {
+  it("Deal outcomes (desktop) explains the recorded value in every bucket, done deals included (no profit, #833)", async () => {
     mockApi.mockResolvedValue({
       period_days: 90, counts: { pending: 1, deal_done: 1, no_deal: 0 }, percentages: { deal_done: 100, no_deal: 0 },
       pending: [{ id: "p1", reference: "TA-p1", year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000 }],
-      deal_done: [{ id: "d1", reference: "TA-d1", year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, profit_zar: 12000 }],
+      deal_done: [{ id: "d1", reference: "TA-d1", year: 2021, make_name: "Toyota", model_name: "Hilux", mileage: 86000, price: 338000 }],
       no_deal: [],
     });
     await render(<Outcomes />);
     await act(async () => {});
     await opensOnPress(VALUATION_TIP);
     await fireEvent.press(screen.getByTestId("bucket-pill-deal_done"));
-    expect(screen.queryByTestId(VALUATION_TIP.testID)).toBeNull(); // Profit is not a valuation
+    await opensOnPress(VALUATION_TIP);
   });
 });
 

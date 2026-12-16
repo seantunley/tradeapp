@@ -27,7 +27,7 @@ Record per report: origin, version inputs, entitlement/payment condition, permit
 | Report family | Implementation |
 | --- | --- |
 | Valuation | routes/submission_pdfs.py and pdf_valuation; owner snapshot can include pending watermark; original photos |
-| Legacy profit | /submissions/{id}/profit-analysis.pdf remains available for records with sufficient purchase and sale inputs. Its removal is tracked in #833. |
+| Profit analysis | Removed (#833): dealers no longer record a buy-in, so there is no profit analysis PDF. `/submissions/{id}/profit-analysis.pdf` returns 404 and nothing builds the stored kind `profit`. Rows of that kind stored earlier stay as they are, and nothing serves them. |
 | Reconditioning | pdf_documents/reconditioning; route in submission_pdfs |
 | Supplier reports | routes/vehicle_reports.py, cartrust_reports.py, vin_reports.py, services/cartrust_store.py; provider order and disclosure scope |
 | Trust seal | core/pdf_seal.py; certifies no changes allowed, self-checks before return |
@@ -81,7 +81,7 @@ Test test_stored_documents, test_stored_documents_bounds, test_pdf_etag, test_tr
 
 [Submission PDFs](../../backend/routes/submission_pdfs.py) use [pdf_inputs](../../backend/core/photo_store.py) after the ownership check. The media-v1 fingerprint identifies each main photo, licence disc, recon photo and applicable submitter picture by its original content key, exact prefix and position. It includes the other report inputs, including the certificate identity, covers, selected offer, expiry and edition. Mixed and older records use the full rebuild with inline values taking priority. Normalising those values preserves the fingerprint across a lossless move or restore. Older versions rebuild on first use.
 
-Owner valuation, profit and reconditioning downloads recheck the current user and fingerprint even when storage is off. The bounded build queue applies in either mode. An unchanged stored owner report needs no original reads on the manifest path. A miss loads the captured originals once and checks their hashes before rendering. Missing or mismatched content stops the build. A covering dealer continues to receive the separate allowlisted view with display copies. The once-per-car capture point stays after successful owner report preparation.
+Owner valuation and reconditioning downloads recheck the current user and fingerprint even when storage is off. The bounded build queue applies in either mode. An unchanged stored owner report needs no original reads on the manifest path. A miss loads the captured originals once and checks their hashes before rendering. Missing or mismatched content stops the build. A covering dealer continues to receive the separate allowlisted view with display copies. The once-per-car capture point stays after successful owner report preparation.
 
 ```mermaid
 sequenceDiagram
@@ -138,7 +138,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 | Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer and the cover summary permitted to that dealership. The page carries a confidentiality mark. |
 | Covering dealer's Trust Report | An eligible cover agent requests `trust-report.pdf` under Give Cover. It uses the cover-safe view and the existing ownership cleaner when allowed. It has a distinct agent audience in storage and no owner report charge. |
 
-The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. A historic profit endpoint remains in source even though the current dealer outcome editor omits buy-in.
+The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. There is no profit endpoint: it was removed with the buy-in (#833).
 
 ## Owning dealer Trust Report combinations (#940, in review)
 
@@ -247,3 +247,4 @@ A report a dealer ordered never prints what it cost, as the billing rule says (r
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
 | 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |
 | 2026-12-16 | 3.17 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |
+| 2026-12-16 | 3.18 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |

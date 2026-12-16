@@ -106,7 +106,7 @@ Dealer application documents (#728) are sealed per object in the R2 `application
 
 ### Report and media integrity (#923 and #925, in review)
 
-The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
 
 Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
@@ -462,3 +462,4 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.47 | No route serves a profit figure or a stored profit PDF (#833). Only this paragraph was checked. |

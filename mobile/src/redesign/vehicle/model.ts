@@ -228,7 +228,7 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
   const b = deal.buyer || {};
   const who = b.kind === "outside" ? "a dealer outside TradeAPP" : b.kind === "stock" ? "my stock" :
     covers.find((c) => c.id === b.cover_id)?.agent_name || "a dealer";
-  const price = deal.sale_price_zar ?? deal.purchase_price_zar;
+  const price = deal.sale_price_zar;
   return { title: `${SUBMISSION_STATUS.done.label}${price ? ` · ${rand(price)}` : ""}`, sub: b.kind === "stock" ? "Kept for my stock" : `Sold to ${who}` };
 }
 

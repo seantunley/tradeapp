@@ -124,7 +124,7 @@ Failures and cancellation drain started calls before releasing the sweep lock. A
 | Thumbnail | 480 px |
 | Upload wait/queue | 10 s / 16 |
 | R2 concurrency | 8 per store, 5 s connect, 30 s read, 3 attempts |
-| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference |
+| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
 
 R2 object names contain namespace/kind/content hash, not customer names. AES-256-GCM associated data binds object name; access through API not public R2. Photo response private,no-cache and ETag/304 after permission revalidation. Railway names for R2 pair, endpoint, bucket, media mode and off-record flag returned; actual Railway values and Cloudflare bucket settings unknown. Historical migration evidence corroborated EU storage; details private. This is historical copy evidence, not a live object inventory. See detailed Cloudflare reference for endpoint, checks and recovery.
 
@@ -186,3 +186,4 @@ After individual access checks, [photo_store](../../backend/core/photo_store.py)
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
 | 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
+| 2026-12-16 | 3.12 | The stored kind profit is retired (#833). Only this row was checked. |

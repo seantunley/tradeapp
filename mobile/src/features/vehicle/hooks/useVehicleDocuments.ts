@@ -249,7 +249,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     if (!id) return;
     try {
       const fresh = await apiFetch(`/api/submissions/${id}`);
-      // The submissions endpoint returns { submission: {...}, deal_profit, … }
+      // The submissions endpoint returns { submission: {...}, … }
       setSub((fresh as any)?.submission ?? (fresh as any));
     } catch {
       /* non-fatal — a manual pull-to-refresh will catch it */

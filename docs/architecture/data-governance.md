@@ -33,7 +33,7 @@ TradeAPP has multiple data lifecycles rather than one deletion mechanism. Tenant
 | Restricted identity | SA identity and bank fields on user/dealer data, licence-disc data, supplier ownership reports | Field crypto where implemented, narrow disclosure, no raw values in audit export |
 | Private media | photo_blobs, submission_media, user_media, photo_uploads, stored_documents, R2 | Authorized API, grant-bound reads, encrypted R2 bytes, retention/sweep coordinated |
 | Authentication/security | password hash, MFA, passkeys, challenges, resets, login failures, security events/approvals, partner keys | Hash/encryption according to credential type, expiry/session revocation, never export secrets |
-| Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal/profit details | Restricted role/scope; no complete SaaS billing currently |
+| Financial and business | reward ledger/redemptions, report orders, partner_api_calls, deal details | Restricted role/scope; no complete SaaS billing currently |
 | Audit evidence | audit_events/seals/checkpoint/bypass, system_logs, findings, scan state/pending | Admin only, redaction, append-only guard, HMAC/anchor where configured, explicit maintenance |
 
 Dealer applications (#724, in review): accepting one copies only the fields in the [onboarding mapping](../modules/dealer-onboarding.md) into the new dealership and dealer account. Registered name, business type, tax number, registered address, regions, extra branches and consent answers stay in the sealed application and leave with it at the 180-day purge. The generated password is returned once to the admin and never stored or logged in clear. A decline reason is admin-written text kept on the application until the same purge; the applicant is not told automatically.
@@ -243,3 +243,4 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 | 2026-12-16 | 3.17 | The minute's refusal count is said at the minute's end and at shutdown, naming the minute, repeats apart from overflow (#311 review). Only this section was checked. |
 | 2026-12-16 | 3.18 | The limit counts address, method and status combinations, not addresses; one row can stand for several paths, and the security wall sees only the first (#311 review note). Only this section was checked. |
 | 2026-12-16 | 3.19 | The trail keeps the first path; the Security NOC shows its area for 401 and 403 refusals only (#311 review note). Only this section was checked. |
+| 2026-12-16 | 3.20 | The business data list no longer names deal profit details (#833). Only this section was checked. |

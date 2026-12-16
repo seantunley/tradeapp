@@ -1,4 +1,4 @@
-"""Deal tracking: submission buckets, expiring stale deal outcomes, cover counts on lists, and deal profit."""
+"""Deal tracking: submission buckets, expiring stale deal outcomes, cover counts on lists."""
 from __future__ import annotations
 
 import logging
@@ -456,38 +456,6 @@ def _sanitise_deal_int(value, field: str) -> Optional[int]:
             raise HTTPException(400, f"{field} must be zero or greater")
         return n
     raise HTTPException(400, f"{field} must be a number")
-
-
-def _compute_deal_profit(deal: dict) -> dict:
-    """Given a `deal` doc, return the derived P&L block used by both the
-    API response and the PDF renderer. Values are None if we don't have
-    enough info yet to compute them."""
-    dealer_offer = deal.get("dealer_offer_zar")
-    purchase = deal.get("purchase_price_zar")
-    recon = deal.get("recon_cost_zar")
-    sale = deal.get("sale_price_zar")
-    cost_basis = None
-    if isinstance(purchase, (int, float)):
-        cost_basis = int(purchase) + int(recon or 0)
-    profit = None
-    margin_pct = None
-    if cost_basis is not None and isinstance(sale, (int, float)):
-        profit = int(sale) - cost_basis
-        if int(sale) > 0:
-            margin_pct = round((profit / int(sale)) * 100, 1)
-    return {
-        # Dealer's OWN pre-purchase offer to the seller. Distinct from
-        # `purchase_price_zar` which is what they eventually paid — the
-        # two often differ because of negotiation, discovered issues at
-        # inspection, etc.
-        "dealer_offer_zar": dealer_offer,
-        "purchase_price_zar": purchase,
-        "recon_cost_zar": recon,
-        "sale_price_zar": sale,
-        "cost_basis_zar": cost_basis,
-        "profit_zar": profit,
-        "margin_pct": margin_pct,
-    }
 
 
 # Every write of a car through docstore works out its list_until (#556).
