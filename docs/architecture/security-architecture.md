@@ -421,11 +421,15 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 ## Sign-in admission and session checks (#1255)
 
-`backend/core/login_guard.py` acquires the key and address transaction locks in order, then checks both limits in a new PostgreSQL statement so it sees prior committed attempts. Pending and failed rows both count. Successful verification releases only its reservation. Session issuance clears completed failures for the email and MFA key while preserving pending attempts. `backend/routes/auth.py` retains eligibility checks before an MFA ticket or session, locked credential checks and the final account check. `test_login_guard.py` exercises cross-process admission and the address limit across accounts.
+`backend/core/login_guard.py` acquires the key and address transaction locks in order, then checks both limits in a new PostgreSQL statement so it sees prior committed attempts. Pending and failed rows both count. A direct password sign-in releases its own reservation with the completed email and MFA failures after successful issuance. Other pending attempts remain in place. `backend/routes/auth.py` retains eligibility checks before an MFA ticket or session, locked credential checks and the final account check. `test_login_guard.py` exercises cross-process admission and the address limit across accounts.
 
 ## Operator containment controls (#96)
 
 The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
+
+## Password sign-in under concurrent account changes (#1255, in review)
+
+The initial password read supplies the sign-out clock and a hint for which dealership to lock. [MFA issuance](../../backend/core/mfa.py) locks the dealership and then the account, checks that the role and home dealership still match, and checks the current password version, session generation, account restrictions and required factors. A changed role or home returns 409. MFA and renewals keep their independent reads. [PostgreSQL tests](../../backend/tests_docstore/test_login_round_trips.py) cover sign-out, password change, suspension and reassignment during issuance.
 
 ## Audit trail guarantees (#324, #326)
 
@@ -435,6 +439,7 @@ Two gaps in the audit evidence are closed. A process with no audit hook can't ch
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Explain lock selection and the checks on the new account read. |
 | 2026-12-16 | #1255 | Record admission ordering and the scope of reservation cleanup. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |

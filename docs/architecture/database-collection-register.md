@@ -154,6 +154,10 @@ The operations database now has two separately managed relations. `backup.state`
 
 `users`: linking a legacy dealer to their first dealership writes `dealership_id` and the re-sealed `sa_id_number_enc` and `dealer_info.id_number_enc` in one conditional update, matched on each field as read. `dealerships`: the new row is removed again when that update matches nothing, and is never inserted when a stored value fails verification. No new collection, field or index.
 
+## Sign-in writes (#1255, in review)
+
+The login optimisation reuses the existing `login_failures`, `session_families` and `audit_events` collections. The reservation ID identifies just one pending row. The session family keeps its ordinary insert and deletion audit entries. No new collection, index, retention policy or migration is required.
+
 ## Writes need the audit hook (#324)
 
 Every collection in this register is written only with the audit hook installed, except through a named opt-out: `migrations` by the owner job, and throwaway schemas by the local benchmark and the test suites. The collections the hook itself does not record (`NOT_AUDITED`) are unchanged.
@@ -162,6 +166,7 @@ Every collection in this register is written only with the audit hook installed,
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Clarify which collections participate in sign-in cleanup. |
 | 2026-12-09 | 2.0 | Startup transaction inventory |
 | 2026-12-09 | 3.0 | Historical reconciliation superseded by public-safe source register |
 | 2026-12-12 | 3.1 | Added the shared schema, function and trigger behind raw_only (#858); only that section was re-verified |

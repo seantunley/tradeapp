@@ -121,7 +121,8 @@ async def reserve(key: str, ip: str) -> str:
               AND (doc #>> '{{at,$date}}')::timestamptz >= $3""", key, ip, now - WINDOW)
         if by_key >= MAX_PER_EMAIL or by_ip >= MAX_PER_IP:
             raise HTTPException(429, LOCKED)
-        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending", "at": now})
+        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending", "at": now},
+                                           join_transaction=True)
     return attempt
 
 
@@ -162,12 +163,15 @@ async def done(attempt: str) -> None:
             WHERE doc @> jsonb_build_object('id', $1::text)""", attempt)
 
 
-async def clear_sign_in(email: str, user_id: str) -> None:
+async def clear_sign_in(email: str, user_id: str, attempt: str | None = None) -> None:
     """After successful issuance clear both failure buckets in one write, preserving concurrent attempts."""
     async with docstore._acquire(await db.login_failures._conn_pool()) as conn:
-        await conn.execute(f"""DELETE FROM {db.login_failures._tbl}
-            WHERE (doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('email', $2::text))
-              AND doc->>'state' IS DISTINCT FROM 'pending'""", email, f"mfa:{user_id}")
+        await conn.execute(
+            f"""DELETE FROM {db.login_failures._tbl}
+            WHERE ((doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('email', $2::text))
+                   AND doc->>'state' IS DISTINCT FROM 'pending')
+               OR ($3::text IS NOT NULL AND doc @> jsonb_build_object('id', $3::text))""",
+            email, f"mfa:{user_id}", attempt)
 
 
 async def clear(key: str, attempt: str | None = None) -> None:

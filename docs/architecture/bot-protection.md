@@ -178,6 +178,10 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 `backend/routes/auth.py` measures the existing web verification call separately from admission to the password check. The `turnstile` phase includes the local decision about whether verification applies. A near-zero duration alone cannot establish provider health or a challenge outcome. Compare it with the Turnstile provider calls over the same five minutes. Tokens and account identifiers are absent from the wall reading.
 
+## Admission through session creation (#1255, in review)
+
+The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
+
 ## Password reset request and its event (#326)
 
 `POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.
@@ -186,6 +190,7 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 | Date | Change |
 | --- | --- |
+| 2026-12-16 | Describe reservation lifetime after a password match. (#1255) |
 | 2026-12-16 | Distinguish verification time from admission time. (#1255) |
 | 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
 | 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |

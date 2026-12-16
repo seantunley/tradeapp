@@ -1298,15 +1298,27 @@ class Collection:
             entry.setdefault("_id", ObjectId())
             await audit._insert(conn, entry)
 
-    async def insert_one(self, document, **_ignored):
+    @contextlib.asynccontextmanager
+    async def _write_scope(self, join_transaction: bool, *, single_statement: bool = False):
+        """By default each write gets its own rollback boundary. Only opt in to joining when
+        the caller lets all errors escape its transaction, including audit hook failures."""
+        if join_transaction and (_TX_CONN.get() is None or not _TX_CONN.get().is_in_transaction()):
+            raise RuntimeError("join_transaction requires docstore.transaction()")
+        async with _acquire(await self._conn_pool()) as conn:
+            if join_transaction or (single_statement and not conn.is_in_transaction()):
+                yield conn
+            else:
+                async with conn.transaction():
+                    yield conn
+
+    async def insert_one(self, document, *, join_transaction=False, **_ignored):
         if "_id" not in document:
             document["_id"] = ObjectId()
-        pool = await self._conn_pool()
         stored = _derived(self.name, document)
-        async with _acquire(pool) as conn:
-            async with conn.transaction():
-                await self._insert(conn, stored)
-                await self._record(conn, "insert", [(None, stored)])
+        # An audit event never audits itself. Its standalone INSERT is already atomic in Postgres.
+        async with self._write_scope(join_transaction, single_statement=self.name == AUDIT_COLLECTION) as conn:
+            await self._insert(conn, stored)
+            await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
@@ -1430,21 +1442,20 @@ class Collection:
     async def find_one_and_replace(self, filter, replacement, projection=None, sort=None, upsert=False, return_document=False, **_ignored):
         return await self.find_one_and_update(filter, replacement, projection, sort, upsert, return_document)
 
-    async def _delete(self, filter, many: bool, sort=None):
-        pool = await self._conn_pool()
-        async with _acquire(pool) as conn:
-            async with conn.transaction():
-                rows = await self._lock_targets(conn, filter, many, sort)
-                if rows:
-                    await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
-                    await self._record(conn, "delete", [(d, None) for _, d in rows])
-                return rows
+    async def _delete(self, filter, many: bool, sort=None, *, join_transaction=False):
+        async with self._write_scope(join_transaction) as conn:
+            rows = await self._lock_targets(conn, filter, many, sort)
+            if rows:
+                await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
+                await self._record(conn, "delete", [(d, None) for _, d in rows])
+            return rows
 
     async def delete_one(self, filter, **_ignored):
         return DeleteResult({"n": len(await self._delete(filter, False))}, True)
 
-    async def delete_many(self, filter, **_ignored):
-        return DeleteResult({"n": len(await self._delete(filter, True))}, True)
+    async def delete_many(self, filter, *, join_transaction=False, **_ignored):
+        rows = await self._delete(filter, True, join_transaction=join_transaction)
+        return DeleteResult({"n": len(rows)}, True)
 
     async def find_one_and_delete(self, filter, projection=None, sort=None, **_ignored):
         rows = await self._delete(filter, False, sort=sort)
