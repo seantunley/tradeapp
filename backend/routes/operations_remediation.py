@@ -23,6 +23,7 @@ import docstore
 import governance
 from core import kill_switches, ops_operator, ops_telemetry
 from core.auth import require_admin
+from core.config import logger
 from core.db import client, db
 from core.economy import connection_budget
 from core.util import now_utc
@@ -124,7 +125,9 @@ async def stop_query(pid: int, body: QueryStop, current: dict = Depends(ops_oper
             fn = "pg_cancel_backend" if body.mode == "cancel" else "pg_terminate_backend"
             try:
                 done = await conn.fetchval(f"SELECT {fn}($1)", pid, timeout=5)
-            except Exception:
+            except Exception as e:
+                # the operator gets the 409 below; the log keeps only the error type, never the statement text
+                logger.warning("operations: %s refused for pid %s (%s)", fn, pid, type(e).__name__)
                 done = False
         if not done:
             raise HTTPException(409, "The database did not stop it: it finished, or it belongs to another database "
