@@ -247,6 +247,63 @@ def test_joining_a_dealership_rebinds_record_sealed_id_numbers(monkeypatch):
     run_audited(monkeypatch, scenario)
 
 
+def test_an_unreadable_id_number_stops_the_link_and_strands_nothing(monkeypatch):
+    """#363 review: one valid and one unreadable value. Nothing is linked or created, and both stay as they were."""
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    import pytest
+    from test_governance import run as run_audited
+    from core import dealerships, field_crypto as fc
+
+    async def scenario(db, governance):
+        monkeypatch.setattr(dealerships, "db", db)
+        legacy = {"id": "mixed", "dealership_id": None}
+        good = fc.seal_record(VALID_SA_ID, "users", legacy, "sa_id_number")
+        bad = fc.seal_record("770101", "users", {"id": "someone-else", "dealership_id": None}, "dealer_info.id_number")
+        await db.users.insert_one({**legacy, "role": "dealer", "sa_id_number_enc": good,
+                                   "dealer_info": {"id_number_enc": bad}})
+        before = await db.dealerships.count_documents({})
+        with pytest.raises(dealerships.IdentityUnreadable):
+            await dealerships._ensure_dealership_for_user({"id": "mixed", "role": "dealer"})
+        user = await db.users.find_one({"id": "mixed"}, {"_id": 0})
+        assert not user.get("dealership_id") and await db.dealerships.count_documents({}) == before
+        assert user["sa_id_number_enc"] == good and user["dealer_info"]["id_number_enc"] == bad
+        assert fc.reveal_record(user["sa_id_number_enc"], "users", user, "sa_id_number") == VALID_SA_ID
+
+    run_audited(monkeypatch, scenario)
+
+
+def test_an_id_number_written_during_the_link_is_never_stranded(monkeypatch):
+    """#363 review: a first ID number written between the read and the link (the field was absent) makes the link
+    miss; the user stays unlinked with a readable value, and the next link re-seals it."""
+    monkeypatch.setenv("RECORD_ENCRYPTION_V2", "on")
+    from test_governance import run as run_audited
+    from core import dealerships, field_crypto as fc
+
+    async def scenario(db, governance):
+        monkeypatch.setattr(dealerships, "db", db)
+        legacy = {"id": "racer", "dealership_id": None}
+        await db.users.insert_one({**legacy, "role": "dealer", "dealer_info": {"first_name": "Ola"}})
+        late = fc.seal_record("770101", "users", legacy, "dealer_info.id_number")
+        real_insert = db.dealerships.insert_one
+
+        async def insert_after_a_concurrent_write(doc, *a, **kw):
+            await db.users.update_one({"id": "racer"}, {"$set": {"dealer_info.id_number_enc": late}})
+            return await real_insert(doc, *a, **kw)
+
+        monkeypatch.setattr(db.dealerships, "insert_one", insert_after_a_concurrent_write)
+        assert not await dealerships._ensure_dealership_for_user({"id": "racer", "role": "dealer"})
+        user = await db.users.find_one({"id": "racer"}, {"_id": 0})
+        assert not user.get("dealership_id") and user["dealer_info"]["id_number_enc"] == late
+        assert fc.reveal_record(late, "users", user, "dealer_info.id_number") == "770101"
+        monkeypatch.setattr(db.dealerships, "insert_one", real_insert)
+        shop = await dealerships._ensure_dealership_for_user({"id": "racer", "role": "dealer"})
+        user = await db.users.find_one({"id": "racer"}, {"_id": 0})
+        assert user["dealership_id"] == shop
+        assert fc.reveal_record(user["dealer_info"]["id_number_enc"], "users", user, "dealer_info.id_number") == "770101"
+
+    run_audited(monkeypatch, scenario)
+
+
 def test_compatibility_writer_cannot_overwrite_a_concurrent_upgrade(monkeypatch):
     from core import field_crypto as fc
     monkeypatch.delenv("RECORD_ENCRYPTION_V2", raising=False)
