@@ -357,6 +357,21 @@ class OperationsStore:
                         VALUES($1,$2,$3,'acknowledge',$4)""", incident_id, actor_id, actor_email, note)
                 return row is not None
 
+    async def assign(self, incident_id, actor_id, actor_email, text):
+        """An operator hands an open incident to someone (routes/operations_remediation). Kept as an 'assign' row in
+        the incident's history, `text` naming who it went to and why; the latest one is the current owner. It never
+        acknowledges, closes or silences the incident."""
+        if not await self.connect():
+            return False
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow("SELECT id FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL FOR UPDATE",
+                                          incident_id)
+                if row:
+                    await conn.execute("""INSERT INTO ops.actions(incident_id,actor_id,actor_email,action,reason)
+                        VALUES($1,$2,$3,'assign',$4)""", incident_id, actor_id, actor_email, text)
+                return row is not None
+
     @staticmethod
     async def _recorded(conn, action_id):
         if action_id is None:

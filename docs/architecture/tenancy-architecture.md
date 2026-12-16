@@ -97,6 +97,8 @@ The identity number of a dealership user binds to the stored user id and home de
 
 For a genuine transfer, authorise the source and destination independently, authenticate with the original context under a row lock and seal under the destination in the same audited transaction. A transfer without that procedure is unsupported. A decryption error must stop the move. Routine rotation never substitutes a different tenant to make a record open.
 
+The one move the code makes is a legacy dealer getting their first dealership (`core/dealerships._ensure_dealership_for_user`, 16 December 2026). The same conditional write that links the user re-seals any version two identity number under the new dealership (`field_crypto.rebind`), matched on the exact ciphertext it replaces, so a concurrent edit makes the link fail rather than be overwritten. Version one values are bound only to their field and stay as they are. Every identity field is matched as read, absent included, so a value added meanwhile also makes the link fail. If any value fails verification, the user is not linked and no dealership is created: the request gets a 409 and start-up skips that user, logging the user id without the value, until staff repair the record (#363 review). No route moves a user between dealerships, and audit, log and report exports carry no ciphertext.
+
 ### Shared office limits (14 December 2026, #361)
 
 The dealer request budget uses the verified account ID and the dealership ID
@@ -176,6 +178,14 @@ The offline checker resolves live media manifests to their parents and checks ea
 | PDF/image grant forwarded | Bound path and session/account checked; no cross-object grant reuse |
 
 Test actual HTTP routes in addition to core helper tests. Verify both row filters and response field allowlists. Live Neon catalog shows no RLS and no physical FK constraints for application schema; application helpers are security-critical. Do not claim every endpoint covered simply because helper exists. Changes to hierarchical permissions require an updated role graph, migration/rollback plan, route inventory, lock order, cached profile invalidation and tests for mixed old/new clients.
+
+### Route tenant filters and row-level security (16 December 2026, #365)
+
+**Review of route filters.** `backend/routes` and `backend/services` were searched for queries that filter on `dealership_id`, and for every direct use of the session's dealership, outside `core/tenancy`. Every record read by id (car, report, deal log, covers, scan link) is followed by `owns`, `in_scope`, `_can_access_submission` or an equivalent check before anything returns, and returns 404 or 403 otherwise. List reads use `visible_dealerships` or `dealership_scope`. Writes for a dealership go through `write_guard`, which refuses the "all dealerships" view and a regional manager. The remaining direct uses of the session's dealership are attribution (audit events, order rows, request budgets, locks), not filters; for a group manager they are the acting dealership that `attach_group` checked. No cross-tenant read or write was found, so no route changed. The cross-tenant, group and revocation suites (`test_tenancy.py`, `test_mfa_races.py`, `test_dealer_groups.py`) stay the proof, run by CI on every PR.
+
+**Runtime privileges.** Development runs `DB_SCHEMA_MODE=runtime` with the restricted runtime login. The owner job (`scripts/database_roles.py prepare`) creates tables, indexes and audit guards, and the runtime login holds only the grants it needs; Railway's pre-deploy `check` stops a build that needs more (#986, #1103). Production is to follow the same procedure; verifying its roles and grants is open under #642. Recording who can administer the Neon project and organisation, with two-factor sign-in, is an owner task kept outside the repo.
+
+**Row-level security: evaluated, not adopted.** RLS is not used and none is claimed. It would need the tenant set in every transaction (`SET LOCAL`) on the shared pool, including the reads docstore makes outside a transaction, which costs a round trip per request. TradeAPP's scopes are not one tenant per request: a group manager reads several dealerships, a regional manager a read-only set, an admin all of them, and a covering dealer reads other dealerships' cars in the live feed by design, through a sanitised view. Policies wide enough for those cases add little over the application checks, and background jobs would need a bypass role. Revisit if a tenant-context design for the pool is chosen; claim RLS only once it is deployed and tested.
 
 ## Regional access and directory reads
 
@@ -263,3 +273,6 @@ A photo link is the only download link a regional manager can use. It is tied to
 | 2026-12-14 | 3.20 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
 | 2026-12-14 | 3.21 | Added “A regional manager's view of the cars (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.22 | Photo links end with the car; covers keep their recorded dealership (#1054 review). Only this section was checked. |
+| 2026-12-16 | 3.23 | A legacy dealer's first dealership re-seals their bound identity numbers (#363). Only the record identity section was checked. |
+| 2026-12-16 | 3.24 | Route tenant filter review, runtime privileges and the row-level security evaluation (#365). Only that section was checked. |
+| 2026-12-16 | 3.25 | A first dealership is not linked when an identity value fails verification; every identity field is matched (#363 review). Only the record identity section was checked. |

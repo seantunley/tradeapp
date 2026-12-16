@@ -64,9 +64,12 @@ hourly limits.
 - **A 15-minute hold or a lock:** Operations console, Security: the finding shows the account, the signal and the
   requests behind it, with **Release**, **Unlock** and **Sign out everywhere**. Each action is recorded.
 - **Kill switch, in two parts.**
-  1. *Stop new restrictions:* set `THREAT_DETECTION_MODE=observe` (and `READ_BUDGETS_MODE=observe`) on Railway. The API
-     restarts in about two minutes; from then on nothing new is refused, held or locked, while findings are still
-     recorded.
+  1. *Stop new restrictions:* the fastest way is Operations console, Controls, **Threat detection enforcement**, Pull
+     (a security operator with a recent passkey or authenticator-code sign-in, and a reason). It takes effect at once
+     and holds until released, whatever `THREAT_DETECTION_MODE` says (#96). It does not cover read limits: for those,
+     or without operator access, set `THREAT_DETECTION_MODE=observe` and `READ_BUDGETS_MODE=observe` on Railway. The
+     API restarts in about two minutes. Either way nothing new is held, locked or blocked by threat detection from
+     then on, while findings are still recorded.
   2. *Release the ones already made:* observe does **not** undo them. A hold (`security_hold_until`) or lock
      (`security_locked_at`) stays on the account and sign-in checks it whatever the mode, and sessions already ended
      stay ended. In Operations console, Security, list the findings since the false positives began, and for each
@@ -176,3 +179,4 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 | Date | Change |
 | --- | --- |
 | 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
+| 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |

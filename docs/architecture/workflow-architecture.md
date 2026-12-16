@@ -98,6 +98,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Access application | POST /access-requests | access_requests and outbox; not automatic login |
 | Admin creates dealer | POST /admin/dealerships | dealerships |
 | Admin invites user | POST /admin/dealerships/{id}/users | users, role and home |
+| Legacy dealer's first dealership | start-up, or a dealer request with no home | dealerships, users; bound ID numbers re-sealed in the linking write, matched on their ciphertext (#363) |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
 | Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
 | Draft save | POST /drafts | submission_drafts, scoped media |
@@ -654,3 +655,4 @@ Regional managers can look at a dealership's valuations; the workflow itself doe
 | 2026-12-16 | 3.49 | The deal response and the car carry no profit block; the profit figures were removed (#833). Only this section was checked. |
 | 2026-12-16 | 3.50 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
 | 2026-12-16 | 3.51 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |

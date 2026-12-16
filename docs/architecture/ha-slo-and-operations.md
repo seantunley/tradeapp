@@ -182,6 +182,10 @@ One healthy replica cannot clear a peer’s failure while the peer is still repo
 
 A failed migration prerequisite is reported in deploy logs. When the database and owner record are writable, the restricted pre-deploy check records the refusal for Operations > Database to display through the still-serving instance. Read the timestamp alongside the most recent passing deployment. A recorded success belongs to the shape and check that produced it.
 
+## Operator fixes and single-process state (#96)
+
+Kill switches and manual address blocks take effect in the process that receives the action. A switch is also stored and read at start-up, so a restarted or replacement process keeps it. A second replica would not see a switch change or an address block until its next start. This is another reason to keep one API replica (see the per-process counters in bot protection). Restarts and rollbacks are done on Railway; the console only links there.
+
 ## Revision history
 
 | Date | Change |
@@ -203,6 +207,7 @@ A failed migration prerequisite is reported in deploy logs. When the database an
 | 2026-12-15 | Backup alert interpretation (#1168, scoped review). |
 | 2026-12-16 | Document frontend backup incident timing (#1176). |
 | 2026-12-16 | Documented who may confirm a recovered job (#1192). |
+| 2026-12-16 | Operator fixes are per process; one replica (#96). |
 
 
 ## Private cost dashboard · #1169

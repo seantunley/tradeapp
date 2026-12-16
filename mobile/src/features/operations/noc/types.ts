@@ -99,7 +99,7 @@ export type Database = {
   connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } } | null;
   /** What kind of statement (SELECT, UPDATE, ... or OTHER) and an id to match the same one across readings; no text. */
   running: { pid: number; state: string; wait_event_type: string | null; wait_event: string | null; seconds: number | null;
-    query: { operation: string; id: string } | null }[] | null;
+    query: { operation: string; id: string } | null; execution?: string | null }[] | null;
   waiting_locks: number | null;
   cache_hit_ratio: number | null;
   deadlocks: number | null;

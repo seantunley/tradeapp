@@ -193,6 +193,8 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
 
+A photo store change on 16 December 2026 leaves report inputs as they were. Uploads and submissions now store their files before taking the sweep lock, behind a short-lived hold (#923); a report still reads only the manifest entries the swap commits, so it never sees a held file. Cloudinary was removed the same day (#148): no photo link is fetched for a report unless its host is named in `IMAGE_URL_HOSTS` (none by default), and a cover report never shows a photo link, only photos from the store.
+
 ## Diagnosing a slow Trust Report (#1043)
 
 Operations counts requests for `GET /api/cover/submissions/{sub_id}/trust-report.pdf` using the route template. Compare completed 15-minute windows, request volume, 4xx responses, server errors and p95. For a delay, open the live route series and inspect the file storage SDK time over the same period. Storage also serves other workflows, so simultaneous changes cannot identify a specific report or missing image.
@@ -253,3 +255,4 @@ A car's ownership report delivered with no ownership section is held 15 minutes 
 | 2026-12-16 | 3.17 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |
 | 2026-12-16 | 3.18 | Ownership report without an ownership section: a durable hold from delivery, one automatic re-order, the start-up sweep of every open hold (#1114, review). Only this change was reviewed. |
 | 2026-12-16 | 3.19 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |
+| 2026-12-16 | 3.20 | Report inputs after photo writes moved outside the sweep lock (#923) and Cloudinary removed (#148). Only this paragraph was checked. |

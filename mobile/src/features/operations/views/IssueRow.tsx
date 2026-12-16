@@ -7,6 +7,7 @@ import { formatClock, formatSpan, serviceName, type Issue } from "../model";
 import { explainIssue } from "../noc/explain";
 import type { IncidentAction, IncidentActionRecord, Snapshot } from "../types";
 import { Button, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { FixForm, refusal, remediate, type Remediation } from "../remediation";
 
 function metaLine(issue: Issue, nowMs: number | null): string {
   const parts = [serviceName(issue.service), issue.severity];
@@ -49,6 +50,9 @@ export function IssueRow({
   const [reason, setReason] = useState("");
   const [history, setHistory] = useState<IncidentActionRecord[] | null>(null);
   const [historyFailed, setHistoryFailed] = useState(false);
+  const [operators, setOperators] = useState<Remediation["operators"] | null>(null);
+  const [assignee, setAssignee] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
   const id = issue.incidentId;
   const stopped = "server " + (issue.instance ?? "").slice(0, 6);
   const why = open ? explainIssue(issue, data, nowMs) : null;
@@ -57,16 +61,18 @@ export function IssueRow({
     setAcking(false);
     setReason("");
   };
+  const loadHistory = () => {
+    if (!id) return;
+    setHistoryFailed(false);
+    apiFetch(`/api/operations/incidents/${encodeURIComponent(id)}/actions`).then(
+      (r: { actions: IncidentActionRecord[] }) => setHistory(r.actions),
+      () => { setHistory(null); setHistoryFailed(true); },
+    );
+  };
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    if (next && id) {
-      setHistoryFailed(false);
-      apiFetch(`/api/operations/incidents/${encodeURIComponent(id)}/actions`).then(
-        (r: { actions: IncidentActionRecord[] }) => setHistory(r.actions),
-        () => { setHistory(null); setHistoryFailed(true); },
-      );
-    }
+    if (next) loadHistory();
   };
 
   return (
@@ -98,11 +104,42 @@ export function IssueRow({
             ) : data?.controls?.can_acknowledge === false ? <Text style={s.meta}>Operator access required</Text> : !acking ? (
               <Button testID={"ops-ack-" + id} label="Acknowledge" disabled={busy} onPress={() => setAcking(true)} />
             ) : null}
+            {data?.controls?.can_acknowledge !== false && !operators ? (
+              <View style={{ marginTop: 6 }}>
+                <Button testID={"ops-assign-" + id} label="Assign" disabled={busy} onPress={() => {
+                  setAssignError(null);
+                  apiFetch("/api/operations/remediation").then(
+                    (r: Remediation) => setOperators(r.operators),
+                    (e: unknown) => setAssignError(refusal(e)),
+                  );
+                }} />
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
       {issue.acknowledged && issue.acknowledgedNote ? (
         <Text style={[s.meta, { paddingLeft: 22 }]}>&ldquo;{issue.acknowledgedNote}&rdquo;</Text>
+      ) : null}
+      {assignError && !operators ? <Text style={[s.meta, { paddingLeft: 22, color: c.danger }]}>{assignError}</Text> : null}
+      {operators && id ? (
+        <View testID={"ops-assign-form-" + id} style={{ paddingLeft: 22, gap: 8 }}>
+          <Text style={s.meta}>Who takes it? Only operators who can act now are listed.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {operators.map((o) => (
+              <Button key={o.id} testID={"ops-assign-to-" + o.id} label={o.name || o.email} primary={assignee === o.id}
+                onPress={() => setAssignee(o.id)} />
+            ))}
+          </View>
+          <FixForm testID={"ops-assign-" + id}
+            intro="Recorded in the incident's history with your name and the time. It doesn't acknowledge or close the incident."
+            placeholder="For example: please check the storage provider's status"
+            actions={[{ label: "Assign", primary: true, run: (note) => assignee
+              ? remediate("/api/operations/incidents/assign", { incident_id: id, assignee_id: assignee, note })
+              : Promise.resolve("Pick who takes it first.") }]}
+            onDone={() => { setOperators(null); setAssignee(null); if (open) loadHistory(); }}
+            onCancel={() => { setOperators(null); setAssignee(null); }} />
+        </View>
       ) : null}
       {acking && id && !issue.acknowledged && data?.controls?.can_acknowledge !== false ? (
         <View style={{ paddingLeft: 22, gap: 8 }}>
@@ -154,7 +191,7 @@ export function IssueRow({
               <Text style={[s.meta, { fontWeight: "700", textTransform: "uppercase" }]}>History</Text>
               {history.map((h, i) => (
                 <Text key={i} style={s.meta}>
-                  {formatClock(Date.parse(h.at))} {h.action} by {h.actor_email || h.actor_id}{h.reason ? ": " + h.reason : ""}
+                  {formatClock(Date.parse(h.at))} {h.action === "assign" ? "assigned" : h.action} by {h.actor_email || h.actor_id}{h.reason ? (h.action === "assign" ? " " : ": ") + h.reason : ""}
                 </Text>
               ))}
             </View>

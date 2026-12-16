@@ -548,7 +548,7 @@ async def references() -> tuple:
     from core.db import db
     async with docstore.transaction(db):
         await _hold_transfer_locks(pdfs=True)
-        keys = await photo_store._live_wanted()
+        keys = await photo_store._live_wanted(held=False)  # a write's hold names files maybe not stored yet (#923)
         live = [(r["id"], r["sha256"]) for r in await db.stored_documents.find(
             {}, {"_id": 0, "id": 1, "sha256": 1}).to_list(None)]
         entries = [e["id"] for e in await db[governance.TRASH_COLLECTION].find(

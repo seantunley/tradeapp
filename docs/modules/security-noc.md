@@ -197,6 +197,10 @@ flowchart TD
 
 The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) accepts a complete response from an older API without issuing another request. Test a delayed analytics response while changing to replay. The late result must not change the replay.
 
+## Blocking an address and the enforcement switch (#96)
+
+Under Blocked addresses, **Block an address** refuses signed-out requests from one public address for 1, 4 or 24 hours, with a reason, for a security operator with a recent strong sign-in. Private, loopback and reserved addresses, and the operator's own, are refused. The block is per process and lapses by itself; **Release** ends it early. The wall's mode shows observe while the threat enforcement kill switch is pulled on Operations, Controls.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -209,3 +213,4 @@ The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) a
 | 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |
 | 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |
 | 2026-12-16 | 1.7 | Reading incidents before Cloudflare responds (#1204, scoped review). |
+| 2026-12-16 | 1.8 | Blocking an address by hand and the enforcement switch (#96). |

@@ -19,7 +19,7 @@ B_IDS = {  # the path prefix decides which of B's records an id parameter points
 SUB_B = "sub-zb"
 # Inside the 30-day window, so the car is still open for cover (core.deals.open_for_cover) whatever the date.
 RECENT = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
-CLOUD = f"https://res.cloudinary.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"
+CLOUD = f"https://images.example.com/tradeapp/image/upload/v1733000000/fourbuy/submissions/{SUB_B}"  # a link: never passed on (#148)
 OFFER_TEXT = "our offer is R250 000, ask Bea Smith at 12 Oak Street, Sandton"   # free text that must not travel
 
 
@@ -155,7 +155,7 @@ async def seed_b(db):
                                      "photos": {"front": f"{CLOUD}/front.jpg?_a=owner-{MARK}#{MARK}",
                                                 "front_quarter": "javascript:x",
                                                 "rear": "https://evil.example/tradeapp/image/upload/rear.jpg",
-                                                "driver_side": "https://res.cloudinary.com.evil.example/tradeapp/image/upload/x.jpg",
+                                                "driver_side": "https://images.example.com.evil.example/tradeapp/image/upload/x.jpg",
                                                 "passenger_side": "data:text/html;base64,PHNjcmlwdD4=",
                                                 "interior": jpeg_with_exif(MARK),
                                                 "selfie_of_owner": f"{CLOUD}/me.jpg"},
@@ -165,7 +165,7 @@ async def seed_b(db):
                                      "reconditioning_items": [
                                          {"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
                                           "photos": [f"{CLOUD}/recon/t.jpg?sig={MARK}",
-                                                     "http://res.cloudinary.com/tradeapp/image/upload/plain.jpg"],
+                                                     "http://images.example.com/tradeapp/image/upload/plain.jpg"],
                                           "supplier": {"contact_phone": MARK}},
                                          {"label": OFFER_TEXT, "amount_zar": 8001015009087}],
                                      # private data nested inside vehicle data, and a field nobody has classified yet
@@ -415,7 +415,7 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
     # The record carries no photos (#546); /media links the display copies of the allowlisted photos, no licence disc,
     # and the cover view the same photos
     assert not {"photos", "license_disk_photo", "submitter_profile_pic", "submitter_cover_photo"} & set(detail)
-    assert set(media) == {"photos", "submitter_profile_pic", "photo_details"}
+    assert set(media) == {"photos", "photo_details"}  # the submitter's picture is a link here: not passed on (#148)
     assert cover["submission"]["photos"] == media["photos"] and "license_disk_photo" not in cover["submission"]
     own_link = f"/api/submissions/{SUB_B}/photos/"
 
@@ -435,19 +435,19 @@ def test_cover_agents_get_the_allowlisted_vehicle_view(monkeypatch):
 
     # client decision SD-7: who submitted it, and the vehicle facts
     assert detail["vin"] == "WVWZZZ1KZAW000002" and detail["company_name"] == "Beta Motors"
-    assert media["submitter_profile_pic"] == f"{CLOUD}/profile_pic.jpg" and "submitter_cover_photo" not in media
+    assert "submitter_profile_pic" not in media and "submitter_cover_photo" not in media  # links: never passed on
     assert "future_private_field" not in detail                  # unclassified fields stay private by default
     assert "service_history" not in detail                       # typed text instead of one of the app's choices
     assert detail["accident_damage_types"] == ["Cosmetic"] and detail["paint_quality"] == "Fair"
     assert detail["reconditioning_items"] == [{"category": "Tyres", "label": "Tyres", "amount_zar": 4000,
-                                               "photos": [f"{CLOUD}/recon/t.jpg"]}]   # typed label, ID amount: gone
+                                               "photos": []}]   # typed label, ID amount, links: gone
     assert detail["reports"]["kredo_cartrust"] == {"status": "completed", "vin": "WVWZZZ1KZAW000002"}
     assert detail["market_values"] == {"status": "error"}         # no raw upstream error text
 
-    # images: inline photos, or existing Cloudinary links (imported data; query and fragment removed; look-alike hosts
-    # and plain http refused), the six slots; inline photos are display copies, without metadata
-    assert set(media["photos"]) == {"front", "interior"} and media["photos"]["front"] == f"{CLOUD}/front.jpg"
-    assert card["thumbnail"] == f"{CLOUD}/front.jpg" and "photos" not in card
+    # images: inline photos only, in the six slots (a link, whatever its host, is never passed on, #148); inline photos
+    # are display copies, without metadata
+    assert set(media["photos"]) == {"interior"}
+    assert card["thumbnail"] is None and "photos" not in card
     import io
     from PIL import Image
     assert media["photos"]["interior"].startswith(own_link) and interior.headers["content-type"] == "image/webp"

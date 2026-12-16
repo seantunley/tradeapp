@@ -83,7 +83,11 @@ on_fresh_read: Optional[Callable[..., None]] = None
 
 
 def enabled() -> bool:
-    """Kill switch. Off in production unless LIVE_LISTINGS_ENABLED is set (client sign-off on reading these sites)."""
+    """Kill switch. Off in production unless LIVE_LISTINGS_ENABLED is set (client sign-off on reading these sites), and
+    off wherever an operator pulled its kill switch on the Operations console (core/kill_switches)."""
+    from core import kill_switches
+    if kill_switches.engaged("live_listings"):
+        return False
     flag = os.environ.get("LIVE_LISTINGS_ENABLED", "").strip().lower()
     production = os.environ.get("APP_ENV", "production").strip().lower() == "production"  # as core.config decides
     return flag in ("1", "true", "yes") if flag else not production
