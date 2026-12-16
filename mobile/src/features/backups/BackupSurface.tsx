@@ -8,7 +8,7 @@ import { type Summary, type Alert, type Command, type Filters, type Page, when, 
 import { type Nav, Metrics, Attention, Chart, Feed, Details, Points, Status, Tag } from "./Panels";
 import { BackupMap, CoverageMenu, RouteDetails } from "./BackupMap";
 import { backupRoutes, type RouteId } from "./routes";
-import { overviewFinding, overviewState } from "./overview";
+import { overviewFinding, overviewProgress, overviewState } from "./overview";
 import { mapStyles } from "./mapStyles";
 import { Thresholds, Alerts, Confirm, Investigate } from "./Controls";
 import { BackupLogs, type Journal } from "./BackupLogs";
@@ -306,7 +306,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
           <>
             {page === "overview" && (
               <div className="stack bm-overview">
-                <Metrics s={s} nav={nav} />
+                <Metrics s={snapshot ?? s} nav={nav} progress={overviewProgress(live, paused)} />
                 {finding && (
                   <section className={"banner notice bm-finding " + (finding.severity === "critical" ? "red" : "amber")} role="status">
                     <Icon name="TriangleAlert" />
@@ -327,7 +327,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                       <p>Refresh the overview to check for new findings.</p>
                     </section>
                   ) : (
-                    <Attention s={s} nav={nav} />
+                    <Attention s={s} nav={nav} viewFindings={finding ? undefined : () => go("alerts")} />
                   )}
                 </div>
                 <CoverageMenu s={snapshot ?? s} routes={live} nav={nav} />

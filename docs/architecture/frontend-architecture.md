@@ -786,4 +786,4 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 | 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
 | 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
 | 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |
-| 2026-12-16 | 3.107 | Phone navigation and direct entry to monitoring consoles (#1244). |
+| 2026-12-16 | 3.107 | Backup overview layout (#1243) and phone navigation and direct entry to monitoring consoles (#1244). |
