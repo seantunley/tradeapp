@@ -302,6 +302,7 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 - [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
 - [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
 - [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+- [ ] Apply the #360 cache policy to the production gateway from #611. Release the reviewed [gateway source](../../infrastructure/cloudflare/worker.mjs) rather than a copy, since it already holds the policy. Hashed `/_expo/static/*` files keep the origin's `public, max-age=31536000, immutable` header and get an edge copy. HTML and `sw.js` get `no-cache`, and everything else, including all of `/api/*`, gets `no-store`. On the production host, check that a second request for a hashed file is an edge `HIT`, that a new release reaches a returning browser at once, and that no response with Set-Cookie, an error or a redirect is cached. If production serves from a custom domain, a zone Cache Rule may replace the Worker's own Cache API copy. Decide that at launch, and keep the same three-way policy whichever is chosen.
 
 The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
 
@@ -574,6 +575,7 @@ After review, deploy the backend support for the separate recovery credential on
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.53 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
 
 
 ## Private cost dashboard · #1169
