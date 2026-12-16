@@ -498,6 +498,10 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 
 [Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
 
+## Ownership re-order check job (#1114)
+
+The API server starts one more tracked background job at start-up, `cartrust_reorder`, beside the report jobs (`routes/cartrust_reorder.start`, called from `server.py`). It is shown in the operations console like the others. Each pass reads the ownership reports whose hold is open and due, and the job sleeps until the earliest is due (in economy mode the database is not read while none is open). It adds no setting beyond `KREDO_AUTO_REORDER_PER_HOUR`, no table and no migration. A restart or a redeploy leaves nothing waiting for the next one: the job's first pass picks up every due hold.
+
 ## Configuration recovery gate (#1197)
 
 The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
@@ -579,6 +583,7 @@ Give cover preferences (#1159) add the [Expo Audio dependency](../../mobile/pack
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
 
 
 ## Private cost dashboard · #1169

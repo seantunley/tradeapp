@@ -636,6 +636,7 @@
       "doc": "docs/architecture/integrations-architecture.md",
       "globs": [
         "backend/routes/cartrust.py",
+        "backend/routes/cartrust_reorder.py",
         "backend/routes/kredo.py",
         "backend/routes/kredo_vin_history.py",
         "backend/routes/live_listings.py",

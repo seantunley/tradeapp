@@ -422,6 +422,8 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
 
+#1114 adds one setting, `KREDO_AUTO_REORDER_PER_HOUR` (default 20, listed in `backend/.env.example`). It is the most automatic ownership re-orders the platform places in a rolling hour. The count is kept in the database (one `operations_settings` row, `kredo-auto-reorder-quota`, changed under a lock in the same transaction that moves the re-order to dispatching, so the slot is reserved only when a paid send actually goes, and the off switch is read again then), so it holds across restarts and replicas. 0, or a value that isn't a number, switches the re-order off. Changing it in Railway restarts the server but needs no code deploy. When the limit is reached, the rest are released without a re-order and staff get one alert an hour. `NOT_INCLUDED_WAIT` (a code constant beside `HISTORY_WAIT` in `services/cartrust_ownership.py`) is 15 minutes. It is how long a delivered ownership report whose document has no ownership section is held from its delivery before the re-order, and again from the re-order. Neither wait runs past `HISTORY_WAIT` (90 minutes) from the original order. Both waits are owner decisions (#838, #1114), so they are constants, not settings.
+
 ### expo-router sitemap off (#415)
 
 `mobile/app.json` loads the `expo-router` plugin with `{ "sitemap": false }`. Without it expo-router adds a `/_sitemap` route that lists every route of the app, admin pages included, and the hosted web app served it to anyone. Unknown addresses show the branded `mobile/app/+not-found.tsx` page instead of Expo's default.
@@ -477,6 +479,7 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
 | 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
 | 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
+| 2026-12-16 | 2.37 | `NOT_INCLUDED_WAIT`, 15 minutes, and `KREDO_AUTO_REORDER_PER_HOUR`, default 20, counted durably in a rolling hour (#1114, review). Only this change was reviewed. |
 
 
 ## Private cost dashboard · #1169
