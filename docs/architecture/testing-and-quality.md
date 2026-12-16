@@ -370,6 +370,15 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
+## App dependency updates (#976, #1256)
+
+Dependabot's app group from 14 December 2026 brings three updates:
+- `barcode-detector` 3.2.6, which brings zxing-wasm 3.1.9 with PDF417 and QR decoding fixes;
+- `lucide-react-native` 1.90.0, for icons;
+- `test-renderer` 1.3.3, used in tests only.
+
+The mobile suite and type check cover them. [copyZxingWasm.test.ts](../../mobile/__tests__/copyZxingWasm.test.ts) checks that the postinstall step still copies the reader WASM, and the web export checks that `dist/zxing_reader.wasm` is served. Licence-disc scanning in the browser uses that WASM. After deployment, scan a real disc once to confirm.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
@@ -467,3 +476,4 @@ The CI web export (the build that is published to the Cloudflare development web
 | 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |
 | 2026-12-16 | 3.16 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
 | 2026-12-16 | 3.17 | test_no_profit added to the inventory (#833). Only this change was checked. |
+| 2026-12-16 | 3.18 | App dependency updates (#976): what covers them, and one real disc scan after deployment (#1256). Only the new section was checked. |
