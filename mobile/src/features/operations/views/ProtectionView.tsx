@@ -20,6 +20,8 @@ export function ProtectionView() {
   const enc = useInsight<Encryption>("/api/operations/encryption", 60000);
   const topo = useInsight<Topology>("/api/operations/topology", 60000);
   const backups = topo.data?.nodes.find((n) => n.id === "backups");
+  const evidence = backups?.recovery;
+  const when = (time?: number | null) => time ? formatDateTime(time * 1000) + " SAST" : "No evidence";
 
   return (
     <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
@@ -51,14 +53,27 @@ export function ProtectionView() {
             </Text>
           </View>
         ) : backups ? (
-          <StatusLabel level={backups.status === "healthy" ? "ok" : backups.status === "failed" ? "down" : "none"}
-            label={`${backups.status} · ${backups.source}`} />
+          <StatusLabel level={topo.failing ? "warn" : backups.status === "failed" ? "down" :
+            backups.status === "degraded" ? "warn" : evidence && backups.status === "healthy" ? "ok" : "none"}
+            label={topo.failing ? "Refresh failed · showing the last reading" : backups.source} />
         ) : <Empty icon="archive-outline" title={topo.failing ? "Backup status unavailable. Retrying." : "Loading"} />}
-        {backups?.status === "healthy" ? <Text style={s.meta}>Configured probe passed; this alone does not attest to a backup or restore date.</Text> : null}
-        <Text style={s.meta}>Protected resource: primary PostgreSQL database.</Text>
-        <Text style={s.meta}>Last successful backup: not reported by this endpoint.</Text>
-        <Text style={s.meta}>Independent encrypted copy: not reported by this endpoint.</Text>
-        <Text style={s.meta}>Last restore exercise: not reported by this endpoint.</Text>
+        {evidence ? (
+          <View testID="recovery-evidence" style={{ gap: 8 }}>
+            <Text style={s.body}>{evidence.action}</Text>
+            <Text style={s.meta}>Encrypted copy to Cape Town · {when(evidence.copied)}</Text>
+            <Text style={s.body}>Last verified recovery point · {when(evidence.point)}</Text>
+            <Text style={s.meta}>Restore passed · {when(evidence.restored)}</Text>
+            {evidence.restored ? <Text style={s.meta}>
+              {evidence.tables} tables · {evidence.rows?.toLocaleString()} rows · {evidence.objects} files · {evidence.mirrored} mirrored
+            </Text> : null}
+            <Text style={s.body}>Media fallback · {evidence.enabled ? "Enabled" : "Off"}</Text>
+            <Text style={s.meta}>Since this server started · {evidence.served} served · {evidence.errors} failed</Text>
+            {evidence.last_served ? <Text style={s.meta}>Last fallback · {when(evidence.last_served)}</Text> : null}
+            {evidence.errors > 0 ? <Text style={s.body}>Check R2 availability, mirror age and key access before retrying the download.</Text> : null}
+          </View>
+        ) : backups && backups.status !== "planned" ? (
+          <Text style={s.meta}>No verified restore evidence. A reachable endpoint alone cannot confirm recovery.</Text>
+        ) : null}
       </Card>
     </View>
   );

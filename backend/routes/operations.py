@@ -156,6 +156,9 @@ async def collect(*, background: bool = False):
         th, th_source = await effective()
         db = await database_probe()
         providers = await provider_health()
+    from core import recovery_status
+    if recovery_status.configured():
+        providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
     api = request_metrics()
     jobs = job_health()
     if jobs:
@@ -167,7 +170,8 @@ async def collect(*, background: bool = False):
     # in a row are two separate stretches of calls, not the same calls counted twice.
     block = int(time.time() // 300)
     incidents, clear = ops_alerts.evaluate(
-        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"], jobs=jobs,
+        db=db, api=api, probes=[p for p in providers if p.get("source") == "configured HTTPS probe"
+                               or (p["id"] == "backups" and p.get("recovery"))], jobs=jobs,
         flows=ops_telemetry.gateway_rows(5, now=block * 300 - 1), minute=str(block - 1), th=th,
         pool_pct=pool_pct, disk_pct=_disk_pct(), certs=_cached_certs(), cert_hosts=_cert_hosts())
     raised = {i["service"] for i in incidents}
@@ -347,7 +351,7 @@ async def snapshot(
             "mfa_exception": MFA_TEST_OFF,
             "billing": "configured" if billing_enabled() else (
                 "incomplete" if os.getenv("BILLING_ENABLED", "").strip().lower() == "true" else "disabled"),
-            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip()),
+            "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip() or os.getenv("RECOVERY_BUCKET")),
             "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
         }
         result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",

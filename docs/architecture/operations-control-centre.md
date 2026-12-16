@@ -448,6 +448,12 @@ Open **Audit integrity** on the live Security NOC for the most recent signed com
 
 Open Operations → Billing NOC to inspect invoice cycles, collections, overdue and held payers, usage, files, reminders and worker health. Select an exception to open its register, then follow a payer to the hold trigger or another invoice. The time picker affects the invoice and receipt month. Live exposure covers all cycles. Closing the register restores the summary. The off path never opens billing storage. Conflicting clients and missing groups are counted in Needs attention. The register identifies the affected payers and excluded fees. A 503 logs only the exception class. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Recovery on the wall and in Protection (#1158, in review)
+
+The private recovery reader replaces the generic backups probe when configured. The wall uses the resulting state and short reason. Encryption & backups distinguishes copy completion from the last verified snapshot and restore time, shows row and file totals, and provides the next action. A failed restore retains the earlier verified time. A partial or malformed response cannot clear an incident. Fallback counters cover the current API process. Confirm delivery independently if the external operations store is paused.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -477,6 +483,7 @@ Open Operations → Billing NOC to inspect invoice cycles, collections, overdue 
 | 2026-12-15 | 3.20 | Documented Security NOC control and incident details (#1145). |
 | 2026-12-16 | 3.21 | Separated development gateway decisions from zone evidence (#1155). |
 | 2026-12-15 | 3.22 | Desktop workflow inspection, diagnostic thresholds, inheritance and history (#1166). Scoped to this change. |
+| 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
 
 
 ## Private cost dashboard · #1169

@@ -462,12 +462,15 @@ async def _operations_metrics(request, call_next):
     path = request.url.path
     workload = "readiness" if path == "/api/operations/ready" else "operations" if path.startswith("/api/operations/") else "api"
     token = ops_telemetry.db_workload.set(workload)
+    from core.recovery_status import media_request
+    media_token = media_request.set(request.method == "GET" and workload == "api")
     try:
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
         ops_telemetry.db_workload.reset(token)
+        media_request.reset(media_token)
         if path.startswith("/api/") and not path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
@@ -492,6 +495,10 @@ app.add_middleware(_BodyLimit)  # before body-consuming middleware; inside the o
 # Origin credentials are checked before CORS, admission, body reads and logging.
 # Parse at import time so invalid enforce configuration fails before serving.
 from core.origin_guard import OriginGuardMiddleware, OriginGuardSettings  # noqa: E402
+from core import standby  # noqa: E402
+READ_STANDBY = standby.enabled()
+if READ_STANDBY:
+    app.add_middleware(standby.ReadGate)
 app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env())
 
 
@@ -499,9 +506,18 @@ app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env(
 async def seed_data():
     from core.keyrings import validate_keys
     validate_keys()  # fail before any background work, database access or traffic
+    if READ_STANDBY:
+        from core.config import MFA_TEST_OFF
+        if not IS_PRODUCTION or not db._runtime_only or MFA_TEST_OFF or os.getenv("AUDIT_GUARD_REQUIRED") != "true":
+            raise RuntimeError("Read standby needs restricted runtime mode, strong authentication and audit guards")
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    if READ_STANDBY:
+        # Keep authentication, access logging and the audit writer. Never take ownership
+        # of primary migrations, scheduled jobs, sweeps, deliveries or the collector.
+        ops_readiness.STATE["started"] = True
+        return
     for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
         register_job(_task.get_name().replace("-", "_"), _task)
     from core import audit_integrity

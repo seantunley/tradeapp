@@ -146,6 +146,34 @@ ENTRIES: tuple = (
            ("railway", "account"),
            "Reset the password where that database is hosted, replace the Railway variable and redeploy.",
            variables=("OPS_DATABASE_URL",)),
+    _account("recovery-aws", "AWS Cape Town recovery", "Development archives, standby media and recovery tasks in af-south-1."),
+    _entry("recovery-reader", "operations", "Recovery state and mirror reader",
+           "Reads development status and authorised mirror objects only.",
+           ("railway", "account"), "Replace the IAM reader key on Railway, test scope, then revoke the previous key.",
+           variables=("RECOVERY_BUCKET", "RECOVERY_ACCESS_KEY_ID", "RECOVERY_SECRET_ACCESS_KEY"),
+           provider="AWS"),
+    _entry("standby-proof", "edge", "Standby readiness proof",
+           "Authenticates the development standby host and revision.", ("railway", "cloudflare"),
+           "Turn off read failover. Rotate on the standby and Worker together, check the signed probe, then re-enable.",
+           variables=("STANDBY_PROOF_KEY",), worker=("STANDBY_PROOF_KEY",), provider="Cloudflare"),
+    _entry("standby-origin", "edge", "Standby origin credential",
+           "The Worker uses this separate origin credential for the standby.", ("cloudflare", "account"),
+           "Disable failover and rotate with TRADEAPP_ORIGIN_SECRET on the standby only. Test before re-enabling.",
+           worker=("STANDBY_ORIGIN_SECRET",), provider="Cloudflare"),
+    _entry("backup-login", "data", "Development backup SQL login",
+           "The tradeapp_backup login can read the two application schemas.", ("account",),
+           "Rotate in Neon and the AWS copy secret together. Recheck SELECT grants and verify a fresh capture.", provider="Neon"),
+    _entry("copy-secret", "data", "AWS Secrets Manager copy record",
+           "The copy task uses BACKUP_DATABASE_URL and the dedicated R2 reader.", ("account",),
+           "Rotate the source credentials, replace the copy record, rehearse and revoke the superseded grants.", provider="AWS"),
+    _entry("verify-secret", "data", "AWS Secrets Manager verifier record",
+           "Independent copy of FIELD_ENCRYPTION_KEY and its historical keys.", ("account",),
+           "Add the new Railway key to the verify record before its first write. Retain every key needed by stored points "
+           "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
+    _entry("archive-kms", "data", "Recovery archive encryption key",
+           "KMS key in Cape Town for encrypted development points.", ("account",),
+           "Rotate in KMS. Keep prior keys enabled until the last dependent point expires and verify historical replay.",
+           provider="AWS"),
     _entry("r2-media", "data", "Private file storage keys (Cloudflare R2)",
            "Read and write access to the private bucket for car photos and stored PDFs.",
            ("railway", "account"),
@@ -479,6 +507,7 @@ def unregistered_sealed(sources: dict, entries: tuple = ()) -> list:
 
 # Worker bindings (infrastructure/cloudflare/worker.mjs reads `env.<NAME>`) that are not secrets.
 WORKER_NOT_SECRET = frozenset((
+    "STANDBY_HOST", "STANDBY_REVISION", "READ_FAILOVER",
     "WEB_DEV",
     "TRADEAPP_DEV_SIGNALS",  # Analytics Engine dataset binding for development screening counts.
     "API_RATE_LIMITER", "AUTH_RATE_LIMITER", "SENSITIVE_RATE_LIMITER",
@@ -506,6 +535,7 @@ LOOKS_SECRET_BUT_IS_NOT = {
 # Every other setting in backend/.env.example: switches, limits, names and addresses. The test keeps this list and the
 # entries above an exact partition of that file, so a new setting is classified in the pull request that adds it.
 NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
+    "MEDIA_READ_FAILOVER", "TRADEAPP_SERVER_ROLE", "RAILWAY_PUBLIC_DOMAIN",
     "ADMIN_SESSION_SECONDS", "AI_LIMIT_DEALERSHIP_HOUR", "AI_LIMIT_TOTAL_HOUR", "AI_LIMIT_USER_HOUR", "APP_COMMIT_SHA",
     "APP_ECONOMY_MODE", "APP_ENV", "APP_STAGE", "APP_VERSION", "AUDIT_ALERT_EMAILS", "AUDIT_GUARD_REQUIRED",
     "AUDIT_TIMEZONE", "AUDIT_WORK_HOURS", "BILLING_ADMIN_EMAIL", "BILLING_PAYMENT_DETAILS", "BILLING_SELLER",

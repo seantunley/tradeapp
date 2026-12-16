@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from './worker.mjs';
+import './failover.test.mjs';
 
 // The release preflight takes only the three non-secret binding records for the
 // candidate. Never dump an uploaded Worker or its bindings into a failure log.

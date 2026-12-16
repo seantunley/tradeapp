@@ -790,6 +790,12 @@ Each write is one request. It carries the register's `revision` as the client re
 
 On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
 
+## Restricted standby API (#1158, in review)
+
+[ReadGate](../../backend/core/standby.py) limits the development standby to health checks and five authenticated GET paths. Home analytics, the recent submissions ticker, cover counts and both deal outcome views use the ordinary security middleware and routes. Origin authentication runs first. A new ready challenge header returns a host, revision and nonce bound HMAC only after the writer and schema checks pass. The standby rejects business writes and WebSockets before dispatch. The primary API contract is unchanged.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -862,6 +868,7 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 | 2026-12-15 | 3.59 | Secrets register routes (#1163). Only this section was checked. |
 | 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
 | 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+| 2026-12-15 | 3.62 | Restricted standby API for development (#1158). |
 
 ## Private cost dashboard · #1169
 

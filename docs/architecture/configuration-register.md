@@ -389,6 +389,12 @@ The [workflow](../../.github/workflows/ci.yml) has a separate development-only p
 
 Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
 
+## Recovery configuration (#1158, in review)
+
+The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -422,6 +428,7 @@ Keep the gateway's existing origin credentials and limiter bindings. Do not reus
 | 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 2.24 | Registered the GitHub deployment credential, controls and optional development service binding (#1174). Review limited to this section. |
 | 2026-12-16 | 2.25 | Registered the development counter and verified WEB_DEV and the main-only publishing environment (#1155, #1174). |
+| 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
 
 
 ## Private cost dashboard · #1169

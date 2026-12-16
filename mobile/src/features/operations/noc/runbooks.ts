@@ -49,9 +49,9 @@ export const RUNBOOKS: Runbook[] = [
     "Escalate failed verification to the database owner. Check the endpoint, trust chain and hostname without relaxing verification.",
     "Confirm a new verified encrypted connection from the affected server." ] },
   { id: "backup", title: "Backup missed or old", seen: "Backups: last good backup older than its schedule", view: "protection", steps: [
-    "Check whether the backup failed or only the status report is missing. Check the last complete copy and schedule.",
-    "Preserve the last known good copy. Ask the backup owner to investigate before starting another job.",
-    "Confirm a new complete backup and a successful restore into an isolated test database." ] },
+    "Open Encryption & backups and distinguish a missing status report from a failed copy. Compare the copy time with the last verified recovery point.",
+    "Keep the last good copy. Ask the backup owner to check the reported stage, source read access and task schedule before rerunning the affected job.",
+    "Confirm a new complete copy and an isolated restore with matching database and file counts before closing the incident." ] },
   { id: "failover", title: "Replica or standby host problem", seen: "A replication or secondary host check failed", view: "database", steps: [
     "Confirm the current primary and the replication delay with the infrastructure owner. A failed check alone does not confirm a promotion.",
     "Follow the approved failover procedure only if the incident owner confirms the outage and target.",

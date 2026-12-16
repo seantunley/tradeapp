@@ -34,7 +34,7 @@ export function SystemView({ ops }: { ops: OperationsData }) {
     ["MFA test exception", checks.mfa_exception ? "Active · remove before production" : "Off", checks.mfa_exception],
     ["Database economy mode", data.economy?.enabled ? "On · review before production" : "Off", data.economy?.enabled],
     ["Billing", checks.billing==="configured" ? "Configured" : checks.billing==="disabled" ? "Off by design" : "Setup pending", checks.billing==="incomplete"],
-    ["Backup reporting", checks.backup_reporting ? "Reporting URL set" : "Setup pending", !checks.backup_reporting],
+    ["Backup reporting", checks.backup_reporting ? "Configured · check restore evidence" : "Setup pending", !checks.backup_reporting],
     ["External monitoring", checks.external_monitor ? "Monitor URL set" : "Setup pending", !checks.external_monitor],
     ["Alert delivery", data.alerting?.store && data.alerting.webhook ? "Settings present" : "Setup pending", !(data.alerting?.store && data.alerting.webhook)],
   ] as const : [];

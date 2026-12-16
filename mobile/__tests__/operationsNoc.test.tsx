@@ -245,6 +245,21 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("backups-planned")).toBeTruthy());
   });
 
+  test("a failed restore retains the previous point and gives the operator the next check", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "failed", source: "Restore failed", recovery: {
+        action: "Keep the last verified copy.", copied: 1796112000, point: 1796025600, restored: 1796025750,
+        tables: 2, rows: 18, objects: 8, mirrored: 6, enabled: true, served: 3, errors: 1, last_served: null,
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-evidence")).toBeTruthy());
+    expect(screen.getByText("Keep the last verified copy.")).toBeTruthy();
+    expect(screen.getByText(/2 tables · 18 rows · 8 files · 6 mirrored/)).toBeTruthy();
+    expect(screen.getByText(/3 served · 1 failed/)).toBeTruthy();
+    expect(screen.getByText(/Last verified recovery point.*SAST/)).toBeTruthy();
+  });
+
   test("runbooks open their steps and lead to the view that shows the problem", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
