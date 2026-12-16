@@ -10,7 +10,7 @@ import sys
 import time
 from urllib.request import Request, urlopen
 
-from bundle import ALTERNATE, ENTRY, LIMIT, RELEASE, collect, pack, require, sha, verify
+from bundle import ENTRY, LIMIT, RELEASE, collect, pack, recovery_for_site, require, sha, verify
 
 REGION = "af-south-1"
 PREFIX = "releases/"
@@ -90,9 +90,11 @@ def fetch(url, origin=None):
 
 
 def check_api(site):
-    body, headers = fetch(ALTERNATE + "/api/app-config", site)
-    require(headers.get("Access-Control-Allow-Origin") == site, "Recovery origin is not approved for the API")
-    require(isinstance(json.loads(body), dict), "Invalid application configuration")
+    body, _ = fetch(site + "/api/app-config")
+    data = json.loads(body)
+    require(isinstance(data, dict) and all(isinstance(data.get(field), str) and data[field]
+                                          for field in ("latest_version", "min_app_version")),
+            "Invalid recovery API configuration")
 
 
 def smoke(site, tree):
@@ -100,8 +102,9 @@ def smoke(site, tree):
     for path in ("login", "sw.js", "manifest.webmanifest", "zxing_reader.wasm", entry):
         body, headers = fetch(site + "/" + path)
         require(body == tree["index.html" if path == "login" else path], "Recovery content mismatch")
-        require(headers.get("X-Content-Type-Options") == "nosniff" and
-                ALTERNATE in headers.get("Content-Security-Policy", ""), "Missing recovery protections")
+        csp = headers.get("Content-Security-Policy", "")
+        require(headers.get("X-Content-Type-Options") == "nosniff"
+                and re.search(r"(?:^|;\s*)connect-src\s+'self'(?:[\s;]|$)", csp), "Missing recovery protections")
 
 
 def activate(kvs, arn, digest, probe):
@@ -170,9 +173,13 @@ def run(action, s3, bucket, session):
             require(re.fullmatch(r"d[a-z0-9]+\.cloudfront\.net", host), "Invalid distribution")
             site = "https://" + host
             check_api(site)
-            stage(s3, os.environ["WEB_SITE_BUCKET"], digest, tree)
+            tree = recovery_for_site(tree, site)
+            # The archive digest still selects the original release. The served variant gets its own
+            # immutable prefix, including when rolling back to an archived release from before this route.
+            site_digest = sha(json.dumps({name: sha(body) for name, body in tree.items()}, sort_keys=True).encode())
+            stage(s3, os.environ["WEB_SITE_BUCKET"], site_digest, tree)
             kvs = session.create_client("cloudfront-keyvaluestore", region_name="us-east-1")
-            activate(kvs, os.environ["WEB_KVS_ARN"], digest, lambda: smoke(site, tree))
+            activate(kvs, os.environ["WEB_KVS_ARN"], site_digest, lambda: smoke(site, tree))
             print("Isolated recovery frontend", site)
         record("passed")
     except Exception:

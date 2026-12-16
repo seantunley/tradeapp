@@ -48,16 +48,16 @@ def validate(files, endpoint):
                 "Primary gateway still referenced")
 
 
-def alternate(files):
-    """Transform only the approved public origin. Re-key dependent Expo chunks, then the shell."""
-    validate(files, PRIMARY)
+def _rewrite_origin(files, source, endpoint):
+    """Re-key dependent Expo chunks and their shell after changing the API origin."""
+    validate(files, source)
     chunks = {p: HASHED.fullmatch(p)[1] for p in files if HASHED.fullmatch(p)}
     require(len(set(chunks.values())) == len(chunks), "Ambiguous chunk ID")
     renamed = {}
     visiting = set()
 
     def rewrite(data):
-        data = data.replace(PRIMARY.encode(), ALTERNATE.encode())
+        data = data.replace(source.encode(), endpoint.encode())
         for child, old in chunks.items():
             if old.encode() in data:
                 visit(child)
@@ -83,8 +83,19 @@ def alternate(files):
             body = rewrite(body)
         require(p not in out, "Release path collision")
         out[p] = body
-    validate(out, ALTERNATE)
+    validate(out, endpoint)
+    require(not any(source.encode() in body for body in out.values()), "Old API origin still referenced")
     return out
+
+
+def alternate(files):
+    """Keep the existing portable archive format and its deterministic recovery tree."""
+    return _rewrite_origin(files, PRIMARY, ALTERNATE)
+
+
+def recovery_for_site(tree, site):
+    require(re.fullmatch(r"https://d[a-z0-9]+\.cloudfront\.net", site), "Invalid recovery origin")
+    return _rewrite_origin(tree, ALTERNATE, site)
 
 
 def collect(root):
