@@ -603,7 +603,7 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 ### Plain wording and a not-found page (16 Dec 2026, #407, #415, #417)
 
 - **Home worklist error (#407).** `LoadError` in `home/HomeRedesign.tsx` says what the dashboard says: "Couldn’t load Home." or "Couldn’t refresh Home. Showing earlier data.", with Retry. It never shows the raw error text.
-- **Not found (#415).** `mobile/app/+not-found.tsx` is a branded page ("Page not found", Go to Home, Help & support), left-aligned at the page padding, in place of Expo's "Unmatched Route" page and its Sitemap link. The sitemap route is switched off in `app.json`.
+- **Not found (#415).** `mobile/app/+not-found.tsx` is a branded page ("Page not found", Go to Home, Help & support), left-aligned at the page padding, in place of Expo's "Unmatched Route" page and its Sitemap link. The sitemap route is switched off in `app.json`. `+not-found` is one of the public routes in `app/_layout.tsx`, so the sign-in routing shows it signed in or out instead of jumping to Home or sign-in.
 - **Scan camera note (#417).** On the web, refused camera access says "Camera access is off for this site. Turn it on in your browser's settings, or Capture takes a photo of the disc instead."; a page with no camera (plain http, no device) says "Your camera isn't available here. Capture takes a photo of the disc instead."
 
 Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
