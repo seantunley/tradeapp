@@ -96,6 +96,81 @@ class Lago(FakeLago):
         return len([p for p in self.paths() if p.endswith("/current_usage")])
 
 
+@pytest.mark.skipif(not URL, reason="DATABASE_URL not set")
+def test_sync_refreshes_only_accepted_payers_and_rechecks_prices(monkeypatch):
+    import server  # noqa: F401
+    from billing import sync
+    fake = Lago()
+    monkeypatch.setattr(balances, "Lago", lambda url, key: fake.lago())
+    monkeypatch.setattr(lago_client, "BACKOFF_S", 0)
+    monkeypatch.setattr(balances, "FRESH_MIN_S", 0)
+    balances.forget()
+    now = datetime.now(timezone.utc)
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start + timedelta(days=32)).replace(day=1) - timedelta(seconds=1)
+    current = {**USAGE, "from_datetime": start.isoformat(), "to_datetime": end.isoformat()}
+    for p in ("dlr-DA", "dlr-DB"):
+        fake.usage[p] = current
+        fake.plans[balances.config.plan_code(p)] = {"code": balances.config.plan_code(p), "amount_cents": 31000}
+
+    def plans():
+        return len([p for p in fake.paths() if p.startswith("/plans/")])
+
+    async def scenario(api, tokens, db):
+        async def get(query=""):
+            response = await api.get("/api/admin/billing/balances" + query, headers=auth(tokens["admin"]))
+            assert response.status_code == 200
+            return {r["payer"]: r for r in response.json()["payers"]}
+
+        async def refresh(changed):
+            balances.after_sync(changed)
+            await balances._sync_task
+
+        for p in fake.usage:
+            await bill(db, p)
+        first = await get()
+        assert (fake.reads(), plans()) == (2, 2)
+        for i, p in enumerate(("dlr-DA", "dlr-DA", "dlr-DB")):
+            key = f"charge-{i}"
+            await db.billing_charges.insert_one({"id": key, "_id": key, "status": "pending", "payer": p,
+                                                 "item": "vin_report", "at": now.isoformat()})
+        fake.reject.add("charge-2")
+        async with fake.lago() as lago:
+            await sync.run_pass(lago)
+            changed = lago.changed_payers
+        assert changed == {"dlr-DA"} and sync.STATUS["last_pass_ok"]
+        fake.usage["dlr-DA"] = {**current, "amount_cents": current["amount_cents"] + 100}
+        balances.after_sync(changed)
+        balances.after_sync(changed)
+        await balances._sync_task
+        second = await get()
+        assert second["dlr-DA"]["total_cents"] == first["dlr-DA"]["total_cents"] + 100
+        assert second["dlr-DB"]["charges_waiting"] == 1 and not second["dlr-DB"]["complete"]
+        assert (fake.reads(), plans()) == (3, 2)
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"synced_at": now.isoformat()}})
+        fake.plans[balances.config.plan_code("dlr-DA")]["amount_cents"] = 62000
+        third = await get()
+        assert third["dlr-DA"]["total_cents"] > second["dlr-DA"]["total_cents"]
+        assert (fake.reads(), plans()) == (4, 3)
+        await get("?fresh=true")
+        assert (fake.reads(), plans()) == (6, 5)
+        monkeypatch.setattr(balances, "PLAN_S", 0)
+        await refresh(changed)
+        assert (fake.reads(), plans()) == (7, 6)
+        fake.usage["dlr-DA"] = (503, None)
+        await refresh(changed)
+        result = await get()
+        assert result["dlr-DA"]["total_cents"] is None and result["dlr-DA"]["month"]["state"] == "unavailable"
+        assert result["dlr-DB"]["month_known"] and sync.STATUS["last_pass_ok"]
+        balances.forget()
+        fake.usage["dlr-DA"] = current
+        await get()
+        assert fake.reads() == 11  # restart reuses DB's row only, never the invalidated estimate
+
+    _admin_app_scenario(monkeypatch, scenario)
+    balances.forget()
+
+
 @pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypatch):
     # The app is loaded first as the process has it (billing off): server.py installs billing at import while it is on,

@@ -81,7 +81,21 @@ No row is written for an admin's order, a failed order, an item that is switched
 4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key.
 5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used. Before asking Lago to end one, the client adds an ending to `ended.<payer id>`, a list kept for good, so the Balances tab (section 11) can wait for that subscription's final invoice. Each ending is `{asked, at}`: `asked` is written before Lago is asked, so a failed request never loses it, and `at` is Lago's own termination time from its answer once the request works. It adds one ending per lifecycle: a lifecycle starts when the payer is set up in Lago again (`started.<payer id>`), so a retried ending adds nothing and a stop after a restart adds a second one.
 
-A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while Lago keeps failing. If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
+**When it runs (#1253, owner, 16 Dec 2026):**
+- **Once a day at 15:00 SAST** (`SYNC_HOUR_UTC`). The day's charges and admin changes (prices, clients started or stopped) stay pending until then.
+- **Sync now** on the admin Billing page runs a pass at once, on any day, even while Lago is failing.
+- **On the last day of a UTC month,** the day Lago closes and bills the month (section 4, point 2), each charge or change wakes the loop as it happens, so it reaches that month's invoice. A charge that still misses its invoice is caught by the month-end check (section 5) and billed on the next one.
+- **A pass that stops at its limit** (`MAX_PAGES` batches of 100) is followed at once by another, so the rest are not left until tomorrow.
+- **A restart or deploy** runs a pass at once only in three cases:
+  - the latest 15:00 slot has no finished pass since it, for example because the server was down then or Lago was failing;
+  - the last pass stopped at its limit with charges left;
+  - it is a month's last day.
+
+  Each finished pass records its start time, and whether it stopped at its limit, in one write to `billing_state` ("schedule"). A pass that drains the backlog clears that flag. Otherwise the loop waits for the next 15:00, so a deploy never sends the day's charges early.
+- **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
+- **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
+
+If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
 ## 5. Invoices, payments and holds
 
@@ -119,7 +133,10 @@ All in the host's variables (`backend/.env.example` lists them):
 ## 9. Speed, cost and reliability
 
 - **No Lago call on a dealer's request.** Capture is one indexed lookup and one insert inside the request's own transaction; everything else runs in the background.
-- **Idle costs nothing extra.** The loops wake on a charge, a webhook or an admin's payment; otherwise the sync runs hourly and the jobs loop once a day (sooner only while Lago still has to be told something), so the database can sleep.
+- **Idle costs nothing extra.**
+  - The sync runs once a day at 15:00 SAST, or when an admin presses Sync now. On a month's last day it also runs on each charge (#1253).
+  - The jobs loop runs once a day, sooner only while Lago still has to be told something. A webhook or an admin's payment wakes it.
+  - In between, the database can sleep.
 - **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
 - **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
 - **Lago itself** runs in its own Railway project (API, worker, clock, web screen, Postgres, Redis), about USD 14 a month idle. Development only: production needs Lago's database backups to R2, a restore drill and health alerts before real billing starts.
@@ -170,7 +187,7 @@ No list is capped, so no payer is dropped.
 - **Speed and cost.** Lago is TradeAPP's own server, so a read has no supplier cost.
   - Each checked estimate can be reused for up to five minutes, including after a restart. A new UTC or SAST day or a re-provisioned subscription requires another read.
   - "Read Lago again" reads fresh figures, at most once every 10 seconds.
-  - One read of Lago runs at a time on the server, for at most 6 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
+  - One read of Lago runs at a time on the server, for at most 5 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
   - The database reads are small projected ones: clients (with their recorded endings), prices, open invoices, unsent charges, the subscription invoices of ended payers, and payer names.
 
 ## Source ownership for billing capture (#909)
@@ -185,13 +202,21 @@ The ownership report is charged once, with its first completion, as in the table
 
 `GET /api/admin/billing/balances?defer=true` returns invoice figures immediately after local reads. A missing estimate is `loading`, with `month_known=false`, a null row total and an incomplete summary. While `refreshing` is true, the tab rechecks after 1.5, 3, 4.5 and 6 seconds, stopping on completion, error, manual refresh or unmount. The original blocking read remains available. `fresh=true` keeps the ten-second guard and waits for the result.
 
-`backend/billing/balances.py` stores one bounded snapshot (`balance-estimates-v1` in `billing_state`, up to 512 KiB of entries). It includes checked period, currency, charge lines, tax, monthly price and original read time. The key binds the Lago configuration and payer plan to the sync timestamp and both UTC and SAST days. Restore rechecks the period, units, amounts and remaining lifetime. A missing or invalid entry triggers a live read. Errors and absent subscriptions do not enter the snapshot. Only demand starts a batch. Unpaid invoices and unsent charges always come from local records. An estimate covers only usage Lago has received.
+`backend/billing/balances.py` stores one bounded snapshot (`balance-estimates-v1` in `billing_state`, up to 512 KiB of entries). It includes checked period, currency, charge lines, tax, monthly price and original read time. The key binds the Lago configuration and payer plan to the sync timestamp and both UTC and SAST days. Restore rechecks the period, units, amounts and remaining lifetime. A missing or invalid entry triggers a live read. Errors and absent subscriptions do not enter the snapshot. An admin read or a completed sync with sent usage can start a batch. Unpaid invoices and unsent charges always come from local records. An estimate covers only usage Lago has received.
+
+### Subscription prices and usage after sync (#1255)
+
+A successful sync accumulates the payers of accepted and duplicate events across its batches. A reconciliation batch with a recovered event includes each non-rejected payer because only the number recovered is known. After releasing the billing lease, the worker queues these payers once for a usage refresh. A failed read leaves the amount unknown and cannot change the charge ledger or the sync outcome. No extra timer runs. The queue is process-local and the next normal read rechecks expired estimates if the process stops.
+
+The five-minute estimate and the plan fee have separate lifetimes. A checked fee can be reused for up to an hour in the same process, with the same payer, provider, day and subscription sync timestamp. This saves the second request for each payer on repeat usage reads. A manual refresh rechecks both subject to the existing ten-second guard. After a price change made directly in Lago, use **Read Lago again**. Once read, an estimate can remain visible for its usual five minutes.
+
+For an operational check, compare the same number of payers before and after a change. Count usage requests separately from plan lookups and compare response times after idle and again while warm. A successful health check alone only confirms availability.
 
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
-| 2026-12-16 | #1255 | Explain deferred estimates, restart expiry and incomplete totals. |
+| 2026-12-16 | #1255 | Explain deferred estimates, separate plan caching, post-sync refresh, restart expiry and incomplete totals. |
 | 2026-12-16 | #1114 | Ownership re-order: the callback matches both orders of a car; no second charge. Review limited to this change. |
 | 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
@@ -205,3 +230,6 @@ The ownership report is charged once, with its first completion, as in the table
 | 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
 | 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |
+| 2026-12-16 | #1253 | The sync to Lago runs once a day at 15:00 SAST, plus Sync now, and on each charge only on a UTC month's last day; the hourly backstop is gone (sections 4 and 9). Only these two places were checked. |
+| 2026-12-16 | #1254 review | A restart runs a pass only if the day's slot was missed (recorded in `billing_state`); retries aren't stretched by economy mode, and a charge queued during a failed pass doesn't skip the wait (section 4). Only section 4 was checked. |
+| 2026-12-16 | #1254 review 2 | A pass that stops at its limit records that with its finish time, so a restart before the follow-on pass still sends the rest (section 4). Only that bullet was checked. |

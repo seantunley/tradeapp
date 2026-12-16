@@ -13,8 +13,11 @@ COPY backend/requirements.txt ./
 # Runtime requires no package installer. Remove pip (including its embedded
 # vendor SBOM), setuptools, wheel and unused ensurepip bootstrap wheels after
 # dependency validation, rather than suppressing any scanner finding.
+# Playwright's own driver (Node) needs libatomic1 before it can install Chromium and its system packages (#1256).
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
     && python -m pip install --no-cache-dir -r requirements.txt \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
     && python -m playwright install --with-deps chromium \
     && apt-get update \
     && apt-get upgrade -y \
