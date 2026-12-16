@@ -760,6 +760,7 @@ def use_database(db) -> None:
 
 async def flush(timeout: float = 5.0) -> None:
     """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
     try:
@@ -804,24 +805,49 @@ NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performanc
 # repeats in that minute are counted and said in one system log line. Refusals stay visible per address (the security
 # wall reads them), but a script hammering sign-in or an open form can't grow the permanent trail without limit.
 # ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
+SAST = timezone(timedelta(hours=2), "SAST")  # as core.util; times people read are SAST (#671)
 ANON_REFUSAL_KEYS = 10_000  # distinct addresses a minute before every further one is only counted
-_anon = {"minute": -1, "seen": set(), "dropped": 0}
+_anon = {"minute": -1, "seen": set(), "repeats": 0, "overflow": 0, "timer": None}
+
+
+def say_anonymous_refusals() -> None:
+    """Log the counted (not recorded) refusals of the minute in hand, once, naming that minute, then zero the counts.
+    Called when a new minute starts, by a timer at the end of a minute that counted any (so a burst followed by quiet is
+    still said), and at shutdown (flush)."""
+    if _anon["timer"] is not None:
+        _anon["timer"].cancel()
+        _anon["timer"] = None
+    if not (_anon["repeats"] or _anon["overflow"]):
+        return
+    start = datetime.fromtimestamp(_anon["minute"] * 60, SAST).strftime("%d %b %Y %H:%M SAST")
+    logging.getLogger("governance.request").warning(
+        "Refused requests without sign-in in the minute from %s, counted, not recorded: %d repeat(s) of an address "
+        "already recorded that minute, %d over the limit of %d addresses", start, _anon["repeats"], _anon["overflow"],
+        ANON_REFUSAL_KEYS)
+    _anon.update(repeats=0, overflow=0)
 
 
 def _first_anonymous_refusal(ip: str, method: str, code: int) -> bool:
     """True when this refusal gets a row; False when it is only counted."""
-    minute = int(time.time() // 60)
+    now = time.time()
+    minute = int(now // 60)
     if minute != _anon["minute"]:
-        if _anon["dropped"]:
-            logging.getLogger("governance.request").warning(
-                "%d repeated refused request(s) without sign-in were counted, not recorded", _anon["dropped"])
-        _anon.update(minute=minute, seen=set(), dropped=0)
+        say_anonymous_refusals()
+        _anon.update(minute=minute, seen=set())
     key = (ip, method, code)
-    if key in _anon["seen"] or len(_anon["seen"]) >= ANON_REFUSAL_KEYS:
-        _anon["dropped"] += 1
-        return False
-    _anon["seen"].add(key)
-    return True
+    if key in _anon["seen"]:
+        _anon["repeats"] += 1
+    elif len(_anon["seen"]) >= ANON_REFUSAL_KEYS:
+        _anon["overflow"] += 1
+    else:
+        _anon["seen"].add(key)
+        return True
+    if _anon["timer"] is None:  # one timer, only for a minute that counted something: idle minutes cost nothing
+        try:
+            _anon["timer"] = asyncio.get_running_loop().call_later((minute + 1) * 60 - now + 0.5, say_anonymous_refusals)
+        except RuntimeError:  # no event loop (a direct call): the next minute or the shutdown flush says it
+            pass
+    return False
 
 
 class GovernanceMiddleware:

@@ -30,7 +30,9 @@ def fresh_anonymous_refusal_minute():
     next test's identical one from being recorded."""
     governance = sys.modules.get("governance")
     if governance is not None:
-        governance._anon.update(minute=-1, seen=set(), dropped=0)
+        if governance._anon.get("timer") is not None:
+            governance._anon["timer"].cancel()
+        governance._anon.update(minute=-1, seen=set(), repeats=0, overflow=0, timer=None)
 
 
 def use_test_db(monkeypatch, db):
