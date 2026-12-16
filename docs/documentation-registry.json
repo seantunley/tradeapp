@@ -959,6 +959,7 @@
         "backend/core/util.py",
         "backend/core/value_estimate.py",
         "backend/core/vin.py",
+        "backend/core/vin_match.py",
         "backend/routes/admin_ai.py",
         "backend/routes/admin_rating.py",
         "backend/routes/admin_submissions.py",
