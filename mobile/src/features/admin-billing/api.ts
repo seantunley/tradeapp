@@ -35,6 +35,16 @@ export type SyncStatus = {
   last_reconciled_at?: string | null;
 };
 
+export type BalanceLine = { name: string; units: number; amount_cents: number; vat_cents: number | null };
+export type BalanceMonth =
+  | { state: "ok"; from: string; to: string; lines: BalanceLine[]; subtotal_cents: number; vat_cents: number; total_cents: number }
+  | { state: "none" | "unavailable" };
+export type Balance = {
+  payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
+  total_cents: number;
+};
+export type Balances = { as_of: string; currency: string; vat_percent: string; cache_seconds: number; payers: Balance[] };
+
 export const BASE = "/api/admin/billing";
 
 export const dueOf = (inv: Pick<Invoice, "total_cents" | "paid_cents">) => inv.total_cents - (inv.paid_cents || 0);

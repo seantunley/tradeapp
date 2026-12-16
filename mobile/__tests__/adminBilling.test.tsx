@@ -52,6 +52,16 @@ jest.mock("@/src/api", () => ({
       return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
+    if (p === "/balances" || p === "/balances?fresh=true") {
+      return { as_of: "2026-12-16", currency: "ZAR", vat_percent: "15", cache_seconds: 300, payers: [
+        { payer: "grp-g1", name: "North Motors", open_invoices: 1, unpaid_cents: 100000, overdue_cents: 100000, total_cents: 127025,
+          month: { state: "ok", from: "2026-12-01", to: "2026-12-31", subtotal_cents: 23500, vat_cents: 3525, total_cents: 27025, lines: [
+            { name: "TradeAPP monthly subscription (16 of 31 days)", units: 16, amount_cents: 16000, vat_cents: 2400 },
+            { name: "VIN report", units: 3, amount_cents: 7500, vat_cents: null }] } },
+        { payer: "dlr-d9", name: "South Cars", open_invoices: 0, unpaid_cents: 0, overdue_cents: 0, total_cents: 0,
+          month: { state: "unavailable" } },
+      ] };
+    }
     if (p === "/overdue") {
       return { invoices: [{ ...INVOICE, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }], holds: [] };
     }
@@ -186,6 +196,25 @@ describe("cockpit Billing", () => {
     await fireEvent.press(await screen.findByTestId("billing-invoice-row-inv1"));
     expect(await screen.findByText("The tax invoice PDF couldn't be built: the totals don't add up")).toBeTruthy();
     expect(screen.queryByTestId("billing-invoice-pdf")).toBeNull();
+  });
+
+  test("balances: per client unpaid, overdue and this month so far; a row shows the month's lines; Lago read again on request", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await screen.findByTestId("billing-balance-row-grp-g1");
+    expect(calls("GET", "/clients")).toHaveLength(0); // the server names the payers itself
+    expect(screen.getByTestId("billing-balances-sum-Unpaid")).toHaveTextContent("R 1 000.00");
+    expect(screen.getByTestId("billing-balances-sum-This month so far")).toHaveTextContent("R 270.25");
+    expect(screen.getByTestId("billing-balances-sum-Total")).toHaveTextContent("R 1 270.25");
+    expect(screen.getByText("Lago didn't answer")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-balance-row-grp-g1"));
+    expect(screen.getByTestId("billing-balance-panel")).toHaveTextContent(/TradeAPP monthly subscription \(16 of 31 days\)/);
+    expect(screen.getByTestId("billing-balance-panel")).toHaveTextContent(/VIN report/);
+    expect(calls("GET", "fresh=true")).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
+    await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(1));
+    await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
+    await waitFor(() => expect(calls("GET", "/balances?fresh=true")).toHaveLength(2));
   });
 
   test("overdue: suspending a payer is confirmed first", async () => {

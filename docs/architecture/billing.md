@@ -98,7 +98,7 @@ A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while 
 ## 7. Screens
 
 - **Dealer** (`mobile/src/redesign/billing/`): Billing in Profile for managers, with each invoice, its lines and payments, what is still due, how to pay, and "Download invoice". A held account sees a hold notice on Home and in Profile saying why and how to pay.
-- **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices, Clients and payers, Invoices (filters, one invoice with its PDF, recording payments), and Overdue and holds (suspend and reinstate), plus the Lago sync status and "Sync now".
+- **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices, Clients and payers, Balances (what each client owes now, section 11), Invoices (filters, one invoice with its PDF, recording payments), and Overdue and holds (suspend and reinstate), plus the Lago sync status and "Sync now".
 
 ## 8. Settings
 
@@ -130,6 +130,16 @@ While billing is enabled, the [receiver](../../backend/billing/webhooks.py) mark
 
 The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent, read-only Operations status route while billing is off. When an active group and an older standalone record overlap, the group takes precedence for the recurring fee. Missing groups and overlapping payers are flagged for inspection. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## 11. Balances (#1188)
+
+`billing/balances.py`, `GET /api/admin/billing/balances` (admins only, `no-store`), shown as the Balances tab in the cockpit's Billing. One row per payer: every payer Lago knows (a started client's payers, and a stopped client's payers whose last charges are still being sent), and every payer with an open invoice.
+
+- **Unpaid** is the still-due amount on that payer's open invoices, from `billing_invoices`. **Overdue** is the part whose due date has passed (SAST).
+- **This month so far** is what Lago would put on the payer's next invoice if nothing more happened. Lago v1.57.0's current usage (`GET /customers/:id/current_usage`) gives the period and the usage charges with VAT, but not the plan's own monthly fee. So TradeAPP adds the subscription to date the way Lago bills it: the payer's effective monthly price (its own over the catalogue's) times the days from the period's start (or the subscription's start) to today, over the days in the month, plus 15% VAT. Opening a row shows these lines. It is an estimate until Lago issues the invoice on the 1st.
+- **Total** is unpaid plus this month so far.
+- A payer with no running subscription shows no month. A payer Lago could not answer shows "Lago didn't answer", and the others still show.
+- **Speed and cost.** Lago is TradeAPP's own server, so a read has no supplier cost. Each payer's Lago answer is kept 5 minutes on the API server, so reopening the tab makes no Lago call. "Read Lago again" asks for fresh figures. Payers are read at the same time, at most 6 at once. An answer Lago failed to give is not kept. The database reads are a few small projected ones: clients, prices, open invoices and payer names.
+
 ## Revision history
 
 | Date | Change | Scope |
@@ -137,3 +147,4 @@ The wall uses issue month for invoice totals and settlement, receipt date for ma
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
 | 2026-12-14 | #1050 | Lago rejection classification. |
 | 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |
+| 2026-12-16 | #1188 | Balances: what each client owes now (section 11) and the Balances tab (section 7). |
