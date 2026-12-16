@@ -193,6 +193,8 @@ The "Model" row of the Trust Report and the headings of the factory options and 
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
 
+Two photo store changes on 16 December 2026 leave report inputs as they were. Uploads and submissions now store their files before taking the sweep lock, behind a short-lived hold (#923); a report still reads only the manifest entries the swap commits, so it never sees a held file. Photos that still named an old Cloudinary link are copied into the store by `scripts/cloudinary_import.py` and their entries swapped in place (#148); once swapped, a report reads them through the same manifest path as any other photo.
+
 ## Diagnosing a slow Trust Report (#1043)
 
 Operations counts requests for `GET /api/cover/submissions/{sub_id}/trust-report.pdf` using the route template. Compare completed 15-minute windows, request volume, 4xx responses, server errors and p95. For a delay, open the live route series and inspect the file storage SDK time over the same period. Storage also serves other workflows, so simultaneous changes cannot identify a specific report or missing image.
@@ -247,3 +249,4 @@ A report a dealer ordered never prints what it cost, as the billing rule says (r
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
 | 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |
 | 2026-12-16 | 3.17 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |
+| 2026-12-16 | 3.18 | Report inputs after photo writes moved outside the sweep lock (#923) and the Cloudinary photo copy (#148). Only this paragraph was checked. |

@@ -142,7 +142,7 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 ### Recovering interrupted media writes (#923 and #925, in review)
 
-After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) keep the sweep lock until outstanding writes drain. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
+After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) for uploads, submissions and re-submissions first record a short-lived hold row in `photo_uploads` (id `hold-…`) under the sweep lock, then store the files with no lock held, then take the lock again only to swap the references and delete the hold (#923). Every sweep keeps the keys a hold names, so files written during an interruption survive until the hold expires. A failed write releases its hold. If a hold has expired before the swap, the write stores its files under the lock as before. Recovery checks and the R2 certification snapshot skip hold rows, so a restore taken mid-write may contain a hold that simply expires. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
 
 Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete.
 
@@ -300,6 +300,7 @@ For the database portion of a rehearsal, verify the restored schema using the sa
 | 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
 | 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
 | 2026-12-16 | 3.28 | Aligned development recovery with the active frontend (#1174). |
+| 2026-12-16 | 3.29 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169
