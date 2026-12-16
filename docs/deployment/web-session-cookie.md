@@ -63,7 +63,7 @@ reference alone cannot prove ownership for revocation. JWT expiry and the server
 ## Development status (16 December 2026)
 
 - The development API (`tradeapp-api`, Railway development) has `WEB_SESSION_COOKIE=true` since 16 December. Probes through the development gateway confirmed that both session headers reach the API: a cookie request from another origin and a malformed reference are refused with 403. Requests without the transport header (native apps and the current web build) are unchanged.
-- The web app is served from the Cloudflare development web origin, which publishes the CI web export from `main`. The export reads `EXPO_PUBLIC_WEB_SESSION_COOKIE` from the GitHub repository variable of that name (set to `true`). The web build switches to cookies only once the `ci.yml` change that passes it is on `main`.
+- The web app is served from the Cloudflare development web origin, which publishes the CI web export from `main`. The export reads `EXPO_PUBLIC_WEB_SESSION_COOKIE` from the GitHub repository variable of that name (set to `true`). The web build switches to cookies only once the `ci.yml` change that passes it is on `main`. The publisher's release tag (`releaseTag` in `infrastructure/cloudflare/web/publish.mjs`) includes the setting, so changing only the variable publishes a new build on the next `main` run, and the same setting again is skipped.
 - Still to do before #71 closes: steps 3 to 5 above on a real phone and a desktop browser, including the sign-out checks moved from #320, and confirming that the gateway keeps each Set-Cookie on sign-in and renewal.
 
 ## Revision history
