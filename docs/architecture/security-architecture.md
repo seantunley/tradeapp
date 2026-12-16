@@ -423,6 +423,10 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
 
+## Audit trail guarantees (#324, #326)
+
+Two gaps in the audit evidence are closed. A process with no audit hook can't change data (#324): the data layer refuses the write unless the caller names an opt-out, and a test lists the only users (the owner job and the local benchmark). Every named event for a change commits with that change (#326), so a crash can't leave a cover, sale, stock move or report order without its named line.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -486,3 +490,4 @@ The Operations console adds four audited controls, all for a security operator w
 | 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
 | 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
+| 2026-12-16 | 3.53 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |

@@ -181,6 +181,10 @@ Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/625
 
 The ownership report is charged once, with its first completion, as in the table above. The system's one automatic re-order of a car's report without an ownership section (`routes/cartrust_reorder.py`) adds no charge. Its callbacks, and any late callback of the first order, are matched to the same report by either order's client GUID and take the existing path for a report that is already completed, which never calls billing capture. The re-order is placed as the dealer who ordered the report, only after that dealer, their access to the car and the car's VIN are checked again, and it is counted against `KREDO_AUTO_REORDER_PER_HOUR`.
 
+## Report charges and their named event (#326)
+
+For VIN reports, vehicle reports and the accident and claim history lookup, the stored answer, its charge (`billing_capture.atomic`) and the `report.ordered` event now commit in one transaction (`business_events.change()` around the billing block). The supplier is still called before it, never inside. A charge is still recorded only for what the dealer received, once: if the event can't be written, the delivery and its charge roll back together. The ownership report records its event with the stored order.
+
 ## Revision history
 
 | Date | Change | Scope |
@@ -198,3 +202,4 @@ The ownership report is charged once, with its first completion, as in the table
 | 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
 | 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |
+| 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |

@@ -120,11 +120,16 @@ Done means worker returned successfully (possibly skipped already-current or no 
 
 Inspect app operator status, provider breaker and quota, job lease/attempts/last_error, source fingerprint and current report, authorization and schema refusal. Do not bypass provider breaker or repeated billing through blind retries. Separate source-generated AI content from verified supplier data in UI/reports. Review approved input data, retention, vendor processing location and output safety before new purposes; no direct evidence of vendor retention settings. Test [test_ai_hardening.py](../../backend/tests_docstore/test_ai_hardening.py), [test_ai_provider.py](../../backend/tests_docstore/test_ai_provider.py), [test_ai_prompt_inputs.py](../../backend/tests_docstore/test_ai_prompt_inputs.py), [test_ai_sdk_contract.py](../../backend/tests_docstore/test_ai_sdk_contract.py), [test_report_ai.py](../../backend/tests_docstore/test_report_ai.py): wrong owner, revoked session, edited input/report, invalid schema, quota concurrency and rollback, breaker and provider errors, duplicate job/claim, failed lease, stale order, commercial subscription refused, token revocation and redaction. Source inventory only, no new tests or paid calls executed. See [integrations](integrations-architecture.md), [background](background-processing.md), [security](security-architecture.md), [reporting](reporting-architecture.md), [governance](data-governance.md).
 
+## Admin sign-in link failures (#323)
+
+On the admin AI settings screen, the sign-in page link that fails to open from a tap is reported. The automatic open after starting sign-in stays silent: a blocked tab is expected and the page shows the link.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-16 | 1.1 | Admin sign-in link failures reported (#323). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -243,6 +243,10 @@ A regional manager may open the cars of the dealerships assigned to them, view o
 
 A photo link is the only download link a regional manager can use. It is tied to that one address and to the session, and the photo route checks the dealership again on every view, so the link stops working as soon as the assignment is removed. It also checks that the car is still one the regional report counts (`counted` in [regional.py](../../backend/core/regional.py)), so a link handed out earlier answers 404 once the car is replaced by a new version, deleted or back to a draft. A cover's dealership is the one recorded with the offer, not where its agent is now. Opening a car writes `regional_manager.car_viewed` to the audit trail. On a computer the first car of a list opens by itself and is recorded too, because its details are shown.
 
+## The write guard opens the audit table (#326)
+
+`tenancy.WRITE_COLLECTIONS` includes `audit_events`, so `write_guard` opens the trail before its transaction and the named events written inside it commit with the dealer's change. The reach check and the dealership lock are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -276,3 +280,4 @@ A photo link is the only download link a regional manager can use. It is tied to
 | 2026-12-16 | 3.23 | A legacy dealer's first dealership re-seals their bound identity numbers (#363). Only the record identity section was checked. |
 | 2026-12-16 | 3.24 | Route tenant filter review, runtime privileges and the row-level security evaluation (#365). Only that section was checked. |
 | 2026-12-16 | 3.25 | A first dealership is not linked when an identity value fails verification; every identity field is matched (#363 review). Only the record identity section was checked. |
+| 2026-12-16 | 3.26 | write_guard opens the audit table for named events (#326). Only this section was checked. |

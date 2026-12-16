@@ -558,6 +558,10 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 
 The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.
 
+## No write without the audit hook (#324)
+
+`docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -599,3 +603,4 @@ The link is one conditional `users` update: it matches the user with no dealersh
 | 2026-12-16 | 2.32 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 2.33 | `check_unavailable` on `vin_mismatch` (#1044 review). Only this section was checked. |
 | 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |
+| 2026-12-16 | 2.35 | Writes refused with no audit hook; the owner job's named opt-out (#324). Only this section was checked. |

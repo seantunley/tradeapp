@@ -522,6 +522,10 @@ After review, deploy the backend support for the separate recovery credential on
 
 The Operations console's Controls view links to this service's deployments and settings on Railway, built from Railway's own `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`. Restarts, rollbacks and scaling still happen on Railway; the API holds no token that could redeploy it. The rollback rules above apply unchanged. Kill switches pulled on the console are read from the database at start-up, so a restart or rollback keeps them. A rollback to a build from before #96 ignores them: release any pulled switch first, or set the matching Railway variable.
 
+## Release note: no write without the audit hook (#324)
+
+No setting and no migration. The server installs the hook at start-up as before. A maintenance script that opens the database without `governance.run_script` now stops at its first write with `UnauditedWrite` instead of changing data unrecorded; run it through `run_script`. The owner job and `scripts/bench_queries.py` name their opt-out and run as before.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -593,6 +597,7 @@ The Operations console's Controls view links to this service's deployments and s
 | 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 | 2026-12-16 | 3.58 | Server dependency updates (#977): the image installs `libatomic1` before Playwright 1.66 installs Chromium; `zxing-cpp` stays at 3.1.0 (#1256). Only the Dockerfile paragraph was checked. |
 | 2026-12-16 | 3.59 | App dependency updates (#976): `barcode-detector` 3.2.6 brings zxing-wasm 3.1.9, so the copied `zxing_reader.wasm` changes (#1256). Only the package.json paragraph was checked. |
+| 2026-12-16 | 3.60 | Release note for the audit hook refusal (#324). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

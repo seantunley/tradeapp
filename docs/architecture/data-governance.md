@@ -245,6 +245,10 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 
 A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, `check_unavailable` when the app's last check couldn't answer (so it isn't known whether a warning was shown), the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are. The check itself is a diagnostic: if its optional model read fails, nothing is recorded for the model and the car is saved.
 
+## Every change event is guaranteed (#326)
+
+`core/business_events.SAME_TRANSACTION` now holds every event that names a change: covers, submissions, outcomes, stock and report orders join access, credentials, accounts and balances. Seven events name no change and stay best effort, each with its reason in `NO_CHANGE_TO_COMMIT_WITH`: sign-out, report runs, exports and the four sensitive views. A test fails if an event is in neither list. The audit evidence for a business action can no longer be lost by a restart between the change and its named line.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -275,3 +279,4 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 | 2026-12-16 | 3.22 | The business data list no longer names deal profit details (#833). Only this section was checked. |
 | 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
+| 2026-12-16 | 3.25 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |

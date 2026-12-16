@@ -174,9 +174,14 @@ genuine app; sign-in from a non-browser client without it is refused.
 Build it as one job **before the production app store release** of `za.co.tradeapp.app`, after #903 merges. Until
 then, rely on the read limits and the suspicious-activity watch, which stop copying whatever the client claims to be.
 
+## Password reset request and its event (#326)
+
+`POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.
+
 ## Revision history
 
 | Date | Change |
 | --- | --- |
 | 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
 | 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |
+| 2026-12-16 | The password reset link and its named event commit together (#326). Only this section was checked. |

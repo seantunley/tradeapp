@@ -884,6 +884,10 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
 
+## Named events commit with their change (#326)
+
+The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -985,6 +989,7 @@ Five operator routes let an administrator fix problems from the console. `GET /a
 | 2026-12-16 | 3.88 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
 | 2026-12-16 | 3.89 | Operations console fix routes (#96). Only this section was checked. |
 | 2026-12-16 | 3.90 | A legacy dealer whose stored ID number fails verification is not linked; every identity field is matched as read (#363 review). Only that paragraph was checked. |
+| 2026-12-16 | 3.91 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 
