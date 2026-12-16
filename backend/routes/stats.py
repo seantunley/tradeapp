@@ -9,7 +9,7 @@ from core.auth import get_current_user, require_admin
 from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import visible_dealerships
-from core.deals import _compute_deal_profit, auto_expire_pending_deal_outcomes
+from core.deals import auto_expire_pending_deal_outcomes
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
 
@@ -83,10 +83,8 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
       • deal_done — dealer answered Yes (deal.done === true).
       • no_deal   — dealer answered No  (deal.done === false).
 
-    Also returns two derived counters that are useful on the same tile:
-      • sold          — how many "deal_done" also have deal.sold === true.
-      • gross_profit_zar — sum of profits across sold submissions (may be
-                            negative if the dealer took a loss).
+    Also returns `sold`: how many "deal_done" also have deal.sold === true. There is no profit figure: dealers no
+    longer record a buy-in (#819, #833).
 
     We deliberately EXCLUDE `status == "pending"` submissions from every
     bucket because the deal-tracking UI is hidden until the vehicle is
@@ -132,7 +130,6 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
     deal_done = 0
     no_deal = 0
     sold = 0
-    profit_total = 0
     cursor = db.submissions.find(
         query,
         {"_id": 0, "deal": 1, "status": 1, "dealership_id": 1, "dealer_id": 1},
@@ -144,11 +141,6 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
             deal_done += 1
             if deal.get("sold") is True:
                 sold += 1
-                # Reuse the same helper the vehicle detail page uses so
-                # this figure ALWAYS matches the P&L rendered elsewhere.
-                p = _compute_deal_profit(deal).get("profit_zar")
-                if isinstance(p, (int, float)):
-                    profit_total += int(p)
         elif done_val is False:
             no_deal += 1
         else:
@@ -161,7 +153,6 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
         "no_deal": no_deal,
         "sold": sold,
         "total": total,
-        "gross_profit_zar": profit_total,
     }
 
 
@@ -249,7 +240,6 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
             "sold": deal.get("sold") is True,
             "recon_cost_zar": deal.get("recon_cost_zar"),
             "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
-            "profit_zar": _compute_deal_profit(deal).get("profit_zar"),
             "submitted_by_name": s.get("submitted_by_name"),
             # Auto-expired rows are ones the system closed on the
             # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
@@ -292,7 +282,7 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
     Returns a list of dealerships (sorted with the most pending outcomes
     at the top so the admin can prioritise chasing them), each with
     pending / deal_done / no_deal counts, how many of the "deal done"
-    submissions ultimately sold, and their combined gross-P&L. Legacy
+    submissions ultimately sold. Legacy
     submissions without a `dealership_id` are grouped under a synthetic
     dealership derived from the `dealer_name` snapshot.
     """
@@ -342,7 +332,6 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
                 "deal_done": 0,
                 "no_deal": 0,
                 "sold": 0,
-                "gross_profit_zar": 0,
                 "total": 0,
             }
         return buckets[key]
@@ -375,9 +364,6 @@ async def deal_outcomes_by_dealer(current: dict = Depends(require_admin)):
             b["deal_done"] += 1
             if deal.get("sold") is True:
                 b["sold"] += 1
-                p = _compute_deal_profit(deal).get("profit_zar")
-                if isinstance(p, (int, float)):
-                    b["gross_profit_zar"] = round(b["gross_profit_zar"] + p, 2)
         elif done_val is False:
             b["no_deal"] += 1
         else:

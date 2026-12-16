@@ -7,6 +7,7 @@
       "globs": [
         "backend/core/cover_picks.py",
         "backend/routes/cover.py",
+        "backend/tests_docstore/test_cover_picks.py",
         "mobile/src/redesign/give/PickBubbles.tsx",
         "mobile/src/redesign/give/MakePicker.tsx",
         "mobile/src/redesign/give/pickLogos.ts",
@@ -16,6 +17,7 @@
         "mobile/assets/sounds/*.wav",
         "mobile/src/redesign/give/PreferenceSetup.tsx",
         "mobile/src/redesign/give/Recommendation.tsx",
+        "mobile/src/redesign/give/filters.ts",
         "mobile/src/redesign/give/picks.ts",
         "mobile/src/redesign/give/useGiveCover.ts"
       ]
@@ -467,7 +469,6 @@
         "mobile/src/components/vehicle/CoverOffersReceivedCard.tsx",
         "mobile/src/components/vehicle/CoverPlacementBar.tsx",
         "mobile/src/components/vehicle/DealOutcomeCard.tsx",
-        "mobile/src/components/vehicle/DealTrackingCard.tsx",
         "mobile/src/components/vehicle/DealerOfferCard.tsx",
         "mobile/src/components/vehicle/DetailRow.tsx",
         "mobile/src/components/vehicle/EditResubmitCard.tsx",
@@ -553,6 +554,7 @@
         "mobile/src/redesign/dealerDialogContext.ts",
         "mobile/src/redesign/fonts.ts",
         "mobile/src/redesign/format.ts",
+        "mobile/src/redesign/keyTerms.ts",
         "mobile/src/redesign/getcover/**",
         "mobile/src/redesign/give/**",
         "mobile/src/redesign/share/**",
@@ -798,7 +800,6 @@
         "backend/core/stored_documents.py",
         "backend/pdf_documents/__init__.py",
         "backend/pdf_documents/cartrust.py",
-        "backend/pdf_documents/profit.py",
         "backend/pdf_documents/reconditioning.py",
         "backend/pdf_documents/report.py",
         "backend/pdf_documents/vin_report.py",
@@ -914,6 +915,7 @@
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
         "backend/routes/dealer_groups.py",
+        "backend/routes/regional_cars.py",
         "backend/routes/regional_managers.py",
         "backend/core/regional.py",
         "backend/routes/mfa.py",

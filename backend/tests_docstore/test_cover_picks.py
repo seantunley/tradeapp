@@ -1,6 +1,7 @@
 """Give cover personal order, including matches outside the original read window."""
 import pytest
 from time import perf_counter
+from unittest.mock import AsyncMock
 from test_api_core import RECENT, URL, auth, run
 from core.cover_picks import rank, score
 
@@ -95,10 +96,33 @@ def test_personal_worklist(monkeypatch):
         ids = [s["id"] for s in page["submissions"]]
         assert page["picks"] == body["picks"] and page["truncated"]
         assert ids[:2] == ["502", "499"] and not {"505", "506", "509"}.intersection(ids)
-        assert "picks" not in (await api.get("/api/cover/submissions?worklist=1", headers=h)).json()
-        assert "cover_picks" not in await db.users.find_one({"id": "ub"})
+
+        # Cars needing another price stay ahead of favourites, even outside the normal window.
+        await db.submissions.update_one({"id": "507"}, {"$set": {"make_name": "BMW", "mileage": 100000}})
+        await db.submissions.update_one({"id": "508"}, {"$set": {"make_name": "Ford", "mileage": 100000}})
+        await db.cover_offers.insert_many([
+            {"id": f"offer-{sid}", "submission_id": sid, "agent_user_id": "ua", "agent_dealership_id": "DA",
+             "status": status, "price_zar": 10000, "created_at": RECENT, "updated_at": RECENT}
+            for sid, status in [("508", "declined"), ("507", "cancelled")]
+        ])
+        priority = (await read())["submissions"][:4]
+        assert [row["id"] for row in priority] == ["507", "508", "502", "499"]
+        assert all(row["needs_new_cover"] for row in priority[:2])
+        assert all("needs_new_cover" not in row for row in priority[2:])
+        assert priority[0]["my_cover"] is None and priority[1]["my_cover"]["status"] == "declined"
+        ordinary = (await api.get("/api/cover/submissions?worklist=1", headers=h)).json()
+        assert "picks" not in ordinary and all("needs_new_cover" not in row for row in ordinary["submissions"])
+        assert "cover_picks" not in await db.users.find_one({"id": "ua"})
+        assert await db.cover_preferences.find_one({"_id": "ua"}, {"_id": 0}) == body
+        assert await db.cover_preferences.find_one({"_id": "ub"}) is None
         assert (await api.put(put, headers=h, json={"picks": {}})).is_success
         assert (await read())["picks"] == {}
+
+        import trash
+        removed = await trash.move_to_trash(db, "users", {"id": "ua"}, label="Cover agent", reason="fixture")
+        assert await db.cover_preferences.find_one({"_id": "ua"}) is None
+        await trash.restore(db, removed["id"])
+        assert await db.cover_preferences.find_one({"_id": "ua"}, {"_id": 0}) == {"picks": {}, "learning": False}
     run(monkeypatch, scenario)
 
 
@@ -144,4 +168,45 @@ def test_views_and_covers_learn_only_from_my_reachable_dealership(monkeypatch):
         assert page["target"] == 4 and list(page)[-1] == "target"
         await save(False, {})
         assert not any((await feed()).values())
+    run(monkeypatch, scenario)
+
+
+@pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
+def test_refresh_reuses_unchanged_ranking_and_invalidates_on_live_writes(monkeypatch):
+    async def scenario(api, tokens, db):
+        import docstore
+        import governance
+        from core import cover_picks
+
+        await catalogue(monkeypatch, db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        h = auth(tokens["a"])
+        path = "/api/cover/submissions?worklist=1&personal=1"
+        monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)
+        learn = AsyncMock(wraps=cover_picks._learn_from_history)
+        monkeypatch.setattr(cover_picks, "_learn_from_history", learn)
+        ranks = []
+        read_sorted = db.submissions._read_sorted
+
+        async def count_ranks(conn, flt, base, args, order, *rest, **kwargs):
+            if "concat_ws" in order:
+                ranks.append(order)
+            return await read_sorted(conn, flt, base, args, order, *rest, **kwargs)
+
+        monkeypatch.setattr(db.submissions, "_read_sorted", count_ranks)
+        await api.put("/api/cover/preferences", headers=h, json={"learning": True, "picks": {"ford": 2}})
+        first = (await api.get(path, headers=h)).json()
+        second = (await api.get(path + "&visit=1", headers=h)).json()
+        assert first["change_version"] == second["change_version"] and first["change_version"]
+        assert len(ranks) == learn.await_count == 1
+
+        await db.submissions.insert_one({"id": "new", "make_name": "Ford", "status": "pending", "created_at": RECENT,
+                                         "dealership_id": "DB", "dealer_id": "ub"})
+        after_stock = (await api.get(path, headers=h)).json()
+        assert after_stock["submissions"][0]["id"] == "new"
+        assert len(ranks) == 2 and learn.await_count == 1
+
+        (await api.put("/api/cover/views/new", headers=h)).raise_for_status()
+        await api.get(path, headers=h)
+        assert len(ranks) == 3 and learn.await_count == 2
     run(monkeypatch, scenario)

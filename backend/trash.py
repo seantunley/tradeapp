@@ -74,8 +74,11 @@ async def move_to_trash(db, collection: str, filter: dict, *, label: str, reason
         # A car's photos and a person's pictures go with them, whoever deletes them (core.photo_store's manifests,
         # #546/#585): never left behind, and restored with them.
         media = _MEDIA_OF.get(collection)
+        ids = [d["id"] for d in docs if d.get("id")]
         if media:
-            related = [*(related or []), (media, {"id": {"$in": [d.get("id") for d in docs if d.get("id")]}})]
+            related = [*(related or []), (media, {"id": {"$in": ids}})]
+        if collection == "users":
+            related = [*(related or []), ("cover_preferences", {"_id": {"$in": ids}})]
         bundle = [{"collection": collection, "documents": docs}]
         for coll, flt in related or []:
             rel = await db[coll].find_locked(flt)

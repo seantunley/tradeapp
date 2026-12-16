@@ -146,7 +146,7 @@ function NavRow({
       // The collapsed sidebar shows its own label beside the icon: no second, app-wide tooltip (WebTooltips).
       {...({ dataSet: { tooltipOff: "1" } } as object)}
       accessibilityRole="link"
-      accessibilityLabel={count ? `${label}, ${count} waiting` : label}
+      accessibilityLabel={count ? `${label}, ${count} to review` : label}
       accessibilityState={{ selected: !!active }}
       onPress={onPress}
       style={({ hovered }: { hovered?: boolean; pressed: boolean }) => [
@@ -178,14 +178,14 @@ function NavRow({
 
 /**
  * The admin cockpit's navigation: grouped sections with Lucide icons, the signed-in admin and sign-out at the foot.
- * Collapses to an icon rail; the badge on Submissions is the number waiting for a price.
+ * Collapses to an icon rail; the badge on Submissions is the number of cars that need attention (#1126).
  */
 export function AdminSidebar({
   active,
   onNavigate,
   collapsed,
   onToggleCollapsed,
-  incomingCount,
+  attentionCount,
   findingsCount,
   user,
   onLogout,
@@ -194,7 +194,7 @@ export function AdminSidebar({
   onNavigate: (to: AdminDestination) => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
-  incomingCount: number;
+  attentionCount: number;
   /** Open findings from the log scans (#293): shown beside "Audit and logs" so a problem is seen from any screen. */
   findingsCount?: number;
   user: { name?: string | null; email?: string | null; initials: string };
@@ -227,7 +227,7 @@ export function AdminSidebar({
           item={item}
           active={item.key === active}
           collapsed={collapsed}
-          count={item.key === "submissions" ? incomingCount : item.key === "governance" ? findingsCount || undefined : undefined}
+          count={item.key === "submissions" ? attentionCount : item.key === "governance" ? findingsCount || undefined : undefined}
           onPress={() => onNavigate(item.key)}
           s={s}
           c={c}

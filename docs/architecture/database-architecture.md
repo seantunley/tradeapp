@@ -556,7 +556,7 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 
 ## Personalised Waiting query (#1159)
 
-The [ranked window](../../backend/core/cover_picks.py) excludes declined and already covered submissions before sorting. Startup now prepares `cover_declines` with `submissions` and `cover_offers` so the first personalised read can use the joined tables immediately. The runtime table set stays unchanged. The optional history read uses existing rows and returns a bounded set of vehicle attributes, without storing another copy of a user's activity.
+The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined and already covered submissions before sorting. Startup prepares `cover_declines` with `submissions` and `cover_offers` for the joined query. The new `cover_preferences` collection keeps one user-keyed row outside authentication reads. The optional history read uses existing activity rows. A bounded cache holds only aggregate history and the ranked IDs, and a cache hit re-reads current eligible rows.
 
 ## Revision history
 

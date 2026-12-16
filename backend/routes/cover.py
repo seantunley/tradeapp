@@ -360,10 +360,16 @@ async def save_cover_preferences(body: cover_picks.CoverPicks, current: dict = D
     makes = set(body.picks) - cover_picks.BODIES - cover_picks.BANDS
     if makes and not makes.issubset(await _pick_makes()):
         raise HTTPException(422, "The available makes have changed. Refresh your picks.")
-    result = await db.users.update_one({"id": current["id"]}, {"$set": {
-        "cover_picks": body.picks, "cover_learning": body.learning}})
-    if not result.matched_count:
-        raise HTTPException(403, "Please sign in again.")
+    user_id = current["id"]
+    await docstore.prepare(db, ("users", "cover_preferences"))
+    async with docstore.transaction(db):
+        # Take the same user-row lock as account deletion before changing a related record.
+        users = await db.users.find_locked({"id": user_id}, {"_id": 0, "id": 1, "cover_picks": 1, "cover_learning": 1})
+        if not users:
+            raise HTTPException(403, "Please sign in again.")
+        await db.cover_preferences.update_one({"_id": user_id}, {"$set": body.model_dump()}, upsert=True)
+        if "cover_picks" in users[0] or "cover_learning" in users[0]:
+            await db.users.update_one({"id": user_id}, {"$unset": {"cover_picks": "", "cover_learning": ""}})
     return body.model_dump()
 
 
@@ -379,16 +385,22 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     version = live_changes.list_version(current)
     reach = None
     learned = {}
-    if personal and worklist and current.get("cover_learning") is True:
-        reach = await visible_dealerships(current)
-        learned = await cover_picks.learn(db, current["id"], reach["$in"] if isinstance(reach, dict) else [reach])
-    if personal and worklist and (current.get("cover_picks") or learned):
-        result = await cover_queue(current, visit=visit, picks=current.get("cover_picks") or {}, learned=learned)
+    if personal and worklist:
+        user_id = current["id"]
+        preferences = await db.cover_preferences.find_one({"_id": user_id}, {"_id": 0, "picks": 1, "learning": 1})
+        picks = preferences["picks"] if preferences else current.get("cover_picks")
+        learning = (preferences.get("learning") if preferences else current.get("cover_learning")) is True
+        if learning:
+            reach = await visible_dealerships(current)
+            dealers = reach["$in"] if isinstance(reach, dict) else [reach] if reach else []
+            revision = live_changes.cover_history_version(user_id) if docstore.AUDIT_HOOK is not None else None
+            learned = await cover_picks.learn(db, user_id, dealers, revision)
+        result = await cover_queue(current, visit=visit, picks=(picks or {}) if picks or learned else None,
+                                   learned=learned, mark_redo=True, version=version)
+        result["picks"] = picks
+        result["learning"] = learning
     else:
         result = await _available_cover_submissions(visit, current)
-    if personal and worklist:
-        result["picks"] = current.get("cover_picks")
-        result["learning"] = current.get("cover_learning") is True
     result["change_version"] = version
     work = result["submissions"]
     if worklist and work:
@@ -411,12 +423,14 @@ async def _available_cover_submissions(visit: bool, current: dict):
 
 
 async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
-                      picks: Optional[dict] = None, learned: Optional[dict] = None):
+                      picks: Optional[dict] = None, learned: Optional[dict] = None, mark_redo: bool = False,
+                      version: str | None = None):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
     query = _open_for_cover_query(my_dealerships)
     if picks is not None:
-        subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"])
+        subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"],
+                                               scope=my_dealerships, version=version)
     else:
         cursor = db.submissions.find(query, _LIST_FIELDS).sort(order)
         subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
@@ -486,11 +500,18 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
             continue
         filtered.append(s)
     # Only enrich and sanitize visible cars. Already covered and hidden cars need no thumbnail or report lookup.
-    visible = redo + filtered
     if picks is not None:
-        visible.sort(key=lambda car: (cover_picks.rank(car, picks), cover_picks.affinity(car, learned)), reverse=True)
+        def preference_order(car):
+            return cover_picks.rank(car, picks), cover_picks.affinity(car, learned)
+
+        redo.sort(key=preference_order, reverse=True)
+        filtered.sort(key=preference_order, reverse=True)
+    visible = redo + filtered
     cards = await _list_cards(visible)
     rows = [{**cards[s["id"]], "my_cover": covers_by_sub.get(s["id"])} for s in visible]
+    if mark_redo:
+        for row in rows[:len(redo)]:
+            row["needs_new_cover"] = True
     if learned:
         for row, car in zip(rows, visible):
             if bonus := cover_picks.affinity(car, learned):

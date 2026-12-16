@@ -15,7 +15,6 @@ jest.mock("@/src/utils/haptics", () => ({ hapticTap: () => {}, hapticHeavy: () =
 
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
 
-const anything: any = new Proxy({}, { get: () => ({}) });
 const colours: any = new Proxy({}, { get: () => "#000" });
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const WARNING = "This file has no 2026 or 2027 vehicles; the current catalogue has 2,086. It may be an old file.";
@@ -29,7 +28,7 @@ function preview(warnings: string[]) {
 async function upload(warnings: string[]) {
   mockApi.mockResolvedValueOnce(preview(warnings));
   const onDone = jest.fn();
-  await render(<FlatfileUploader onDone={onDone} colors={colours} styles={anything} />);
+  await render(<FlatfileUploader onDone={onDone} colors={colours} />);
   const [input] = screen.container.queryAll((n) => n.props["data-testid"] === "flatfile-input");
   await act(async () => input.props.onChange({ target: { files: [new File(["csv"], "TU-FlatFile.csv")] } }));
   await tick();

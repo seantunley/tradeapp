@@ -16,6 +16,7 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { COVERS_TIP, FEED_TIP } from "../keyTerms";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
@@ -77,9 +78,9 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
       render: c => submittedTime(c.raw.created_at ?? c.raw.submitted_at) },
     { key: "source", label: "Source", minWidth: 76, align: "center", sortValue: c => c.source,
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
-    { key: "covers", label: "Covers", minWidth: 54, flex: 0.7, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
+    { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 76, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
     { key: "top", label: "Highest cover", minWidth: 98, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
-    { key: "feed", label: "Live feed", minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "feed", label: "Live feed", tip: FEED_TIP, minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).

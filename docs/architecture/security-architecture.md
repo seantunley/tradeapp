@@ -106,7 +106,7 @@ Dealer application documents (#728) are sealed per object in the R2 `application
 
 ### Report and media integrity (#923 and #925, in review)
 
-The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
 
 Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
@@ -289,7 +289,7 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 
 Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
 
-The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
+The [account settings screen](../../mobile/src/features/admin-users/YourSignIn.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
 
 ## Regional analytics read boundary
 
@@ -313,6 +313,18 @@ The aggregate Worker read is admin-only. The backend chooses the account, script
 
 Only a security operator receives readiness settings and optional client measurements. The acknowledgement flag controls presentation. The handler still checks the actor and session under lock. Acknowledgement records a note without closing or muting the incident. Existing strong-authentication checks remain in force for retirement and threshold changes. Leaving the page or changing users discards the screen and draft state. Local diagnostics retain only totals per view. No configuration, MFA policy or token is changed by opening Operations.
 
+## Regional managers open cars, view only (#1054)
+
+A regional manager gained two reads and one kind of photo link. The boundary stays an allowlist: [`check_regional_request`](../../backend/core/tenancy.py) refuses any method and address that is not listed, before the route runs.
+
+| Risk | Control | Test |
+| --- | --- | --- |
+| A car of another dealership | The car's dealership must be in the live assignment. Otherwise the answer is the same 404 as for a car that does not exist. | `test_regional_cars.py` |
+| Personal or supplier data | The covering agent's allowlist, then a second allowlist in [the route](../../backend/routes/regional_cars.py). The test looks for an ID number, phone, email, plate, note, offer, supplier name and the covering agent's name. | `test_regional_cars.py` |
+| A leaked photo link | It opens one address for a limited time, ends with the session, and the assignment is checked again on every view. | `test_regional_cars.py` |
+| Another document through a photo link | [`_user_for_claims`](../../backend/core/auth.py) accepts a regional manager's link for a car photo address only. The photo route never returns the licence disc or an inspection photo to them. | `test_regional_cars.py` |
+| A change to a car | Every car, cover, report and outcome address is called as a regional manager and must be refused; the car is compared before and after. | `test_regional_cars.py` |
+| Nobody knows who looked | Each opened car is written to the audit trail with the person, the car and the dealership. | `test_regional_cars.py` |
 ## Source hints and callback counters (#1050)
 
 [Source attribution](../../backend/core/ops_inbound.py) groups API timings for administrators. Browser metadata, the optional native platform header and legacy network-stack hints can be spoofed. They grant no access and never participate in billing or rate-limit decisions. Registered POST routes take precedence, including rejected callbacks. Each handler signals acknowledged duplicates through request state. Only fixed counters, latency buckets and last-seen times enter the meter. It retains no token, address, user agent, event body or delivery ID. The [API middleware](../../backend/server.py) continues to exclude operations requests.
@@ -462,3 +474,5 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
+| 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.48 | No route serves a profit figure or a stored profit PDF (#833). Only this paragraph was checked. |

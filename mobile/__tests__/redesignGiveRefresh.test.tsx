@@ -72,6 +72,18 @@ describe("Give cover refresh", () => {
     expect(result.current.res[0].id).toBe("first-g");
   });
 
+  it("keeps another-price cars above ordinary favourites in For you order", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("first", { picks: { ford: 2, toyota: -1 }, learning: true, submissions: [
+      { id: "favourite", make_name: "Ford", preference_bonus: 40 },
+      { id: "declined", make_name: "Toyota", my_cover: { price_zar: 10000, status: "declined" } },
+      { id: "cancelled", make_name: "BMW", needs_new_cover: true, my_cover: null },
+      { id: "ordinary-pass", make_name: "Toyota" },
+    ] });
+    expect(result.current.res.map(c => c.id)).toEqual(["cancelled", "declined", "favourite", "ordinary-pass"]);
+    expect(result.current.forYou).toBe(true);
+  });
+
   it("skips only a matching three-list poll, still records visits and catches a mid-load write", async () => {
     await renderHook(() => useGiveCover());
     const settle = async (versions: (string | null)[]) => {

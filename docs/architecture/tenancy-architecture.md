@@ -217,7 +217,21 @@ When the browser's passkey response can't be verified, `core/passkeys.register` 
 
 ## Regional reporting in the dealer design (#972)
 
-The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. [AdminDealersScreen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) is now for administrators only.
+The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. The old dealer management screen was removed in #1081; its `/dealers` address opens [Cockpit > Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) for administrators and sends anyone else to Home.
+
+## A regional manager's view of the cars (#1054)
+
+A regional manager may open the cars of the dealerships assigned to them, view only. A dealer with regional reporting still sees totals only.
+
+| Question | Rule | Where |
+| --- | --- | --- |
+| Who | The `regional_manager` role only. Everyone else, administrators included, gets 403. | [`require_regional`](../../backend/routes/regional_cars.py) |
+| Which cars | Cars of a dealership in `dealership_scope`, read again on every request. Any other car or dealership answers 404, the same as one that does not exist. Drafts, replaced versions and deleted records are left out, as in the regional report. | [regional_cars.py](../../backend/routes/regional_cars.py) |
+| Which fields | The allowlist another dealership's covering agent gets ([`cover_view.for_cover_agent`](../../backend/core/cover_view.py)), then a second list in the route. My Offer, notes, number plate, report orders and supplier data are not on it. Covers carry the dealership's name and amount, never the agent. | `_VIEW`, `_covers` |
+| Photos | Signed links to the car's main photos, never the licence disc or inspection photos. | [`is_car_photo`](../../backend/core/tenancy.py), [auth.py](../../backend/core/auth.py) |
+| Changes | None. The two reads are added to `REGIONAL_REQUESTS`; every address that is not on it is refused before its route runs. | [tenancy.py](../../backend/core/tenancy.py) |
+
+A photo link is the only download link a regional manager can use. It is tied to that one address and to the session, and the photo route checks the dealership again on every view, so the link stops working as soon as the assignment is removed. It also checks that the car is still one the regional report counts (`counted` in [regional.py](../../backend/core/regional.py)), so a link handed out earlier answers 404 once the car is replaced by a new version, deleted or back to a draft. A cover's dealership is the one recorded with the offer, not where its agent is now. Opening a car writes `regional_manager.car_viewed` to the audit trail. On a computer the first car of a list opens by itself and is recorded too, because its details are shown.
 
 ## Revision history
 
@@ -247,3 +261,5 @@ The regional page moved to the dealer design with no change to who may read what
 | 2026-12-16 | 3.18 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |
 | 2026-12-14 | 3.19 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
 | 2026-12-14 | 3.20 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
+| 2026-12-14 | 3.21 | Added “A regional manager's view of the cars (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.22 | Photo links end with the car; covers keep their recorded dealership (#1054 review). Only this section was checked. |

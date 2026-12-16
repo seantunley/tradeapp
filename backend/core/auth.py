@@ -298,9 +298,10 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing)
-    from core.tenancy import check_regional_request
+    from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
-    check_regional_request(user, request_method, request_path)
+    if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
+        check_regional_request(user, request_method, request_path)
     if decoded.get("typ") != "download" and user.get("role") != "regional_manager":
         live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
     return user, decoded
@@ -356,8 +357,9 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if user.get("role") == "regional_manager":
-        from core.tenancy import attach_regional
-        if decoded.get("typ") == "download":
+        from core.tenancy import attach_regional, is_car_photo
+        # A link to a car's photo (#1054) and no other document.
+        if decoded.get("typ") == "download" and not is_car_photo(decoded.get("path")):
             raise HTTPException(403, "Regional managers cannot use download grants.")
         await attach_regional(user, acting, writing)
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)

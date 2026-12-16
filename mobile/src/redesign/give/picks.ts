@@ -1,4 +1,4 @@
-import type { GiveCar } from "./filters";
+import { redoPriority, type GiveCar } from "./filters";
 
 const aliases = new Map([["vw", "volkswagen"], ["mercedes", "mercedes-benz"],
   ["mercedes benz", "mercedes-benz"], ["citroën", "citroen"]]);
@@ -88,6 +88,7 @@ export function reason(car: GiveCar, picks: Picks, learning: boolean) {
 
 export function preferred(cars: GiveCar[], picks: Picks, learning = true) {
   return cars.map(car => ({ car, score: points(car, picks) }))
-    .sort((a, b) => b.score - a.score || (learning ? (b.car.preference_bonus ?? 0) - (a.car.preference_bonus ?? 0) : 0))
+    .sort((a, b) => redoPriority(b.car) - redoPriority(a.car) || b.score - a.score
+      || (learning ? (b.car.preference_bonus ?? 0) - (a.car.preference_bonus ?? 0) : 0))
     .map(item => item.car);
 }

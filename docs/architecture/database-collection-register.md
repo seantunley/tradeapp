@@ -21,7 +21,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 ## Give cover preferences (#1159)
 
-The user record carries optional `cover_picks` and `cover_learning`. The personalised worklist uses existing `cover_vehicle_views`, `cover_offers` and `submissions` to order cards. The reader excludes the agent's `cover_declines` before the cap. That existing table moves to the startup preparation list, which is already part of the runtime allowlist. No collection or grant is added.
+`cover_preferences` holds one row per user, keyed by `_id`. Only the personalised Waiting read and preference save use it in normal operation. The startup preparation and runtime allowlists include the collection. The owner migration prepares its table and grants before release. The worklist learns from existing `cover_vehicle_views`, `cover_offers` and `submissions`, and excludes the agent's `cover_declines` before the cap. Account trash and restore carry the preference row with the account. Even the [test dealer purge](../../backend/scripts/purge_test_dealers.py) removes the associated row.
 
 ## Database objects that are not collections
 

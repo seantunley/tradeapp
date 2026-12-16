@@ -226,7 +226,7 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible: owner, deal still open (#1117), reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
-### Admin queue states (#1126, in review)
+### Admin queue states (#1126)
 
 The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, from the dealer app's model and the rules above; a car withdrawn for an edit has none.
 
@@ -237,6 +237,8 @@ The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, 
 | `live` | not archived, no outcome, and `open_for_cover` (inside its days in the live feed) |
 | `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
 | `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
+
+The counts carry `attention_reasons` beside `state_counts`: `no_value` (no current TransUnion trade value) and `check` (declined), from the same snapshot; a car can count in both. Each row's `tu_trade_current` is null when that rule finds a newer answer without a price over the stored trade value. The cockpit uses them for the Overview's "Needs your attention" rows and its queue tabs, and no screen speaks of waiting for a price.
 
 Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
 
@@ -263,7 +265,7 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
 
-The [admin cockpit](../../backend/routes/admin_submissions.py) requests its four latest incoming cars on Home and the selected queue bucket on the submissions screen. Its CSV export rechecks access for the matching bucket. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
 
 ```mermaid
 flowchart TD
@@ -316,7 +318,7 @@ sequenceDiagram
  end
 ```
 
-PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. P&L cost_basis=purchase+recon(default0), profit=sale-cost_basis, margin%=profit/sale×100 rounded1 decimal when sale>0; insufficient data null. No financial ledger equivalence.
+PATCH /submissions/{sub_id}/deal: dealer owner/manager only (not admin edits), Stage0 dealer_offer_zar separate from purchase; history appends genuine changes {price_zar,at,by_user_id,by_name}; dealer_offer_at latest change. Stage1 done true/false/null, purchase_price_zar, purchased_at first set. Manual override clears auto-expired flag; done not true clears sold/recon/sale/buyer; buy-in retained but recorded done-deal buy-in locked against change under rule. Stage2 sold true/false/null, recon_cost_zar and sale_price_zar; validate requirements and status. buyer.kind cover/outside/stock, cover_id only for cover; no_deal_reason enum Kept it for stock, Sold to a dealer elsewhere, Covers too low, Trade-in fell through, Other. Buyer retained only for done true; reason only done false. _settle_covers: chosen cover accepted and other open closed, push only winner; other outcome closes open/accepted; cleared outcome reopens eligible covers only if deal_open. The response is {ok, deal} with no profit block, and a car carries no deal_profit (#833). No financial ledger equivalence.
 
 ### Recovering a deleted record (14 December 2026, #364)
 
@@ -346,7 +348,7 @@ Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/comm
 
 The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
 
-The redesigned editor omits purchase price. The deal API still accepts historical purchase and sale fields, and the existing profit PDF route still works for records with sufficient figures. Do not treat the older purchase-based UI description as the current dealer workflow or claim that profit storage and exports have been deleted. Follow-up [#833](https://github.com/seantunley/tradeapp/issues/833) tracks removal.
+The redesigned editor omits purchase price. The deal API still accepts and keeps historical purchase and sale fields (a recorded buy-in stays locked once the deal is done), but nothing computes or shows a profit. [#833](https://github.com/seantunley/tradeapp/issues/833) removed the profit figures, the profit analysis PDF route and its stored-document kind. The deal outcome counts have no profit total, and the Deal outcomes report shows each car's recorded value. Existing `purchase_price_zar` values and stored profit PDF rows are left in place, unread.
 
 ### Vehicle and price changes
 
@@ -590,9 +592,13 @@ A car's ownership report whose delivered document has no ownership section at al
 
 Setup orders the entire eligible catalogue by frequency in the loaded list at opening, then by name. The user can search or swipe the pager without losing earlier picks. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
 
-Waiting applies explicit preferences before its discovery limit. Every favourite outranks liked stock, including favourites that conflict with a pass. When enabled, distinct vehicle views and non-cancelled covers within the signed-in agent’s current reach break ties. A cover replaces that vehicle’s view. Open, decline and give-cover eligibility are rechecked independently. Reset removes the saved choices and disables learning on save. Existing operational records remain intact.
+Waiting applies explicit preferences before its discovery limit. Cars that can take another price after a declined or cancelled cover stay at the top. Inside each group, favourites outrank liked stock, including favourites that conflict with a pass. When enabled, distinct vehicle views and non-cancelled covers within the signed-in agent’s current reach break ties. A cover replaces that vehicle’s view. Open, decline and give-cover eligibility are rechecked independently. Reset removes the saved choices and disables learning on save. Existing operational records remain intact.
 
 See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
+## Regional managers open cars, view only (#1054)
+
+Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The same route refuses the link once the car is a draft, a replaced version or deleted. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
 
 ## Revision history
 
@@ -653,3 +659,8 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-16 | 3.44 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 3.45 | A mismatch logged after a check that couldn't answer says so (#1044 review). Only this section was checked. |
 | 2026-12-16 | 3.46 | An ownership report without an ownership section: a durable hold from delivery, one automatic re-order with a reconciled outcome, a durable staff alert, a durable hourly limit (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.48 | A regional photo link ends with its car (#1054 review). Only this section was checked. |
+| 2026-12-16 | 3.49 | The deal response and the car carry no profit block; the profit figures were removed (#833). Only this section was checked. |
+| 2026-12-16 | 3.50 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
+| 2026-12-16 | 3.51 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |

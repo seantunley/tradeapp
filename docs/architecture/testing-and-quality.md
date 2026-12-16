@@ -54,7 +54,7 @@ parents by 11 January 2027. Passing the tests does not establish that upstream a
 | Auth/MFA | test_mfa_races, test_passkeys_mfa, test_sec05_sessions, test_session_binding | secondStep, sessionCookie, sessionDispatch, securitySettings |
 | Tenancy | test_tenancy, test_dealer_groups, test_admin_staff | dealerGroups, redesignProfileScope, adminUsers |
 | DB compatibility | test_docstore, test_raw_only, test_pushdown, test_projection_pushdown, test_query_indexes | — |
-| Submission/cover/deal | test_api_core, test_deal_expiry, test_buy_in_lock, test_cover_decline | redesignSubmit, redesignGiveWorkflow, redesignDealOutcomes, tuQuote |
+| Submission/cover/deal | test_api_core, test_deal_expiry, test_buy_in_lock, test_no_profit, test_cover_decline | redesignSubmit, redesignGiveWorkflow, redesignDealOutcomes, tuQuote |
 | Media/PDF | test_r2_storage, test_photo_uploads, test_stored_documents_bounds, test_trust_report_seal | photoUploads, submitPhotoPreviews, authedPdf, vinReportPdfGuard |
 | PWA/navigation | test_web_push, test_api_no_store | pwa, pwaCameraScope, pushOpen, returnAfterLogin, reloadGate |
 | Observability/security | test_audit_integrity, test_ops_alerts_hardening, test_log_leaks, test_origin_guard | operationsNoc, operationsSecurity, reportError |
@@ -163,6 +163,7 @@ Inventory derived from Git tree at inspected baseline, not pytest/Jest execution
 - [test_my_submissions_cap.py](../../backend/tests_docstore/test_my_submissions_cap.py)
 - [test_no_ai_wording.py](../../backend/tests_docstore/test_no_ai_wording.py)
 - [test_no_data_source_names.py](../../backend/tests_docstore/test_no_data_source_names.py)
+- [test_no_profit.py](../../backend/tests_docstore/test_no_profit.py)
 - [test_no_silent_handlers.py](../../backend/tests_docstore/test_no_silent_handlers.py)
 - [test_nothing_silent.py](../../backend/tests_docstore/test_nothing_silent.py)
 - [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py)
@@ -379,6 +380,10 @@ The wheel tests check independent tyre and rim photos, zero and fractional tread
 
 `extrasPanels.test.tsx` checks each map for overlapping targets and exercises the lamp, seat, steering wheel, three-photo limit and photo-only edit. `test_panel_photos.py` checks ownership, occupied slots, stale revisions, audit rollback and a changed price. `test_trust_report_seal.py` builds a report with every part and verifies that private evidence stays out of the text. For visual checks use an empty inspection and a second edit with existing photos.
 
+## Deal outcome and profit removal checks (#833)
+
+`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows the recorded value and that no Profit column or signed figure appears.
+
 ## Dealer sign-in regression checks (#398)
 
 In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, validation alert, navigation links, autofill hints, request locking and code step. `redesignSignInSecurityCheck.test.tsx` uses a simulated widget to check delayed feedback, challenge visibility, expiry, failure and token reset. `redesignSignInResize.test.tsx` changes the layout during password entry, sign-in and authenticator setup. It checks that the password visibility choice survives and recovery codes stay visible.
@@ -437,7 +442,7 @@ The CI web export (the build that is published to the Cloudflare development web
 
 ## Give cover picker (#1159, in review)
 
-For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and the final partial page. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
+For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and the final partial page. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
 
 ## Revision history
 
@@ -466,3 +471,4 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 | 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |
 | 2026-12-16 | 3.16 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
+| 2026-12-16 | 3.17 | test_no_profit added to the inventory (#833). Only this change was checked. |

@@ -1,6 +1,7 @@
 """Account-level Give cover preferences. Only rank the normal cover discovery query."""
 import json
-from collections import Counter
+import time
+from collections import Counter, OrderedDict
 from datetime import datetime, timedelta, timezone
 from itertools import product
 from typing import Annotated
@@ -8,6 +9,25 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictBool, Field, field_validator
 
 import docstore
+
+_CACHE_TTL = 45
+_learned_cache = OrderedDict()
+_window_cache = OrderedDict()
+
+
+def _cached(cache, key):
+    entry = cache.pop(key, None)
+    if entry is not None and entry[0] > time.monotonic():
+        cache[key] = entry
+        return entry[1]
+    return None
+
+
+def _remember(cache, key, value, limit):
+    cache.pop(key, None)
+    cache[key] = (time.monotonic() + _CACHE_TTL, value)
+    while len(cache) > limit:
+        cache.popitem(last=False)
 
 Key = Annotated[str, Field(min_length=1, max_length=128)]
 
@@ -74,7 +94,7 @@ def rank(car, picks):
     return score([picks.get(k) if category(k) == i else None for i, k in enumerate(features(car))])
 
 
-async def learn(db, user_id, dealers):
+async def learn(db, user_id, dealers, revision):
     """Only this user's distinct opened details and actual offers in the current reach.
 
     One narrow query. No history, amounts, notes, or other agents' data go to the client.
@@ -82,6 +102,16 @@ async def learn(db, user_id, dealers):
     """
     if not dealers:
         return {}
+    key = (db, user_id, tuple(sorted(dealers)), revision)
+    if revision is not None and (cached := _cached(_learned_cache, key)) is not None:
+        return cached
+    learned = await _learn_from_history(db, user_id, dealers)
+    if revision is not None:
+        _remember(_learned_cache, key, learned, 128)
+    return learned
+
+
+async def _learn_from_history(db, user_id, dealers):
     views, offers, cars = db.cover_vehicle_views, db.cover_offers, db.submissions
     await docstore.prepare(db, ["cover_vehicle_views", "cover_offers", "submissions"])
     since = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
@@ -118,9 +148,22 @@ def affinity(car, learned):
     return sum(learned.get(f"{i}:{k}", 0) for i, k in enumerate(features(car)))
 
 
-async def ranked_window(db, flt, fields, picks, learned, need, user_id):
+async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope, version):
     """Use docstore's filter, projection and mandatory lossless Python recheck before enriching cards."""
     coll = db.submissions
+    cache_key = None
+    if version is not None and docstore.AUDIT_HOOK is not None:
+        cache_key = (db, user_id, tuple(sorted(scope)), version, need,
+                     tuple(sorted(picks.items())), tuple(sorted((learned or {}).items())))
+        ids = _cached(_window_cache, cache_key)
+        if ids is not None:
+            # Reuse the order only. Fetch current rows with the full eligibility query.
+            if not ids:
+                return []
+            rows = await coll.find({**flt, "id": {"$in": list(ids)}}, fields).to_list(len(ids))
+            fresh = {row["id"]: row for row in rows}
+            if len(fresh) == len(ids):
+                return [fresh[sid] for sid in ids]
     await docstore.prepare(db, ["cover_declines", "cover_offers", "submissions"])
     pool = await coll._conn_pool()
     w = coll._where()
@@ -151,4 +194,7 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id):
                         AND coalesce(o.doc->>'status','') NOT IN ('declined','cancelled'))"""
     async with docstore._pooled(pool) as conn:
         rows = await coll._read_sorted(conn, flt, base, w.args, order, need, fields, tbl=coll._flags_tbl)
-    return [docstore._project(row, fields) for row in rows]
+    projected = [docstore._project(row, fields) for row in rows]
+    if cache_key is not None:
+        _remember(_window_cache, cache_key, tuple(row["id"] for row in projected), 64)
+    return projected

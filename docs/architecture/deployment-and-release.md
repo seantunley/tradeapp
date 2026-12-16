@@ -134,7 +134,7 @@ Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmi
 
 Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1101 it also checks the three columns (photo, open details block, covers, with covers the widest), the service history tile, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
-[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
+[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation (the Trust Report; the profit analysis PDF and its logo check were removed in #833). Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
 ### Desktop browser check (run by hand)
 
@@ -269,6 +269,9 @@ Deploy the API before the UI. Check that an administrator can request a five-min
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
+## Regional managers open cars, view only (#1054)
+
+[server.py](../../backend/server.py) loads one more router, [regional_cars.py](../../backend/routes/regional_cars.py). There is no migration, setting, secret or new package. Deploy the API before the web app: the web app's **View the cars** button needs the two new reads. Going back to the previous release removes the button and the reads; nothing is stored apart from audit entries.
 ## NOC wall rollout (#1050)
 
 Deploy the compatible [API read options](api-architecture.md#operations-wall-read-contracts-1050) before releasing the console. Build web and both device bundles with the [Metro asset list](../../mobile/metro.config.js). The [wall](../../mobile/src/features/operations/wall/WallSurface.tsx) includes the existing logo and a local Schibsted Grotesk font with its [licence](../../mobile/assets/fonts/OFL-SchibstedGrotesk.txt). Native builds use the bundled Expo DOM view. No external font host, migration, new provider or new environment setting is required.
@@ -516,7 +519,7 @@ After review, deploy the backend support for the separate recovery credential on
 
 ## Give cover picker (#1159, in review)
 
-Give cover preferences (#1159) add the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Native clients need a binary built with that module and the matching runtime fingerprint. Do not send it to an older binary. The browser uses local WAV assets and its own audio player. Deploy the catalogue endpoint before enabling the picker.
+Run the owner preparation and restricted verification for the new `cover_preferences` collection before merging #1159. The native clients include the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Testers need a fresh iOS or Android EAS build with the new runtime fingerprint to receive updates built for that runtime. The browser uses local WAV assets and its own audio player. Deploy the API before the picker.
 
 ## Revision history
 
@@ -584,6 +587,8 @@ Give cover preferences (#1159) add the [Expo Audio dependency](../../mobile/pack
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.54 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.55 | The container PDF check no longer builds the profit analysis PDF (#833). Only this sentence was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -2,6 +2,8 @@
 
 The [static mapping](../../src/redesign/give/pickLogos.ts) uses local files. The catalogue controls which makes appear. Each badge identifies a vehicle make and belongs to its respective owner. No artwork is retrieved from other sites at runtime.
 
+The SEAT, LDV and Maybach PNGs are downscaled to a maximum edge of 256 pixels for the picker. The source artwork and its aspect ratio are preserved.
+
 ## Source records
 
 The ten additional files from [car-logos-dataset v2.8.0](https://github.com/filippofilip95/car-logos-dataset/tree/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized) use the [same MIT notice as the report pack](../make-logos/LICENSE). The six numbered JPGs match the [Cars_Data brand table](https://github.com/utf6/Cars_Data/blob/6ef6168838cf0ec9ebfb9442b4203e7706edbad8/csv/1.csv) and include its [MIT notice](LICENSE). Other marks come from the linked manufacturer or local distributor. These datasets' licences do not transfer trademark rights.

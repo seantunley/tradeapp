@@ -1,16 +1,14 @@
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Redirect, useRouter } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
-import { useRouter } from "expo-router";
-import AdminDealersScreen from "@/src/features/admin-dealers/AdminDealersScreen";
 
-/** Admins get Accounts (#1081): dealerships, their people and the admins in one place. Regional managers keep their
- *  read-only directory until they move to their own workspace (#1048). */
+/** Cockpit > Accounts (#1081): dealerships, their people and the admins in one place. Admins only: the old dealer
+ *  screen is gone, and regional managers have their own workspace (#1048, see _layout), so anyone else goes home. */
 export default function Dealers() {
   const router = useRouter();
   const { user } = useAuth();
-  if (user?.role === "admin") {
-    return <SafeAreaView style={{ flex: 1 }} edges={["top"]}><AdminUsersScreen onExit={() => router.back()} /></SafeAreaView>;
-  }
-  return <SafeAreaView style={{ flex: 1 }} edges={["top"]}><AdminDealersScreen onExit={() => router.back()} /></SafeAreaView>;
+  if (!user) return null; // still loading after a reload: decide once the account is known
+  if (user.role !== "admin") return <Redirect href="/" />;
+  return <SafeAreaView style={{ flex: 1 }} edges={["top"]}><AdminUsersScreen onExit={() => router.back()} /></SafeAreaView>;
 }

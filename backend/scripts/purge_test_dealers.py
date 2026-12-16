@@ -118,6 +118,8 @@ async def main() -> int:
     print(f"deleted submission_media: {r.deleted_count}")
     r = await db.user_media.delete_many({"id": {"$in": del_user_ids}})
     print(f"deleted user_media:      {r.deleted_count}")
+    r = await db.cover_preferences.delete_many({"_id": {"$in": del_user_ids}})
+    print(f"deleted cover_preferences: {r.deleted_count}")
     r = await db.submissions.delete_many({"dealership_id": {"$in": del_dealership_ids}})
     print(f"deleted submissions:     {r.deleted_count}")
     r = await db.users.delete_many(

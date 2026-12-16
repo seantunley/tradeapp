@@ -12,7 +12,8 @@
  * refresh the flat-file if needed.
  */
 import React, { useCallback, useRef, useState } from "react";
-import { Alert, Platform, Text, View } from "react-native";
+import { Alert, Platform, StyleSheet, Text, View } from "react-native";
+import { radius } from "@/src/theme";
 import { toast } from "@/src/components/feedback/toast";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -30,14 +31,26 @@ export type Preview = {
 
 type Confirmed = { summary: string; filename: string; file_saved?: boolean };
 
+// The uploader's own button, so it no longer borrows the retired cockpit styles (#1126).
+const styles = StyleSheet.create({
+  mtdRefreshBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  mtdRefreshText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4 },
+});
+
 export default function FlatfileUploader({
   onDone,
   colors,
-  styles,
 }: {
   onDone?: () => void;
   colors: any;
-  styles: any;
 }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -229,7 +242,7 @@ export default function FlatfileUploader({
               testID="flatfile-cancel"
               disabled={busy}
               onPress={() => { setPreview(null); setUnderstood(false); }}
-              style={[styles.mtdRefreshBtn, { borderColor: colors.border }]}
+              style={[styles.mtdRefreshBtn, { borderColor: colors.border, backgroundColor: colors.bg }]}
             >
               <Text style={[styles.mtdRefreshText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>

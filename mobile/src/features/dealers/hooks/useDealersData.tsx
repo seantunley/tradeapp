@@ -91,8 +91,8 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
       setCreatingDealership(false);
       setNewDealershipForm(emptyDealershipForm());
       toast.success("Dealership created", `${name} is set up. Add its first user now.`);
-      // Refresh the dealers list so the empty dealership header appears too (only where that list is on screen).
-      if (enabled) await load(showArchived);
+      // Refresh the list on screen: this hook's own, or (enabled false) the page's, through onChanged (#1081).
+      await load(showArchived);
       if (created?.id) {
         setInvitingDealership({ id: created.id, name: created.name });
       }
@@ -142,7 +142,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
       });
       toast.success("User added", `${inviteForm.email.trim().toLowerCase()} can now sign in to ${invitingDealership.name}.`);
       setInvitingDealership(null);
-      if (enabled) load(showArchived);
+      void load(showArchived);
     } catch (e: any) {
       setInviteError(e?.message || "Failed to add user");
     } finally {

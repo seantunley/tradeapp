@@ -55,6 +55,8 @@ def test_each_queue_state_has_its_cars_and_its_count(monkeypatch):
     assert ids == {"live": ["live", "live30", "no-tu"], "no_outcome": ["declined", "out"], "done": ["done", "done-no-tu"], "nodeal": ["lost"],
                    "archived": ["old", "old-no-tu"], "attention": ["declined", "no-tu"]}
     assert counts["state_counts"] == {"live": 3, "no_outcome": 2, "done": 2, "nodeal": 1, "archived": 2, "attention": 2}
+    # The Overview's rows: why each car needs attention, never a finished or archived car (#1126).
+    assert counts["attention_reasons"] == page["attention_reasons"] == {"no_value": 1, "check": 1}
     # The old buckets are as they were: the same keys, the same meaning.
     assert set(counts["counts"]) == {"incoming", "priced", "archived", "retracted"}
     assert counts["counts"]["archived"] == 2 and counts["counts"]["retracted"] == 1
@@ -232,6 +234,31 @@ def test_a_newer_answer_without_a_price_needs_attention_in_the_list_and_the_coun
     assert [r["id"] for r in listed["submissions"]] == ["stale"] and counts["attention"] == listed["state_counts"]["attention"] == 1
     assert {r["id"]: r["attention"] for r in paged["submissions"]} == {
         "stale": True, "stale-done": False, "current": False, "priced-again": False}
+
+
+def test_the_queue_and_its_csv_show_only_the_trade_value_that_stands(monkeypatch):
+    """Review of efdd590e: an older R200,000 trade followed by a newer answer without a price has no current trade
+    value, in every read the queue and its CSV use; the stored figure is kept as it is."""
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT, "tu_values_trade": 200000,
+               "tu_values_fetched_at": _ago(3)}
+        await db.submissions.insert_many([
+            {**car, "id": "superseded", "tu_values_attempt": {"at": _ago(1), "trade": None, "retail": None, "list_price": None}},
+            {**car, "id": "stands", "tu_values_attempt": {"at": _ago(5), "trade": None, "retail": None, "list_price": None}}])
+        headers = auth(tokens["admin"])
+        reads = {}
+        for name, url in (("snapshot", "/api/admin/submissions?state=live"), ("page", "/api/admin/submissions?state=live&limit=40"),
+                          ("csv", "/api/admin/submissions?state=live&omit_images=1")):
+            reads[name] = {r["id"]: (r["tu_trade_current"], r["tu_values_trade"])
+                           for r in (await api.get(url, headers=headers)).json()["submissions"]}
+        reasons = (await api.get("/api/admin/submissions/counts", headers=headers)).json()["attention_reasons"]
+        return reads, reasons
+
+    reads, reasons = run(monkeypatch, scenario)
+    for name, rows in reads.items():
+        assert rows == {"superseded": (None, 200000), "stands": (200000, 200000)}, name
+    assert reasons == {"no_value": 1, "check": 0}
 
 
 def test_lookups_list_a_quote_once_name_no_contact_and_tell_no_car_from_no_price(monkeypatch):

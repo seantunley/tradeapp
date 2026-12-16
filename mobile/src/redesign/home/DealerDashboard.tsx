@@ -16,7 +16,7 @@ import { Page } from "../Page";
 import { Sheet } from "../Sheet";
 import { C, HOME, useDesk } from "../tokens";
 import { TransUnionLogo } from "../TransUnionLogo";
-import { FOCUS_ROOM } from "../ui";
+import { FOCUS_ROOM, TextLink } from "../ui";
 import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
@@ -367,7 +367,11 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </View>
       {deals}
     </>}
-    {!agent && <Text style={s.muted}>{NO_AGENT}</Text>}
+    {/* Not a dead end: ask support for cover-agent access (#408). */}
+    {!agent && <View style={[s.row, { gap: 8, flexWrap: "wrap", alignItems: "center" }]}>
+      <Text style={s.muted}>{NO_AGENT}</Text>
+      <TextLink inline size={14} label="Contact support" onPress={() => router.push("/support" as never)} testID="home-no-agent-support" />
+    </View>}
     <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
       cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
     <PlatformActivity onOpenDetails={clearShortcut} />
