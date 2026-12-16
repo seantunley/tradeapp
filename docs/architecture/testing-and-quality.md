@@ -54,7 +54,7 @@ parents by 11 January 2027. Passing the tests does not establish that upstream a
 | Auth/MFA | test_mfa_races, test_passkeys_mfa, test_sec05_sessions, test_session_binding | secondStep, sessionCookie, sessionDispatch, securitySettings |
 | Tenancy | test_tenancy, test_dealer_groups, test_admin_staff | dealerGroups, redesignProfileScope, adminUsers |
 | DB compatibility | test_docstore, test_raw_only, test_pushdown, test_projection_pushdown, test_query_indexes | — |
-| Submission/cover/deal | test_api_core, test_deal_expiry, test_buy_in_lock, test_cover_decline | redesignSubmit, redesignGiveWorkflow, redesignDealOutcomes, tuQuote |
+| Submission/cover/deal | test_api_core, test_deal_expiry, test_buy_in_lock, test_no_profit, test_cover_decline | redesignSubmit, redesignGiveWorkflow, redesignDealOutcomes, tuQuote |
 | Media/PDF | test_r2_storage, test_photo_uploads, test_stored_documents_bounds, test_trust_report_seal | photoUploads, submitPhotoPreviews, authedPdf, vinReportPdfGuard |
 | PWA/navigation | test_web_push, test_api_no_store | pwa, pwaCameraScope, pushOpen, returnAfterLogin, reloadGate |
 | Observability/security | test_audit_integrity, test_ops_alerts_hardening, test_log_leaks, test_origin_guard | operationsNoc, operationsSecurity, reportError |

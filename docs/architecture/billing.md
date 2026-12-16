@@ -67,6 +67,8 @@ flowchart LR
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
 | The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
 
+The profit analysis PDF, removed in #833, was never a charge. `routes/submission_pdfs.py` captures a charge only from the Trust Report editions.
+
 No row is written for an admin's order, a failed order, an item that is switched off, or a dealership whose client has not been started. Which item a report is comes from its order type (`items.REPORT_ITEM`); anything not listed is a VIN report.
 
 ## 4. Sending to Lago

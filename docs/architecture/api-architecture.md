@@ -391,7 +391,7 @@ The application and the isolated recovery command share the authenticated file r
 
 ### Owner PDF downloads (#925 and #439, in review)
 
-[Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
+[Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off. There is no profit analysis route: `/submissions/{id}/profit-analysis.pdf` was removed with the buy-in (#833) and answers 404 ([test](../../backend/tests_docstore/test_no_profit.py)). `/stats/deal-outcomes` and the admin per-dealership roll-up return counts only, with no profit total.
 
 ## 9. External API and supplier contracts
 

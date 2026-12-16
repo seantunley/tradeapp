@@ -399,6 +399,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Deal outcomes without a buy-in or profit (#833)
+
+Dealers record no buy-in (#819), so no screen shows a profit. The [Deal outcomes report](../../mobile/src/redesign/history/DealOutcomes.tsx) has one amount column, "Recorded value", in every outcome bucket (the valuation's recorded price); the admin copy of the screen does the same. The car's outcome line shows the agreed sale price only, and no longer falls back to a historic buy-in. The deal hook ([useVehicleDeal](../../mobile/src/features/vehicle/hooks/useVehicleDeal.ts)) keeps only My Offer and the Deal done toggle: the unused classic Deal Tracking card, its buy-in, recon and sale inputs and its profit PDF download were deleted. The deal reply is `{ok, deal}` and the Home tile's counts carry no profit total.
+
 ## TransUnion logo (#1025)
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo. `TransUnionMark` in the same file draws only the round "tu" mark, from the same paths, for small phone labels (#1218).

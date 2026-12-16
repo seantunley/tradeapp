@@ -144,7 +144,7 @@ EU-jurisdiction destination historically corroborated; details private. Recover 
 
 After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) keep the sweep lock until outstanding writes drain. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
 
-Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete.
+Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete. The profit analysis PDF is gone (#833), but stored copies of it that already exist stay in `stored_documents` rows, and nothing serves them.
 
 ## Restoring an independently anchored trail
 

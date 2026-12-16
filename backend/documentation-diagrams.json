@@ -1,0 +1,152 @@
+[
+  {
+    "block": 1,
+    "path": "docs/architecture/data-governance.md",
+    "source": "flowchart LR\n A[Dealer and public input] --> B[API validation and identity]\n B --> C[Authorized domain processing]\n C --> D[(PostgreSQL docstore)]\n C --> E[(Sealed R2 objects)]\n C --> S[Approved supplier]\n D --> T[Trash and related manifests]\n T --> R[Restore or audited purge]\n D --> G[Sanitized audit hook]\n G --> H[(Audit events and seals)]\n C --> L[(System logs and findings)]\n D --> P[Provider retained history and backups]\n E --> P\n H --> X[External anchor and controlled exports]"
+  },
+  {
+    "block": 2,
+    "path": "docs/architecture/data-governance.md",
+    "source": "sequenceDiagram\n participant A as Admin/domain route\n participant T as Trash transaction\n participant D as Live collections\n participant M as Photo sweep lock\n participant E as Audit\n A->>T: move_to_trash filter and related records\n T->>D: Lock matching primary and related rows\n T->>M: Acquire sweep lock if media holders\n T->>T: Insert complete bundle\n T->>D: Delete originals\n T->>E: Record trash.moved\n T-->>A: Commit and return summary"
+  },
+  {
+    "block": 3,
+    "path": "docs/architecture/data-governance.md",
+    "source": "stateDiagram-v2\n [*] --> Live\n Live --> Trash: Move with bundle and audit\n Trash --> Live: Restore original IDs\n Trash --> Trash: Conflict or failed restore rolls back\n Trash --> Purged: Explicit reason or configured age\n Purged --> Residual: Backup or unreferenced object\n Residual --> Expired: Separate retention and sweep"
+  },
+  {
+    "block": 4,
+    "path": "docs/architecture/data-governance.md",
+    "source": "flowchart TD\n R[Request received] --> I[Verify identity and authority]\n I --> S[Scope DB, object, report and supplier records]\n S --> P{Approved legal retention or restriction}\n P -->|Retain or restrict| H[Record rationale and restricted access]\n P -->|Correct, export or erase| A[Approved operations and supplier request]\n A --> V[Verify effective result]\n H --> V\n V --> E[Record response and evidence]\n E --> B[Backup restore reapplication plan]"
+  },
+  {
+    "block": 1,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n  R[Expo Router root layout] --> P[Auth and theme providers]\n  P --> N[Screen routes]\n  N --> F[Feature screens and hooks]\n  F --> C[Reusable components]\n  F --> A[api.ts]\n  A --> B[Backend]\n  P --> E[Error boundary and reporting]"
+  },
+  {
+    "block": 2,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n R[Root layout] --> P{Public path}\n P -->|yes| V[Public view]\n P -->|no| A{Authenticated}\n A -->|no| L[Login]\n A -->|yes| H[App or valid remembered scan]\n L --> H\n H --> F[Feature screen]\n F --> S[Scoped load or mutation]\n S --> API[api.ts]\n S -->|Dealer vehicle list or Receiving| T[Offer current image keys]\n T --> API\n F -->|Scroll or Load more| N[Check first response and next offset]\n N --> T"
+  },
+  {
+    "block": 3,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n R[Root layout and theme] --> A[AuthProvider bootstrap]\n A --> G{Auth and route state}\n G -->|Public| P[Public route]\n G -->|Unauthenticated| L[Sign in or second step]\n G -->|Authenticated| T[App tabs / admin operations]\n T --> F[Feature screen]\n F --> H[Scoped load and view state]\n H --> API[apiFetch selected session and acting dealer]\n API --> B[Backend authorization]"
+  },
+  {
+    "block": 4,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n  A[Dealer chooses WhatsApp] --> B[Create or reuse share link]\n  B --> C[Recipient opens link]\n  C --> D{Share valid?}\n  D -->|Yes| E[Show car and dealer]\n  D -->|No| F[Expired or retry screen]\n  E --> G[Watch introduction]\n  G -->|Close| E\n  E --> H[Give cover through dealer sign-in]\n  E --> I[Recheck on focus and every visible minute]\n  I -->|Expired or unavailable| F"
+  },
+  {
+    "block": 5,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n  N[Admin navigation] --> Q{Same login started a read within five seconds}\n  Q -->|No| R[Fetch open count]\n  Q -->|Yes| T[Wait for remainder of window]\n  T -->|Screen remains mounted| R\n  T -->|Screen replaced| C[Cancel timer]\n  R --> S{Current login and screen}\n  S -->|Yes| B[Update badge]\n  S -->|No| D[Discard response]"
+  },
+  {
+    "block": 6,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n  A[Select a car] --> B{Matching feed row}\n  B -->|Yes| C[Show name and thumbnail]\n  B -->|No| D[Show placeholders]\n  C --> E{Fresh detail}\n  D --> E\n  E -->|Refused or failed| F[Remove preview and show error]\n  E -->|Allowed| G[Render current detail and eligible actions]"
+  },
+  {
+    "block": 7,
+    "path": "docs/architecture/frontend-architecture.md",
+    "source": "flowchart TD\n  A[Detail opened] --> B{Next car still listed}\n  B -->|Yes| C[Prepare one hidden summary]\n  B -->|No| D[No preview]\n  C -->|Next| E[Show matching summary]\n  C -->|Removed or session changed| D\n  E --> F{Fresh detail allowed}\n  F -->|Yes| G[Show controls and record view]\n  F -->|No| H[Remove summary and show error]"
+  },
+  {
+    "block": 1,
+    "path": "docs/architecture/reporting-architecture.md",
+    "source": "flowchart LR\n  U[Authorized request] --> E[Entitlement and scope]\n  E --> S[Supplier or stored data]\n  S --> B[PDF builder]\n  B --> V[Versioned stored document]\n  V --> M[DB or R2]\n  V --> D[Permission-checked delivery]\n  D --> A[Audit event]"
+  },
+  {
+    "block": 2,
+    "path": "docs/architecture/reporting-architecture.md",
+    "source": "sequenceDiagram\n participant U as Requester\n participant R as Report route\n participant S as Stored documents\n participant D as DB or R2\n U->>R: Authorized report request\n R->>S: Kind, audience, fingerprint, builder\n S->>D: Find matching version\n alt Not reusable\n S->>S: Bounded build and sign where required\n S->>D: Persist version within caps\n end\n S->>R: Recheck current user and inputs\n R-->>U: Private PDF or refusal"
+  },
+  {
+    "block": 3,
+    "path": "docs/architecture/reporting-architecture.md",
+    "source": "sequenceDiagram\n participant R as Authorized route\n participant P as Document store\n participant B as Bounded builder\n participant D as Docstore\n R->>D: Authorize and read owner inputs and manifests\n R->>P: sub_id, kind, audience, fingerprint, build, recheck\n P->>P: Acquire per-key lock\n P->>D: Find latest matching verified copy\n alt No matching copy\n   P->>B: Admit build and verify captured originals\n   B-->>P: Rendered document\n   P->>D: Transaction: lock parent and recheck scope/data\n   P->>D: Recheck matching copy then total lock\n   P->>D: Insert version and prune\n else Matching copy\n   P->>R: Reload user and recheck data fingerprint\n end\n P-->>R: Current authorized PDF or error"
+  },
+  {
+    "block": 1,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  D[Dealer] --> I[Scan or manual vehicle intake]\n  I --> Q[Draft and condition evidence]\n  Q --> S[Submit with idempotency key]\n  S --> V[Valuation or no available value]\n  V --> F[Eligible cover feed]\n  C[Cover agent] --> F\n  F --> O[Offer or decline]\n  O --> T[Dealer records outcome]\n  T -->|Acquired| K[Transfer to stock]\n  K --> Z[Mark sold]\n  T --> H[History]\n  S --> R[Supplier reports and market comparisons]\n  S --> N[Audit and notifications]"
+  },
+  {
+    "block": 2,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "sequenceDiagram\n  participant U as Dealer\n  participant A as API\n  participant V as Valuation adapter\n  participant M as Media adapter\n  participant D as Docstore\n  U->>A: Save draft or submit vehicle\n  A->>A: Validate identity, condition and scope\n  A->>D: Check idempotency\n  A->>V: Resolve valuation\n  A->>M: Prepare media\n  A->>D: Guard dealership and insert submission\n  A->>M: Claim uploads and store new media under the sweep lock\n  A->>D: Commit manifest, submission and related events\n  A-->>U: Authoritative submission result"
+  },
+  {
+    "block": 3,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart LR\n  P[Pending or incoming] --> D[Priced or declined]\n  D -->|After archive window| A[Archived]\n  P --> R[Retracted for resubmit]\n  D --> R\n  R --> N[New submission version]\n  D --> O[Deal outcome recorded]"
+  },
+  {
+    "block": 4,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "sequenceDiagram\n participant D as Dealer\n participant A as API\n participant P as PostgreSQL\n participant V as Valuation supplier\n D->>A: Submit idempotency key and form\n A->>P: Check scope and existing request\n A->>V: Resolve accepted quote\n alt Quote invalid\n A-->>D: 409 reconcile before retry\n else Valid or no accepted quote\n A->>P: Guarded submission write\n A-->>D: Persisted identity and price state\n end"
+  },
+  {
+    "block": 5,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  A[\"Signed-in pricing agent\"] --> B{\"Legacy values in this agent's history?\"}\n  B -->|Yes| C[\"Recheck exact ownership and sort lossless values\"]\n  B -->|No| D[\"Read the requested page in index order\"]\n  C --> E[\"Select offers and determine whether more follow\"]\n  D --> E\n  E --> F[\"Load unique matching cars for this page\"]\n  F --> G[\"Return allowlisted cards in offer order\"]"
+  },
+  {
+    "block": 6,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "stateDiagram-v2\n [*] --> Draft\n Draft --> QuoteLookup\n QuoteLookup --> QuoteShown: Valid positive trade value\n QuoteLookup --> NoValue: Unavailable or no value\n QuoteShown --> Submitted: Matching quote accepted\n QuoteShown --> QuoteLookup: Invalid quote 409\n NoValue --> Submitted: No quote named\n Submitted --> OpenCover: Priced status immediately\n OpenCover --> OutsideFeed: the car's days in the feed are over\n OutsideFeed --> Archived: 30 days since submission\n OpenCover --> Outcome: Dealer records outcome\n OutsideFeed --> Outcome: Existing active cover accepted\n Submitted --> Retracted: Eligible resubmission\n Retracted --> Submitted: New version record"
+  },
+  {
+    "block": 7,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  A[\"Select scoped dates and outcomes\"] --> B[\"Count chips across the capped window\"]\n  B --> C[\"Choose a status and up to 40 IDs\"]\n  C --> D[\"Reapply scope and load display fields\"]\n  D --> E{\"More matches?\"}\n  E -->|Yes| F[\"Continue on scroll or request\"]\n  F --> A\n  E -->|No| G[\"Show the complete filtered window\"]"
+  },
+  {
+    "block": 8,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  A[\"Read scoped rows and current facts\"] --> B{\"Receiving page?\"}\n  B -->|Yes| C[\"Clean images in bounded workers\"]\n  B -->|No| D[\"Compare eligible image keys\"]\n  C --> D\n  D -->|Match| E[\"Return the key with a null image\"]\n  D -->|Other| F[\"Keep the current image or its absence\"]\n  E --> G[\"Restore confirmed images in the current session\"]\n  F --> H[\"Display current rows\"]\n  G --> H"
+  },
+  {
+    "block": 9,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "sequenceDiagram\n participant D as Dealer manager\n participant C as Cover route\n participant L as Dealership and cover locks\n participant S as Submission and cover records\n participant O as Outbox\n D->>C: Outcome or offer mutation\n C->>L: Validate and acquire applicable locks\n L->>S: Re-read current car and cover\n S-->>C: Status, expected price and version\n alt Valid accepted cover\n   C->>S: Save outcome, accept winner and close other open covers\n   C->>O: Queue winner notification\n else Conflict\n   C-->>D: 409 reload and choose again\n end"
+  },
+  {
+    "block": 10,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart LR\n S[Submission] -->|Eligible transfer| T[Stock snapshot]\n T -->|Stock edits| T\n T -->|Mark sold| X[Sold stock record]\n T -->|Unsold untransfer| R[Trash entry]\n R -.->|Reviewed restore| T\n R -->|Source link unset separately| S"
+  },
+  {
+    "block": 11,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart LR\n  Home[Dealer Home] --> Day{Current SAST day?}\n  Day -->|No| Refresh[Clear old activity and refresh]\n  Day -->|Yes| Strip[Activity strip]\n  Strip -->|Label or anonymous event| List[Today on TradeApp]\n  Strip -->|Authorised link| Vehicle[Vehicle detail]\n  Strip -->|Refresh failed| Retry[Open list to retry]"
+  },
+  {
+    "block": 12,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  Scope[Scoped submissions] --> Done{Deal done is true?}\n  Done -->|Yes| Month{Outcome in selected SAST month?}\n  Done -->|No| Skip[Exclude from total]\n  Month -->|No| Skip\n  Month -->|Yes| Buyer[Group once by buyer kind]\n  Buyer --> Groups[Stock, cover, outside or unclassified]\n  Groups --> Total[Ring and searchable outcome lists]\n  Total --> Vehicle[Own vehicle detail]"
+  },
+  {
+    "block": 13,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  A[Read authorized repair lines] --> B{Eligible client, viewer and storage phase}\n  B -->|No| C[Keep existing display values]\n  B -->|Yes| D{Matching stored display copy}\n  D -->|No| C\n  D -->|Yes| E[Return a signed photo link]\n  E --> F[Verify access and line binding on image request]"
+  },
+  {
+    "block": 14,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  L[Load a car] --> D{Days chosen}\n  D -->|None sent| F[14 days]\n  D -->|1 to 30| C[The chosen days]\n  F --> S[Stored on the car as feed_days]\n  C --> S\n  S --> G[In Give cover until the last day]\n  G -->|Condition change with covers| G\n  G --> O[Off the feed, covers stay open until the outcome]"
+  },
+  {
+    "block": 15,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  V[Vehicle page, car in the live feed] --> S[Share: WhatsApp, Email or Copy link]\n  S --> L[Link, 24 hours or until the car leaves the feed]\n  L --> P[Read-only valuation details, no sign-in]\n  P --> G{Give cover}\n  G -->|Signed in| C[The car's Give cover page]\n  G -->|Signed out| I[Sign in, then the car's Give cover page]\n  G -->|Not registered| R[Sign up: request access]"
+  },
+  {
+    "block": 16,
+    "path": "docs/architecture/workflow-architecture.md",
+    "source": "flowchart TD\n  L[Submissions list] --> C[Car page: one detail read]\n  C --> T[Summary, Vehicle, Photos, Reports, Covers: from that read]\n  C --> D[Documents: read when opened]\n  C --> H[History: read when opened]\n  C --> E[Earlier valuations card, on request]\n  E --> C"
+  }
+]
