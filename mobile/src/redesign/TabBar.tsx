@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { body } from "./fonts";
 import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { TABS, activeTab, hidesTabBar } from "./nav";
+import { tabPress } from "./phoneMotion";
 import { NavIcon } from "./NavIcon";
 import { C, LAYOUT } from "./tokens";
 
@@ -23,7 +24,10 @@ export function TabBar() {
         return (
           <Link key={i.key} href={i.to as never} asChild>
             {/* On the Pressable, never the Link: there it replaces the router's press and the browser reloads (#949). */}
-            <Pressable onPress={e => { if (!on) beginNavigation(i.to, e); }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
+            <Pressable onPress={e => {
+              if (!on) beginNavigation(i.to, e);
+              tabPress(e?.currentTarget);
+            }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
               <NavIcon name={i.icon} size={22} color={on ? (i.key === "getCover" ? C.green : C.sky) : color} />
               <Text numberOfLines={1} adjustsFontSizeToFit style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>

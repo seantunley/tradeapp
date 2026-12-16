@@ -8,6 +8,7 @@ import { Detailing } from "./Detailing";
 import { ConditionParts } from "./ConditionParts";
 import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -145,7 +146,9 @@ export function PanelDiagram({ marks, valet, selected = null, hovered = null, fo
               return <G key={id}>
                 <Path d={d} testID={"panel-art-" + id} fill={color} fillOpacity={selected === id ? 0.04 : index >= 0 ? 0.28 : hovered === id ? 0.17 : 0}
                   stroke={color} strokeOpacity={index >= 0 || hovered === id ? 1 : 0} strokeWidth={3} />
-                {selected === id ? <SelectionGlow d={d} color={C.green} /> : null}
+                {selected === id ? (phoneMotion()
+                  ? <path ref={liftPanel} d={d} fill={C.green} fillOpacity={0.09} stroke={C.green} strokeWidth={5} strokeLinejoin="round" />
+                  : <SelectionGlow d={d} color={C.green} />) : null}
                 {focused === id ? <Path d={d} testID="panel-focus-outline" stroke={C.white} fill="none"
                   strokeWidth={4} strokeDasharray="4 3" /> : null}
                 {index >= 0 ? <>
