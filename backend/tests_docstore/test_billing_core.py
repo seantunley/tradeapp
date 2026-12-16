@@ -803,6 +803,31 @@ def test_stopping_a_client_sends_its_usage_then_ends_its_subscription(monkeypatc
     assert "sub-dlr-DA" not in fake.subs and rec["synced"] == [] and rec["sync_pending"] is False
 
 
+def test_an_ending_is_recorded_before_lago_is_asked_and_never_moved(monkeypatch):
+    """The Balances tab (#1188) waits for the final invoice of every ended subscription: the client keeps when the ending
+    was asked for, written before Lago's DELETE (so it is never after Lago's termination time) and kept as it was when
+    that DELETE fails and is tried again."""
+    _on(monkeypatch)
+    fake = FakeLago()
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db, synced=[], sync_pending=True)
+        await _pass(fake)
+        await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False, "sync_pending": True}})
+        clients.forget()
+        fake.fail_prefix = "/subscriptions"                 # Lago can't end it this time
+        await _pass(fake)
+        first = await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
+        fake.fail_prefix = None
+        await _pass(fake)
+        return first, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
+
+    first, after = run(monkeypatch, scenario)
+    assert first["synced"] == ["dlr-DA"] and list(first["ended"]) == ["dlr-DA"]  # written before the DELETE that failed
+    assert after["ended"] == first["ended"] and after["synced"] == [] and "sub-dlr-DA" not in fake.subs
+
+
 def test_a_pass_records_when_it_finished_so_sync_now_can_wait_for_it(monkeypatch):
     fake = FakeLago()
 
@@ -866,6 +891,7 @@ def test_changing_who_pays_ends_the_old_payers_subscription(monkeypatch):
         return mid, await db.billing_clients.find_one({"id": "grp-G1"}, {"_id": 0}), await charges(db)
 
     mid, rec, rows = run(monkeypatch, scenario)
+    assert list(rec["ended"]) == ["grp-G1"]          # the old payer's ending is kept, with no usage of its own needed (#1188)
     assert "sub-grp-G1" in mid and {"sub-dlr-DA", "sub-dlr-DB"} <= set(mid)
     assert sorted(fake.subs) == ["sub-dlr-DA", "sub-dlr-DB"] and sorted(rec["synced"]) == ["dlr-DA", "dlr-DB"]
     assert rec["sync_pending"] is False and fake.events["report:g"]["external_subscription_id"] == "sub-grp-G1"

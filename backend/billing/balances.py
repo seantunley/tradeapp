@@ -21,17 +21,18 @@ incomplete. The states:
 - "unavailable": Lago failed, refused for another reason, or sent something malformed or for another period;
 - "not_in_lago": TradeAPP bills the payer (a started client, or charges recorded for it) but Lago doesn't run its
   subscription yet;
-- "final_invoice_due": the payer's subscription has ended (the client stopped, or who pays changed) and no invoice that
-  covers its last activity has arrived from Lago yet. Only a non-void invoice whose period reaches the stop and the
-  payer's last charge counts as that final invoice; an issue date alone doesn't.
+- "final_invoice_due": the payer's subscription has ended (the client stopped, or who pays changed) and its final
+  invoice hasn't arrived. The sync records every ending on the client before it asks Lago for it (`ended.<payer>`, kept
+  for good, whatever the usage), so this lasts until a non-void subscription invoice whose period runs over that time
+  arrives, however long that takes. An issue date, a void invoice or another kind of invoice is no evidence.
 Charges recorded but not yet in Lago (pending or refused) are counted per payer; a row with any is incomplete too (the
 estimate covers what Lago has received), and every payer with such charges is listed.
 
 Lago is TradeAPP's own server (no supplier cost). Its answers are kept CACHE_S per payer, keyed also by the SAST day and
 the client's last set-up in Lago, so a new day or a re-provisioned subscription reads again. `fresh` reads again, but not
 more than once every FRESH_MIN_S. One read of Lago runs at a time on this server (a second request waits and is served
-from the cache), at most AT_ONCE payers at once. A failure is never cached, and one payer's failure never stops the
-others."""
+from the cache), at most AT_ONCE payers at once. A failure is never cached as a balance, and one payer's failure never
+stops the others; Lago is asked again for that payer only after FAIL_COOLDOWN_S, so an outage isn't read over and over."""
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +40,7 @@ import calendar
 import logging
 import math
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Response
@@ -57,10 +58,11 @@ router = APIRouter(prefix="/api", tags=["billing"])
 CACHE_S = 300
 FRESH_MIN_S = 10
 AT_ONCE = 6
-RECENT_DAYS = 62  # a subscription ended within this long may still have its final invoice on the way
+FAIL_COOLDOWN_S = 30  # a payer Lago couldn't answer for is asked again only after this, even on a fresh read
 MAX_CENTS = 10 ** 12  # far above any real amount: a larger one is a malformed reply
 MAX_UNITS = 10 ** 9
 _cache: dict = {}  # (payer, SAST day, client's synced_at) -> (when read, {"usage", "plan_cents"} or "none")
+_failed: dict = {}  # cache key -> when Lago last couldn't answer for it (never a balance)
 _lock = asyncio.Lock()
 NO_SUBSCRIPTION = {(404, "customer_not_found"), (405, "no_active_subscription")}  # current_usage only
 UNKNOWN = ("unavailable", "not_in_lago", "final_invoice_due")
@@ -68,6 +70,7 @@ UNKNOWN = ("unavailable", "not_in_lago", "final_invoice_due")
 
 def forget() -> None:
     _cache.clear()
+    _failed.clear()
 
 
 def _vat(cents: int) -> int:
@@ -105,6 +108,8 @@ def month_so_far(usage: dict, sub_cents: int, today: date) -> dict:
     start, end = _sast_date(usage["from_datetime"]), _sast_date(usage["to_datetime"])
     if not start <= today <= end:
         raise ValueError("not the current period")
+    if (start.year, start.month) != (end.year, end.month):
+        raise ValueError("not one calendar month")  # a monthly calendar plan's period never spans two
     month_days = calendar.monthrange(end.year, end.month)[1]
     days = (today - start).days + 1
     sub = round(_cents(sub_cents) * days / month_days)
@@ -170,7 +175,10 @@ async def _lago_reads(keys: dict, fresh: bool, today: date) -> dict:
         now = time.monotonic()
         for k in [k for k, (at, _) in _cache.items() if now - at >= CACHE_S]:
             del _cache[k]
-        want = [p for p, k in keys.items() if k not in _cache or (fresh and now - _cache[k][0] >= FRESH_MIN_S)]
+        for k in [k for k, at in _failed.items() if now - at >= FAIL_COOLDOWN_S]:
+            del _failed[k]
+        want = [p for p, k in keys.items() if k not in _failed
+                and (k not in _cache or (fresh and now - _cache[k][0] >= FRESH_MIN_S))]
         fetched = {}
         if want:
             gate = asyncio.Semaphore(AT_ONCE)
@@ -181,7 +189,8 @@ async def _lago_reads(keys: dict, fresh: bool, today: date) -> dict:
                     _cache[keys[p]] = (time.monotonic(), g)
                 else:
                     _cache.pop(keys[p], None)
-        return {p: fetched[p] if p in fetched else _cache[k][1] for p, k in keys.items()}
+                    _failed[keys[p]] = time.monotonic()
+        return {p: fetched[p] if p in fetched else "unavailable" if k in _failed else _cache[k][1] for p, k in keys.items()}
 
 
 async def _names(payers: set[str]) -> dict:
@@ -194,21 +203,16 @@ async def _names(payers: set[str]) -> dict:
     return out
 
 
-def _later(a: datetime | None, b: datetime | None) -> datetime | None:
-    return max(x for x in (a, b) if x) if (a or b) else None
-
-
 @router.get("/admin/billing/balances")
 async def balances(response: Response, fresh: bool = False, current: dict = Depends(require_admin)):
     response.headers["Cache-Control"] = "no-store"
     today = date.fromisoformat(today_sast())
-    since = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).isoformat()
     recs = await db[clients.COLL].find({}, {"_id": 0, "id": 1, "active": 1, "synced": 1, "synced_at": 1, "sync_pending": 1,
-                                            "stopped_at": 1, "payer_mode": 1, "overrides": 1}).to_list(None)
+                                            "stopped_at": 1, "payer_mode": 1, "overrides": 1, "ended": 1}).to_list(None)
     cat = await items.current()
     in_lago: dict = {}  # payer -> its client's record
     billed: set = set()  # payers a started client bills through now
-    ended: dict = {}  # payer -> when its subscription ended or stopped being wanted (None: not known), for a final invoice
+    ended: dict = {}  # payer -> when its subscription was ended (None: not known), which its final invoice must cover
     for r in recs:
         for p in r.get("synced") or []:
             in_lago[p] = r
@@ -217,17 +221,11 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
                 billed |= {p["id"] for p in await clients.describe(r)}
             else:
                 billed |= set(r.get("synced") or [])
-        elif r.get("stopped_at") and r["stopped_at"] >= since:
-            for p in await clients.describe(r):
-                ended[p["id"]] = _when(r["stopped_at"])
-    # Charges not yet in Lago (any age), and recent charges of payers Lago no longer runs (who pays changed, or stopped).
-    waiting: dict = {}
+        for p, at in (r.get("ended") or {}).items():  # written by the sync before each ending, kept for good
+            ended[p] = _when(at)
+    waiting: dict = {}  # charges not yet in Lago, of any age
     for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
         waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
-    last_charge: dict = {}
-    for ch in await db[capture.CHARGES].find({"payer": {"$nin": list(in_lago)}, "at": {"$gte": since}},
-                                             {"_id": 0, "payer": 1, "at": 1}).to_list(None):
-        last_charge[ch["payer"]] = _later(last_charge.get(ch["payer"]), _when(ch["at"]))
     owing = await db[invoices.COLL].find({"state": "open"}, {"_id": 0, "payer": 1, "due_date": 1, "total_cents": 1,
                                                              "paid_cents": 1}).to_list(None)
     by_payer: dict = {}
@@ -237,27 +235,28 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     usage = {}
     if config.enabled() and in_lago:
         usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh, today)
-    # Payers whose subscription has ended (Lago says none, or Lago no longer has them) and that had recent activity: their
-    # final invoice must cover that activity.
+    # A stopped client's payer that Lago no longer runs, with no ending recorded (ended before #1188, or outside the sync):
+    # its stop time stands in for the ending, or nothing (then it stays unknown).
     for p, u in usage.items():
         rec = in_lago[p]
-        if u != "none" or rec.get("active"):
-            continue  # an active client's payer without a subscription is "not_in_lago", below
-        if not rec.get("stopped_at"):
-            ended.setdefault(p, None)  # ended, but when isn't known: unknown until an invoice can't be matched
-        elif rec["stopped_at"] >= since:
-            ended[p] = _later(ended.get(p), _when(rec["stopped_at"]))
-    for p, at in last_charge.items():
-        ended[p] = _later(ended.get(p), at)
+        if u == "none" and not rec.get("active") and p not in ended:
+            ended[p] = _when(rec["stopped_at"]) if rec.get("stopped_at") else None
     candidates = {p for p in ended if p not in billed and (p not in in_lago or usage.get(p) == "none")
                   and not (waiting.get(p) and p not in in_lago)}  # charges Lago never got: "not_in_lago"
+    # The final invoice: a subscription invoice, not void, whose period runs over the ending (Lago ends the period of a
+    # terminated subscription at its termination time, which is never before the recorded ending). An issue date, a void
+    # invoice or another kind of invoice is no evidence. ponytail: every ended payer's subscription invoices are read on
+    # each look; mark the match on the client if that list grows large.
     covered: set = set()
     if candidates:
-        for inv in await db[invoices.COLL].find({"payer": {"$in": list(candidates)}, "state": {"$ne": "void"}},
-                                                {"_id": 0, "payer": 1, "period_to": 1}).to_list(None):
+        for inv in await db[invoices.COLL].find({"payer": {"$in": list(candidates)}, "state": {"$ne": "void"}, "type": "subscription"},
+                                                {"_id": 0, "payer": 1, "period_from": 1, "period_to": 1}).to_list(None):
             need = ended.get(inv["payer"])
-            if inv.get("period_to") and need and _when(inv["period_to"]) >= need:
-                covered.add(inv["payer"])
+            try:
+                if need and _when(inv["period_from"]) <= need <= _when(inv["period_to"]):
+                    covered.add(inv["payer"])
+            except (KeyError, TypeError, ValueError):
+                continue  # an invoice without its period proves nothing
     final_due = candidates - covered
 
     payers = set(in_lago) | billed | final_due | set(by_payer) | set(waiting)

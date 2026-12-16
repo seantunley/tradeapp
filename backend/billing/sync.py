@@ -107,10 +107,15 @@ async def _unresolved(payer: str) -> bool:
     return bool(rows)
 
 
-async def _retire(lago: Lago, synced: list[str], keep: set[str]) -> list[str]:
+async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> list[str]:
     """End the subscriptions of payers no longer wanted (the client stopped, or who pays changed), each only once all its
-    usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent."""
+    usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent.
+
+    Before each ending, the client keeps `ended.<payer>`: when it was asked for (#1188). It is written first and never
+    moved, so it is no later than Lago's termination time, which ends the period of the final invoice; the Balances
+    tab shows the payer as awaiting that invoice until a subscription invoice whose period covers this time arrives."""
     waiting = []
+    ended = rec.get("ended") or {}
     for pid in synced:
         if pid in keep:
             continue
@@ -118,6 +123,8 @@ async def _retire(lago: Lago, synced: list[str], keep: set[str]) -> list[str]:
             waiting.append(pid)
             continue
         await _hold()
+        if pid not in ended:
+            await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": now_utc()}})
         await provision.end_payer(lago, pid)
     return waiting
 
@@ -137,7 +144,7 @@ async def _provision(lago: Lago, rec: dict, cat: dict) -> None:
             wanted.append(p["id"])
             if digest:
                 prices[p["id"]] = digest
-        waiting = await _retire(lago, synced, set(wanted))
+        waiting = await _retire(lago, rec, synced, set(wanted))
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
             "synced": wanted + waiting, "lago_prices": {k: v for k, v in prices.items() if k in wanted},
             "sync_pending": bool(waiting), "lago_error": None, "synced_at": now_utc()}})
@@ -150,7 +157,7 @@ async def _end(lago: Lago, rec: dict) -> None:
     """A stopped client's subscriptions end once all their usage has reached Lago; until then the client stays pending
     and its charges keep being sent (a pass sends at most MAX_PAGES batches)."""
     try:
-        waiting = await _retire(lago, list(rec.get("synced") or []), set())
+        waiting = await _retire(lago, rec, list(rec.get("synced") or []), set())
         await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {
             "synced": waiting, "lago_prices": {}, "sync_pending": bool(waiting), "lago_error": None}})
     except LagoRefused as e:
