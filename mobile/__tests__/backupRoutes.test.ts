@@ -1,5 +1,6 @@
 import { expect, test } from "@jest/globals";
 import { backupRoutes, isCurrent, type RouteId } from "../src/features/backups/routes";
+import { overviewFinding, overviewState } from "../src/features/backups/overview";
 import { day, type Summary } from "../src/features/backups/model";
 
 const now = 1800000000;
@@ -41,6 +42,28 @@ const sample: Summary = {
 function route(id: RouteId, s: Summary = sample, simulate = false) {
   return backupRoutes(s, false, simulate).find((r) => r.id === id)!;
 }
+
+test("manual snapshots retain their readings after four minutes while actions time out", () => {
+  const s = { ...sample, heartbeat: now - 60 };
+  const cached = overviewState(s, true, false, now - 60, now + 600);
+  expect(cached.unavailable).toBe(false);
+  expect(cached.paused).toBe(true);
+  expect(backupRoutes(s, cached.unavailable).filter(isCurrent).length).toBe(5);
+  expect(overviewState(s, false, false, now - 60, now + 600).unavailable).toBe(true);
+  expect(overviewState(s, true, true, now, now).unavailable).toBe(true);
+  expect(overviewState({ ...s, heartbeat: now - 241 }, true, false, now, now).unavailable).toBe(true);
+  expect(overviewState({ ...s, heartbeat: now - 240 }, true, false, now - 240, now).paused).toBe(false);
+  expect(overviewState(sample, true, false, undefined, now).unavailable).toBe(true);
+});
+
+test("the overview surfaces unacknowledged findings even when the map has its own alerts", () => {
+  const alert = { source: "vault", problem: "Archive failed", severity: "critical", action: "Check", id: null };
+  const journal = { ...alert, source: "journal", ack: { at: now, actor: "operator" } };
+  const verify = { ...alert, source: "verify", problem: "Restore failed" };
+  expect(overviewFinding([alert, journal, verify])?.problem).toBe("Restore failed");
+  expect(overviewFinding([alert, journal])?.source).toBe("journal");
+  expect(overviewFinding([alert])).toBe(undefined);
+});
 
 test("native snapshots and the two offsite paths retain distinct evidence", () => {
   expect(backupRoutes(sample, false).length).toBe(8);
