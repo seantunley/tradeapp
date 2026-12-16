@@ -43,7 +43,7 @@ describe("an advert", () => {
 
   test("saved and cleared: each says so once", async () => {
     await open({});
-    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    await fireEvent.press(screen.getByText(/^(Extend|Save) placement$/));
     await waitFor(() => expect(mockToast.success.mock.calls).toEqual([["Ad saved", "Slot 3 is updated."]]));
     await fireEvent.press((await screen.findAllByText("Test Motors"))[0]);
     await fireEvent.press(await screen.findByText("Clear slot"));
@@ -53,7 +53,7 @@ describe("an advert", () => {
 
   test("a refused save shows the reason and no success", async () => {
     await open({ "PUT /api/admin/ads/3": refuse });
-    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    await fireEvent.press(screen.getByText(/^(Extend|Save) placement$/));
     expect(await screen.findByText("The server said no.")).toBeTruthy();
     expect(mockToast.success).not.toHaveBeenCalled();
   });
@@ -61,7 +61,7 @@ describe("an advert", () => {
   test("answered after signing out: nothing is said and the list is not read again", async () => {
     await open({ "PUT /api/admin/ads/3": signedOutMeanwhile({}) });
     const before = mockApi.mock.calls.length;
-    await fireEvent.press(screen.getByText(/^(Extend|Save) & bill$/));
+    await fireEvent.press(screen.getByText(/^(Extend|Save) placement$/));
     await act(async () => {});
     nothingSaid();
     expect(mockApi.mock.calls.length).toBe(before + 1); // the save only

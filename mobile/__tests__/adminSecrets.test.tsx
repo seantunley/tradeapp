@@ -103,9 +103,9 @@ describe("the register's model", () => {
     expect(realDay("2026-02-31")).toBe(false);
     expect(realDay("1 Dec")).toBe(false);
   });
-  test("the cockpit menu has the register under Set-up", () => {
-    const setup = NAV_GROUPS.find((g) => g.label === "Set-up");
-    expect(setup?.items.some((i) => i.key === "secrets" && i.label === "Secrets register")).toBe(true);
+  test("the cockpit menu has the register under System", () => {
+    const system = NAV_GROUPS.find((g) => g.label === "System");
+    expect(system?.items.some((i) => i.key === "secrets" && i.label === "Secrets register")).toBe(true);
   });
 });
 

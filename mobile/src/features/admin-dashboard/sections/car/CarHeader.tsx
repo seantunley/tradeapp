@@ -1,4 +1,6 @@
-import { Image, Linking, Platform, Pressable, Text, View } from "react-native";
+import { Image, Linking, Platform, Pressable, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
+import { fonts } from "@/src/theme";
 import FileText from "lucide-react-native/icons/file-text";
 import GitCompare from "lucide-react-native/icons/git-compare";
 import MessageCircle from "lucide-react-native/icons/message-circle";
@@ -54,7 +56,7 @@ export function CarHeader({ screen, now }: { screen: WebAdminDashboardVM; now: n
         <Pressable accessibilityRole="link" testID="admin-car-back" onPress={() => setSelectedId(null)}>
           <Text style={{ color: c.textSecondary, fontSize: 13 }}>Submissions</Text>
         </Pressable>
-        <Text style={{ color: c.textSecondary, fontSize: 13 }}>/  {selected.reference ?? ""}</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 13, fontFamily: fonts.mono }}>/  {selected.reference ?? ""}</Text>
       </View>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 620, minWidth: 280, gap: 5 }}>{/* below ~1100 px the buttons drop under the title, as the mockup at 1280 */}
