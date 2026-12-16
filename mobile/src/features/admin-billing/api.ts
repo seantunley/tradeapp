@@ -38,12 +38,19 @@ export type SyncStatus = {
 export type BalanceLine = { name: string; units: number; amount_cents: number; vat_cents: number | null };
 export type BalanceMonth =
   | { state: "ok"; from: string; to: string; lines: BalanceLine[]; subtotal_cents: number; vat_cents: number; total_cents: number }
-  | { state: "none" | "unavailable" };
+  | { state: "none" | "unavailable" | "not_in_lago" | "final_invoice_due" };
+/** `total_cents` is null when the month couldn't be read (`complete` false): never shown as a zero. */
 export type Balance = {
   payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
-  total_cents: number;
+  complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number; price_change_pending: boolean;
 };
-export type Balances = { as_of: string; currency: string; vat_percent: string; cache_seconds: number; payers: Balance[] };
+export type BalancesSummary = {
+  unpaid_cents: number; overdue_cents: number; month_known_cents: number; known_cents: number; complete: boolean;
+  incomplete_payers: number; charges_waiting: number; last_sync_done_at?: string | null; last_sync_ok?: boolean | null;
+};
+export type Balances = {
+  as_of: string; currency: string; vat_percent: string; cache_seconds: number; payers: Balance[]; summary: BalancesSummary;
+};
 
 export const BASE = "/api/admin/billing";
 
