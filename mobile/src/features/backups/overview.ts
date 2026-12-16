@@ -1,5 +1,5 @@
 import { type Alert, type Summary, sourceKey } from "./model";
-import { routes } from "./routes";
+import { isCurrent, routes, type Route } from "./routes";
 
 // Manual reads are snapshots. Compare the two server times from the same overview.
 // The running clock still limits how long that snapshot can authorise changes.
@@ -13,8 +13,26 @@ export function overviewState(s: Summary | null, manual: boolean, failing: boole
 
 const mappedSources = new Set(routes.map((r) => sourceKey(r.id)));
 
+export function attentionFinding(alerts: Alert[]) {
+  return alerts.find((a) => !a.ack) ?? alerts[0];
+}
+
 export function overviewFinding(alerts: Alert[]) {
-  // The API orders by severity. Keep the first unacknowledged finding outside the map visible.
-  const other = alerts.filter((a) => !mappedSources.has(a.source));
-  return other.find((a) => !a.ack) ?? other[0];
+  // Compare the actual entries. Unacknowledged findings can share a null id.
+  const primary = attentionFinding(alerts);
+  const outside = attentionFinding(alerts.filter((a) => !mappedSources.has(a.source)));
+  return outside === primary ? undefined : outside;
+}
+
+// Count the same recorded routes as Backup coverage, even during the local R2 simulation.
+export function overviewProgress(live: Route[], paused: boolean) {
+  const total = live.length;
+  if (paused || !total) return { count: "—", total, percent: 0, note: "Unconfirmed", color: "grey" };
+  const count = live.filter(isCurrent).length;
+  const missing = total - count;
+  return {
+    count, total, percent: (count / total) * 100,
+    note: missing ? "Check " + missing + (missing === 1 ? " workload" : " workloads") : "All current",
+    color: missing ? "amber" : "green",
+  };
 }

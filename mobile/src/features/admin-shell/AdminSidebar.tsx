@@ -8,6 +8,7 @@ import { BetaBadge } from "./ui";
 import { BRAND } from "@/src/theme";
 import { useTheme } from "@/src/theme/ThemeContext";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
+import { useNocLayout } from "./nocLayout";
 import { navGroupsWith, type AdminDestination, type NavItem } from "./nav";
 import { useFeatures } from "@/src/utils/features";
 
@@ -204,7 +205,7 @@ export function AdminSidebar({
   const short = useWindowDimensions().height < 860;
   const s = useMemo(() => makeStyles(c, short), [c, short]);
   const Toggle = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const groups = navGroupsWith(useFeatures()); // no Rewards while the module is off (#440)
+  const groups = navGroupsWith(useFeatures(), useNocLayout());
   // Collapsed to icons, the hovered row's label is drawn here, beside the rail, outside the scrolling menu.
   const rootRef = useRef<View>(null);
   const [tip, setTip] = useState<{ label: string; top: number } | null>(null);

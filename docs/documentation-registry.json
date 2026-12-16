@@ -34,6 +34,7 @@
         "infrastructure/recovery/database.py",
         "infrastructure/recovery/Dockerfile",
         "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/kit/**",
         "infrastructure/recovery/run.py",
         "infrastructure/recovery/stack.yaml",
         "infrastructure/recovery/test_recovery.py",
