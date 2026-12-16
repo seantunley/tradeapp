@@ -110,7 +110,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
         <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
-        <InfoTip {...COVERS_TIP} />
+        <InfoTip {...COVERS_TIP} below />
         <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
         </Pressable>
@@ -178,7 +178,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
 }
 
 const s = StyleSheet.create({
-  title: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderColor: D.border },
+  // zIndex: the covers ⓘ opens below the title (the panel clips above it), over the rows that follow (#726).
+  title: { flexDirection: "row", flexWrap: "wrap", gap: 10, alignItems: "center", paddingBottom: 8, borderBottomWidth: 1, borderColor: D.border, zIndex: 3 },
   count: { ...body(600), fontSize: 15, color: D.text, backgroundColor: C.slate, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 3 },
   room: { paddingVertical: 3, marginVertical: -3 }, // for the focus ring
   sort: { paddingVertical: 3, marginVertical: -3, paddingLeft: 6, marginLeft: -6 },

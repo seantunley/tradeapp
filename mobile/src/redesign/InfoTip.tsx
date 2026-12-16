@@ -23,9 +23,10 @@ export const NO_LABEL_BUBBLE = { dataSet: { tooltipOff: "1" } } as object;
 
 /** Where a tooltip goes, relative to its ⓘ: `at` is the ⓘ's box in the window, `win` the window. Pure. */
 export function placeTip(at: { x: number; y: number; w: number; h: number }, win: { width: number; height: number },
-  tipW = TIP_W, tipH = TIP_H) {
+  tipW = TIP_W, tipH = TIP_H, start = false) {
   const width = Math.max(120, Math.min(tipW, win.width - 2 * MARGIN));
-  const wanted = at.x + at.w / 2 - width / 2; // centred on the ⓘ, then pulled inside the margins
+  // centred on the ⓘ (or, `start`, from the ⓘ rightwards), then pulled inside the margins
+  const wanted = start ? at.x : at.x + at.w / 2 - width / 2;
   const left = Math.min(Math.max(wanted, MARGIN), Math.max(MARGIN, win.width - width - MARGIN)) - at.x;
   const room = { above: at.y - GAP - MARGIN, below: win.height - (at.y + at.h) - GAP - MARGIN };
   const below = room.above < tipH && room.below >= room.above; // above unless it doesn't fit and below fits better
@@ -34,24 +35,37 @@ export function placeTip(at: { x: number; y: number; w: number; h: number }, win
 
 type Spot = { width: number; left: number; below: boolean };
 
-/** `below`: always opens under the ⓘ, for one at the top edge of a clipped block such as a table heading (#726). */
-export function InfoTip({ label, text, testID, below = false }: { label: string; text: string; testID?: string; below?: boolean }) {
+/** `below`: always opens under the ⓘ, for one at the top edge of a clipped block such as a table heading (#726).
+ *  `start`: opens from the ⓘ rightwards, for one near the left edge of a clipped card (the car page's trade value). */
+export function InfoTip({ label, text, testID, below = false, start = false }: {
+  label: string; text: string; testID?: string; below?: boolean; start?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const win = useWindowDimensions();
   const ref = useRef<View>(null);
   const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below }));
+  // In a browser a tap or click focuses (or hovers) the ⓘ before its press arrives: the focus opens the tooltip and
+  // that press must not then close it again, or a phone could never open one (#726). The press after it closes it.
+  const fromFocus = useRef(false);
+  const reveal = () => { fromFocus.current = true; show(); };
+  const hide = () => { fromFocus.current = false; setOpen(false); };
+  const press = () => {
+    if (open && !fromFocus.current) return hide();
+    fromFocus.current = false;
+    show();
+  };
   const show = () => {
     setOpen(true);
     // measured on opening; where it can't be measured (a test, a view not on screen) the safe default stays
     ref.current?.measureInWindow?.((x, y, w, h) => {
-      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot({ ...placeTip({ x, y, w, h }, win), ...(below && { below }) });
+      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot({ ...placeTip({ x, y, w, h }, win, TIP_W, TIP_H, start), ...(below && { below }) });
     });
   };
   return (
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
-      onHoverIn={show} onHoverOut={() => setOpen(false)} onFocus={show} onBlur={() => setOpen(false)}
-      onPress={() => (open ? setOpen(false) : show())} hitSlop={8} style={{ padding: 6 }}>
+      onHoverIn={reveal} onHoverOut={hide} onFocus={reveal} onBlur={hide}
+      onPress={press} hitSlop={8} style={{ padding: 6 }}>
       <InfoIcon active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}

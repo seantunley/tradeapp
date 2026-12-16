@@ -168,11 +168,36 @@ describe("the cover card and the phone's figures", () => {
     expect(screen.queryByText(TRADE_TIP.text)).toBeNull();
   });
 
-  it("the phone's Give cover figures explain Trade, Retail and the covers count", async () => {
-    await render(<TradeFigures car={{ id: "c1", tu_values_trade: 200000, tu_values_retail: 240000, open_cover_count: 3 } as never} count />);
+  it("the phone's car Details explain Trade and Retail; the three-figure feed card has no room and shows none", async () => {
+    const car = { id: "c1", tu_values_trade: 200000, tu_values_retail: 240000, open_cover_count: 3 } as never;
+    await render(<TradeFigures car={car} />);
     await opensOnPress(TRADE_TIP);
     await opensOnPress(RETAIL_TIP);
-    await opensOnPress(COVERS_TIP);
+    await render(<TradeFigures car={car} count />);
+    for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP]) expect(screen.queryByTestId(tip.testID)).toBeNull();
+  });
+});
+
+describe("opening an ⓘ in a browser", () => {
+  it("a tap's focus opens it and the same tap's press leaves it open; the next press closes it", async () => {
+    await render(<ReferenceValues sub={{ id: "c1", tu_values_trade: 200000, tu_values_retail: 240000 } as never} />);
+    const button = screen.getByTestId(TRADE_TIP.testID);
+    await fireEvent(button, "focus");
+    expect(screen.getByText(TRADE_TIP.text)).toBeTruthy();
+    await fireEvent.press(button); // the press of the same tap
+    expect(screen.getByText(TRADE_TIP.text)).toBeTruthy();
+    await fireEvent.press(button); // the next tap
+    expect(screen.queryByText(TRADE_TIP.text)).toBeNull();
+  });
+
+  it("a mouse that hovers then clicks keeps it open; leaving closes it", async () => {
+    await render(<ReferenceValues sub={{ id: "c1", tu_values_trade: 200000, tu_values_retail: 240000 } as never} />);
+    const button = screen.getByTestId(TRADE_TIP.testID);
+    await fireEvent(button, "hoverIn");
+    await fireEvent.press(button);
+    expect(screen.getByText(TRADE_TIP.text)).toBeTruthy();
+    await fireEvent(button, "hoverOut");
+    expect(screen.queryByText(TRADE_TIP.text)).toBeNull();
   });
 });
 

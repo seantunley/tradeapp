@@ -124,7 +124,7 @@ export function TableHeading({ label, tip, align, style, textStyle, dir, onSort,
   return (
     <View role="columnheader" style={style} testID={testID}
       {...({ "aria-sort": dir === 1 ? "ascending" : dir === -1 ? "descending" : onSort ? "none" : undefined } as object)}>
-      {tip ? <View style={[s.tipRow, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>{heading}<InfoTip {...tip} below /></View> : heading}
+      {tip ? <View style={[s.tipRow, align === "right" && s.sortRight, align === "center" && s.sortCenter]}>{heading}<View style={s.tipIcon}><InfoTip {...tip} below /></View></View> : heading}
     </View>
   );
 }
@@ -262,13 +262,16 @@ const s = StyleSheet.create({
   focused: { outlineStyle: "solid", outlineWidth: 1, outlineColor: C.green, outlineOffset: -1 },
   divider: { position: "absolute", left: 0, top: "20%", bottom: "20%", width: 1, backgroundColor: vehicleColors.divider },
   flat: { flex: 1, minHeight: 0 },
-  header: { flexShrink: 0 },
+  // Above the rows, so a heading's ⓘ tooltip (#726) opens over them, not under them.
+  header: { flexShrink: 0, zIndex: 3 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: C.mist },
   th: { paddingVertical: 8, justifyContent: "flex-end" },
   thText: { fontSize: 12, lineHeight: 18, color: C.sand },
   thSpacious: { paddingVertical: 12 },
   thTextSpacious: { fontSize: 14, lineHeight: 20, color: C.paper },
   tipRow: { flexDirection: "row", alignItems: "center", zIndex: 2 },
+  // The ⓘ's own padding (a bigger target) taken back, so the heading keeps its height and the ⓘ sits by its label.
+  tipIcon: { marginVertical: -6, marginLeft: -4, marginRight: -6 },
   sortBtn: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "stretch" },
   sortHover: { backgroundColor: C.wash },
   sortRight: { justifyContent: "flex-end" },

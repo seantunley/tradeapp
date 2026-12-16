@@ -75,6 +75,13 @@ describe("where the tooltip goes (placeTip)", () => {
     }
   });
 
+  it("`start` opens from the ⓘ rightwards, still inside the window (#726)", () => {
+    const win = { width: 1440, height: 900 };
+    expect(placeTip({ x: 318, y: 690, w: 28, h: 28 }, win, 280, 130, true).left).toBe(0);
+    const nearRight = placeTip({ x: 1420, y: 690, w: 16, h: 16 }, win, 280, 130, true);
+    expect(1420 + nearRight.left + nearRight.width).toBeLessThanOrEqual(1440 - 12);
+  });
+
   it("shrinks to fit a window narrower than the tooltip", () => {
     expect(placeTip({ x: 150, y: 300, w: 20, h: 20 }, { width: 250, height: 600 }).width).toBe(226);
   });
