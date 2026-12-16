@@ -2,6 +2,54 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "backup-noc",
+      "doc": "docs/modules/backup-noc.md",
+      "globs": [
+        "infrastructure/billing-recovery/**",
+        "backend/backup_schema.sql",
+        "backend/core/backup_*.py",
+        "backend/routes/backup_noc.py",
+        "mobile/app/backups.tsx",
+        "mobile/src/features/backups/**"
+      ]
+    },
+    {
+      "id": "backup-deduplication",
+      "doc": "docs/modules/backup-deduplication.md",
+      "globs": [
+        "infrastructure/recovery/incremental.py",
+        "infrastructure/recovery/maintenance.py",
+        "infrastructure/recovery/vault.py"
+      ]
+    },
+    {
+      "id": "development-recovery",
+      "doc": "docs/modules/development-recovery.md",
+      "globs": [
+        "backend/core/recovery_status.py",
+        "backend/core/standby.py",
+        "infrastructure/recovery/access.sql",
+        "infrastructure/recovery/archive.py",
+        "infrastructure/recovery/database.py",
+        "infrastructure/recovery/Dockerfile",
+        "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/run.py",
+        "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_recovery.py",
+        "infrastructure/cloudflare/failover.test.mjs",
+        "infrastructure/cloudflare/worker.mjs"
+      ]
+    },
+    {
+      "id": "running-costs",
+      "doc": "docs/modules/running-costs.md",
+      "globs": [
+        "backend/core/running_costs/**",
+        "backend/routes/running_costs.py",
+        "mobile/src/features/operations/costs/**"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
@@ -14,6 +62,8 @@
       "id": "ai-processing-architecture",
       "doc": "docs/architecture/ai-processing-architecture.md",
       "globs": [
+        "backend/llm_compat.py",
+        "backend/services/anthropic_client.py",
         "backend/routes/admin_ai.py",
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",
@@ -70,6 +120,11 @@
       "doc": "docs/architecture/billing.md",
       "globs": [
         "backend/billing/**",
+        "backend/routes/cartrust.py",
+        "backend/routes/kredo_vin_history.py",
+        "backend/routes/submission_pdfs.py",
+        "backend/routes/vehicle_reports.py",
+        "backend/routes/vin_reports.py",
         "backend/pdf_documents/tax_invoice.py",
         "mobile/src/features/admin-billing/**",
         "mobile/src/redesign/billing/**"
@@ -89,7 +144,11 @@
       "doc": "docs/architecture/bot-protection.md",
       "globs": [
         "backend/core/read_budget.py",
-        "backend/core/turnstile.py"
+        "backend/core/threat.py",
+        "backend/core/turnstile.py",
+        "backend/routes/auth.py",
+        "infrastructure/cloudflare/worker.mjs",
+        "mobile/public/robots.txt"
       ]
     },
     {
@@ -98,10 +157,13 @@
       "globs": [
         "backend/.env.example",
         "backend/core/config.py",
+        "backend/core/secrets_register.py",
+        "backend/routes/admin_secrets.py",
         "backend/services/*.py",
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app.json",
         "mobile/eas.json",
+        "mobile/src/features/admin-secrets/**",
         "mobile/vercel.json"
       ]
     },
@@ -117,6 +179,7 @@
         ".github/scripts/yarn-audit-gate.test.mjs",
         "backend/core/audit_anchor.py",
         "backend/core/audit_integrity.py",
+        "backend/core/audit_r2.py",
         "backend/core/audit_reports.py",
         "backend/core/business_events.py",
         "backend/core/condition_covers.py",
@@ -165,6 +228,7 @@
       "doc": "docs/modules/dealer-onboarding.md",
       "globs": [
         "backend/core/onboarding.py",
+        "backend/core/onboarding_documents.py",
         "backend/models/onboarding.py",
         "backend/routes/access_requests.py",
         "backend/routes/onboarding.py",
@@ -177,6 +241,7 @@
       "id": "deployment-and-release",
       "doc": "docs/architecture/deployment-and-release.md",
       "globs": [
+        "infrastructure/cloudflare/web/**",
         ".dockerignore",
         ".githooks/pre-commit",
         ".github/dependabot.yml",
@@ -243,6 +308,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
         "mobile/vercel.json",
         "mobile/yarn.lock",
@@ -330,6 +396,9 @@
         "mobile/assets/images/inspection-suspension.webp",
         "mobile/assets/images/inspection-tyre.webp",
         "mobile/constants/testIds/index.js",
+        "mobile/public/media/tradeapp-intro.4c71da0f.mp4",
+        "mobile/public/media/tradeapp-intro.01b54476.vtt",
+        "mobile/public/media/tradeapp-poster.ca6a7469.jpg",
         "mobile/public/sw.js",
         "mobile/src/api.ts",
         "mobile/src/components/AdminAdvertisingScreen.tsx",
@@ -434,6 +503,8 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneMark.tsx",
+        "mobile/src/redesign/phoneMotion.ts",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",
@@ -503,6 +574,7 @@
         "mobile/src/utils/coverFeed.ts",
         "mobile/src/utils/dataSources.ts",
         "mobile/src/utils/features.ts",
+        "mobile/src/utils/focusFrame.ts",
         "mobile/src/utils/format.ts",
         "mobile/src/utils/haptic_codemod.py",
         "mobile/src/utils/haptics.ts",
@@ -784,6 +856,7 @@
         "mobile/src/features/auth/**",
         "mobile/src/pwa/**",
         "mobile/src/redesign/auth/**",
+        "mobile/src/utils/authedDownload.ts",
         "mobile/src/utils/authedPdf.ts",
         "mobile/src/utils/storage/**",
         "mobile/src/utils/webauthn.ts"
@@ -795,6 +868,7 @@
       "globs": [
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
+        "backend/core/security_worker.py",
         "backend/routes/security_ops.py",
         "mobile/src/features/operations/securityWall/**"
       ]
@@ -829,6 +903,10 @@
       "id": "testing-and-quality",
       "doc": "docs/architecture/testing-and-quality.md",
       "globs": [
+        "infrastructure/cloudflare/web/origin.test.mjs",
+        "infrastructure/cloudflare/web/validate.mjs",
+        ".github/scripts/web-export-needed.sh",
+        ".github/scripts/web-export-needed.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
@@ -906,6 +984,14 @@
         "mobile/src/redesign/vehicle/ConditionEditor.tsx",
         "mobile/src/redesign/vehicle/DealLog.tsx",
         "mobile/src/redesign/vehicle/useConditionEdit.ts"
+      ]
+    },
+    {
+      "id": "web-recovery",
+      "doc": "docs/modules/web-recovery.md",
+      "globs": [
+        "infrastructure/web-recovery/**",
+        ".github/workflows/web-recovery.yml"
       ]
     }
   ]

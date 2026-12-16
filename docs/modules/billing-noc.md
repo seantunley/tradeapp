@@ -88,6 +88,12 @@ Treat an unavailable reading as unknown. Check access, refresh once, inspect the
 3. Switch between **Usage** and **PDFs**. Compare captures with pending or rejected counts, then review reconciliation and payment confirmation separately. A sealed timestamp records generation only.
 4. Check the webhook and mail panels. Configuration and worker health alone cannot prove that a specific invoice reached a recipient. Recheck the source records before retrying any external activity.
 
+## Billing sync incidents in Operations (#1192)
+
+The Lago health endpoint shows whether the API responds. The billing job reports whether a sync pass completed. A 404 can describe a missing resource, so compare the recorded error time with the latest successful sync, pending and rejected charges and relevant request logs. Check the response for the operation that failed before resubmitting anything. A lookup followed by a successful create can be normal.
+
+**Previous server** identifies a historical failure awaiting replacement evidence. **Recovery unconfirmed** means the stored incident is still open. Check for a newer successful billing run and two healthy observations. Another job with no reading cannot hold billing open. See [job handover and recovery](../architecture/operations-control-centre.md#background-job-incidents-and-recovery-1192) before retiring a server. Closing an incident never retries a charge or changes an invoice.
+
 ## Deployment and recovery
 
 Deploy the compatible API before the UI. There is no data migration, new service, index or schema version. When rolling back, restore the previous UI first. On recovery compare a known open, part-paid and externally settled invoice with the restored records. Confirm a held group and the age buckets, then refresh the service strip. Reopening the wall cannot send a charge, recreate a receipt or lift a hold.
@@ -102,6 +108,22 @@ Deploy the compatible API before the UI. There is no data migration, new service
 
 Only the latest client start and stop dates are retained. Historical churn, historic subscription balances and supplier margins have no reliable time series here. Only invoice totals and their collected amounts receive history lines. The cycle selector replaces the sample scenario selector. The exception count and local job status replace simulated service activity. The UI displays usage in units until invoices establish actual charges. All hold and subscription readings represent current state even when viewing an older invoice cycle.
 
+### Exception investigation (#1148)
+
+Open Settlement sync → Refused to match paid invoices against the provider before retrying. A refused update does not create a new debt. Invoice PDFs links to blocked and waiting files. Incomplete checks on Invoice breakdown, Invoice PDFs or Reconciliation open the same filtered register. Check invoice dates and charges against the issued period. These lists total the gross invoice value for the selected cycle. Outstanding balances still include older open invoices.
+
+Only the requested register adds `settlement_refused` and `check_incomplete` to selected invoices. Both flags use existing query results. If an older API omits either flag, the corresponding list reports missing evidence. No raw processing error is exposed. The worker panel uses the existing server snapshot for current health, next run and all-month backlog. Compare the oldest pending charge after the next successful run.
+
+### Checking a correction (#1154)
+
+Start with the scope at the top of the detail panel. Compare the selected month’s captures with the all-month queue and the oldest refused capture in SAST. A quiet month can still have a backlog from a previous period. Check whether automatic retries remain, compare with the payer and charge at Lago, then confirm the original charge appears once. The oldest capture is the time of the original event. It does not establish when a refusal occurred.
+
+Open **Awaiting sync** for fully paid invoices waiting to update Lago. Compare the original receipt and provider records before recording a payment. **Reconciliation → Waiting** isolates pending invoice checks. The breakdown links to individual signed differences between the pre-tax subtotal and listed items in cents. Opposing differences can cancel in the total. Positive and negative differences remain visible in the register and its CSV. Check adjustments against the issued bill.
+
+A register is fixed at the displayed read time. **Recheck wall** drops that register and reloads the summary. Reopen the list for a fresh comparison. A paused or stale view warns the operator. Check sender history separately when delivery evidence is unavailable. No step runs a job, retries a charge or changes a hold.
+
+The existing queue query also calculates the minimum capture timestamp for refused charges. Only selected invoices in the on-demand register add `settlement_pending` and `check_pending`. Older responses with missing flags show an evidence warning. No new database round trip, provider request or polling interval is introduced.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -109,3 +131,5 @@ Only the latest client start and stop dates are retained. Historical churn, hist
 | 2026-12-14 | 1.0 | Billing wall, calculations, monitoring and recovery for #1066. In review. |
 | 2026-12-14 | 1.1 | Flag stale billing records, preserve known balances and record the 503 exception class (#1068). |
 | 2026-12-15 | 1.2 | Updated the Billing NOC shortcut and return path (#1082). |
+| 2026-12-15 | 1.3 | Linked exceptions to invoice records and worker evidence (#1148). |
+| 2026-12-15 | 1.4 | Added scope, invoice differences, pending work and safe verification steps (#1154). |

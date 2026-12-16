@@ -27,7 +27,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Schema `docstore_internal` | Holds functions shared by every collection table, outside the application schema, so dropping or moving that schema never removes them |
 | Function `docstore_internal.raw_only_v3` | Sets `raw_only` on every insert and update (#858). Earlier versions (`raw_only_v1`, `raw_only_v2`) can remain after an upgrade; no table uses them once its trigger has moved |
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
-| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933) |
+| Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
@@ -89,7 +89,9 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 
 ## Notification records (#866, stage 1)
 
-`notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
+`stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
+
+`notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
 ## Condition and cover fields (#873)
 
@@ -128,8 +130,17 @@ Written by `backend/scripts/database_roles.py`: `prepare` (owner login) writes b
 | draft | Token digest, start address and time, revision, step and sealed payload. Expires seven days from start. |
 | discarded | The payload and digest are removed immediately. A quota marker remains until cleanup after one day. |
 | new | Standard request contact fields, encrypted application details, consent version and timestamp. The digest supports replay and the original start markers prevent quota resets. Retention runs from submission for 180 days. |
+| accepted (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id`, `dealership_id` and `user_id`. The new dealership and user carry `onboarding_application_id`. The same 180-day purge removes the application; the dealership and user stay. |
+| documents (#728) | On draft and submitted rows: a short list (id, kind, type, size, sha256, uploaded_at) of files sealed in R2; never the file. Removed with a discard. On acceptance copied, with `application_id`, to the dealership's `verification_documents`, which an admin can trim. JSON fields on existing tables: no table or index changes. |
+| declined (#724, in review) | As `new`, plus `decided_at`, `decided_by_admin_id` and `decline_reason`. Removed by the same 180-day purge. |
 
 The daily retention job removes expired rows. See the [draft and submission lifecycle](../modules/dealer-onboarding.md) for audit and outbox cleanup.
+
+## Backup records outside the document store · #1168
+
+The operations database now has two separately managed relations. `backup.state` contains claim times, current provider evidence, thresholds, the heartbeat and findings. `backup.journal` orders attempts and operator activity by event time and append sequence. It has a unique event identity, source and run indexes and no automatic expiry. These relations are excluded from the business collection count.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
 ## Revision history
 
@@ -162,3 +173,7 @@ The daily retention job removes expired rows. See the [draft and submission life
 | 2026-12-15 | 3.23 | Owner job record rows in migrations (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.24 | Owner job record fields: result, missing, verified commit; operational metadata (#1103 review). Only this change was reviewed. |
 | 2026-12-15 | 3.25 | The owner job shape keeps earlier items; missing includes definitions that differ (#1103 review 2). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | stock_items prepared in TX_COLLECTIONS (#1117 review). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | notification_settings also keeps edited template rows (#1130). Only this paragraph was reviewed. |
+| 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |

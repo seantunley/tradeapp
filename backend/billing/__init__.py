@@ -14,7 +14,7 @@ def install(app, background: set) -> bool:
     import asyncio
 
     import governance
-    from billing import api, capture, dunning, routes, sync, webhooks
+    from billing import api, balances, capture, dunning, routes, sync, webhooks
 
     # The sync's own bookkeeping and the charge rows (a row is written for every billable action and updated once when it
     # is sent) are off the audit trail, which is kept for ever: the charge row is itself the permanent record. Admin changes
@@ -23,6 +23,7 @@ def install(app, background: set) -> bool:
     governance.NOT_AUDITED.update({sync.STATE, capture.CHARGES, webhooks.DELIVERIES})
     app.include_router(routes.router)
     app.include_router(api.router)
+    app.include_router(balances.router)
     app.include_router(webhooks.router)
 
     async def start():

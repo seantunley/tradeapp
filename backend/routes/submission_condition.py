@@ -194,7 +194,7 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         except photo_store.UploadRefused as exc:
             raise HTTPException(400, str(exc)) from None
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL])
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL, "notification_deliveries"])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
         fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}

@@ -21,8 +21,8 @@ import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
-import { counts, DEFAULT_FILTER, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
+import { CoverDeadline, CoverStatus, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
+import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
@@ -65,6 +65,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   const compact = width < 1400;
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  const edit = (c: Card) => router.push(`/submit?resubmit_from=${encodeURIComponent(c.id)}` as never);
   // Bound the vehicle preview and share spare width across the six data columns.
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
@@ -81,7 +82,13 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
     { key: "feed", label: "Live feed", minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
-    { key: "open", label: "", width: 82, render: c => <OpenLabel testID={`subs-open-${c.id}`} /> },
+    // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
+    { key: "open", label: "", width: 168, render: c => (
+      <View style={s.actions}>
+        {editable(c) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
+        <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
+      </View>
+    ) },
   ];
   const identifiers = vehicleIdentityColumns<Card>(c => c.raw);
   const sortColumns = [...columns, ...identifiers];
@@ -214,4 +221,6 @@ const s = StyleSheet.create({
   loadError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   errorText: { ...TYPE.textMd, color: C.amber, flex: 1, minWidth: 0 },
+  actions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, alignSelf: "stretch" },
+  action: { width: 76 },
 });

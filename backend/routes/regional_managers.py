@@ -202,6 +202,8 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
         WHERE doc->>'status' IN ('new', 'pending', 'under_review')
+          -- past its purge date it can't be decided (onboarding.open_filter), so it isn't listed (#724 review)
+          AND (NOT doc ? 'purge_at' OR (doc->>'purge_at') COLLATE "C" > $6)
           AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
           AND NOT EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')
                           AND coalesce(u.doc->>'deleted_at','') = '')
@@ -211,7 +213,7 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
         ORDER BY sort_key DESC, (doc->>'id') COLLATE "C" DESC LIMIT $4
     """
     async with docstore._acquire(await requests._conn_pool()) as conn:
-        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last)
+        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last, datetime.now(timezone.utc).isoformat())
     return {"applications": [{k: v for k, v in row.items() if k != "sort_key"} for row in rows[:limit]],
             "next_after": next_cursor(rows, limit)}
 

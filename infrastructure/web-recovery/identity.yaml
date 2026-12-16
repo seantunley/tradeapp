@@ -1,0 +1,153 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Short-lived, development-only release and recovery access
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  ArchiveBucket: {Type: String, AllowedPattern: '[a-z0-9-]{3,63}'}
+  RecoveryBucket: {Type: String, AllowedPattern: 'tradeapp-dev-recovery-vault-[a-z0-9]+'}
+  RecoveryJobLogGroup: {Type: String, AllowedPattern: 'tradeapp-dev-recovery-Logs-[A-Za-z0-9]+'}
+  WebSiteBucket: {Type: String, AllowedPattern: '[a-z0-9-]{3,63}'}
+  WebKvsArn: {Type: String, AllowedPattern: 'arn:aws:cloudfront::[0-9]{12}:key-value-store/[a-zA-Z0-9-]+'}
+  ExistingIssuer:
+    Type: String
+    Default: ''
+    AllowedPattern: '(|arn:aws:iam::[0-9]{12}:oidc-provider/token\.actions\.githubusercontent\.com)'
+Conditions:
+  CreateIssuer: !Equals [!Ref ExistingIssuer, '']
+Resources:
+  Issuer:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateIssuer
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  Archive:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If [CreateIssuer, !Ref Issuer, !Ref ExistingIssuer]
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:repository_id: '1476930832'
+                token.actions.githubusercontent.com:repository_owner_id: '86723034'
+                token.actions.githubusercontent.com:ref: refs/heads/main
+                token.actions.githubusercontent.com:workflow: 'CI'
+                token.actions.githubusercontent.com:sub:
+                  - 'repo:seantunley@86723034/tradeapp@1476930832:environment:web-archive-dev'
+                  - 'repo:seantunley/tradeapp:environment:web-archive-dev'
+      Policies:
+        - PolicyName: write-releases
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}'
+                Condition:
+                  StringEquals: {s3:prefix: releases/}
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/releases/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/archive.json'
+  Restore:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If [CreateIssuer, !Ref Issuer, !Ref ExistingIssuer]
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:repository_id: '1476930832'
+                token.actions.githubusercontent.com:repository_owner_id: '86723034'
+                token.actions.githubusercontent.com:ref: refs/heads/main
+                token.actions.githubusercontent.com:workflow: 'Development frontend recovery'
+                token.actions.githubusercontent.com:sub:
+                  - 'repo:seantunley@86723034/tradeapp@1476930832:environment:web-recovery-dev'
+                  - 'repo:seantunley/tradeapp:environment:web-recovery-dev'
+      Policies:
+        - PolicyName: restore-releases
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}'
+                Condition:
+                  StringEquals: {s3:prefix: releases/}
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/releases/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/verify.json'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/deploy.json'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${WebSiteBucket}/site/*'
+              - Effect: Allow
+                Action:
+                  - cloudfront-keyvaluestore:DescribeKeyValueStore
+                  - cloudfront-keyvaluestore:GetKey
+                  - cloudfront-keyvaluestore:PutKey
+                  - cloudfront-keyvaluestore:DeleteKey
+                Resource: !Ref WebKvsArn
+  # The existing dedicated reader uses this same policy as grant and permissions boundary.
+  # Keep the managed policy identity stable. User and boundary association are external.
+  Reports:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Optional read-only frontend evidence for the dedicated development Backup NOC reader
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}'
+            Condition:
+              StringEquals: {s3:prefix: reports/}
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/archive.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/verify.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${ArchiveBucket}/reports/deploy.json'
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/copy.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/verified.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/restore.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/efficiency.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/kit.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/billing-offsite.json'
+              - !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}/state/redis-offsite.json'
+          - Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${RecoveryBucket}'
+            Condition:
+              StringEquals: {s3:prefix: [points/, archives/]}
+          - Effect: Allow
+            Action: logs:FilterLogEvents
+            Resource: !Sub 'arn:${AWS::Partition}:logs:af-south-1:${AWS::AccountId}:log-group:${RecoveryJobLogGroup}:*'
+          - Effect: Allow
+            Action: cloudwatch:GetMetricStatistics
+            Resource: '*'
+            Condition:
+              StringEquals: {aws:RequestedRegion: af-south-1}
+Outputs:
+  WebReportsPolicy: {Value: !Ref Reports}
+  WebArchiveRole: {Value: !GetAtt Archive.Arn}
+  WebRecoveryRole: {Value: !GetAtt Restore.Arn}

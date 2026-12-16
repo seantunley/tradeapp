@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { carName } from "@/src/utils/carName";
 import { km, rand } from "../format";
+import { bookmarkPress } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { Figures, phone as p } from "../Phone";
 import { Sheet } from "../Sheet";
@@ -69,7 +70,10 @@ export function Bookmark({ id, saved }: { id: string; saved: Give["savedCars"] }
       accessibilityLabel={on ? "Remove from saved" : "Save car"}
       accessibilityState={{ selected: on }}
       testID={`save-${id}`}
-      onPress={() => void saved.toggle(id)}
+      onPress={e => {
+        void saved.toggle(id);
+        bookmarkPress(e?.currentTarget);
+      }}
       style={[p.icon, { backgroundColor: C.veil, borderRadius: 22 }]}
     >
       <NavIcon name={on ? "check" : "bookmark"} size={21} color={on ? C.green : C.white} />

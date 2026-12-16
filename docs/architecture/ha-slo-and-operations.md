@@ -5,6 +5,10 @@ No figure is promised to anyone until it has been measured in drills under agree
 
 ## 1. How availability is measured
 
+### Desktop workflow diagnostics (#1166)
+
+Use Operations → Inspect to compare a workflow with the previous completed 15 minutes on the same server. Check the sample count before interpreting a change. A missing p95 or an unmonitored service cannot establish recovery. Check incident evidence separately and confirm external reachability. The diagnostic warning and critical pairs for each server workflow can differ from the shared API pair. Changing them affects the desktop comparison only. It does not adjust availability objectives, incident confirmation, notifications or the three wall displays. See the [Operations control centre](operations-control-centre.md) for the inheritance and reset contract.
+
 | Term | Definition |
 |---|---|
 | Measured service | The public API hostname and the static web hostname, probed from **outside** the hosting provider. |
@@ -86,7 +90,7 @@ monitoring and egress **[CLIENT: budget owner]**. A drill's cost is recorded wit
 
 ### Restricted database startup and daily evidence
 
-For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. Independent storage remains undecided in #641. No new service runs. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
+For #365 and #642 the optional restricted runtime checks its own login, grants, required objects and audit guard before accepting work. If these checks fail, halt the rollout and keep the previous compatible release serving. Use the [owner job](database-architecture.md#separating-schema-ownership-from-runtime-access) outside the API. The existing daily verifier can [compare locked development evidence](audit-and-logging.md#daily-fingerprints-in-development-641). Check the last confirmed comparison, investigate incomplete reads or writes and escalate any confirmation older than 36 hours. Investigate any mismatch against separately preserved evidence. Preserve both histories immediately after a contradiction.
 
 This runbook addition was checked against the proposed code on 14 December 2026. Hosting configuration and recovery timing require separate evidence.
 
@@ -120,6 +124,12 @@ Use the [wall](operations-control-centre.md#noc-wall-1050) to locate a problem, 
 
 The Worker panel uses its own 15 completed minutes. A missing or delayed provider reading does not change readiness. The database trend collects successive round trips on the current instance and starts again when that instance changes. The dashboard alone cannot certify an availability objective. See the [recovery checks](disaster-recovery.md#interpreting-the-wall-during-recovery-1050).
 
+## Development traffic comparison (#1155)
+
+The Security NOC can show 15 minutes of Worker traffic alongside the previous 15 minutes. A rise to at least twice a baseline of 20 or more requests prompts investigation. It does not change availability, page the operator, or trigger failover. Compare the same minute with sign-ins and origin failures before classifying it. A screening refusal, a limiter failure and a Worker execution error measure different outcomes.
+
+The two Worker sources share a 60-second cache per API process. A provider interruption cannot veto application readiness. Missing intervals remain gaps. [Production activation](deployment-and-release.md) requires separate hostname verification.
+
 ## Interpreting security readings (#1053, in review)
 
 The security wall reports application evidence separately from sampled zone analytics. A late or denied feed cannot establish normal operation. Look at application availability, dealer workflows and origin errors separately when an HTTP DDoS signal appears. Compare identical UTC intervals, host filters and caps before drawing traffic conclusions. If a source repeatedly times out, measure the existing query plan and resource pressure before tuning. The four-second provider deadline and 4.5-second local deadline run concurrently.
@@ -138,10 +148,41 @@ For a small window, inspect the request count first. With 38 observations, the 3
 
 An intentionally disabled billing module shows off. The wall distinguishes missing worker evidence from a reported failure, flags stale readings and stops automatic retry after an unavailable response. The enabled summary normally refreshes 60 seconds after a successful read. Manual economy mode and fixed registers make no repeated reads. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## Email acceptance and alerts (#1141)
+
+The Email tile reflects the worst active send provider or failed connection check. A known recipient or message refusal counts as an answered call and contributes no provider failure. A configuration problem, throttling, a timeout or an invalid acknowledgement counts as a failure. Check the notification log for the reason and provider suspension state. The current window can turn red on a small sample. The collector evaluates each provider separately over complete five-minute blocks using the existing error threshold and gate of 20 calls or five failures. A successful check cannot clear a send incident. Idle traffic provides no recovery evidence. These are source rules from `4490e8f` plus #1141, verified with simulated requests only.
+
+## Continuity measurement (#1158, in review)
+
+Record source capture, confirmed upload and successful restore independently. A daily copy older than 26 hours or a missing restore after 90 minutes is a failed reading. The Operations collector uses the existing confirmation rules for P2 incidents and a three-minute evidence cache. Track the first successful authenticated standby read and first successful primary read separately. A passed routing fixture or archive rehearsal cannot establish the full service availability objective.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Backup alert interpretation · #1168
+
+Backup point age and task duration have separate thresholds from web service health. Two distinct observations feed the existing incident mechanism. A stale collector is surfaced separately from a missed snapshot. The isolated restore timer is evidence for one job and excludes client cutover, data reconciliation by staff and rollback decisions. It does not establish an end-to-end recovery time commitment.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Frontend archive incidents (#1176)
+
+Every 15 minutes the development collector reads the frontend reports. Operations accepts two distinct observations up to 30 minutes apart, allowing polling delays. Longer gaps start a new count. A drill-only warning has no effect on the health of the stored release.
+
+## Job health across replicas (#1192)
+
+For a local job compare success with the failure observation time, even if publication waited on another replica. For a replacement, keep the shutdown handover time as the boundary.
+
+One healthy replica cannot clear a peer’s failure while the peer is still reporting. The job recovery check runs inside the existing Operations lifecycle transaction. A handover without a named successor can cross hosts only with a single remaining report and fresh success for each affected job. In a multi-replica rollout, ambiguous handovers stay open for operator review. A cleared billing sync reports the job outcome alone. Assess payment processing and provider uptime separately.
+
+## Migration readiness and the serving deployment (#1103)
+
+A failed migration prerequisite is reported in deploy logs. When the database and owner record are writable, the restricted pre-deploy check records the refusal for Operations > Database to display through the still-serving instance. Read the timestamp alongside the most recent passing deployment. A recorded success belongs to the shape and check that produced it.
+
 ## Revision history
 
 | Date | Change |
 | --- | --- |
+| 2026-12-15 | Continuity measurement for development (#1158). |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
 | 2026-12-14 | Added the notification provider suspension signal (#866, stage 1). Only this guidance was checked. |
@@ -151,3 +192,14 @@ An intentionally disabled billing module shows off. The wall distinguishes missi
 | 2026-12-14 | Interpreting security readings (#1053). Review limited to this change. |
 | 2026-12-14 | Latency-only source grades and incident triage (#1060). Review limited to this change. |
 | 2026-12-14 | Billing reading health (#1066). Review limited to this change. |
+| 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |
+| 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
+| 2026-12-15 | Added development Worker traffic interpretation (#1155). |
+| 2026-12-15 | Backup alert interpretation (#1168, scoped review). |
+| 2026-12-16 | Document frontend backup incident timing (#1176). |
+| 2026-12-16 | Documented who may confirm a recovered job (#1192). |
+
+
+## Private cost dashboard · #1169
+
+[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token writes run in bounded background batches. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

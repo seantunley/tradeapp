@@ -209,6 +209,11 @@ export const styles = `
 :where(.ops-noc) .jump b{font-size:.99rem;font-weight:610}
 :where(.ops-noc) .jump>.ico{transform:rotate(180deg);color:var(--grey);width:.97rem;height:.97rem}
 :where(.ops-noc) .jump small,:where(.ops-noc) .step small{margin-top:.2rem;font-size:.85rem}
+:where(.ops-noc) .ops-steps{background:#191f25;border:1px solid #2f383f;border-radius:.68rem;padding:.1rem .95rem;overflow-wrap:anywhere}
+:where(.ops-noc) .ops-steps p{padding:.75rem 0}
+:where(.ops-noc) .ops-steps p+p{border-top:1px solid #2f383f}
+:where(.ops-noc) .ops-steps b{color:#e9edf0;display:block;margin-bottom:.16rem}
+:where(.ops-noc) .ops-steps p:last-child b{color:var(--blue)}
 :where(.ops-noc) .readouts{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#30383e}
 :where(.ops-noc) .readouts>div{background:#191f25;padding:.9rem .4rem .9rem .91rem}
 :where(.ops-noc) .readouts b{display:block;font-size:1.3rem;font-weight:630;margin-top:.24rem;letter-spacing:-.047em}
@@ -315,7 +320,7 @@ export const styles = `
  :where(.ops-noc) .body{padding:.78rem;gap:.78rem}
  :where(.ops-noc) .identity{gap:.6rem}:where(.ops-noc) .logo{width:7.06rem}:where(.ops-noc) .seam{height:1.71rem}:where(.ops-noc) .noc b{font-size:1.05rem}:where(.ops-noc) .noc .muted{font-size:.62rem}
  :where(.ops-noc) .tools{gap:.38rem}
- :where(.ops-noc) .tbtn{width:2.3rem;height:2.3rem}
+ :where(.ops-noc) .tbtn{width:max(34px,2.3rem);height:max(34px,2.3rem)}
  :where(.ops-noc) .clock,:where(.ops-noc) #full,:where(.ops-noc) #choiceIcon{display:none}
  :where(.ops-noc) .pick{min-height:2.45rem;gap:.22rem;padding:.25rem .45rem}
  :where(.ops-noc) .pick small{font-size:.65rem}:where(.ops-noc) .pick strong{font-size:.76rem}
@@ -404,5 +409,7 @@ export const styles = `
 .ops-noc .inc .panelhead .light{margin-left:.2rem}.ops-noc .node .dot{flex-shrink:0}.ops-noc .node>span.ico{overflow:visible}
 .ops-noc .fields{display:flex;flex-wrap:wrap;gap:.42rem}.ops-noc .fields .light{margin:0}.ops-noc .old{filter:grayscale(1);opacity:.82}
 .ops-noc .filters{flex-wrap:wrap}.ops-noc .eyebrow{margin:0}.ops-noc .dtitle h1{font-weight:660}.ops-noc .panelhead{flex-shrink:0}
-@media(max-width:740px){.ops-noc .noc span{max-width:6.5rem}.ops-noc .stat b{font-size:1.86rem}.ops-noc .stat .long{font-size:1.16rem}.ops-noc .identity{min-width:0}.ops-noc .headline b{display:inline}.ops-noc .headline small{white-space:normal}.ops-noc .lane0 .ico,.ops-noc .pcols .ico{display:none}.ops-noc .inc{height:auto}.ops-noc .node>span.ico{flex-shrink:0}.ops-noc .noc b{white-space:nowrap}}
-@media(max-width:380px){.ops-noc .node .ico{display:none}}`.replace(/([0-9.]+)rem\b/g, "calc($1 * var(--u))");
+@media(max-width:740px){.ops-noc .noc span{max-width:100%;white-space:normal;overflow-wrap:anywhere}.ops-noc .stat b{font-size:1.86rem}.ops-noc .stat .long{font-size:1.16rem}.ops-noc .identity{min-width:0}.ops-noc .headline b{display:inline}.ops-noc .headline small{white-space:normal}.ops-noc .lane0 .ico,.ops-noc .pcols .ico{display:none}.ops-noc .inc{height:auto}.ops-noc .node>span.ico{flex-shrink:0}.ops-noc .noc b{white-space:nowrap}}
+@media(max-width:410px){.ops-noc .identity{gap:.45rem}.ops-noc .identity .logo{width:6.25rem}}
+@media(max-width:380px){.ops-noc .node .ico{display:none}}
+@media(max-width:350px){.ops-noc .identity .logo{display:none}}`.replace(/([0-9.]+)rem\b/g, "calc($1 * var(--u))");

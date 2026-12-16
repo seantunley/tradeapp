@@ -77,7 +77,7 @@ No row is written for an admin's order, a failed order, an item that is switched
 2. Each started client's payers: a Lago customer, its own plan (`tradeapp_monthly__<payer id>`, holding that payer's prices) and a subscription (`sub-<payer id>`, calendar months, in arrears). Payers have their own plans because Lago's plan overrides need a paid Lago licence.
 3. Once a day, reconciliation: refused charges are tried again (up to 5 times), and the last 2 days' sent charges are sent again; Lago ignores repeats.
 4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key.
-5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used.
+5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used. Before asking Lago to end one, the client adds an ending to `ended.<payer id>`, a list kept for good, so the Balances tab (section 11) can wait for that subscription's final invoice. Each ending is `{asked, at}`: `asked` is written before Lago is asked, so a failed request never loses it, and `at` is Lago's own termination time from its answer once the request works. It adds one ending per lifecycle: a lifecycle starts when the payer is set up in Lago again (`started.<payer id>`), so a retried ending adds nothing and a stop after a restart adds a second one.
 
 A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while Lago keeps failing. If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
@@ -98,7 +98,7 @@ A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while 
 ## 7. Screens
 
 - **Dealer** (`mobile/src/redesign/billing/`): Billing in Profile for managers, with each invoice, its lines and payments, what is still due, how to pay, and "Download invoice". A held account sees a hold notice on Home and in Profile saying why and how to pay.
-- **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices, Clients and payers, Invoices (filters, one invoice with its PDF, recording payments), and Overdue and holds (suspend and reinstate), plus the Lago sync status and "Sync now".
+- **Admin** (`mobile/src/features/admin-billing/`): Billing in the cockpit, with Prices, Clients and payers, Balances (what each client owes now, section 11), Invoices (filters, one invoice with its PDF, recording payments), and Overdue and holds (suspend and reinstate), plus the Lago sync status and "Sync now".
 
 ## 8. Settings
 
@@ -130,10 +130,61 @@ While billing is enabled, the [receiver](../../backend/billing/webhooks.py) mark
 
 The wall uses issue month for invoice totals and settlement, receipt date for manual payments and all open cycles for ageing and exposure. An externally paid invoice contributes its full amount once. Active group and branch payers use current fees, including zero overrides. No price, payment, worker, hold or activation setting changes. The display has an independent, read-only Operations status route while billing is off. When an active group and an older standalone record overlap, the group takes precedence for the recurring fee. Missing groups and overlapping payers are flagged for inspection. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
 
+## 11. Balances (#1188)
+
+`billing/balances.py`, `GET /api/admin/billing/balances` (admins only, `no-store`), shown as the Balances tab in the cockpit's Billing. One row per payer:
+- every payer Lago knows (a started client's payers, and a stopped client's payers whose last charges are still being sent);
+- a started client's payers the sync hasn't set up in Lago yet;
+- payers whose subscription has ended (the client stopped, or who pays changed), until the final invoice that covers the ending arrives, however long that takes;
+- every payer with a charge not yet in Lago;
+- every payer with an open invoice.
+
+No list is capped, so no payer is dropped.
+
+- **Unpaid** is the still-due amount on that payer's open invoices, from `billing_invoices`. **Overdue** is the part whose due date has passed (SAST).
+- **This month so far** is an *estimate* of the next invoice, from what Lago has received:
+  - Lago v1.57.0's current usage (`GET /customers/:id/current_usage`) gives the period and the usage charges with VAT, but not the plan's own monthly fee.
+  - So TradeAPP adds the subscription to date the way Lago bills a calendar month. It takes the monthly price of the plan Lago holds for the payer (`GET /plans/:code`), so a price change that hasn't reached Lago yet is not counted early. It multiplies that by the period's days so far, divides by the days in that month, and adds 15% VAT.
+  - Only a reply for the period that contains today, within one calendar month, counts. An earlier, later or longer period is never called this month, so last month's figure can't be added on top of last month's invoice.
+  - Every field is checked before a reply is used or kept: the currency is rands; the amounts are present whole cents in range; the units are finite numbers; the charges are a list of objects.
+  - Opening a row shows these lines.
+- **Never a silent zero.** Some months can't be known:
+  - Lago failed for that payer, refused it, or sent something unreadable or for another period;
+  - TradeAPP bills the payer but Lago isn't running its subscription;
+  - its subscription ended and the final invoice is still on the way.
+
+  Each case is shown by name. That row's total is unknown (null, shown as "R x + unknown"), and the totals at the top say how many clients they leave out. One payer's bad answer never stops the others.
+- **Final invoice.** The sync records one ending per subscription lifecycle on the client before it asks Lago for it, then Lago's own termination time once Lago confirms it (section 4), with or without usage. Each ending waits for its own non-void *subscription* invoice whose period runs over that confirmed time; one invoice answers one ending.
+  - Only the confirmed time is matched, to the second. A request that fails on the 31st and works on the 2nd is confirmed at the 2nd: the ordinary month's invoice runs over the first attempt but isn't the final one.
+  - An ending Lago never confirmed (by the retry it answered that it had no such subscription, for example after an answer lost on the way) is never answered by an invoice, so that payer stays "Final invoice on its way" and incomplete until someone checks it by hand. This is rare and errs on the side of showing an unknown. An issue date, a void invoice, another kind of invoice or a later period is no evidence, and there is no time limit.
+  - A payer Lago no longer runs shows "Final invoice on its way" while any of its endings is unanswered.
+  - A payer billed again (stopped and restarted, or who pays switched back) keeps its earlier missing final invoices: the row says how many, its total is unknown and the totals at the top count them.
+  - Coverage starts with the recorded endings. A stopped client's payer that Lago no longer runs but has no recorded ending uses the stop time, or stays unknown. Endings from before this record existed, of payers that have left the client's set-up, can't be rebuilt from the data and are not shown.
+- **No subscription.** "No running subscription" is used only when Lago's error code for current usage says so (`customer_not_found`, `no_active_subscription`), and only when nothing says an invoice is still to come.
+- **Charges not yet in Lago** (pending or refused) are counted per payer and listed. The estimate leaves them out, so such a row is marked incomplete and its total shows "+ unsent charges".
+- **Also shown:** a price change still waiting to reach Lago, and the last sync time.
+- **Total** is unpaid plus this month so far, when the month is known and no final invoice is missing.
+- **Speed and cost.** Lago is TradeAPP's own server, so a read has no supplier cost.
+  - Each payer's Lago answers (current usage and plan) are kept 5 minutes on the API server, keyed by the SAST day and the client's last set-up in Lago. So a new day or a re-provisioned subscription reads again, and reopening the tab makes no Lago call.
+  - "Read Lago again" reads fresh figures, at most once every 10 seconds.
+  - One read of Lago runs at a time on the server, for at most 6 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
+  - The database reads are small projected ones: clients (with their recorded endings), prices, open invoices, unsent charges, the subscription invoices of ended payers, and payer names.
+
+## Source ownership for billing capture (#909)
+
+Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. This is the canonical billing contract for the routes that call billing capture. Supplier report routes own fulfilment and disclosure, [reporting](reporting-architecture.md#current-trust-report-editions-909) owns the edition and access rules, and billing owns the charge key, eligibility and outbox. The three owner Trust Report editions use the same `trust:<car id>` key after a successful document response is prepared. The covering dealer's route omits that capture. This check covers the repository call paths and leaves deployment evidence at its recorded date.
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
 | 2026-12-14 | #1050 | Lago rejection classification. |
 | 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |
+| 2026-12-16 | #1188 | Balances: what each client owes now (section 11) and the Balances tab (section 7). |
+| 2026-12-16 | #1188 | Balances review round 1: never a silent zero, Lago's plan price and period, the cache by day and set-up, every payer included (section 11). |
+| 2026-12-16 | #1188 | Balances review round 2: only today's period, every field checked, the final invoice matched by period, payers with unsent charges listed (section 11). |
+| 2026-12-16 | #1188 | Balances review round 3: the sync records each ending (section 4); the final invoice is a subscription invoice over that ending, with no time limit; one calendar month; a cooldown after a failed read (section 11). |
+| 2026-12-16 | #1188 | Balances review round 4: one ending per subscription lifecycle (section 4); each ending needs its own final invoice, also after a restart; legacy coverage noted (section 11). |
+| 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |

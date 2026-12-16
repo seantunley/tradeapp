@@ -1,13 +1,16 @@
 import type { Investigation } from "./views/WorkflowBoard";
 import { manualMonitoring, OperationsRefresh, ReadScope } from "./economy";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import BrandLogo from "@/src/components/BrandLogo";
 import { Ionicons } from "@expo/vector-icons";
 import { type as typeScale, useTheme } from "@/src/theme";
-import { currentIssues, formatClock, formatDateTime, formatSpan, headline, issueCount, vitals } from "./model";
+import { currentIssues, formatClock, formatDateTime, formatSpan, headline, issueCount, parseTime, vitals } from "./model";
+import { Asset } from "expo-asset";
 import { NocWall } from "./NocWall";
 import type { OperationsData } from "./useOperationsData";
-import { Button, RevealDetails, StatusMark, useLayout, useOpsStyles, type IconName } from "./ui";
+import { Button, DesktopConsole, RevealDetails, Segmented, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, type IconName } from "./ui";
+import { OpenSection } from "./views/DesktopRegister";
 import { DatabaseView } from "./views/DatabaseView";
 import { EndpointsView } from "./views/EndpointsView";
 import { IncidentsView } from "./views/IncidentsView";
@@ -23,15 +26,17 @@ import { ThresholdsView } from "./views/ThresholdsView";
 import { TopologyView } from "./views/TopologyView";
 import { TrendsView } from "./views/TrendsView";
 
+const CostsHost = React.lazy(() => import("./costs/CostsHost"));
 const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
   | "scans" | "security" | "protection" | "runbooks" | "thresholds";
 
-type Wall = "wall" | "securityWall" | "billing";
+type Wall = "wall" | "securityWall" | "billing" | "costs";
 const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
   { id: "wall", label: "Operations NOC", icon: "tv-outline", testID: "ops-wall" },
   { id: "securityWall", label: "Security NOC", icon: "shield-checkmark-outline", testID: "ops-security-wall" },
+  { id: "costs", label: "Running costs", icon: "wallet-outline", testID: "ops-nav-costs" },
   { id: "billing", label: "Billing NOC", icon: "receipt-outline", testID: "ops-nav-billing" },
 ];
 
@@ -76,26 +81,47 @@ function HeaderButton({ icon, label, onPress, testID }: { icon: IconName; label:
   );
 }
 
-export function OperationsScreen({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
+export function OperationsScreen({ ops, onBack, onBackups }: { ops: OperationsData; onBack: () => void; onBackups?: () => void }) {
+  const [requested, setWall] = useState<Wall | null>(null);
+  const selectedWall = (requested === "securityWall" && ops.data?.features?.security === false)
+    || (requested === "costs" && ops.data?.features?.running_costs !== true) ? null : requested;
+  // Clear the selection in the component that owns it. A later grant must not reopen this wall.
+  if (requested !== selectedWall) setWall(null);
+  const desktop = useLayout().wide && Platform.OS === "web" && !selectedWall;
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => { ops.refresh(); setRevision((n) => n + 1); }, [ops.refresh]);
   return <OperationsRefresh.Provider value={{ revision, refresh }}>
-    <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} />
+    <DesktopConsole.Provider value={desktop}>
+      <OperationsContent ops={{ ...ops, refresh }} onBack={onBack} onBackups={onBackups} wall={selectedWall} setWall={setWall} />
+    </DesktopConsole.Provider>
   </OperationsRefresh.Provider>;
 }
 
-function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () => void }) {
+function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
+  ops: OperationsData; onBack: () => void; onBackups?: () => void; wall: Wall | null; setWall: (wall: Wall | null) => void;
+}) {
   const { s, c } = useOpsStyles();
-  const { width, wide, compact } = useLayout();
   const theme = useTheme();
+  const { width, wide, compact } = useLayout();
+  const desktop = React.useContext(DesktopConsole);
+  useEffect(() => {
+    if (!desktop || typeof document === "undefined") return;
+    const face = document.createElement("style");
+    const url = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
+    face.textContent = `@font-face{font-family:OperationsSans;src:url("${url}") format("woff2");font-weight:400 900;font-display:swap}
+      #ops-register-panel, #ops-threshold-panel { position:sticky; top:12px; max-height:calc(100vh - 106px); overflow-y:auto }
+      #ops-workflows [role="button"]:not([aria-selected="true"]):hover,
+      #ops-register [role="button"]:not([aria-selected="true"]):hover { background-color:${c.cardElev} !important }
+    `;
+    document.head.appendChild(face);
+    return () => face.remove();
+  }, [desktop, c.cardElev]);
   const securityAvailable = ops.data?.features?.security !== false;
   const [tab, setView] = useState<View_>("overview");
-  const [selectedWall, setWall] = useState<Wall | null>(null);
   const view = tab === "security" && !securityAvailable ? "overview" : tab;
-  const wall = selectedWall === "securityWall" && !securityAvailable ? null : selectedWall;
+  const costsAvailable = ops.data?.features?.running_costs === true;
   // A security view closed because Security went away stays closed when it returns. Adjusted during render
   // (React's "adjust state when a prop changes"), not in an effect, so there is no extra render pass.
-  if (selectedWall !== wall) setWall(null);
   if (tab !== view) setView(view);
   const [hold, setHold] = useState(false);
   const viewport = React.useRef<ScrollView>(null);
@@ -108,22 +134,33 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   const [evidence, setEvidence] = useState<Investigation | null>(null);
   const measurement = useMemo(() => ops.meter ? { meter: ops.meter, view: wall ?? view } : undefined, [ops.meter, view, wall]);
   const [workflow, setWorkflow] = useState<string | null>(null);
+  const [inspect, setInspect] = useState(false);
   useEffect(() => {
-    ops.setScope?.(wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
+    ops.setScope?.(wall === "costs" ? { view: "costs", minutes: 5, paused: true } :
+      wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
       wall === "securityWall" ? { view: "securityWall", minutes: 15, paused: true } :
-      wall === "wall" ? { view: "wall", minutes: 5, paused: hold } : { view, minutes });
-  }, [ops.setScope, view, minutes, wall, hold]);
+      wall === "wall" ? { view: "wall", minutes: 5, paused: hold } :
+        desktop && (view === "thresholds" || view === "performance") ? { view, minutes, workflowReadings: true } : { view, minutes });
+  }, [ops.setScope, view, minutes, wall, hold, desktop]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
   const vitalSigns = useMemo(() => vitals(ops.data, ops.history), [ops.data, ops.history]);
   const open = (v: string) => setView(v as View_);
+  if (wall === "costs") return <ReadScope.Provider value={measurement}>
+    <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
+      <CostsHost onExit={() => setWall(null)} />
+    </React.Suspense>
+  </ReadScope.Provider>;
   if (wall === "billing") return <ReadScope.Provider value={measurement}>
     <React.Suspense fallback={<Button label="Back to Operations" onPress={() => setWall(null)} />}>
       <BillingHost onExit={() => setWall(null)} />
     </React.Suspense>
   </ReadScope.Provider>;
   if (wall === "securityWall") return <ReadScope.Provider value={measurement}>
-    <SecurityHost onExit={() => setWall(null)} />
+    <SecurityHost onExit={(target) => {
+      setWall(null);
+      if (target === "security" && securityAvailable) { setEvidence(null); setView("security"); }
+    }} />
   </ReadScope.Provider>;
   if (wall === "wall") return <ReadScope.Provider value={measurement}>
     <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {
@@ -133,16 +170,25 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
     }} />
   </ReadScope.Provider>;
 
+  const rail = desktop && inspect && view === "overview";
+  const switchMode = (active: boolean) => {
+    setInspect(active);
+    viewport.current?.scrollTo({ y: 0, animated: false });
+  };
   const item = ([id, label, icon]: [View_, string, IconName], chip: boolean) => {
     const active = view === id;
     const badge = id === "incidents" ? issueCount(ops.data, issues) : 0;
     return (
-      <Pressable key={id} testID={`ops-nav-${id}`} accessibilityRole="tab" accessibilityState={{ selected: active }} onPress={() => { setEvidence(null); setView(id); }}
+      <Pressable key={id} testID={`ops-nav-${id}`} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: active }}
+        onPress={() => { setEvidence(null); setView(id); if (id === "overview") switchMode(false); }}
         style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: chip ? 7 : 9,
-          borderRadius: 8, backgroundColor: active ? c.primary : "transparent" }, chip && !active && { borderWidth: 1, borderColor: c.border }, pressed && s.pressed]}>
-        <Ionicons name={icon} size={17} color={active ? c.onPrimary : c.textSecondary} />
-        <Text style={[s.body, { fontWeight: active ? "700" : "500", color: active ? c.onPrimary : c.text }, !chip && { flex: 1 }]}>{label}</Text>
-        {badge ? <View style={s.badge}><Text style={s.badgeText}>{badge}</Text></View> : null}
+          borderRadius: 8, backgroundColor: active ? desktop ? tint(c.primary, .14) : c.primary : "transparent" },
+          desktop && { paddingHorizontal: 9, minHeight: 38 }, rail && { justifyContent: "center" },
+          chip && !active && { borderWidth: 1, borderColor: c.border }, pressed && s.pressed]}>
+        <Ionicons name={icon} size={17} color={active ? desktop ? c.primary : c.onPrimary : c.textSecondary} />
+        {!rail && <Text style={[s.body, { fontWeight: active ? "700" : "500", color: active ? desktop ? c.primary : c.onPrimary : c.text },
+          desktop && { fontSize: 13 }, !chip && { flex: 1 }]}>{label}</Text>}
+        {badge ? <View style={[s.badge, rail && { position: "absolute", top: 0, right: 0 }]}><Text style={s.badgeText}>{badge}</Text></View> : null}
       </Pressable>
     );
   };
@@ -173,7 +219,9 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
         <Text style={[s.hint,{color:c.warning}]}>History unavailable. {ops.historyAt ? "Last received " + formatClock(ops.historyAt) + " SAST." : "No reading yet."}</Text>}
       {ops.deploymentsFailed && view === "infrastructure" &&
         <Text style={[s.hint,{color:c.warning}]}>Release history unavailable. {ops.deploymentsAt ? "Last received " + formatClock(ops.deploymentsAt) + " SAST." : "No reading yet."}</Text>}
-      {view === "overview" ? <OverviewView workflow={workflow} setWorkflow={setWorkflow} investigate={(selection, destination) => { setEvidence(selection); if(destination==="topology") setMinutes(15); open(destination); }} ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}
+      {view === "overview" ? <OverviewView workflow={workflow} inspect={rail} setWorkflow={(key) => {
+        setWorkflow(key); if (desktop) switchMode(true);
+      }} investigate={(selection, destination) => { setEvidence(selection); if(destination==="topology") setMinutes(15); open(destination); }} ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}
       {view === "incidents" ? <IncidentsView ops={ops} issues={issues} onOpenView={open} /> : null}
       {view === "endpoints" ? <EndpointsView route={evidence?.route} server={evidence?.server} /> : null}
       {view === "topology" ? <TopologyView ops={ops} minutes={minutes} setMinutes={setMinutes} /> : null}
@@ -185,7 +233,7 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       {view === "security" ? <SecurityView /> : null}
       {view === "protection" ? <ProtectionView /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
-      {view === "thresholds" ? <ThresholdsView /> : null}
+      {view === "thresholds" ? <ThresholdsView data={ops.phase === "live" ? ops.data : null} /> : null}
     </View></RevealDetails.Provider>
     </ReadScope.Provider>
   );
@@ -193,14 +241,20 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
   // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
   const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || securityAvailable) }))
     .filter((g) => g.items.length);
-  const inline = width >= 1200;
+  const inline = desktop || width >= (costsAvailable ? 1430 : 1200);
+  const split = costsAvailable && width < 440;
   const shortcuts = (
-    <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6 }}>
-      {WALLS.map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
+    <View testID="ops-noc-shortcuts" style={{ flexDirection: "row", gap: 6, flexWrap: split ? "wrap" : "nowrap" }}>
+      {onBackups && !inline && <Pressable testID="ops-backup-link" accessibilityRole="button" accessibilityLabel="Backup NOC"
+        onPress={onBackups} style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, flex: 1, minHeight: 44,
+          paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
+        <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>{width < 440 ? "Backup\nNOC" : "Backup NOC"}</Text>
+      </Pressable>}
+      {WALLS.filter(({ id }) => id !== "costs" || costsAvailable).map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
         <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
-          style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },
-            !inline && { flex: 1, minHeight: 44 }, pressed && s.pressed]}>
-          {!compact && <Ionicons name={icon} size={16} color={c.primary} />}
+          style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact || (desktop && width < 1140) ? 4 : 10, paddingVertical: 5 },
+            !inline && { flex: 1, minHeight: 44 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
+          {!compact && !(desktop && width < 1140 && costsAvailable) && <Ionicons name={icon} size={16} color={desktop ? c.textSecondary : c.primary} />}
           <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>
             {width < 440 && securityAvailable ? label.replace(" ", "\n") : label}
           </Text>
@@ -208,6 +262,64 @@ function OperationsContent({ ops, onBack }: { ops: OperationsData; onBack: () =>
       ))}
     </View>
   );
+  if (desktop) {
+    const row = { flexDirection: "row", alignItems: "center", gap: 10 } as const;
+    const label = nav.flatMap(g => g.items).find(([id]) => id === view)?.[1];
+    const economy = ops.data?.economy;
+    return <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={[row, { backgroundColor: c.paper, paddingHorizontal: 20, height: 66, borderBottomWidth: 1, borderColor: c.border }]}>
+        <View style={{ width: width < 1140 ? 162 : 186, borderRightWidth: 1, borderColor: c.border }}><BrandLogo size="sm" linkToHome /></View>
+        <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard"
+          onPress={onBack} style={row}><Ionicons name="arrow-back" size={16} color={c.textSecondary}/><Text style={s.meta}>Admin</Text></Pressable>
+        <Ionicons name="chevron-forward" size={14} color={c.textSecondary}/>
+        <Text style={[s.title, { flex: 1 }]}>Operations</Text>
+        {shortcuts}
+        <HeaderButton testID="ops-theme" icon={theme.mode === "dark" ? "sunny-outline" : "moon-outline"}
+          label={theme.mode === "dark" ? "Light theme" : "Dark theme"} onPress={theme.toggle}/>
+      </View>
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <ScrollView style={{ width: rail ? 72 : 218, flexGrow: 0, backgroundColor: c.paper, borderRightWidth: 1, borderColor: c.border }}
+          contentContainerStyle={{ flexGrow: 1, padding: 12, paddingTop: 20, gap: 18 }}>
+          {nav.map(g => <View key={g.group} style={{ gap: 3 }}>
+            {!rail && <Text style={[s.meta, { fontSize: 10, fontWeight: "700", letterSpacing: 1.3, paddingLeft: 10, marginBottom: 5 }]}>{g.group.toUpperCase()}</Text>}
+            {g.items.map(i => item(i, false))}
+          </View>)}
+          {!rail && <View style={[row, { padding: 10, marginTop: "auto", borderTopWidth: 1, borderColor: c.border }]}>
+            <Ionicons name="server-outline" color={c.textSecondary} size={18}/>
+            <View><Text style={s.bodyStrong}>Server</Text>
+              <Text style={s.meta}>{ops.data?.instance?.id?.slice(0,8) || "Unknown"}</Text></View>
+          </View>}
+        </ScrollView>
+        <ScrollView ref={viewport} key={view} style={{ flex: 1 }} contentContainerStyle={{ padding: width < 1200 ? 16 : 30, paddingTop: 24, gap: 16, paddingBottom: 48 }}>
+          <View style={[row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
+            <View style={{ gap: 6 }}>
+              <View style={[row, { flexWrap: "wrap" }]}>
+              <Text accessibilityRole="header" style={[s.title, { fontSize: 29, lineHeight: 35, letterSpacing: -.9 }]}>
+                {view === "overview" ? rail ? "Workflow inspector" : "Operations overview" : label}
+              </Text>
+              {view === "overview" && !rail && <StatusLabel level={head.level} label={head.title}/>}
+              </View>
+              <View style={[row, { flexWrap: "wrap" }]}><Freshness ops={ops}/>
+                {!!ops.data && <Text style={s.meta}>·  {formatDateTime(parseTime(ops.data.observed_at))} SAST</Text>}
+              </View>
+            </View>
+            <View style={row}>
+              {view === "overview" && <Segmented label="Overview layout" value={rail ? 1 : 0}
+                options={[{ value: 0, label: "Overview" }, { value: 1, label: "Inspect" }]} onChange={n => switchMode(n === 1)}/>}
+              <Button testID="ops-refresh" label="Refresh" primary icon="refresh" onPress={ops.refresh}/>
+            </View>
+          </View>
+          {(manualMonitoring() || economy?.enabled) && <Text style={[s.meta, { color: c.warning }]}>
+            Economy mode · {manualMonitoring() ? "Refresh to check now." : "Automatic UI polling is on."} {economy?.background_database_probes === false
+              ? "Background database checks are off." : "Background database checks may still run."} {!economy?.enabled && "Backend economy mode unconfirmed. "}Disable before commercial launch.
+          </Text>}
+          {(ops.phase !== "live" || !ops.data || head.level === "down" || head.level === "warn") &&
+            <Text style={s.meta}>{view === "overview" && !rail ? head.detail : head.title + " · " + head.detail}</Text>}
+          <OpenSection.Provider value={open}>{content}</OpenSection.Provider>
+        </ScrollView>
+      </View>
+    </View>;
+  }
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={{ backgroundColor: c.paper, borderBottomWidth: 1, borderColor: c.border, paddingHorizontal: wide ? 20 : 12, paddingVertical: 10,

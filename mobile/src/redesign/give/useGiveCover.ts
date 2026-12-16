@@ -1,7 +1,7 @@
 /** Give cover browse state: the three tabs' cars, the filters, sort and the sidebar (prototype #6a / #6b). */
 import { useMemo, useState } from "react";
 
-import { apiFetch } from "@/src/api";
+import { readDealerList } from "../submissions/listThumbnails";
 import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
@@ -14,9 +14,9 @@ const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 export async function loadGive(signal: AbortSignal, visit: boolean) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
-    apiFetch(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, { signal }), // worklist: viewed before
-    apiFetch("/api/cover/mine", { signal }),
-    apiFetch("/api/cover/declined-submissions", { signal }),
+    readDealerList(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, "thumbnail", signal, "waiting"),
+    readDealerList("/api/cover/mine", "thumbnail", signal, "given"),
+    readDealerList("/api/cover/declined-submissions", "thumbnail", signal, "declined"),
   ]);
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it

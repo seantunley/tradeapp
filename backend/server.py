@@ -296,6 +296,8 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from routes import running_costs  # noqa: E402
+api_router.include_router(running_costs.router)
 from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
@@ -304,6 +306,9 @@ from routes.operations_thresholds import router as operations_thresholds_router 
 api_router.include_router(operations_thresholds_router)
 from routes.operations_status import router as operations_status_router  # noqa: E402
 api_router.include_router(operations_status_router)
+from core import backup_monitor  # noqa: E402
+from routes.backup_noc import router as backup_router  # noqa: E402
+api_router.include_router(backup_router)
 ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -316,12 +321,20 @@ from routes.admin_staff import router as admin_staff_router  # noqa: E402
 app.include_router(admin_staff_router)
 from notifications.admin import router as notifications_admin_router  # noqa: E402  (#866; importing it registers the "notify.v1" sender)
 app.include_router(notifications_admin_router)
+from routes.admin_secrets import router as admin_secrets_router  # noqa: E402  (#1163: the secrets register, never a value)
+app.include_router(admin_secrets_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
 # Threat detection runs inside the governance middleware (added first = inner), so it sees the request context.
 from core.threat import ThreatMiddleware  # noqa: E402
-app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
+# Build the exact method/path pairs once from the mounted console, without exempting an entire prefix.
+app.add_middleware(
+    ThreatMiddleware,
+    db_getter=lambda: __import__("core.db", fromlist=["db"]).db,
+    backup_routes=frozenset((method, api_router.prefix + route.path)
+                            for route in backup_router.routes for method in route.methods),
+)
 app.add_middleware(governance.GovernanceMiddleware)
 # Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
 # cookie's CSRF check (SEC-11) use this one list.
@@ -339,8 +352,10 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
+    # X-Draft-Token: a dealer application draft's capability on a document upload (#728), kept out of the URL.
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform",
+                   "X-Draft-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -456,12 +471,15 @@ async def _operations_metrics(request, call_next):
     path = request.url.path
     workload = "readiness" if path == "/api/operations/ready" else "operations" if path.startswith("/api/operations/") else "api"
     token = ops_telemetry.db_workload.set(workload)
+    from core.recovery_status import media_request
+    media_token = media_request.set(request.method == "GET" and workload == "api")
     try:
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
         ops_telemetry.db_workload.reset(token)
+        media_request.reset(media_token)
         if path.startswith("/api/") and not path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
@@ -486,6 +504,10 @@ app.add_middleware(_BodyLimit)  # before body-consuming middleware; inside the o
 # Origin credentials are checked before CORS, admission, body reads and logging.
 # Parse at import time so invalid enforce configuration fails before serving.
 from core.origin_guard import OriginGuardMiddleware, OriginGuardSettings  # noqa: E402
+from core import standby  # noqa: E402
+READ_STANDBY = standby.enabled()
+if READ_STANDBY:
+    app.add_middleware(standby.ReadGate)
 app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env())
 
 
@@ -493,9 +515,18 @@ app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env(
 async def seed_data():
     from core.keyrings import validate_keys
     validate_keys()  # fail before any background work, database access or traffic
+    if READ_STANDBY:
+        from core.config import MFA_TEST_OFF
+        if not IS_PRODUCTION or not db._runtime_only or MFA_TEST_OFF or os.getenv("AUDIT_GUARD_REQUIRED") != "true":
+            raise RuntimeError("Read standby needs restricted runtime mode, strong authentication and audit guards")
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    if READ_STANDBY:
+        # Keep authentication, access logging and the audit writer. Never take ownership
+        # of primary migrations, scheduled jobs, sweeps, deliveries or the collector.
+        ops_readiness.STATE["started"] = True
+        return
     for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
         register_job(_task.get_name().replace("-", "_"), _task)
     from core import audit_integrity
@@ -595,12 +626,16 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    if backup_monitor.enabled():
+        _BACKGROUND_TASKS.add(asyncio.create_task(backup_monitor.loop(), name="backup-collector"))
+    running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped

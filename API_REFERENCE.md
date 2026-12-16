@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-313 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+344 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -10,6 +10,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/access-requests` | no session |  |
 | POST | `/api/access-requests/draft` | no session | Start, resume, save or discard a short-lived encrypted application draft with its capability. |
+| POST | `/api/access-requests/draft/documents` | no session | Add one supporting document to an open draft: the file's own bytes as the body (not base64 in JSON), the draft's capability in X-Draft-Token. Checked and cleane |
+| POST | `/api/access-requests/draft/documents/delete` | no session | Remove one supporting document from an open draft (capability in the body, as for every draft command). |
 
 ## admin/access-network
 
@@ -108,6 +110,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/dealerships/{dealership_id}` | admin |  |
 | PATCH | `/api/admin/dealerships/{dealership_id}` | admin |  |
 | POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. |
+| GET | `/api/admin/dealerships/{dealership_id}/verification-documents` | admin |  |
+| GET | `/api/admin/dealerships/{dealership_id}/verification-documents/{document_id}` | admin |  |
+| POST | `/api/admin/dealerships/{dealership_id}/verification-documents/{document_id}/delete` | admin | An admin removes one document from a dealership's file: the record now, the file once that has committed. |
 
 ## admin/findings
 
@@ -138,12 +143,21 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/notifications/deliveries` | admin |  |
 | GET | `/api/admin/notifications/deliveries/{delivery_id}` | admin |  |
 | PUT | `/api/admin/notifications/providers/bulksms/credentials` | admin |  |
+| PUT | `/api/admin/notifications/providers/postmark/credentials` | admin |  |
 | PUT | `/api/admin/notifications/providers/smtp/credentials` | admin |  |
 | POST | `/api/admin/notifications/providers/{provider}/check` | admin |  |
 | DELETE | `/api/admin/notifications/providers/{provider}/credentials` | admin |  |
 | POST | `/api/admin/notifications/providers/{provider}/test` | admin | One fixed message to the admin's own address or number, through this provider. A repeated request_id is the same message (a double click sends once). |
 | GET | `/api/admin/notifications/settings` | admin |  |
 | PATCH | `/api/admin/notifications/settings` | admin |  |
+| GET | `/api/admin/notifications/templates` | admin | Every template an admin can edit, in the order of the screen's list, with its state. |
+| GET | `/api/admin/notifications/templates/{event}/{channel}` | admin |  |
+| DELETE | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin |  |
+| PUT | `/api/admin/notifications/templates/{event}/{channel}/draft` | admin | Save the wording being worked on. Nothing sent changes until it is published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/preview` | admin | The message as it would be sent, filled with sample values, and what would stop it being published. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/publish` | admin | The saved draft becomes the wording every message of this event uses, from the next one sent. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/restore` | admin | Copy an earlier published wording (or, with version 0, the standard wording) into the draft, to publish. |
+| POST | `/api/admin/notifications/templates/{event}/{channel}/test` | admin | The wording on screen, filled with sample values, to the admin's own address or number. Counts against the same five tests an hour as the provider test. A repea |
 
 ## admin/onboarding
 
@@ -151,6 +165,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/onboarding` | admin | List submitted dealer applications awaiting review; never expose unfinished drafts. |
 | GET | `/api/admin/onboarding/{application_id}` | admin | Read a submitted dealer application after authorisation and record the access. |
+| POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
+| POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created. When notification email can go out, the applicant gets a short, polite email in the same tra |
+| GET | `/api/admin/onboarding/{application_id}/documents/{document_id}` | admin | One supporting document of an application under review, for an admin only: read from private R2, opened (unsealed) here and sent as an attachment that the brows |
 
 ## admin/partner-clients
 
@@ -221,6 +238,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/admin/rewards/leaderboard` | admin (Rewards switched on) | Rewards leaderboard. |
 | GET | `/api/admin/rewards/users` | admin (Rewards switched on) | List all dealer users with their current reward balance. Powers the admin "grant bonus points" picker. |
 
+## admin/secrets-register
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/secrets-register` | admin |  |
+| POST | `/api/admin/secrets-register/custom` | admin |  |
+| DELETE | `/api/admin/secrets-register/custom/{entry_id}` | admin |  |
+| PUT | `/api/admin/secrets-register/custom/{entry_id}` | admin |  |
+| PUT | `/api/admin/secrets-register/entries/{entry_id}` | admin |  |
+
 ## admin/staff
 
 | Method | Path | Access | Summary |
@@ -239,12 +266,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket counts cover the newest 4,000 submissions. |
+| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters by the car's real state (queue_state) beside ` |
 | GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
 | GET | `/api/admin/submissions/{sub_id}/market-estimates` | admin | Admin only: the car's earlier market estimates, newest first (the last 10 replaced; the current one is on the car itself). Nothing a dealer sees lists them. |
+| GET | `/api/admin/submissions/{sub_id}/records` | admin | What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the stored Trust Report copies, billing charges, share |
 | GET | `/api/admin/submissions/{sub_id}/vin-history` | admin | Return previous submissions that share this submission's VIN. |
 
 ## admin/system-logs
@@ -327,6 +355,16 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/auth/reset-password` | no session | Consume a reset token and set the new password. Enforces: • a per-address attempt limit (login_guard), before any work • JWT signature + type + expiry, and the  |
 | GET | `/api/auth/session` | signed in | When this session ends (it slides: the app renews it while the person is working). |
 | POST | `/api/auth/step-up` | signed in | Confirm it's you before changing sign-in factors: a code if you have an authenticator app, otherwise your password. Passkey-only accounts sign in with the passkey again instead. Returns a renewed token. |
+
+## backups
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| POST | `/api/backups/controls` | security operator, recent step-up | Acknowledge a finding, change thresholds or submit a confirmed development action. |
+| POST | `/api/backups/export` | admin | Record a filtered export and return its CSV content. |
+| GET | `/api/backups/logs` | admin | A descending page of dedicated backup journal entries. |
+| GET | `/api/backups/overview` | admin | Stored protection readings, incident evidence and the latest 30 days of job history. |
+| GET | `/api/backups/pulse` | admin | Small heartbeat and revision for visible consoles. |
 
 ## changes
 
@@ -417,7 +455,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/notifications/preferences` | signed in | Return the caller's per-type push notification preferences. |
+| GET | `/api/notifications/preferences` | signed in | The caller's notification choices. `preferences` has every catalogue key (its main switch: push, or email for an email-only item); `email` has the separate emai |
 | PUT | `/api/notifications/preferences` | signed in | Change the caller's notification preferences: only the keys sent, each set on its own (review of #228), so two saves at once can't undo each other and stored ke |
 
 ## operations
@@ -442,6 +480,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/live` | no session |  |
 | GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
 | GET | `/api/operations/ready` | no session |  |
+| GET | `/api/operations/running-costs` | admin |  |
+| PUT | `/api/operations/running-costs` | security operator, recent step-up |  |
 | GET | `/api/operations/scan-metrics` | admin | Success = any read (live, photo, upload, ocr); manual and cancelled are not. The median counts reads only. |
 | GET | `/api/operations/security` | admin | Counts are exact. `events` is one page, newest first, ordered by (at, id) so findings with the same time are neither skipped nor repeated: pass `next_cursor` ba |
 | POST | `/api/operations/security/addresses/{ip}/release` | admin |  |
@@ -453,6 +493,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/status` | no session |  |
 | GET | `/api/operations/thresholds` | admin |  |
 | PATCH | `/api/operations/thresholds` | security operator, recent step-up | Changes only the measures named; null puts one back to its default. |
+| GET | `/api/operations/thresholds/history` | admin | Read only the last ten threshold events, on explicit operator request. |
 | GET | `/api/operations/topology` | admin | Every declared service (core.operations_catalogue) with its live or planned status, the edges between them, and the measured traffic on the API's outbound flows |
 
 ## partner

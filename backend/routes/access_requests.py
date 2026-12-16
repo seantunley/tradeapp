@@ -18,7 +18,7 @@ import html
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -52,6 +52,10 @@ class AccessRequestIn(BaseModel):
     onboarding: Optional[OnboardingDetails] = None
     draft_token: Optional[str] = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     draft_revision: Optional[int] = Field(default=None, ge=0, le=10000)
+    # The supporting documents the applicant reviewed (#728): a file added or removed in another window since then means
+    # they would send something they did not see, so it is refused (409) and they reload. Left out or
+    # null counts as no files, so an older client can still send a draft that holds none, and only that.
+    document_ids: Optional[list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]]] = Field(default=None, max_length=8)
 
     @field_validator("first_name", "surname", "dealership")
     @classmethod
@@ -77,7 +81,7 @@ async def request_access(body: AccessRequestIn, request: Request):
             raise HTTPException(422, problem)
         if len([c for c in body.mobile if c.isdigit()]) < 9:
             raise HTTPException(422, "Enter a valid mobile number.")
-    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
+    doc = {**body.model_dump(exclude={"onboarding", "draft_token", "draft_revision", "document_ids"}), "email": email, "referral_code": (body.referral_code or "").upper() or None,
            "id": str(uuid.uuid4()), "ip": ip, "created_at": now.isoformat(), "status": "new",
            "purge_at": (now + timedelta(days=RETENTION_DAYS)).isoformat()}
     doc["email_outbox_id"] = OUTBOX_PREFIX + doc["id"]
@@ -95,6 +99,8 @@ async def request_access(body: AccessRequestIn, request: Request):
             return {"ok": True, "reference": draft["id"]}
         if draft and body.draft_revision != draft["draft_revision"]:
             raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
+        if draft and sorted(body.document_ids or []) != sorted(d["id"] for d in draft.get("documents") or []):
+            raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
         submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
         if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \
                 or await db.access_requests.count_documents({**submitted, "email": email}) >= PER_EMAIL_PER_DAY:
@@ -134,17 +140,32 @@ async def purge_expired() -> int:
         # Do not race promotion of a draft to a submitted request at its expiry boundary.
         async with docstore.transaction(db):
             await docstore.lock("access-requests:all")
-            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}}, {"_id": 0, "id": 1}).to_list(None)
+            gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}},
+                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1}).to_list(None)
             ids = [r["id"] for r in gone]
             keys = [OUTBOX_PREFIX + i for i in ids]
             if ids:
                 await db.access_requests.delete_many({"id": {"$in": ids}})
                 await db.notify_outbox.delete_many({"id": {"$in": keys}})
+        # Supporting documents (#728) go with their application, once its row is gone, except an accepted one's: those
+        # are on its dealership's file until an admin removes them (owner, 15 Dec 2026). Then any file that nothing
+        # names any more (a delete that failed earlier, an upload whose record didn't commit).
+        from core import onboarding_documents
+        for r in gone:
+            if r.get("status") != "accepted":
+                await onboarding_documents.delete_objects(r["id"], [d["id"] for d in r.get("documents") or []])
+        try:
+            if swept := await onboarding_documents.sweep(db):
+                logger.info("access requests: %d unnamed application document(s) deleted", swept)
+        except Exception as e:  # tomorrow's run tries again; the rows' own deletion above has committed
+            logger.warning("access requests: the application document sweep failed (%s)", type(e).__name__)
         from core import audit_integrity
         await audit_integrity.remove_entries(db, {"$or": [  # the trail is append-only: retention goes through its door (#284)
             {"entity_id": {"$in": ids + keys}},
             {"path": "/api/access-requests", "at": {"$lt": cutoff}},
-            {"path": "/api/access-requests/draft", "at": {"$lt": (now - timedelta(days=7)).isoformat()}}]},
+            {"path": {"$in": ["/api/access-requests/draft", "/api/access-requests/draft/documents",
+                              "/api/access-requests/draft/documents/delete"]},
+             "at": {"$lt": (now - timedelta(days=7)).isoformat()}}]},
             f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")

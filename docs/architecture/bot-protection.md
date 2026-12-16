@@ -15,11 +15,18 @@ document is #897 (part D) and #898 (part E). Nothing here is switched on by merg
 
 ## 1. Switching blocking on (#897)
 
-### What runs today
+### Supported modes and source ownership
 
-The suspicious-activity watch (`backend/core/threat.py`, #84) runs on every API request in **observe** mode
-(`THREAT_DETECTION_MODE=observe`): it records findings and blocks nobody. Each signed-in account is watched on its
-own (never by office address); signed-out requests are watched by address.
+The [suspicious-activity watch](../../backend/core/threat.py) has a reporting-only observe mode and blocking modes.
+The setting and the live provider controls need separate inspection before claiming that blocking is active.
+Each signed-in account is watched on its own. Signed-out requests are watched by address.
+
+The application contracts were checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a)
+on 16 December 2026. The [auth routes](../../backend/routes/auth.py) own the sign-in and challenge hand-off.
+[Read budgets](../../backend/core/read_budget.py) protect authenticated reads in the API. The
+[Worker](../../infrastructure/cloudflare/worker.mjs) owns pre-origin request admission, and
+[`robots.txt`](../../mobile/public/robots.txt) signals crawlers. Crawling policy does not confer access.
+This is a scoped source check and does not change the proposed rollout or provider inspection dates.
 
 | Signal | Trips at (per 5 minutes) | In enforce mode |
 |---|---|---|

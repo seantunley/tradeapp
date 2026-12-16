@@ -27,7 +27,7 @@ Record per report: origin, version inputs, entitlement/payment condition, permit
 | Report family | Implementation |
 | --- | --- |
 | Valuation | routes/submission_pdfs.py and pdf_valuation; owner snapshot can include pending watermark; original photos |
-| Profit | /submissions/{id}/profit-analysis.pdf; owner/admin only; missing purchase/recon/sale figures -> 400 |
+| Legacy profit | /submissions/{id}/profit-analysis.pdf remains available for records with sufficient purchase and sale inputs. Its removal is tracked in #833. |
 | Reconditioning | pdf_documents/reconditioning; route in submission_pdfs |
 | Supplier reports | routes/vehicle_reports.py, cartrust_reports.py, vin_reports.py, services/cartrust_store.py; provider order and disclosure scope |
 | Trust seal | core/pdf_seal.py; certifies no changes allowed, self-checks before return |
@@ -127,9 +127,18 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 
 [cartrust_store.py](../../backend/services/cartrust_store.py): callback top-level SAFE_META allowlisted by shape; all other content sealed, top-level links/IDs dropped; recursively strip URL fields/text links before sealing JSON; supplier original binary PDF/certificate remain whole and sealed (printed links/IDs can remain). Only admin original/certificate reads, dealer sanitized allowlist through cover_view; no dealer ID/passport/contact/address/link disclosure. Derived ownership_summary sealed. MAX_PDF_BYTES=10MiB, sealed callback cap2MiB. Historic plain reports need migration cartrust-seal-466, lease120s, step200, page100, renew20, pass pause5s, clean pass after600s; fenced resumable including trash, invalid cases surfaced (max200 listed). Prior plaintext backups remain until expiry; do not certify retroactive encryption. Links expire after hour per source comments; do not retain signed link to retry later. Callback transport HMAC, dedupe and certificate retry in [API](api-architecture.md). Report rendering privacy test: owner vs blind agent, admin original vs sanitized PDF, sealed key missing, stale fingerprint, build timeout concurrency, cross-user download, failed store capacity, old version prune, invalid certificate and tamper. No live reports downloaded or test suite executed.
 
-## Changes since the baseline
+## Current Trust Report editions (#909)
 
-The 12 December review identifies newer Trust Report + Offer and Dealer File editions. Do not treat this historical report inventory as complete or current. Reconciliation is tracked in #909.
+Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. The [submission PDF routes](../../backend/routes/submission_pdfs.py) separate editions and audiences before reusing a stored copy.
+
+| Edition | Read path and scope |
+| --- | --- |
+| Trust Report | The owner requests `valuation.pdf`. The customer copy omits the owner's offer and other dealers' cover amounts. |
+| Trust Report + Offer | The owner requests `valuation-with-offer.pdf`. A saved My Offer is required. The edition includes that amount and its recorded time. |
+| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer and the cover summary permitted to that dealership. The page carries a confidentiality mark. |
+| Covering dealer's Trust Report | An eligible cover agent requests `trust-report.pdf` under Give Cover. It uses the cover-safe view and the existing ownership cleaner when allowed. It has a distinct agent audience in storage and no owner report charge. |
+
+The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. A historic profit endpoint remains in source even though the current dealer outcome editor omits buy-in.
 
 ## Owning dealer Trust Report combinations (#940, in review)
 
@@ -194,14 +203,25 @@ No PDF, image, report identifier, ownership field or dealer information is sent 
 
 The Trust Report's ownership table lists owners and title holders, newest first, with a Type column (Owner or Title holder); it prints at most 40 rows. The Ownership Report PDF shows the status as, for example, "Current title holder". The owner count and last change of ownership count owners only. A stored zero stays zero; a summary without a count counts owner rows only.
 
-## Ownership report without its ownership section (#1114)
+## Ownership in the covering dealer's Trust Report (#1124, in review)
 
-A delivered ownership report with no ownership section is held 15 minutes, re-ordered once by the system (free to the dealer), and held 15 more minutes. If the owners are still missing, it opens with what arrived, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The reports' start-up worker (`start_ownership_rederive`) also starts, once per server, the sweep that gives the last hour's deliveries back their 15-minute check after a restart (`routes/cartrust_reorder.start_resume`). While a report is held, its PDFs are refused as before (`history_arriving`).
+`GET /api/cover/submissions/{sub_id}/trust-report.pdf` builds the covering dealer's copy from the allowlisted cover view, which keeps only the ownership report's status. [The route](../../backend/routes/submission_pdfs.py) now passes the car's stored `reports.kredo_cartrust` to the builder, so the copy prints the same Ownership history table and Ownership report pages as the loading dealer's copy, through the same cleaner: names, dates and status shown; identifiers and contact details hidden; no links; the supplier's PDF never appended (owner, 15 Dec 2026). The record also feeds the copy's fingerprint, so a stored copy made before the report arrived is rebuilt. The cover detail response and shared links are unchanged. Speed and cost: no extra read (the route already reads the whole record) and no supplier call.
+
+## Recovery of stored reports (#1158, in review)
+
+A stored PDF is eligible for mirror reads only under its complete content hash. The verifier authenticates the named object, checks its size and SHA-256, and validates its association with the restored submission. The API reopens the sealed bytes under the same name and checks the PDF signature and digest. Existing document authorisation remains in force. Report creation, signing and storage stay on the normal write path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Report inputs and display cache isolation (#1196)
+
+The [display copy reader](../../backend/core/photo_store.py) coalesces concurrent display_bytes calls only. Building a report still resolves its own input manifest and content fingerprint. The original file reads, stored report audience checks and the cover report allowlist remain independent. For verification, warm the display URL, replace a photo and check that the next report uses the changed input fingerprint even when the earlier display bytes remain in memory.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Verified current Trust Report editions, audiences and billing boundary against the cited source. |
 | 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
@@ -219,4 +239,6 @@ A delivered ownership report with no ownership section is held 15 minutes, re-or
 | 2026-12-14 | 3.11 | Trust Report workflow evidence (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.12 | Added “The condition block” (#1037). Only this section was checked. |
 | 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |
-| 2026-12-15 | 3.14 | Ownership report without its ownership section: one automatic re-order, and the start-up sweep (#1114). Only this change was reviewed. |
+| 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
+| 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
+| 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |

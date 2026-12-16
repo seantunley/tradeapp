@@ -106,6 +106,7 @@ export default function BillingSurface({ input, onExit, onRefresh, onPause, onCy
       </header>
       <main><Metrics d={d} open={open} /><Panels d={d} open={open} /><Services d={d} open={open} /></main>
       {page && <Inspector data={data} page={page} web={web} open={open} close={close}
+        asOf={readAt} held={paused} stale={stale} refresh={() => void onRefresh()}
         choose={choose} back={stack.length > 1 ? () => navigate(s => s.slice(0, -1)) : undefined} />}
       {warning && <button className="btn notice" onClick={() => warn(false)}>Full screen unavailable · Dismiss</button>}
     </div>}
