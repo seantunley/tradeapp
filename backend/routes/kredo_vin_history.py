@@ -153,6 +153,8 @@ async def kredo_vin_history(
     vin = typed_vin(payload.vin)  # the paid lookup: checked as typed, never upper-cased first (#456)
     if not VIN_RE.match(vin):
         raise HTTPException(400, VIN_RULE)
+    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
+    await business_events.prepare("submissions", "report_orders", *billing_capture.tables())
     try:
         raw = await get_kredo_client().vin_history(vin)
     except KredoAPIError as e:
@@ -162,7 +164,7 @@ async def kredo_vin_history(
 
     # The stored report, its charge and the named event commit together (#326). An admin lookup with no car stores
     # nothing, and its event still commits on its own before the answer is returned.
-    async with business_events.change():
+    async with business_events.change("submissions", "report_orders", *billing_capture.tables()):
         if payload.submission_id:
             async with billing_capture.atomic():  # the stored report and its charge commit together (billing, #863)
                 await db.submissions.update_one(

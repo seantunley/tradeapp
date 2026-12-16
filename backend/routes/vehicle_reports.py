@@ -191,6 +191,8 @@ async def order_submission_report(
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this valuation")
 
+    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
+    await business_events.prepare("report_orders", *billing_capture.tables())
     try:
         # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
         # do NOT bill the dealer or create the order — we return a 502 so the
@@ -402,7 +404,7 @@ async def order_submission_report(
         "mocked": False,
     }
     # The delivery, its charge (billing, #863) and its named event (#326) commit together.
-    async with business_events.change(), billing_capture.atomic():
+    async with business_events.change("report_orders", *billing_capture.tables()), billing_capture.atomic():
         done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
         if not done.matched_count:
             # Cancelled while the vendor was answering: a stale completion is dropped.

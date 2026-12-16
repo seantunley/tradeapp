@@ -139,13 +139,23 @@ NO_CHANGE_TO_COMMIT_WITH = {
 }
 
 
-@contextlib.asynccontextmanager
-async def change():
-    """A change that must be recorded with its named event: `async with business_events.change(): <write>; emit(...)`.
-    The audit table is opened first (in a process that has not used it yet that needs a connection of its own, which
-    a transaction already holding one could wait on forever), then one transaction holds the write and the event."""
+async def prepare(*collections: str) -> None:
+    """Open, before any transaction, every table a change() block may touch: the audit table, the outbox an owed paid
+    event goes to (emit_paid), and the caller's own (its records, `billing_capture.tables()`). A table a process has
+    not used yet needs a connection of its own to open, which a transaction already holding one could wait on
+    forever. A paid route calls this before it calls the supplier too (#326 review 3), so nothing after a paid answer
+    has to open a table."""
     import governance
-    await docstore.prepare(db, [governance.AUDIT_COLLECTION])
+    await docstore.prepare(db, [governance.AUDIT_COLLECTION, "notify_outbox", *collections])
+
+
+@contextlib.asynccontextmanager
+async def change(*collections: str):
+    """A change that must be recorded with its named event: `async with business_events.change(): <write>; emit(...)`.
+    Name the tables the block writes besides the audit table and the outbox (a billing capture's included:
+    `change("report_orders", *billing_capture.tables())`): they are opened first (prepare), then one transaction holds
+    the write and the event."""
+    await prepare(*collections)
     async with docstore.transaction(db):
         yield
 

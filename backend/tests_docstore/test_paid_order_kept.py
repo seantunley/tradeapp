@@ -11,6 +11,7 @@ The supplier is a fake that counts calls: no paid or live call is made."""
 import contextlib
 from datetime import datetime, timedelta, timezone
 
+import billing.suspension  # noqa: F401  (imported first, so use_test_db points it at each test's database too)
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_business_events import _with_trail
 
@@ -149,8 +150,8 @@ def test_a_lost_commit_answer_writes_nothing_more_and_one_event(monkeypatch):
         lost = []
 
         @contextlib.asynccontextmanager
-        async def commit_then_lose_the_answer():
-            async with real():
+        async def commit_then_lose_the_answer(*cols):
+            async with real(*cols):
                 yield
             if not lost:
                 lost.append(1)
@@ -232,3 +233,79 @@ def test_an_unknown_outcome_is_kept_and_a_refusal_is_released(monkeypatch):
     assert unknown_later == 200  # answered with the report as it is, nothing sent
     assert refused == 502 and released == {} and refused_again == 200
     assert calls == [VIN, VIN, VIN]  # the unknown one once; the refused one, then its retry
+
+
+def _watch_cold_opens_in_transactions(monkeypatch) -> list:
+    """Every table opened for the first time while a transaction holds a connection: each needs a second pooled
+    connection, which a busy pool may not have (docstore.prepare's contract, #326 review 3)."""
+    import docstore
+    seen: list = []
+    real = docstore.Collection._conn_pool
+
+    async def watched(self):
+        if not self._ready and docstore._TX_CONN.get() is not None:
+            seen.append(self.name)
+        return await real(self)
+    monkeypatch.setattr(docstore.Collection, "_conn_pool", watched)
+    return seen
+
+
+def test_paid_reports_open_every_table_before_their_transaction_with_billing_on(monkeypatch):
+    """Billing on, every table the stored answer, its charge and its (owed) event touch cold, and the event made to
+    fail so the outbox is used: no table is first opened inside the transaction, on any paid report route."""
+    from routes import kredo_vin_history, vin_reports
+    for k, v in {"BILLING_ENABLED": "true", "LAGO_API_URL": "https://lago.test", "LAGO_API_KEY": "test-api-key"}.items():
+        monkeypatch.setenv(k, v)
+    calls: list = []
+
+    class Supplier:
+        async def vin_history(self, vin):
+            calls.append(vin)
+            return {"claim-history": {"result": {"claim": [{}]}}}  # one claim: a report with something in it
+
+    for module in (kredo_vin_history, vin_reports):
+        monkeypatch.setattr(module, "get_kredo_client", Supplier)
+
+    async def scenario(api, tokens, db):
+        from billing import capture as billing_capture
+        a = auth(tokens["a"])
+        await _car(db, "ct-hist")
+        audit = db["audit_events"]
+        real = audit.insert_one
+
+        async def refuse(doc, *args, **kw):
+            if doc.get("op") == "event" and doc.get("event") == "report.ordered":
+                raise ConnectionError("audit table unreachable")
+            return await real(doc, *args, **kw)
+        monkeypatch.setattr(audit, "insert_one", refuse)
+        cold = ("notify_outbox", "report_orders", "vin_report_orders", *billing_capture.tables())
+        assert billing_capture.tables()  # billing is on: its tables are part of the write
+        seen = _watch_cold_opens_in_transactions(monkeypatch)
+        codes = []
+        for call in (lambda: api.post("/api/vin-reports/order", headers=a, json={
+                         "make": "VW", "vin": VIN, "report_type": "vin_history", "request_id": "cold-order-1"}),
+                     lambda: api.post("/api/kredo/vin-history", headers=a, json={"vin": VIN, "submission_id": "ct-hist"})):
+            for name in cold:
+                db[name]._ready = False  # as in a process that has not used them yet
+            codes.append((await call()).status_code)
+        monkeypatch.setattr(audit, "insert_one", real)
+        owed = await db.notify_outbox.count_documents({"channel": "audit_event"})
+        return codes, list(seen), owed
+
+    codes, seen, owed = run(monkeypatch, _with_trail(scenario))
+    assert codes == [200, 200] and len(calls) == 2
+    assert seen == []  # nothing opened inside a transaction
+    assert owed == 2   # both events owed through the (cold) outbox
+
+
+def test_the_watch_sees_a_cold_open_inside_a_transaction(monkeypatch):
+    """The check above can fail: a table first used inside a transaction is seen."""
+    async def scenario(api, tokens, db):
+        import docstore
+        seen = _watch_cold_opens_in_transactions(monkeypatch)
+        db["billing_state"]._ready = False
+        async with docstore.transaction(db):
+            await db["billing_state"].find_one({"id": "nothing"})
+        return seen
+
+    assert run(monkeypatch, scenario) == ["billing_state"]

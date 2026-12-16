@@ -138,6 +138,8 @@ async def kredo_cartrust_order(
         sent.append(True)
 
     try:
+        # Every table storing the order and its event touches, opened before the supplier is paid (#326 review 3).
+        await business_events.prepare("submissions")
         return await _place_cartrust_order(payload, current, sub, vin, mark_sent)
     except _AcceptedNotStored as kept:
         # The supplier accepted the order (and will bill it), but storing it failed. Never put the previous state
@@ -208,7 +210,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, bef
     # can't undo the order (emit_paid keeps the order and writes the event after the commit), and a failed write of
     # the order itself is raised as _AcceptedNotStored, which the caller keeps for staff instead of releasing.
     try:
-        async with business_events.change():  # the placed order and its named event commit together (#326)
+        async with business_events.change("submissions"):  # the placed order and its named event commit together (#326)
             await db.submissions.update_one(
                 {"id": payload.submission_id},
                 {"$set": {"reports.kredo_cartrust": record}},
@@ -246,7 +248,7 @@ async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotSto
                                            "error": type(cause).__name__ if cause else None}}
     for attempt in range(RECONCILE_ATTEMPTS):
         try:
-            async with business_events.change():
+            async with business_events.change("submissions"):
                 done = await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust": record}})
                 if done.matched_count:
                     await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or sub_id} "

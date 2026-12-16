@@ -279,6 +279,8 @@ async def order_vin_report(
             raise HTTPException(409, "This request was already used for a different report.")
         return {"order": _for(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
 
+    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
+    await business_events.prepare("vin_report_orders", *billing_capture.tables())
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
     error: Optional[str] = None
@@ -438,7 +440,7 @@ async def order_vin_report(
 
     # Success: record the result.
     # The delivery, its charge (billing, #863) and its named event (#326) commit together.
-    async with business_events.change(), billing_capture.atomic():
+    async with business_events.change("vin_report_orders", *billing_capture.tables()), billing_capture.atomic():
         done = await db.vin_report_orders.update_one(
             {"id": order_id, "status": "pending"},
             {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}},
