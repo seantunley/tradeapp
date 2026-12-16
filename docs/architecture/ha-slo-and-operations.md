@@ -168,6 +168,12 @@ Backup point age and task duration have separate thresholds from web service hea
 
 Every 15 minutes the development collector reads the frontend reports. Operations accepts two distinct observations up to 30 minutes apart, allowing polling delays. Longer gaps start a new count. A drill-only warning has no effect on the health of the stored release.
 
+## Job health across replicas (#1192)
+
+For a local job compare success with the failure observation time, even if publication waited on another replica. For a replacement, keep the shutdown handover time as the boundary.
+
+One healthy replica cannot clear a peer’s failure while the peer is still reporting. The job recovery check runs inside the existing Operations lifecycle transaction. A handover without a named successor can cross hosts only with a single remaining report and fresh success for each affected job. In a multi-replica rollout, ambiguous handovers stay open for operator review. A cleared billing sync reports the job outcome alone. Assess payment processing and provider uptime separately.
+
 ## Revision history
 
 | Date | Change |
@@ -187,6 +193,7 @@ Every 15 minutes the development collector reads the frontend reports. Operation
 | 2026-12-15 | Added development Worker traffic interpretation (#1155). |
 | 2026-12-15 | Backup alert interpretation (#1168, scoped review). |
 | 2026-12-16 | Document frontend backup incident timing (#1176). |
+| 2026-12-16 | Documented who may confirm a recovered job (#1192). |
 
 
 ## Private cost dashboard · #1169
