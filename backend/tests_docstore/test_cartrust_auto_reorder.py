@@ -658,6 +658,80 @@ def test_an_accepted_reorder_that_cannot_be_stored_keeps_its_guid_and_is_never_r
     assert "ownership-reorder-late-ack:NOSAVE" in emails and findings == 1
 
 
+def test_an_accepted_reorder_recovers_its_guid_even_when_the_first_recovery_read_fails_too(monkeypatch, caplog):
+    """#326 review 4: the accepted write fails and the same outage fails the first read of the recovery as well. The
+    guid is logged at once, the recovery tries again, and it is kept on the record; nothing is sent again."""
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_one(_car("OUTAGE", auto_reorder=_claimed()))
+        subs = db.submissions
+        real_update, real_read = subs.update_one, cartrust_reorder._read
+        broken = []
+
+        async def refuse_the_acceptance(query, update, *a, **k):
+            if (update.get("$set") or {}).get(f"{P}.auto_reorder.state") == "accepted" and not broken:
+                broken.append("write")
+                raise ConnectionError("database connection lost")
+            return await real_update(query, update, *a, **k)
+
+        async def read(sub_id):
+            if broken == ["write"]:  # the first read after the failed write: still down
+                broken.append("read")
+                raise ConnectionError("database connection lost")
+            return await real_read(sub_id)
+        monkeypatch.setattr(subs, "update_one", refuse_the_acceptance)
+        monkeypatch.setattr(cartrust_reorder, "_read", read)
+        await cartrust_reorder.check("OUTAGE")
+        monkeypatch.setattr(subs, "update_one", real_update)
+        monkeypatch.setattr(cartrust_reorder, "_read", real_read)
+        await cartrust_reorder.check("OUTAGE")
+        return broken, (await _report(db, "OUTAGE"))["auto_reorder"]
+
+    broken, auto = run(monkeypatch, scenario)
+    assert broken == ["write", "read"] and supplier.orders == [VIN]
+    assert auto["late_ack"]["client_guid"] == "re-1"
+    assert any("re-1" in r.getMessage() and "recovering" in r.getMessage() for r in caplog.records)
+
+
+def test_a_cancellation_after_the_acceptance_keeps_its_guid_and_still_cancels(monkeypatch):
+    """#326 review 4: the worker is cancelled while the acceptance is being stored (a shutdown). The guid is kept on
+    the record before the cancellation goes on, and later checks send nothing."""
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_one(_car("STOP", auto_reorder=_claimed()))
+        subs = db.submissions
+        real = subs.update_one
+        cancelled = []
+
+        async def cancel_the_acceptance(query, update, *a, **k):
+            if (update.get("$set") or {}).get(f"{P}.auto_reorder.state") == "accepted" and not cancelled:
+                cancelled.append(1)
+                raise asyncio.CancelledError()
+            return await real(query, update, *a, **k)
+        monkeypatch.setattr(subs, "update_one", cancel_the_acceptance)
+        went_on = False
+        try:
+            await cartrust_reorder.check("STOP")
+        except asyncio.CancelledError:
+            went_on = True
+        monkeypatch.setattr(subs, "update_one", real)
+        kept = (await _report(db, "STOP"))["auto_reorder"]
+        await subs.update_one({"id": "STOP"}, {"$set": {f"{P}.auto_reorder.dispatch_at": _ago(30),
+                                                        f"{P}.hold.due_at": _ago(1)}})
+        for _ in range(2):
+            await cartrust_reorder.check("STOP")
+        return went_on, kept, (await _report(db, "STOP"))["auto_reorder"]
+
+    went_on, kept, later = run(monkeypatch, scenario)
+    assert went_on and supplier.orders == [VIN]
+    assert kept["late_ack"]["client_guid"] == "re-1"
+    assert later["state"] == "unknown" and later["late_ack"]["client_guid"] == "re-1"
+
+
 def test_an_accepted_reorder_whose_commit_answer_is_lost_is_kept_as_accepted_once(monkeypatch):
     """The acceptance and its event commit, then the answer is lost: the dispatch's own token shows it was stored, so
     nothing more is written, no reconciliation is raised and there is one named event."""

@@ -353,7 +353,7 @@ A contradictory fingerprint is a critical `trail_tampered` finding. Missing evid
 | An accepted ownership order cannot be stored | It is kept as pending with a `reconcile` mark and an error is logged; if even that fails, the claim keeps its `dispatched_at` and is never released. It is never re-ordered on its own (review of #326) |
 | An ownership order's outcome is unknown after it was sent | Kept as `ordering` with a `reconcile` mark for staff; never released or sent again. A supplier refusal (4xx) releases it (review 2 of #326) |
 | An owed paid event and its outbox row both fail, or the row goes dead | In memory only (lost on a restart), or dead and emailed to support for an operator to replay by hand (review 3 of #326) |
-| An automatic re-order is accepted but storing it fails | Its guid is kept under the dispatch's token with a finding and an email; never sent again. A lost commit answer is recognised as stored (review 3 of #326) |
+| An automatic re-order is accepted but storing it fails | The guid is logged at once, then kept under the dispatch's token with a finding and an email, the recovery retried as a whole, also after a cancellation; never sent again. A lost commit answer is recognised as stored (reviews 3 and 4 of #326) |
 | A link the app opens fails | Reported as "Could not <action>", without the link, the error's text or its stack (review of #323) |
 
 `GET /api/admin/governance/health` shows every counter. The log scans raise a finding when one grows.
@@ -435,3 +435,4 @@ notifications. A cancelled confirmation writes no closure event.
 | 2026-12-16 | 3.13 | Review of #323, #324 and #326: governance stores can't be dropped without a hook; a paid answer is kept when its event fails; an accepted ownership order that can't be stored is kept to reconcile; opened links are reported without detail. Only those paragraphs and the failure table were checked. |
 | 2026-12-16 | 3.14 | Review 2 of #326: an owed paid event is kept in the outbox, written once; ownership orders record `dispatched_at` before sending and a sent order is never released on its own; recovery from a lost commit answer writes nothing more. Only the named-events paragraphs and the failure table were checked. |
 | 2026-12-16 | 3.15 | Review 3 of #326: change() opens every table its block writes, billing included, before the transaction, and paid routes before the supplier call; the limits of the owed-event guarantee are stated; the automatic re-order keeps an accepted guid when storing it fails. Only those paragraphs and the failure table were checked. |
+| 2026-12-16 | 3.16 | Review 4 of #326: the automatic re-order's recovery of an accepted guid is logged at once, retried as a whole and survives a cancellation. Only the failure table was checked. |
