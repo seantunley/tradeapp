@@ -123,6 +123,12 @@ flowchart TD
 
 An isolated fixture with 100 cars and 1,000 active offers reduced the count result from 1,000 rows to 100. Median time over 15 alternating runs after warmup was 15.96 ms before and 1.35 ms after. Eight simultaneous cold requests for one 128 KiB display copy used one simulated storage read instead of eight. These results measure local work. Compare matched device and network samples before claiming a user-visible improvement.
 
+## First photo change on phone web (#1230)
+
+[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the visible photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) to mount one adjacent display image. Only the phone detail galleries opt in. A browser reporting Data Saver, 2G or slow 2G keeps the previous behaviour. Hover and explicit navigation still determine direction. The gallery still uses Image.getSize for dimensions. A late first photo load retires the thumbnail even after the dealer has stepped forward. An early tap can still wait for the transfer. There is no background vehicle detail request, new cache or change to photo grants.
+
+In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -139,3 +145,4 @@ An isolated fixture with 100 cars and 1,000 active offers reduced the count resu
 | 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |
 | 2026-12-16 | 3.7 | Development web delivery and API reads (#1196, scoped review). |
+| 2026-12-16 | 3.8 | Phone gallery timing and transfer trade-off (#1230). |

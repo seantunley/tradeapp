@@ -323,6 +323,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             openReportsOnLoad={detail.target === "reports"}
             feed={{
               pending,
+              listing: listed,
               back: close,
               declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
               price: detail.target === "price",
