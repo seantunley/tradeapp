@@ -5,6 +5,8 @@ export type Limits = Record<Rule, number[]>;
 export type Point = { run: string; at: number; layout: number };
 export type Series = [number, number][];
 export type Payload = {
+  location?: string;
+  retention_days?: number;
   usd?: number;
   at?: number;
   status?: string;
