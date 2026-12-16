@@ -539,6 +539,8 @@ The Supporting documents step ([DocumentsStep](../../mobile/src/redesign/onboard
 
 ## Give cover personalisation (#1159, in review)
 
+[MakePicker](../../mobile/src/redesign/give/MakePicker.tsx) shows ten choices per page from the dealer catalogue. Search finds aliases. Labels remain visible without artwork. The sound toggle persists on the device and applies to all three steps. Playback is limited to a choice changing.
+
 The shared Expo screen opens when the first focused Give cover load returns null picks. Make logos, body photos and five odometer dials support tap, second tap and hold. Dragging moves neighbouring bubbles without selecting them. Reduced motion stops drift. My picks reopens saved choices. The pager resets on preference changes and keeps the current car on routine reloads. Desktop column headers override the personalised order. Choose For you in Sort vehicles to restore it.
 
 See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
@@ -547,6 +549,7 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1159 | Covered catalogue search, labels and optional tap sounds. |
 | 2026-12-15 | #1159 | Documented the three-step picker and personalised Waiting order. |
 | 2026-12-14 | 3.24.1 | Documented in-memory image reuse on dealer list refreshes (#586). |
 | 2026-12-14 | 3.24.2 | Added list pagination, full-window controls and continuation failures (#586). |

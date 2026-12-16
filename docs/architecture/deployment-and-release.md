@@ -351,10 +351,15 @@ Pausing and draining: switching email off holds optional messages only; required
 
 Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
 
+## Give cover picker (#1159, in review)
+
+Give cover preferences (#1159) add the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Native clients need a binary built with that module and the matching runtime fingerprint. Do not send it to an older binary. The browser uses local WAV assets and its own audio player. Deploy the catalogue endpoint before enabling the picker.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1159 | Recorded native audio build compatibility. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

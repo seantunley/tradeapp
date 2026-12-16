@@ -1,24 +1,20 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, Line, Path, RadialGradient, Stop } from "react-native-svg";
 import { heading } from "../fonts";
 import { C } from "../tokens";
-import { bands, bodies, makes, pickKey, type Picks } from "./picks";
+import { pickKey, type Picks } from "./picks";
+import { darkBadge, pickLogo, riddara } from "./pickLogos";
 
-const logos = [
-  require("@/assets/make-logos/bmw.png"), require("@/assets/make-logos/toyota.png"),
-  require("@/assets/make-logos/volkswagen.png"), require("@/assets/make-logos/ford.png"),
-  require("@/assets/make-logos/mercedes-benz.png"), require("@/assets/make-logos/hyundai.png"),
-  require("@/assets/make-logos/suzuki.png"), require("@/assets/make-logos/nissan.png"),
-  require("@/assets/make-logos/audi.png"), require("@/assets/make-logos/kia.png"),
-];
 const photos = [require("@/assets/images/stock/hilux-white.jpg"), require("@/assets/images/stock/x3.jpg"),
   require("@/assets/images/stock/polo.jpg"), require("@/assets/images/stock/merc.jpg")];
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(x, high));
 
-function arrange(w: number, h: number, step: number) {
+function arrange(w: number, h: number, step: number, count: number) {
   const wide = w > 1.42 * h;
-  const rows = step === 0 ? (wide ? [5, 5] : [3, 2, 3, 2]) : step === 1 ? (wide ? [4] : [2, 2]) : (wide ? [3, 2] : [2, 1, 2]);
+  const n = Math.ceil(count / (wide ? 5 : 3));
+  const rows = step === 0 ? Array.from({ length: n }, (_, i) => Math.ceil((i + 1) * count / n) - Math.ceil(i * count / n))
+    : step === 1 ? (wide ? [4] : [2, 2]) : (wide ? [3, 2] : [2, 1, 2]);
   const size = Math.min(w / (Math.max(...rows) + (step === 2 ? .58 : .32)), h / (rows.length + .15), step ? 220 : 157);
   const width = Math.min(w, size * (Math.max(...rows) + .7)), height = Math.min(h, (rows.length + .55) * size);
   return rows.flatMap((count, r) => Array.from({ length: count }, (_, j) => {
@@ -88,23 +84,27 @@ function Speedometer({ index, vote, colour, still }: { index: number; vote: numb
 }
 
 // Each gesture owns one origin. Only the simulation moves balls, independent of React rendering.
-function dragResponder(ball: Ball, still: boolean) {
+function dragResponder(ball: Ball, still: boolean, dragged: React.RefObject<boolean>) {
   let x = 0, y = 0;
   const release = () => { ball.held = false; };
   return PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
-    onPanResponderGrant: () => { x = ball.x; y = ball.y; ball.held = true; },
+    onPanResponderGrant: () => { x = ball.x; y = ball.y; ball.held = true; dragged.current = true; },
     onPanResponderMove: (_, g) => { ball.x = x + g.dx; ball.y = y + g.dy; },
     onPanResponderRelease: release, onPanResponderTerminate: release,
   });
 }
 
-function Sphere({ a, step, index, vote, still, choose }: {
+function Sphere({ a, step, index, vote, still, choose, label }: {
+  label: string;
   a: Ball; step: number; index: number; vote: number; still: boolean; choose: (pass: boolean) => void;
 }) {
-  const label = [makes, bodies, bands][step][index];
+  const badge = step === 0 ? pickLogo(label) : undefined;
+  const dark = step > 0 || darkBadge(label);
+  const wordmark = step === 0 && pickKey(label) === "riddara";
   const colour = vote === 2 ? "#ffcf84" : vote === 1 ? "#78efbc" : "#b4c7da";
-  const pan = useMemo(() => dragResponder(a, still), [a, still]);
+  const dragged = useRef(false);
+  const pan = useMemo(() => dragResponder(a, still, dragged), [a, still]);
   const mark = vote === 2 ? "★" : vote === 1 ? "♥" : "−";
   const desc = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote < 0 ? "Passed" : "No preference";
   const size = a.size;
@@ -114,11 +114,16 @@ function Sphere({ a, step, index, vote, still, choose }: {
     ...(Platform.OS === "web" && { touchAction: "none" as const }) }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label + (step === 2 ? " km" : "") + ", " + desc}
       accessibilityHint="Tap to like, tap again to favourite, hold to pass" testID={"pick-" + pickKey(label)}
-      onPress={() => choose(false)} onLongPress={() => choose(true)} delayLongPress={530}
-      style={[s.face, { opacity: vote < 0 ? .55 : 1, backgroundColor: step ? "#12212d" : C.white }]}>
+      onPressIn={() => { dragged.current = false; }}
+      onPress={() => { if (!dragged.current) choose(false); }} onLongPress={() => { if (!dragged.current) choose(true); }} delayLongPress={530}
+      style={[s.face, { opacity: vote < 0 ? .55 : 1, backgroundColor: dark ? "#12212d" : C.white }]}>
       {step === 2 ? <Speedometer index={index} colour={colour} vote={vote} still={still} /> :
-        <Image source={step ? photos[index] : logos[index]} resizeMode={step ? "cover" : "contain"}
-          style={step ? s.photo : s.logo} />}
+        step === 1 ? <Image source={photos[index]} resizeMode="cover" style={s.photo} /> : <>
+          {wordmark ? <Svg width="74%" height="28%" viewBox="0 0 172 16"><Path d={riddara} /></Svg>
+            : badge ? <Image source={badge} resizeMode="contain" style={s.logo} /> : null}
+          <Text adjustsFontSizeToFit numberOfLines={badge ? 1 : 2}
+            style={[s.make, { color: dark ? C.white : C.ink, fontSize: size * Math.min(badge ? .127 : .18, (badge ? 1.38 : 1.65) / label.length) }]}>{label}</Text>
+        </>}
       {step ? <Text style={[s.name, { fontSize: size * (step === 1 ? .14 : .125), bottom: step === 1 ? "16%" : "14%" }]}>
         {label}{step === 2 ? "\nkm" : ""}</Text> : null}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -138,7 +143,9 @@ function Sphere({ a, step, index, vote, still, choose }: {
   </Animated.View>;
 }
 
-export function PickBubbles({ step, picks, onPick }: { step: number; picks: Picks; onPick: (key: string, pass: boolean) => void }) {
+export function PickBubbles({ names, step, picks, onPick }: {
+  names: string[]; step: number; picks: Picks; onPick: (key: string, pass: boolean) => void;
+}) {
   const [{ width, height }, measure] = useState({ width: 0, height: 0 });
   const [still, reduce] = useState(false);
   useEffect(() => {
@@ -146,8 +153,8 @@ export function PickBubbles({ step, picks, onPick }: { step: number; picks: Pick
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", reduce);
     return () => sub.remove();
   }, []);
-  const balls = useMemo(() => width && height ? arrange(width, height, step) : [], [width, height, step]);
-  const names = [makes, bodies, bands][step];
+  const balls = useMemo(() => width && height && names.length ? arrange(width, height, step, names.length) : [],
+    [width, height, step, names.length]);
   useEffect(() => {
     if (!balls.length) return;
     const targets = names.map(name => {
@@ -166,10 +173,11 @@ export function PickBubbles({ step, picks, onPick }: { step: number; picks: Pick
     tick(0);
     return () => cancelAnimationFrame(frame);
   }, [balls, names, picks, step, width, height, still]);
-  return <View style={{ flex: 1, minHeight: 245 }} onLayout={e => measure(e.nativeEvent.layout)}>
+  return <View style={{ flex: 1, minHeight: step ? 245 : 325 }} onLayout={e => measure(e.nativeEvent.layout)}>
     {balls.map((a, index) => {
       const key = pickKey(names[index]);
-      return <Sphere key={key} a={a} step={step} index={index} vote={picks[key] || 0} still={still} choose={pass => onPick(key, pass)} />;
+      return <Sphere key={key} label={names[index]} a={a} step={step} index={index} vote={picks[key] || 0}
+        still={still} choose={pass => onPick(key, pass)} />;
     })}
   </View>;
 }
@@ -178,7 +186,8 @@ const s = StyleSheet.create({
   ball: { position: "absolute", top: 0, left: 0, borderRadius: 999, boxShadow: "0 9px 12px rgba(0,0,0,.48)" },
   face: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 999, overflow: "hidden" },
   photo: { width: "100%", height: "100%" },
-  logo: { width: "78%", height: "78%" },
+  logo: { width: "68%", height: "54%", marginTop: "-4%" },
+  make: { ...heading(700), textAlign: "center", maxWidth: "84%" },
   name: { ...heading(700), position: "absolute", color: C.white, textAlign: "center", textShadowColor: C.void, textShadowRadius: 5 },
   mark: { position: "absolute", top: "4%", right: "4%", textAlign: "center", width: "23%", aspectRatio: 1,
     backgroundColor: C.ink, borderRadius: 999, borderWidth: 1.5, overflow: "hidden" },

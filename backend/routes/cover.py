@@ -322,9 +322,25 @@ async def _viewed(user_id: str, dealership_ids: list[str], sub_ids: list[str]) -
     return {r["car"] for r in rows}
 
 
+async def _pick_makes():
+    # Share the submit picker's cache, generation checks and dealer visibility even for an admin.
+    from routes.vehicles import vehicle_options
+    options = await vehicle_options(current=None)
+    return cover_picks.make_choices(options["makes"])
+
+
+@router.get("/cover/preferences/makes")
+async def cover_preference_makes(current: dict = Depends(require_pricing_agent)):
+    """Dealer-visible makes for setup, without the models or other vehicle picker fields."""
+    return {"makes": list((await _pick_makes()).values())}
+
+
 @router.put("/cover/preferences")
 async def save_cover_preferences(body: cover_picks.CoverPicks, current: dict = Depends(require_pricing_agent)):
     """Replace my picks. Empty means skipped or reset. Never accept a target user or dealership."""
+    makes = set(body.picks) - cover_picks.BODIES - cover_picks.BANDS
+    if makes and not makes.issubset(await _pick_makes()):
+        raise HTTPException(422, "The available makes have changed. Refresh your picks.")
     result = await db.users.update_one({"id": current["id"]}, {"$set": {
         "cover_picks": body.picks, "cover_learning": body.learning}})
     if not result.matched_count:

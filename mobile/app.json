@@ -66,6 +66,14 @@
           "backgroundColor": "#1B1D20"
         }
       ],
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "expo-video",
       "expo-sharing"
     ],

@@ -1,10 +1,44 @@
 import type { GiveCar } from "./filters";
 
-export const makes = ["BMW", "Toyota", "Volkswagen", "Ford", "Mercedes-Benz", "Hyundai", "Suzuki", "Nissan", "Audi", "Kia"];
+const aliases = new Map([["vw", "volkswagen"], ["mercedes", "mercedes-benz"],
+  ["mercedes benz", "mercedes-benz"], ["citroën", "citroen"]]);
+export function makeKey(name: string) {
+  const key = name.trim().toLowerCase();
+  return aliases.get(key) ?? key;
+}
+
+// Only search is fuzzy. Never use a partial name to assign a vote or a badge.
+function searchKey(name: string) {
+  return name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f\s._-]/g, "");
+}
+
+export function matchMakes(makes: string[], query: string) {
+  const term = searchKey(query);
+  if (!term) return makes;
+  const also = new Set(Array.from(aliases).filter(([alias]) => searchKey(alias).startsWith(term)).map(([, key]) => key));
+  return makes.filter(name => searchKey(name).includes(term) || also.has(makeKey(name)));
+}
+
+export function orderMakes(makes: string[], cars: GiveCar[]) {
+  const counts = new Map<string, number>();
+  for (const car of cars) {
+    const key = makeKey(car.make_name ?? "");
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...makes].sort((a, b) => (counts.get(makeKey(b)) ?? 0) - (counts.get(makeKey(a)) ?? 0)
+    || a.localeCompare(b, "en"));
+}
+
 export const bodies = ["Bakkie", "SUV", "Hatchback", "Sedan"];
 export const bands = ["Under 50k", "50–100k", "100–150k", "150–200k", "200k+"];
-export const pickKey = (name: string) => bands.includes(name) ? "km" + bands.indexOf(name) : name.toLowerCase();
+export const pickKey = (name: string) => bands.includes(name) ? "km" + bands.indexOf(name) : makeKey(name);
+const otherKeys = new Set([...bodies, ...bands].map(pickKey));
 export type Picks = Record<string, -1 | 1 | 2>;
+
+export function availablePicks(picks: Picks, makes: string[]): Picks {
+  const keys = new Set(makes.map(makeKey));
+  return Object.fromEntries(Object.entries(picks).filter(([key]) => otherKeys.has(key) || keys.has(key)));
+}
 
 export function changePick(picks: Picks, key: string, pass: boolean): Picks {
   const next = { ...picks };
@@ -16,11 +50,10 @@ export function changePick(picks: Picks, key: string, pass: boolean): Picks {
 
 // Mirror core.cover_picks for instant previews, including during a refresh after saving.
 function attributes(car: GiveCar) {
-  const make = car.make_name?.trim().toLowerCase();
+  const make = car.make_name?.trim();
   const km = car.mileage;
-  const brand = make === "vw" ? "volkswagen" : make === "mercedes" || make === "mercedes benz" ? "mercedes-benz" : make;
   return [
-    makes.find(m => m.toLowerCase() === brand),
+    make && !otherKeys.has(pickKey(make)) ? make : undefined,
     bodies.find(b => b.toLowerCase() === car.body_type?.trim().toLowerCase()),
     typeof km === "number" && km >= 0 ? bands[Math.min(4, Math.floor(km / 50000))] : undefined,
   ].filter((v): v is string => !!v);

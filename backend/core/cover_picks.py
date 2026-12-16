@@ -3,20 +3,18 @@ import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from itertools import product
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictBool, Field, field_validator
 
 import docstore
 
-Key = Literal["bmw", "toyota", "volkswagen", "ford", "mercedes-benz", "hyundai", "suzuki",
-              "nissan", "audi", "kia", "bakkie", "suv", "hatchback", "sedan",
-              "km0", "km1", "km2", "km3", "km4"]
+Key = Annotated[str, Field(min_length=1, max_length=128)]
 
 
 class CoverPicks(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    picks: dict[Key, Annotated[StrictInt, Field(ge=-1, le=2)]]
+    picks: dict[Key, Annotated[StrictInt, Field(ge=-1, le=2)]] = Field(max_length=1024)
     learning: StrictBool = False
 
     @field_validator("picks")
@@ -37,20 +35,39 @@ def score(votes):
 
 # One source of truth for both the SQL window and separately fetched cars returned for another price.
 SCORES = json.dumps({",".join(map(str, v)): score(v) for v in product((-1, 0, 1, 2), repeat=3)})
-ALIASES = {"vw": "volkswagen", "mercedes": "mercedes-benz", "mercedes benz": "mercedes-benz"}
+ALIASES = {"vw": "volkswagen", "mercedes": "mercedes-benz", "mercedes benz": "mercedes-benz",
+           "citroën": "citroen"}
 BODIES = {"bakkie", "suv", "hatchback", "sedan"}
+BANDS = {f"km{i}" for i in range(5)}
+
+
+def make_key(name):
+    key = name.strip().lower()
+    return ALIASES.get(key, key)
+
+
+def make_choices(makes):
+    """Use the catalogue spelling, preferring the full name if it also lists an alias."""
+    choices = {}
+    for name in makes:
+        key = make_key(name)
+        if not key or key in BODIES | BANDS | {"__proto__", "constructor", "prototype"}:
+            continue
+        if key not in choices or name.strip().lower() == key:
+            choices[key] = name.strip()
+    return choices
 
 
 def category(key):
-    return 2 if key.startswith("km") else 1 if key in BODIES else 0
+    return 2 if key in BANDS else 1 if key in BODIES else 0
 
 
 def features(car):
-    make = str(car.get("make_name") or "").strip().lower()
+    make = make_key(str(car.get("make_name") or ""))
     body = str(car.get("body_type") or "").strip().lower()
     km = car.get("mileage")
     band = f"km{min(4, int(km // 50000))}" if type(km) in (int, float) and km >= 0 else ""
-    return ALIASES.get(make, make), body, band
+    return make, body, band
 
 
 def rank(car, picks):

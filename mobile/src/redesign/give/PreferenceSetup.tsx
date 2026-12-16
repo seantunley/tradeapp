@@ -2,15 +2,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, Switch, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { apiFetch } from "@/src/api";
 import { body, heading } from "../fonts";
 import { C } from "../tokens";
 import type { GiveCar } from "./filters";
-import { changePick, points, preferred, reason, type Picks } from "./picks";
+import { availablePicks, bands, bodies, changePick, orderMakes, points, preferred, reason, type Picks } from "./picks";
 import { PickBubbles } from "./PickBubbles";
+import { MakePicker } from "./MakePicker";
+import { useBubblePop } from "./useBubblePop";
 
 const mint = "#79ecbc";
 const gold = "#ffcf84";
+const muteKey = "giveCover.bubbles.muted";
 const titles = ["Pick your makes", "What’s your type?", "How many kilometres?"];
 
 function Action({ label, onPress, primary, disabled }: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) {
@@ -28,6 +32,35 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   const [learning, setLearning] = useState(initial === null || learn);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [muted, setMuted] = useState<boolean | null>(null);
+  const pop = useBubblePop();
+  useEffect(() => {
+    void AsyncStorage.getItem(muteKey).then(value => setMuted(value === "1")).catch(() => setMuted(false));
+  }, []);
+  const toggleSound = () => {
+    setMuted(!muted);
+    void AsyncStorage.setItem(muteKey, muted ? "0" : "1").catch(() => {});
+  };
+  function choose(key: string, pass: boolean) {
+    const next = changePick(draft, key, pass);
+    setDraft(next);
+    if (muted === false) pop(next[key]);
+  }
+  const [openingCars] = useState(cars);
+  const [makes, setMakes] = useState<string[] | null>(null);
+  const [attempt, retry] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+  const [changed, setChanged] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiFetch("/api/cover/preferences/makes", { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted) return;
+      const choices = orderMakes(data.makes, openingCars);
+      setMakes(choices);
+      setDraft(previous => availablePicks(previous, choices));
+    }).catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
+    return () => controller.abort();
+  }, [attempt, openingCars]);
   const flight = useRef<AbortController | null>(null);
   useEffect(() => () => { flight.current?.abort(); }, []);
   const { width, height } = useWindowDimensions();
@@ -45,8 +78,14 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
     try {
       await apiFetch("/api/cover/preferences", { method: "PUT", body: JSON.stringify({ picks, learning: enable }), signal: controller.signal });
       if (!controller.signal.aborted) saved(picks, enable);
-    } catch {
-      if (!controller.signal.aborted) setError(true);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if ((err as { status?: number }).status === 422 && Object.keys(picks).length) {
+        setChanged(true);
+        setStep(0);
+        setMakes(null);
+        retry(n => n + 1);
+      } else setError(true);
     } finally {
       flight.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -57,7 +96,11 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
     if (initial === null && !error) void save({}, false);
     else cancel();
   };
-  const next = () => step < 2 ? setStep(step + 1) : void save(draft);
+  const next = () => {
+    setChanged(false);
+    if (step < 2) setStep(step + 1);
+    else void save(draft);
+  };
   const welcome = step === -1;
   const examples = <View style={wide ? s.side : undefined}>
     {wide ? <Text style={s.head}>First in your feed</Text> : null}
@@ -92,7 +135,8 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "#05080977" }]} />
       </> : null}
       <View style={s.bar}>
-        <Image source={require("@/assets/images/logo-tradeapp.png")} resizeMode="contain" style={{ width: 122, height: 41 }} />
+        <Image source={require("@/assets/images/logo-tradeapp.png")} resizeMode="contain" style={{ width: Math.min(122, width * .235), height: 41 }} />
+        <Action disabled={muted === null} label={muted ? "Sound off" : "Sound on"} onPress={toggleSound} />
         <Action disabled={busy} label={initial === null ? (error ? "Skip for now" : "Skip setup") : "Cancel"} onPress={close} />
       </View>
       <ScrollView contentContainerStyle={[s.page, { minHeight: Math.min(height - 80, 600) }]} keyboardShouldPersistTaps="handled">
@@ -112,7 +156,13 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
               <Text style={[s.small, { color: gold }]}>★ Tap again to favourite</Text>
               <Text style={s.small}>⊖ Hold to pass</Text>
             </View>
-            <PickBubbles step={step} picks={draft} onPick={(key, pass) => setDraft(p => changePick(p, key, pass))} />
+            {changed ? <Text accessibilityRole="alert" style={s.text}>The catalogue changed. Check your makes before saving.</Text> : null}
+            {step > 0 ? <PickBubbles names={step === 1 ? bodies : bands} step={step} picks={draft} onPick={choose} />
+              : makes ? <MakePicker makes={makes} picks={draft} onPick={choose} />
+              : unavailable ? <>
+                <Text style={s.text}>Couldn’t load makes.</Text>
+                <Action label="Try again" onPress={() => { setUnavailable(false); retry(n => n + 1); }} />
+              </> : <Text style={s.text}>Loading makes…</Text>}
             <View style={s.bar}>
               <Text style={s.small}>{votes.length ? `${liked} picked · ${stars} favourite${stars === 1 ? "" : "s"} · ${votes.length - liked} passed` : "Pick as many as you like"}</Text>
               <Action label="Reset" disabled={!votes.length && !learning} onPress={() => { setDraft({}); setLearning(false); }} />
@@ -127,7 +177,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         {error ? <Text accessibilityRole="alert" style={s.text}>Couldn’t save your picks. Try again.</Text> : null}
         <View style={{ flexDirection: "row", gap: 10, maxWidth: wide ? 530 : undefined }}>
           {step > 0 ? <Action disabled={busy} label="Back" onPress={() => setStep(step - 1)} /> : null}
-          <Action primary disabled={busy} label={busy ? "Saving…" : ["Let’s go  →", "Next · Body type  →", "Next · Mileage  →", "Show my feed  →"][step + 1]} onPress={next} />
+          <Action primary disabled={busy || (step === 0 && !makes)} label={busy ? "Saving…" : ["Let’s go  →", "Next · Body type  →", "Next · Mileage  →", "Show my feed  →"][step + 1]} onPress={next} />
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -144,7 +194,7 @@ const s = StyleSheet.create({
   head: { ...heading(700), fontSize: 32, color: C.white },
   text: { ...body(600), color: C.white, fontSize: 15 },
   small: { ...body(600), fontSize: 12, color: C.paper },
-  button: { minHeight: 44, paddingHorizontal: 9, alignItems: "center", justifyContent: "center" },
+  button: { minHeight: 44, paddingHorizontal: 6, alignItems: "center", justifyContent: "center" },
   primary: { backgroundColor: mint, flex: 1, minHeight: 54, borderRadius: 12 },
   side: { flexBasis: "34%", padding: 18, justifyContent: "center", gap: 12 },
   top: { padding: 14, overflow: "hidden", borderRadius: 16, justifyContent: "space-between" },

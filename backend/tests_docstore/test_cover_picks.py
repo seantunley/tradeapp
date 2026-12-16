@@ -5,6 +5,44 @@ from test_api_core import RECENT, URL, auth, run
 from core.cover_picks import rank, score
 
 
+async def catalogue(monkeypatch, db):
+    from routes import vehicles
+    monkeypatch.setattr(vehicles, "_VEHICLE_OPTIONS_CACHE", {})
+    monkeypatch.setattr(vehicles, "db", db)
+    await db.vehicle_specs.insert_many([
+        {"make": name, "model": "One"}
+        for name in ("Volkswagen", "VW", "Ford", "BMW", "Citroen", "Land Rover", "Hidden", "Disabled")])
+    await db.catalogue_settings.insert_one({"_id": "singleton", "disabled_makes": ["Hidden"],
+                                            "disabled_models": {"Disabled": ["One"]}})
+
+
+@pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
+def test_full_catalogue_and_aliases(monkeypatch):
+    async def scenario(api, tokens, db):
+        from routes import vehicles
+        await catalogue(monkeypatch, db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        path = "/api/cover/preferences"
+        h = auth(tokens["a"])
+        assert (await api.get(path + "/makes", headers=auth(tokens["b"]))).status_code == 403
+        options = (await api.get(path + "/makes", headers=h)).json()
+        assert sorted(options["makes"]) == ["BMW", "Citroen", "Ford", "Land Rover", "Volkswagen"]
+        for key in ["disabled", "hidden", "vw", "unknown", "km5", "__proto__", "future"]:
+            assert (await api.put(path, headers=h, json={"picks": {key: 1}})).status_code == 422
+        await db.vehicle_specs.insert_one({"make": "Future", "model": "One"})
+        vehicles._forget_options()
+        assert "Future" in (await api.get(path + "/makes", headers=h)).json()["makes"]
+        picks = {"land rover": 1, "citroen": 2, "future": -1}
+        assert (await api.put(path, headers=h, json={"picks": picks})).json()["picks"] == picks
+        await db.submissions.insert_many([
+            {"id": f"car-{i}", "make_name": make, "status": "pending", "created_at": RECENT,
+             "dealership_id": "DB", "dealer_id": "ub"} for i, make in enumerate(["Future", "Land Rover", " CITROËN "])])
+        rows = (await api.get("/api/cover/submissions?worklist=1&personal=1", headers=h)).json()["submissions"]
+        assert [rank(c, picks) for c in rows][:2] == [36, 4]
+        assert rank(rows[-1], picks) == -1
+    run(monkeypatch, scenario)
+
+
 def test_mileage_edges_and_conflicts():
     votes = {"km0": 2, "km1": 1, "km2": -1, "km3": 1, "km4": 2}
     assert [rank({"mileage": n}, votes) for n in
@@ -18,6 +56,7 @@ def test_mileage_edges_and_conflicts():
 @pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
 def test_personal_worklist(monkeypatch):
     async def scenario(api, tokens, db):
+        await catalogue(monkeypatch, db)
         path, put = "/api/cover/submissions?worklist=1&personal=1", "/api/cover/preferences"
         h, other = auth(tokens["a"]), auth(tokens["b"])
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
@@ -66,6 +105,7 @@ def test_personal_worklist(monkeypatch):
 @pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
 def test_views_and_covers_learn_only_from_my_reachable_dealership(monkeypatch):
     async def scenario(api, tokens, db):
+        await catalogue(monkeypatch, db)
         h = auth(tokens["a"])
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         path = "/api/cover/submissions?worklist=1&personal=1"

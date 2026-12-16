@@ -1,5 +1,37 @@
 import { expect, test } from "@jest/globals";
-import { changePick, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
+import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
+import { pickLogo } from "@/src/redesign/give/pickLogos";
+
+test("every catalogue make remains reachable, including newly added makes without badges", () => {
+  const makes = ["Volkswagen", "Mercedes-Benz", "Citroen", "Land Rover", "MG", "Rolls-Royce",
+    ...Array.from({ length: 120 }, (_, i) => "Make " + i)];
+  const sorted = orderMakes(makes, [{ id: "1", make_name: "VW" }, { id: "2", make_name: "Volkswagen" },
+    { id: "3", make_name: "Make 119" }, { id: "4", make_name: "Unlisted" }]);
+  expect(sorted).toHaveLength(makes.length);
+  expect(sorted.slice(0, 2)).toEqual(["Volkswagen", "Make 119"]);
+  expect(matchMakes(sorted, "vw")).toEqual(["Volkswagen"]);
+  expect(matchMakes(sorted, "CITROËN")).toEqual(["Citroen"]);
+  expect(matchMakes(sorted, "Mercedes Benz")).toEqual(["Mercedes-Benz"]);
+  expect(matchMakes(sorted, "landrover")).toEqual(["Land Rover"]);
+  expect(matchMakes(sorted, "unlisted")).toEqual([]);
+  expect(pickLogo("Make 119")).toBeUndefined();
+  for (const make of makes.slice(0, 6)) expect(pickLogo(make)).toBeDefined();
+  for (const make of makes) {
+    const choice = { [pickKey(make)]: 2 } as Picks;
+    const car = { id: "car", make_name: make };
+    expect(points(car, choice)).toBe(36);
+    expect(reason(car, choice, false)?.detail).toEqual(make);
+  }
+});
+
+test("fuzzy search never broadens a vote, and removing a retired make leaves other votes intact", () => {
+  expect(points({ id: "a", make_name: " GWM " }, { haval: 2 })).toBe(0);
+  expect(points({ id: "b", make_name: "SUV" }, { suv: 2 })).toBe(0);
+  expect(points({ id: "c", make_name: "Citroën" }, { citroen: 1 })).toBe(4);
+  expect(points({ id: "d", make_name: "Mercedes Benz" }, { "mercedes-benz": 2 })).toBe(36);
+  expect(availablePicks({ old: 1, suv: 2, km3: -1, "land rover": 1 }, ["Land Rover"]))
+    .toEqual({ suv: 2, km3: -1, "land rover": 1 });
+});
 
 const picks: Picks = { bakkie: 2, nissan: -1, volkswagen: 2, suv: 1, ford: 1, km0: 2, km1: 1 };
 

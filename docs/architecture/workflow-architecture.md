@@ -507,6 +507,8 @@ The page never shows ownership details, covers or offers. A cover given after si
 
 ## Give cover personalisation (#1159, in review)
 
+Setup orders the entire eligible catalogue by frequency in the loaded list at opening, then by name. The user can search or swipe the pager without losing earlier picks. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
+
 Waiting applies explicit preferences before its discovery limit. Every favourite outranks liked stock, including favourites that conflict with a pass. When enabled, distinct vehicle views and non-cancelled covers within the signed-in agent’s current reach break ties. A cover replaces that vehicle’s view. Open, decline and give-cover eligibility are rechecked independently. Reset removes the saved choices and disables learning on save. Existing operational records remain intact.
 
 See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
@@ -515,6 +517,7 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1159 | Added the make discovery and stale selection recovery flow. |
 | 2026-12-15 | #1159 | Documented explicit priorities and behaviour-based ties in Give cover. |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
