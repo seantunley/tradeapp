@@ -130,6 +130,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | --- | --- |
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
+| 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
 
 ## Review and operation · #1168
 

@@ -156,14 +156,6 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 ## 6. Deployment verification, rollback, monitoring
 
-### Backup NOC route check (#1185)
-
-Verify the new API revision before opening the console. With collection off, an administrator should receive
-HTTP 200 with `enabled: false` from the pulse. Check that the session remains usable and no new decoy finding
-appears. A rollback to the affected middleware can reintroduce false alarms even with the collector off.
-Pause console use on that revision and review earlier findings through the normal security process.
-See the [regression tests](../../backend/tests_docstore/test_threat.py).
-
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
 2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
 3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
@@ -171,6 +163,14 @@ See the [regression tests](../../backend/tests_docstore/test_threat.py).
 5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
 
 [Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
+### Backup NOC route check (#1185)
+
+Verify the new API revision before opening the console. With collection off, an administrator should receive
+HTTP 200 with `enabled: false` from the pulse. Check that the session remains usable and no new decoy finding
+appears. A rollback to the affected middleware can reintroduce false alarms even with the collector off.
+Pause console use on that revision and review earlier findings through the normal security process.
+See the [regression tests](../../backend/tests_docstore/test_threat.py).
 
 ## Vehicle condition release (#965, #1012, #1033)
 
@@ -532,6 +532,7 @@ Archive failures no longer block CI. Check the archive job summary and the S3 re
 | 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
 | 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
 | 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
+| 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
 
 
 ## Private cost dashboard · #1169

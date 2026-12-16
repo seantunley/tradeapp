@@ -436,3 +436,4 @@ Admin reads use the ordinary server session. State-changing commands require the
 | 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |
 | 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
 | 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
+| 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
