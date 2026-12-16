@@ -57,7 +57,7 @@ def test_store_failure_and_authorization(monkeypatch):
             raise HTTPException(403)
         app.dependency_overrides[require_admin] = dealer
         assert client.get("/operations/history").status_code == 403
-        assert client.get("/operations/deployments").status_code == 403
+        assert client.get("/operations/deployments").status_code == 404  # the Vercel inventory is gone (#1265)
         assert client.post("/operations/incidents/close-retired",json={"incident_id":"a","reason":"confirmed retired"}).status_code == 403
         app.dependency_overrides[require_admin] = lambda: {"id":"admin","role":"admin"}
         with patch.object(operations, "database_probe", AsyncMock(return_value={"status":"failed"})), patch.object(operations.store,"read",AsyncMock(side_effect=RuntimeError("private"))):

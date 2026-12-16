@@ -41,7 +41,7 @@ PROVIDERS = {
     "api.openai.com": "OpenAI", "api.anthropic.com": "Anthropic", "googleapis.com": "Google (FCM)",
     "push.apple.com": "Apple Push", "resend.com": "E-mail", "amazonaws.com": "Storage",
     "api.postmarkapp.com": POSTMARK,
-    "r2.cloudflarestorage.com": "Storage", "api.vercel.com": "Vercel", "railway.app": "Railway",
+    "r2.cloudflarestorage.com": "Storage", "railway.app": "Railway",
 }
 
 

@@ -5,13 +5,9 @@ import { Text, View } from "react-native";
 import { fonts } from "@/src/theme";
 import {
   formatClock,
-  deploymentState,
-  deploymentsNote,
-  formatDateTime,
   formatSpan,
   parseTime,
   serviceGroups,
-  serviceName,
 } from "../model";
 import type { OperationsData } from "../useOperationsData";
 import { Card, Empty, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
@@ -19,7 +15,7 @@ import { Card, Empty, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 export function SystemView({ ops }: { ops: OperationsData }) {
   const { s, c } = useOpsStyles();
   const { wide } = useLayout();
-  const { data, deployments } = ops;
+  const { data } = ops;
   if (!data) {
     return (
       <Card>
@@ -58,7 +54,6 @@ export function SystemView({ ops }: { ops: OperationsData }) {
         level: state === "Connected" ? "ok" : ["Off","Unavailable"].includes(state) ? "warn" : "none"}))}/>
     <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
       <View style={column}>
-        {ops.deploymentsAt && !ops.deploymentsFailed && <Text style={s.meta}>Release inventory received at {formatDateTime(ops.deploymentsAt)} SAST</Text>}
         {checks && <Card title="Launch checks" hint={checks.stage+" · These are settings. Verify delivery, restores and external coverage separately."}>
           {checklist.map(([name,value,warn],i)=><Row key={name} first={i===0}>
             <Text style={[s.body,{flex:1}]}>{name}</Text>
@@ -109,26 +104,6 @@ export function SystemView({ ops }: { ops: OperationsData }) {
               <Text style={s.bodyStrong}>{data.deployment.region ?? "Unknown"}</Text>
             </Row>
           </View>
-        </Card>
-        <Card title="Recent releases">
-          {deployments?.items.length ? (
-            <View style={{ marginTop: -6 }}>
-              {deployments.items.map((item, i) => {
-                const state = deploymentState(item.state);
-                return (
-                  <Row key={item.id} first={i === 0}>
-                    <View style={{ flex: 1, gap: 1 }}>
-                      <Text style={s.body}>{serviceName(item.target)}</Text>
-                      <Text style={[s.meta, s.number]}>{formatDateTime(item.created_at_ms)}</Text>
-                    </View>
-                    <StatusLabel level={state.level} label={state.label} />
-                  </Row>
-                );
-              })}
-            </View>
-          ) : (
-            <Empty icon="rocket-outline" title={deploymentsNote(deployments)} />
-          )}
         </Card>
       </View>
       <View style={column}>

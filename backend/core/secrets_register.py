@@ -235,12 +235,6 @@ ENTRIES: tuple = (
            "Use a separate generated value in AWS Secrets Manager and Railway development. Refresh the CloudFront "
            "origin configuration after rotation, and verify both gateways before restoring a release.",
            variables=("TRADEAPP_RECOVERY_ORIGIN_SECRET",), provider="AWS"),
-    _entry("vercel-bypass", "edge", "Vercel protection bypass",
-           "Lets the Cloudflare Worker reach the protected web app on Vercel.",
-           ("cloudflare", "account"),
-           "Generate a new bypass secret in the Vercel project's deployment protection settings, set it on the Worker, "
-           "then remove the old one in Vercel.",
-           worker=("VERCEL_PROTECTION_BYPASS",), provider="Vercel"),
     _entry("turnstile", "edge", "Bot check secret (Cloudflare Turnstile)",
            "Verifies the bot check on the public valuation, sign-in, request access and forgot password forms.",
            ("railway", "account"),
@@ -354,10 +348,6 @@ ENTRIES: tuple = (
            variables=("LAGO_WEBHOOK_HMAC_KEY",), also=("BILLING_WEBHOOK_URL",), provider="Lago"),
 
     # ---- Operations and monitoring ---------------------------------------------------------------------------------
-    _entry("cost-vercel", "operations", "Vercel billing reader",
-           "Optional project cost and team plan totals. Uses the deployment reader's team and project scope.",
-           ("railway", "account"), "Replace the team billing reader in Railway, redeploy and revoke the old token.",
-           variables=("COST_VERCEL_TOKEN",), provider="Vercel"),
     _entry("cost-railway", "operations", "Railway usage reader",
            "Optional workspace usage grouped by the two selected projects.",
            ("railway", "account"), "Replace the workspace token, redeploy and revoke its predecessor.",
@@ -385,11 +375,6 @@ ENTRIES: tuple = (
            "Change the token at the receiver, replace the Railway variable and redeploy. Treat the address as private "
            "too.",
            variables=("OPS_ALERT_WEBHOOK_TOKEN", "OPS_ALERT_WEBHOOK_URL")),
-    _entry("ops-vercel", "operations", "Vercel read-only token",
-           "Optional: lets the operations console list web deployments.",
-           ("railway", "account"),
-           "Create a new token in Vercel, replace the Railway variable, redeploy, then delete the old one.",
-           variables=("OPS_VERCEL_TOKEN",), also=("OPS_VERCEL_PROJECT_ID", "OPS_VERCEL_TEAM_ID"), provider="Vercel"),
     _entry("ops-cf-analytics", "operations", "Cloudflare Worker analytics token",
            "Optional: read-only Worker figures for the operations console.",
            ("railway", "account"),
@@ -435,7 +420,6 @@ ENTRIES: tuple = (
     # ---- Account sign-ins: the services themselves. No setting in the code carries these. --------------------------
     _account("acct-railway", "Railway", "Hosts the API and holds every Railway variable in this list."),
     _account("acct-neon", "Neon", "Hosts the Postgres database, its roles and its backups."),
-    _account("acct-vercel", "Vercel", "Legacy deployment inventory and cost reporting. GitHub Actions holds the development web build settings."),
     _account("acct-cloudflare", "Cloudflare",
              "The Worker in front of the API, private R2 storage, the Turnstile bot check and the zone."),
     _account("acct-github", "GitHub", "The code, CI, the main branch protection and Actions secrets."),
@@ -599,7 +583,7 @@ NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
     "STORED_DOCUMENTS_MAX_PER_CAR", "STORED_DOCUMENTS_MAX_TOTAL_BYTES", "STORED_DOCUMENTS_MAX_VERSIONS",
     "STORED_DOCUMENTS_MAX_WAITING", "SUPPORT_EMAIL", "SYSTEM_LOG_RETENTION_DAYS", "THREAT_DETECTION_MODE",
     "TRADING_DESK_DEALERSHIPS", "TRADING_DESK_ENABLED", "TRASH_RETENTION_DAYS", "TRUSTED_PROXY_HOPS",
-    "TU_LOOKUPS_PER_HOUR", "VERCEL_GIT_COMMIT_SHA", "VERCEL_REGION", "WEBAUTHN_ORIGINS", "WEBAUTHN_RP_ID",
+    "TU_LOOKUPS_PER_HOUR", "WEBAUTHN_ORIGINS", "WEBAUTHN_RP_ID",
     "WEB_DIST_DIR", "WEB_SESSION_COOKIE",
 ))
 

@@ -202,7 +202,7 @@ flowchart TD
 
 No automated DSAR system verified. Proposed accountable privacy lead register: request type, verified requester, purpose, relevant data categories and systems, lawful-basis/legal review, supplier transfer, approved retention exceptions, correction/deletion/export action, date, reviewer and evidence. Do not store unnecessary identity proof in ticket. For deletion inspect primary/related records, trash, media refs, report versions, auth/session state, audit redaction limits, logs, backups and suppliers; verify after completion. Explain restricted retained records rather than promise all data physically erased.
 
-Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU destination, Vercel deployment project observed but data processing locations not fully established; Cloudflare edge may process requests globally; external provider and subprocessors not individually verified. Assess POPIA section 72, processor contracts, transfer safeguards, security, data subject rights and retention with qualified privacy/legal owner; no certification. Actual key, connection, operator scope and supplier contracts require private review. Public doc contains only names/defaults and nonsecret provider metadata.
+Cross-border register: Railway Amsterdam observed, Neon Frankfurt AWS, R2 EU destination; Cloudflare serves the web app and its edge may process requests globally (Vercel retired 16 December 2026, #1265); external provider and subprocessors not individually verified. Assess POPIA section 72, processor contracts, transfer safeguards, security, data subject rights and retention with qualified privacy/legal owner; no certification. Actual key, connection, operator scope and supplier contracts require private review. Public doc contains only names/defaults and nonsecret provider metadata.
 
 ## 7. Acceptance and operational evidence
 
@@ -263,6 +263,10 @@ The [audit hook](../../backend/governance.py) excludes the disposable `entries` 
 
 `core/business_events.SAME_TRANSACTION` now holds every event that names a change: covers, submissions, outcomes, stock and report orders join access, credentials, accounts and balances. Seven events name no change and stay best effort, each with its reason in `NO_CHANGE_TO_COMMIT_WITH`: sign-out, report runs, exports and the four sensitive views. A test fails if an event is in neither list. The audit evidence for a business action can no longer be lost by a restart between the change and its named line.
 
+## Vercel removed (#1265)
+
+The web app's host is Cloudflare. The privacy policy (app, prototype copy and `docs/privacy-policy.md`) no longer lists Vercel as a processor and names web hosting under Cloudflare. The running-cost store ignores a Vercel reading or override saved before the removal.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -296,4 +300,5 @@ The [audit hook](../../backend/governance.py) excludes the disposable `entries` 
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
 | 2026-12-16 | 3.25 | Retired business events kept in the action filter (#638). Only that section was checked. |
 | 2026-12-16 | 3.26 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |
-| 2026-12-16 | 3.27 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |
+| 2026-12-16 | 3.27 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
+| 2026-12-16 | 3.28 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |

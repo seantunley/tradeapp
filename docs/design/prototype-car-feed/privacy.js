@@ -111,8 +111,7 @@ const BLOCKS = [
     rows: [
       ["Neon", "Primary database, including uploaded photos, licence disc scans and PDF reports", "All data held in TradeAPP", "Germany (Frankfurt)"],
       ["Railway", "Hosting of the TradeAPP server", "All data passing through the server", "Netherlands (Amsterdam)"],
-      ["Vercel", "Hosting of the web app", "IP address, browser and request details", "Global network (region as configured by the provider)"],
-      ["Cloudflare", "Network security and traffic routing in front of the app; bot checks on public forms", "IP address, browser and request details, and the content of requests that pass through it", "Global network (region as configured by the provider)"],
+      ["Cloudflare", "Hosting of the web app; network security and traffic routing in front of the app; bot checks on public forms", "IP address, browser and request details, and the content of requests that pass through it", "Global network (region as configured by the provider)"],
       ["Resend", "Transactional email delivery", "Name, email address, email content", "Region as configured by the provider"],
       ["BulkSMS", "SMS delivery (a link to scan a licence disc with your phone)", "Mobile number, message text", "Region as configured by the provider"],
       ["Meta (WhatsApp)", "WhatsApp alerts you choose to receive", "Mobile number, name, vehicle description", "USA (region as configured by the provider)"],
@@ -136,7 +135,7 @@ const BLOCKS = [
   { kind: "h2", text: "6. International transfers of personal information" },
   {
     kind: "p",
-    text: "Some of our processors are located outside South Africa or process data outside it: Neon (Germany), Railway (Netherlands), Vercel and Cloudflare (global networks), Resend, Meta, Apple, Google, our text processing provider, and some vehicle data providers. In line with POPIA Section 72, we only transfer personal information to countries that:",
+    text: "Some of our processors are located outside South Africa or process data outside it: Neon (Germany), Railway (Netherlands), Cloudflare (global network), Resend, Meta, Apple, Google, our text processing provider, and some vehicle data providers. In line with POPIA Section 72, we only transfer personal information to countries that:",
   },
   {
     kind: "ul",

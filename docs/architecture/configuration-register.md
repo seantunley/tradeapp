@@ -150,15 +150,10 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `OPS_DATABASE_URL` | Yes / protect | Private | Secret / withheld | Optional independent operations database and HTTPS notification receiver |
 | `OPS_ALERT_WEBHOOK_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `OPS_ALERT_WEBHOOK_TOKEN` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `VERCEL_GIT_COMMIT_SHA` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `VERCEL_REGION` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `RAILWAY_REPLICA_REGION` | Review classification | Private | Blank | Region shown on the console when the API runs on Railway |
 | `RAILWAY_REGION` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `APP_COMMIT_SHA` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `OPS_HEALTH_ENDPOINTS` | Review classification | Private | Blank | JSON mapping of approved, non-billable HTTPS health endpoints; never include credentials |
-| `OPS_VERCEL_TOKEN` | Yes / protect | Private | Secret / withheld | Optional read-only deployment inventory |
-| `OPS_VERCEL_PROJECT_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `OPS_VERCEL_TEAM_ID` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `OPS_WATCHDOG_TARGET` | Review classification | Private | Blank | Standalone watchdog only; run outside the application host |
 | `OPS_WATCHDOG_STATE` | Review classification | Private | Blank | Where the watchdog keeps its unsent alerts across restarts (default watchdog-state.json) |
 | `OPS_DB_SIZE_LIMIT_GB` | Review classification | Private | Blank | Operations console detail (#96): database plan size for the capacity gauge, extra hosts whose certificates are checked (production checks the CORS origins by default) |
@@ -441,6 +436,10 @@ An operator's kill switch on the Operations console overrides two settings towar
 
 `BILLING_ENABLED` with the Lago settings (billing `config.enabled`) is now also reported to the app as `features.billing` in `GET /api/app-config`. No new setting.
 
+## Vercel removed (#1265)
+
+Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, `OPS_VERCEL_PROJECT_ID`, `OPS_VERCEL_TEAM_ID`, `COST_VERCEL_TOKEN` (Railway) and the Worker's `VERCEL_PROTECTION_BYPASS` binding. The code no longer reads any of them; delete them from Railway, and remove the binding with the next gateway release.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -491,6 +490,7 @@ An operator's kill switch on the Operations console overrides two settings towar
 | 2026-12-16 | 2.37 | `NOT_INCLUDED_WAIT`, 15 minutes, and `KREDO_AUTO_REORDER_PER_HOUR`, default 20, counted durably in a rolling hour (#1114, review). Only this change was reviewed. |
 | 2026-12-16 | 2.38 | Kill switches over two settings and the Railway ids (#96). Only this section was checked. |
 | 2026-12-16 | 2.39 | `features.billing` reported to the app (#924). Only that section was checked. |
+| 2026-12-16 | 2.40 | Vercel settings removed (#1265). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

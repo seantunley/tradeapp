@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from core.running_costs import sources, tokens
-from core.running_costs.model import Preferences, snapshot
+from core.running_costs.model import Preferences, effective, snapshot
 from test_api_core import auth, pytestmark as database
 from test_threat import with_governance
 
@@ -16,18 +16,26 @@ NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
 PATH = "/api/operations/running-costs"
 
 
-def test_project_allocation_and_trial_floor():
-    readings = {"vercel": {"state": "ok", "at": NOW.isoformat(), "data": {
-        "plan": "Pro", "days": [{"project": 2, "team": 4}]}},
-        "railway": {"state": "ok", "at": NOW.isoformat(), "data": {
-            "plan": "Hobby", "app": .5, "trial": 1}}}
+def test_trial_floor_and_stale_readings():
+    # A reading saved before Vercel was retired (#1265) is ignored: it has no row any more.
+    readings = {"vercel": {"state": "ok", "at": NOW.isoformat(), "data": {"plan": "Pro", "days": [{"project": 2, "team": 4}]}},
+                "railway": {"state": "ok", "at": NOW.isoformat(), "data": {"plan": "Hobby", "app": .5, "trial": 1}}}
     b = snapshot(readings, Preferences(), NOW)
-    assert b["total"] == 62 + 5
+    assert [r["key"] for r in b["rows"]] == ["neon", "railway", "cloudflare", "aws", "postmark"]
+    assert b["total"] == 5
     assert b["trial"] == pytest.approx(1.5 * 31 / 7 - 5)
     assert b["missing"] == 4
     old = snapshot(readings, Preferences(overrides={"aws": 0, "neon": 7}), NOW + timedelta(days=2))
-    assert old["rows"][0]["state"] == "stale"
-    assert old["total"] == 7 and old["trial"] is None and old["missing"] == 4
+    assert next(r for r in old["rows"] if r["key"] == "railway")["state"] == "stale"
+    assert old["total"] == 7 and old["trial"] is None and old["missing"] == 3
+
+
+def test_settings_saved_with_the_retired_vercel_row_still_load():
+    """#1265: settings stored while Vercel had a row keep loading; only its fields and override are dropped."""
+    prefs = effective({"pro_fee": 20, "pro_credit": 20, "overrides": {"vercel": 3, "neon": 7}, "fx": 18})
+    assert prefs.overrides == {"neon": 7} and prefs.fx == 18
+    with pytest.raises(ValueError):  # a new save may not name it
+        Preferences.model_validate({"overrides": {"vercel": 3}})
 
 
 def test_api_models_and_cache_units():
@@ -74,19 +82,8 @@ def test_subscription_forecast_and_unknown_tokens(monkeypatch):
 
 
 def test_isolated_provider_failures_and_daily_records(monkeypatch):
-    for name in ("OPS_VERCEL_PROJECT_ID", "OPS_VERCEL_TEAM_ID", "COST_VERCEL_TOKEN"):
-        monkeypatch.setenv(name, "test")
-    def handle(req):
-        lines = [{"ChargePeriodStart": "2026-12-08T08:00:00Z", "ChargePeriodEnd": "2026-12-09T08:00:00Z",
-                  "BilledCost": amount, "ConsumedQuantity": 42, "ServiceName": name, "BillingCurrency": "USD",
-                  "Tags": {"ProjectId": tag}} for tag, name, amount in
-                 [("test", "Build CPU Minutes", 2), ("other", "Build CPU Minutes", 8), ("", "Pro", .6)]]
-        return httpx.Response(200, text="\n".join(json.dumps(x) for x in lines))
+    assert "vercel" not in sources.SOURCES  # retired (#1265)
     async def run():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as h:
-            val = await sources.vercel(h, NOW.date())
-            assert val["days"][0]["project"] == 2 and val["days"][0]["team"] == 10
-            assert val["days"][0]["minutes"] == 42 and val["plan"] == "Pro"
         monkeypatch.setattr(sources, "SOURCES", {"bad": AsyncMock(side_effect=ValueError("never-store")),
                                                "ok": AsyncMock(return_value={"n": 1})})
         result = await sources.collect(NOW.date())

@@ -20,7 +20,7 @@ flowchart LR
   C[PWA and native Expo] --> E[Cloudflare Worker]
   B[External partner] --> E
   W[Supplier callback] --> E
-  E -->|Web| V[Vercel]
+  E -->|Web| V[Static web Worker]
   E -->|API| A[Railway FastAPI]
   A --> M[ASGI middleware]
   M --> R[Routes and dependencies]
@@ -489,7 +489,6 @@ Values below are source defaults unless explicitly provider-observed. Railway na
 | APP_ENV / APP_STAGE | Names present | Production docs/security behaviour and deployment context |
 | TRADEAPP_ORIGIN_MODE | off default; actual withheld | off or enforce; invalid value stops import |
 | TRADEAPP_ORIGIN_SECRET | Railway + Worker names observed | Same secret in Railway and Worker; never log or embed client |
-| VERCEL_PROTECTION_BYPASS | Worker secret binding present | Frontend only |
 | CORS_ALLOWED_ORIGINS | https://www.tradeapp.co.za,https://tradeapp.co.za default | Exact origin list, CSRF check |
 | WEB_SESSION_COOKIE | off default | Server cookie toggle |
 | EXPO_PUBLIC_WEB_SESSION_COOKIE | false unless literal true | Web transport pair |
@@ -513,7 +512,7 @@ Railway service one replica, configured readiness path /api/operations/ready, ti
 
 | Symptom | Triage and next action |
 | --- | --- |
-| API HTML instead of JSON | Inspect exact path/base URL, Worker route branch, Vercel response and content type; wrong frontend route is not API success |
+| API HTML instead of JSON | Inspect exact path/base URL, Worker route branch, static web Worker response and content type; wrong frontend route is not API success |
 | 403 before route | Check Worker screening, Railway origin gate, CSRF/CORS, account and tenant; edge response versus app request ID |
 | 401 after switch | Check captured generation, current session epoch, factor requirement; stale request must not sign out new session |
 | 429 | Identify Worker category or app security/partner limit, respect Retry-After; NAT can share visitor IP budget |
@@ -915,6 +914,10 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
 
+## Vercel removed (#1265)
+
+`GET /api/operations/deployments` (the Vercel release list) is removed and answers 404. The Operations snapshot's `deployment.version` and `region` come from `APP_COMMIT_SHA`, Railway's variables or `GIT_COMMIT` only. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1022,6 +1025,7 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 | 2026-12-16 | 3.90 | A legacy dealer whose stored ID number fails verification is not linked; every identity field is matched as read (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
 | 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
+| 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

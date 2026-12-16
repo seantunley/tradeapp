@@ -190,6 +190,10 @@ For fewer than 20 calls the nearest-rank p95 is the maximum. `backend/routes/ope
 
 Kill switches and manual address blocks take effect in the process that receives the action. A switch is also stored and read at start-up, so a restarted or replacement process keeps it. A second replica would not see a switch change or an address block until its next start. This is another reason to keep one API replica (see the per-process counters in bot protection). Restarts and rollbacks are done on Railway; the console only links there.
 
+## Vercel removed (#1265)
+
+The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); its guard for the retired Vercel address is gone. The Operations catalogue no longer has the Vercel "Web deployment inventory" service.
+
 ## Revision history
 
 | Date | Change |
@@ -213,6 +217,7 @@ Kill switches and manual address blocks take effect in the process that receives
 | 2026-12-16 | Document frontend backup incident timing (#1176). |
 | 2026-12-16 | Documented who may confirm a recovered job (#1192). |
 | 2026-12-16 | Operator fixes are per process; one replica (#96). |
+| 2026-12-16 | #1265 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

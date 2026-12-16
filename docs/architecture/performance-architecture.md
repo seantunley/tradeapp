@@ -80,7 +80,7 @@ The web export report distinguishes local scripts linked by index.html from othe
 
 ## Edge performance verification
 
-Cloudflare v12 source implements strict anonymous hashed JS/CSS edge-cache eligibility, versioned cache keys, nonfatal cache read/write errors, HTML/service-worker revalidation and API no-store. Actual cache hit ratios and timing not measured. Use X-Edge-Cache with anonymous synthetic asset requests; distinguish upstream latency from PWA and database latency. See detailed Cloudflare reference.
+The web app is served by the static web Worker (Workers Static Assets, #1174), which sets immutable caching for hashed JS/CSS and revalidation for HTML and the service worker. The gateway caches nothing and keeps the API no-store; its old Vercel route and edge copy were removed (#1265). Actual cache hit ratios and timing not measured; distinguish upstream latency from PWA and database latency. See detailed Cloudflare reference.
 
 ## Provider evidence boundary
 

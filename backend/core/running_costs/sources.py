@@ -5,7 +5,7 @@ import asyncio
 import json
 import math
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import httpx
 
@@ -52,57 +52,6 @@ async def read(http, url, token, *, params=None, query=None, headers=None):
         if payload.get("errors"):
             raise ValueError()
         return payload
-
-
-async def billing_lines(response):
-    buf = bytearray()
-    async for chunk in response.aiter_bytes(65536):
-        if len(buf) + len(chunk) > 16_000_000:
-            raise ValueError()
-        buf.extend(chunk)
-    for line in buf.splitlines():
-        if line.strip():
-            yield line
-
-
-async def vercel(http, end):
-    project, team = setting(os.getenv("OPS_VERCEL_PROJECT_ID")), setting(os.getenv("OPS_VERCEL_TEAM_ID"))
-    # The billing day starts in Pacific time. Keep the last ten fully closed days.
-    amounts = {}
-    params = {"teamId": team, "from": iso(end - timedelta(days=12)), "to": iso(end)}
-    headers = {"Authorization": "Bearer " + setting(os.getenv("COST_VERCEL_TOKEN"))}
-    async with http.stream("GET", "https://api.vercel.com/v1/billing/charges", params=params, headers=headers,
-                           extensions={"ops_analytics": True}) as response:
-        response.raise_for_status()
-        async for line in billing_lines(response):
-            row = json.loads(line)
-            if row["BillingCurrency"] != "USD":
-                raise ValueError()
-            start = datetime.fromisoformat(row["ChargePeriodStart"])
-            stop = datetime.fromisoformat(row["ChargePeriodEnd"])
-            if stop > datetime.combine(end, datetime.min.time(), timezone.utc):
-                continue
-            day = amounts.setdefault(start.date(), {"build": 0., "minutes": 0., "project": 0., "team": 0., "fee": 0.})
-            charge = number(row["BilledCost"])
-            if row["ServiceName"] == "Pro":
-                day["fee"] += charge
-                continue
-            day["team"] += charge
-            if (row.get("Tags") or {}).get("ProjectId") != project:
-                continue
-            day["project"] += charge
-            if row["ServiceName"] == "Build CPU Minutes":
-                day["build"] += charge
-                day["minutes"] += number(row["ConsumedQuantity"])
-    dates = sorted(amounts)[-10:]
-    if not dates or dates[-1] < end - timedelta(days=2) or (dates[-1] - dates[0]).days + 1 != len(dates):
-        raise ValueError()
-    selected = [amounts[d] for d in dates]
-    if not any(d["project"] for d in selected):
-        raise ValueError()  # untagged or unknown project cannot prove a zero
-    return {**window(dates[0], dates[-1] + timedelta(days=1)),
-            "plan": "Pro" if all(d["fee"] for d in selected) else "Unknown",
-            "days": [{"date": d.isoformat(), **amounts[d]} for d in dates]}
 
 
 RAIL_RATES = {"MEMORY_USAGE_GB": 10 / 43200, "CPU_USAGE": 20 / 43200, "NETWORK_TX_GB": .05,
@@ -276,7 +225,7 @@ async def aws(http, end):
     return await asyncio.to_thread(_aws, until - timedelta(days=7), until, setting(os.getenv("COST_AWS_PROJECT_TAG")))
 
 
-SOURCES = {"vercel": vercel, "railway": railway, "neon": neon, "cloudflare": cloudflare,
+SOURCES = {"railway": railway, "neon": neon, "cloudflare": cloudflare,
            "aws": aws, "postmark": postmark}
 
 

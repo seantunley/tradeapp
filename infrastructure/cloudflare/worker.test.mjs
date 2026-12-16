@@ -36,16 +36,16 @@ if (process.env.TRADEAPP_LIMITER_PREFLIGHT !== undefined) {
 }
 
 const base = 'https://tradeapp.example';
-const asset = '/_expo/static/js/web/entry-6ebff8860c420d810f31fe4361bd2907.js';
 const publicHeaders = {
   'Content-Type': 'application/javascript',
   'Cache-Control': 'public, max-age=31536000, immutable',
 };
 
-function setup(t, { originHeaders = publicHeaders, cached = false, cacheReadFails = false, cacheWriteFails = false, originStatus = 200 } = {}) {
+// The gateway keeps nothing in Cloudflare's shared cache (#1265): a cache is mocked only to prove it is never used.
+function setup(t, { originHeaders = publicHeaders, cached = false, originStatus = 200 } = {}) {
   const previousFetch = globalThis.fetch;
   const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
-  const calls = { fetch: [], match: [], put: [], background: [] };
+  const calls = { fetch: [], match: [], put: [] };
   globalThis.fetch = async (req) => {
     calls.fetch.push(req);
     return new Response([204, 304].includes(originStatus) ? null : 'origin response', { status: originStatus, headers: originHeaders });
@@ -53,12 +53,10 @@ function setup(t, { originHeaders = publicHeaders, cached = false, cacheReadFail
   Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
     async match(key) {
       calls.match.push(key);
-      if (cacheReadFails) throw new Error('cache unavailable');
       return cached ? new Response('cached response', { headers: publicHeaders }) : undefined;
     },
     async put(key, response) {
       calls.put.push({ key, response });
-      if (cacheWriteFails) throw new Error('cache write unavailable');
     }
   } } });
   t.after(() => {
@@ -69,43 +67,12 @@ function setup(t, { originHeaders = publicHeaders, cached = false, cacheReadFail
   const allow = { limit: async () => ({ success: true }) };
   const env = {
     TRADEAPP_ORIGIN_SECRET: 'mock-api-secret',
-    VERCEL_PROTECTION_BYPASS: 'mock-frontend-secret',
     API_RATE_LIMITER: allow, AUTH_RATE_LIMITER: allow, SENSITIVE_RATE_LIMITER: allow,
+    WEB_DEV: { fetch: async () => new Response('static') },
   };
-  const ctx = { waitUntil(promise) { calls.background.push(promise); } };
-  async function request(path, init) {
-    const result = await worker.fetch(new Request(base + path, init), env, ctx);
-    await Promise.all(calls.background);
-    return result;
-  }
+  const request = (path, init) => worker.fetch(new Request(base + path, init), env);
   return { calls, request, env };
 }
-
-test('anonymous hashed asset is stored under isolated namespace', async t => {
-  const { calls, request } = setup(t);
-  const res = await request(asset);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('x-edge-cache'), 'MISS');
-  assert.equal(calls.put.length, 1);
-  assert.match(calls.put[0].key.url, /\/__tradeapp_internal_cache\/v2\/_expo\/static\//);
-});
-
-test('frontend receives neither session cookies nor identity headers, and cache eligibility stays private', async t => {
-  const { calls, request } = setup(t, { cached: true });
-  const headers = {
-    'Authorization': 'Bearer fixture', 'X-Session-Transport': 'cookie', 'X-Session-Reference': 'selected',
-    'X-Session-Family': 'family', 'X-Dealership-Id': 'dealer',
-    'Cookie': 'theme=dark,muted; __Host-tradeapp_session_first=one; lang=en; __Host-tradeapp_session_second=two',
-  };
-  await request(asset, { headers });
-  await request('/', { headers: { Cookie: '__Host-tradeapp_session=legacy' } });
-  assert.equal(calls.match.length, 0);
-  assert.equal(calls.put.length, 0);
-  const upstream = calls.fetch[0].headers;
-  for (const name of Object.keys(headers).filter(k => k !== 'Cookie')) assert.equal(upstream.has(name), false);
-  assert.equal(upstream.get('Cookie'), 'theme=dark,muted; lang=en');
-  assert.equal(calls.fetch[1].headers.has('Cookie'), false);
-});
 
 test('API keeps the selected credential and separate rotation cookies on a startup request', async t => {
   const originHeaders = new Headers();
@@ -125,61 +92,6 @@ test('API keeps the selected credential and separate rotation cookies on a start
   assert.equal(calls.put.length, 0);
 });
 
-test('eligible cache hit avoids origin', async t => {
-  const { calls, request } = setup(t, { cached: true });
-  const res = await request(asset);
-  assert.equal(res.headers.get('x-edge-cache'), 'HIT');
-  assert.equal(await res.text(), 'cached response');
-  assert.equal(calls.fetch.length, 0);
-});
-
-for (const [name, path, headers] of [
-  ['authorization', asset, { Authorization: 'Bearer fake' }],
-  ['cookie', asset, { Cookie: 'session=fake' }],
-  ['query', asset + '?test=1', {}],
-  ['range', asset, { Range: 'bytes=0-9' }],
-  ['conditional', asset, { 'If-None-Match': '"fake"' }],
-  ['unhashed asset', '/_expo/static/config.js', {}],
-]) {
-  test(name + ' bypasses shared cache', async t => {
-    const { calls, request } = setup(t, { cached: true });
-    const res = await request(path, { headers });
-    assert.equal(res.status, 200);
-    assert.equal(calls.match.length, 0);
-    assert.equal(calls.put.length, 0);
-    assert.equal(calls.fetch.length, 1);
-  });
-}
-
-for (const [name, headers] of [
-  ['private', { ...publicHeaders, 'Cache-Control': 'private, max-age=31536000, immutable' }],
-  ['no-store', { ...publicHeaders, 'Cache-Control': 'public, no-store, max-age=31536000, immutable' }],
-  ['set-cookie', { ...publicHeaders, 'Set-Cookie': 'session=fake' }],
-  ['unsupported vary', { ...publicHeaders, Vary: 'Cookie' }],
-  ['wrong content type', { ...publicHeaders, 'Content-Type': 'text/html' }],
-]) {
-  test(name + ' response is not cached', async t => {
-    const { calls, request } = setup(t, { originHeaders: headers });
-    const res = await request(asset);
-    assert.equal(res.headers.get('cache-control'), 'no-store');
-    assert.equal(calls.put.length, 0);
-  });
-}
-
-test('cache read failure falls back to origin', async t => {
-  const { calls, request } = setup(t, { cacheReadFails: true });
-  const res = await request(asset);
-  assert.equal(res.status, 200);
-  assert.equal(calls.fetch.length, 1);
-});
-
-test('cache write failure does not fail origin response', async t => {
-  const { request } = setup(t, { cacheWriteFails: true });
-  const res = await request(asset);
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), 'origin response');
-});
-
 test('API response remains no-store and never enters shared cache', async t => {
   const { calls, request } = setup(t);
   const res = await request('/api/operations/live', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });
@@ -188,6 +100,16 @@ test('API response remains no-store and never enters shared cache', async t => {
   assert.equal(calls.match.length, 0);
   assert.equal(calls.put.length, 0);
   assert.equal(calls.fetch[0].headers.get('X-TradeApp-Origin-Secret'), 'mock-api-secret');
+});
+
+test('retired Vercel bypass headers and query keys never reach the API (#1265)', async t => {
+  const { calls, request } = setup(t);
+  const res = await request('/api/auth/me?x-vercel-protection-bypass=old&x-vercel-set-bypass-cookie=true&keep=1', {
+    headers: { 'CF-Connecting-IP': '192.0.2.1', 'x-vercel-protection-bypass': 'old', 'x-vercel-set-bypass-cookie': 'true' } });
+  assert.equal(res.status, 200);
+  assert.equal(new URL(calls.fetch[0].url).search, '?keep=1');
+  assert.equal(calls.fetch[0].headers.has('x-vercel-protection-bypass'), false);
+  assert.equal(calls.fetch[0].headers.has('x-vercel-set-bypass-cookie'), false);
 });
 
 const digest = '6ebff8860c420d810f31fe4361bd2907';
@@ -233,7 +155,7 @@ test('missing proxy credentials and visitor address each record one distinct 503
   env.TRADEAPP_DEV_SIGNALS = { writeDataPoint: point => points.push(point) };
   assert.equal((await request('/api/stock?test=private')).status, 503);
   delete env.TRADEAPP_ORIGIN_SECRET;
-  delete env.VERCEL_PROTECTION_BYPASS;
+  delete env.WEB_DEV; // no web origin bound: the web app is refused, never sent anywhere else (#1265)
   assert.equal((await request('/api/stock', { headers: ip })).status, 503);
   assert.equal((await request('/')).status, 503);
   assert.deepEqual(points, ['ip_missing', 'proxy_missing', 'proxy_missing']
@@ -450,7 +372,6 @@ test('bound web origin receives public asset metadata only and never handles the
     forwarded = req;
     return new Response('static');
   } };
-  delete env.VERCEL_PROTECTION_BYPASS;
   const res = await request('/media/intro.12345678.mp4?q=unused', { headers: {
     Cookie: 'unrelated=example', Authorization: 'test', 'X-Session-Reference': 'test', Range: 'bytes=1-2' } });
   assert.equal(await res.text(), 'static');
@@ -474,7 +395,6 @@ test('WEB_DEV counts one decision per allowed request even when the origin fails
   const points = [];
   env.TRADEAPP_DEV_SIGNALS = { writeDataPoint: point => points.push(point) };
   env.WEB_DEV = { fetch: async () => new Response('static') };
-  delete env.VERCEL_PROTECTION_BYPASS;
   assert.equal((await request('/why?source=fixture')).status, 200);
   const passed = { indexes: ['dev-v1'], blobs: ['passed'] };
   assert.deepEqual(points, [passed]);

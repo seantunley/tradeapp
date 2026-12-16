@@ -218,8 +218,6 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       </View>}
       {ops.historyFailed && (view === "overview" || view === "performance") &&
         <Text style={[s.hint,{color:c.warning}]}>History unavailable. {ops.historyAt ? "Last received " + formatClock(ops.historyAt) + " SAST." : "No reading yet."}</Text>}
-      {ops.deploymentsFailed && view === "infrastructure" &&
-        <Text style={[s.hint,{color:c.warning}]}>Release history unavailable. {ops.deploymentsAt ? "Last received " + formatClock(ops.deploymentsAt) + " SAST." : "No reading yet."}</Text>}
       {view === "overview" ? <OverviewView workflow={workflow} inspect={rail} setWorkflow={(key) => {
         setWorkflow(key); if (desktop) switchMode(true);
       }} investigate={(selection, destination) => { setEvidence(selection); if(destination==="topology") setMinutes(15); open(destination); }} ops={ops} head={head} issues={issues} vitals={vitalSigns} onOpenIncidents={() => setView("incidents")} onOpenView={open} /> : null}

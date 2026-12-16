@@ -440,6 +440,10 @@ The initial password read supplies the sign-out clock and a hint for which deale
 
 Two gaps in the audit evidence are closed. A process with no audit hook can't change data (#324): the data layer refuses the write unless the caller names an opt-out, and a test lists the only users (the owner job and the local benchmark). Every named event for a change commits with that change (#326), so a crash can't leave a cover, sale, stock move or report order without its named line.
 
+## Vercel removed (#1265)
+
+The secrets register drops the Vercel bypass secret, billing reader, read-only token and account. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -507,3 +511,4 @@ Two gaps in the audit evidence are closed. A process with no audit hook can't ch
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
+| 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
