@@ -743,6 +743,8 @@ The shared Expo screen opens when the first focused Give cover load returns null
 
 [Web artwork](../../mobile/src/redesign/give/PickerArt.web.tsx) loads a single local sheet when setup opens. Each bubble clips the cell for its exact key in the generated grid. The first load error switches all current and future pages to individual badges until the browser reloads. The separate [native entry](../../mobile/src/redesign/give/PickerArt.tsx) uses [bundled images](../../mobile/src/redesign/give/PickerImages.tsx) without importing the sheet or web markup. The four small body photos warm during make selection on web. The swipe hint is visual on touch devices and only the page range is announced. See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, measurements and rollback.
 
+The [make registry](../../mobile/src/redesign/give/pickLogos.ts) supplies both platforms with the same key for each badge. For Meiya, native and the web fallback use the [local PNG](../../mobile/assets/pick-logos/meiya.png). Normal web loads use its cell in the 114-badge sheet without a separate Meiya request. Adding a key can shift later cells. Rebuild and ship [the cell index](../../mobile/assets/picker/makes.json) and WebP together whenever the registry changes.
+
 ## Errors the app catches (#323)
 
 Every `catch` in `mobile/src` and `mobile/app` that hides an error either reports it with `reportCaught(action, fallback)` (`src/utils/reportError.ts`), shows it, or carries `// silent-ok: <reason>`. Reported: links and the phone's settings that would not open, a scanned licence disc that could not be read, the notification tap, the push nudge and the required-update check. Explained: failed requests already reported by `apiFetch`, display preferences, a closed share sheet, and queue tails whose caller gets the error. `__tests__/silentCatches.test.ts` fails on a new one.
@@ -751,6 +753,7 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1262 | Recorded the shared Meiya badge and how to keep the web index aligned. |
 | 2026-12-16 | #1270 | Kept twelve makes per full page and reserved space for balloon movement. |
 | 2026-12-16 | #1262 | Documented bubble layout, gesture handling and image loading. |
 | 2026-12-16 | #1159 | Covered catalogue search, labels and optional tap sounds. |
