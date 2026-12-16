@@ -49,6 +49,7 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core import business_events, cover_activity, cover_view, live_changes
 import docstore
+from docstore.query import NUL_ROWS, string_key
 import notifications
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
 from core.dealerships import ALL_REFUSED
@@ -175,6 +176,23 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
 WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 
+async def _standing_counts(sub_ids: list[str]) -> dict[str, int]:
+    """Count inside Postgres against the existing submission_id index. Missing/null status predates statuses."""
+    offers = db.cover_offers
+    car = string_key("submission_id")
+    async with docstore._acquire(await offers._conn_pool()) as conn:
+        rows = await conn.fetch(
+            f"SELECT {car} AS car, count(*) AS total, bool_or({NUL_ROWS}) AS recheck FROM {offers._tbl} "
+            f"WHERE {car} = ANY($1::text[]) AND jsonb_typeof(doc->'submission_id') = 'string' "
+            "AND (doc->>'status' IS NULL OR doc->>'status' = 'active') GROUP BY 1", sub_ids)
+    if any(row["recheck"] for row in rows):
+        # NUL-bearing legacy strings can differ in the JSONB index. Use the original exact read then.
+        return Counter(c["submission_id"] for c in await offers.find(
+            {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},
+            {"_id": 0, "submission_id": 1}).to_list(None))
+    return {row["car"]: row["total"] for row in rows}
+
+
 async def _list_cards(subs: list) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
     (`open_until`, the car's time left), whether a cover can be given or changed now (`can_place_cover`, #454) and
@@ -188,14 +206,12 @@ async def _list_cards(subs: list) -> dict:
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
     with_report = await submissions_with_trust_report(sub_ids)
-    standing = Counter(c.get("submission_id") for c in await db.cover_offers.find(
-        {"submission_id": {"$in": sub_ids}, "status": {"$in": ["active", None]}},  # None: a cover from before statuses
-        {"_id": 0, "submission_id": 1}).to_list(None)) if sub_ids else Counter()
+    standing = await _standing_counts(sub_ids)
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
     cards = await cover_view.list_cards(card_inputs)
     return {s["id"]: {**card,
-                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing[s["id"]],
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing.get(s["id"], 0),
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 

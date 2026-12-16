@@ -385,6 +385,10 @@ Admin reads use the ordinary server session. State-changing commands require the
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Session and cache boundaries (#1196)
+
+The [login guard](../../backend/core/login_guard.py) removes completed password and MFA failures for the verified user together. Other users and concurrent pending attempts retain their counters. Token issuance, account state checks and the signed audit event remain on the sign-in path. The public web service forwards only cache validators into its asset binding. Neither the PWA cache nor the display byte cache grants access to an API resource. Validate the private photo policy separately on the public gateway, including revocation and licence disc refusal to cache.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -437,3 +441,4 @@ Admin reads use the ordinary server session. State-changing commands require the
 | 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |
 | 2026-12-15 | 3.40 | Recovery permissions and audit (#1168, scoped review). |
 | 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
+| 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |

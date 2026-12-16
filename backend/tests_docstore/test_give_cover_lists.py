@@ -160,6 +160,9 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
             {**offer, "id": "c2", "submission_id": "sub-c"},  # a cover from before statuses: standing
             {**offer, "id": "c3", "submission_id": "sub-c", "status": "declined"},
             {**offer, "id": "c4", "submission_id": "sub-b", "status": "declined"},
+            {**offer, "id": "c5", "submission_id": "sub-c", "status": None},
+            {**offer, "id": "c6", "submission_id": "sub-c", "status": "cancelled"},
+            {**offer, "id": "c7", "submission_id": "outside", "status": "active"},
         ])
         h = auth(tokens["a"])
         waiting = (await api.get("/api/cover/submissions", headers=h)).json()["submissions"]
@@ -170,8 +173,8 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
     waiting, given = run(monkeypatch, scenario)
     rows = {s["id"]: s for s in waiting}
     assert (rows["sub-b"]["tu_values_trade"], rows["sub-b"]["tu_values_retail"]) == (250000, 290000)
-    assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 2
-    assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 3)]  # the agent's own cover counts too
+    assert rows["sub-b"]["open_cover_count"] == 0 and rows["sub-c"]["open_cover_count"] == 3
+    assert [(s["id"], s["open_cover_count"]) for s in given] == [("sub-c", 4)]  # the agent's own cover counts too
     assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)
 
 

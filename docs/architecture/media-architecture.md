@@ -160,6 +160,10 @@ Within an API GET, eligible content-addressed R2 reads can try the verified Cape
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Simultaneous display downloads (#1196)
+
+After individual access checks, [photo_store](../../backend/core/photo_store.py) joins reads for the same immutable display key within one event loop. At most 128 different in-flight reads are tracked. Additional distinct misses take the ordinary storage path. One cancelled viewer cannot cancel another's download. Failures leave the registry on completion so a retry can read again. Only successful bytes enter the existing memory budget. The registry contains no grants or access decisions.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -181,3 +185,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-14 | 3.8 | Added “Reconditioning photos sent by upload” (#1029). Only this section was checked. |
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
+| 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |

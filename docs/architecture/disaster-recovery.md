@@ -252,6 +252,10 @@ Prioritise archive and verification failures over an isolated deployment failure
 
 After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
 
+## Recovery with cold display caches (#1196)
+
+After restoring or switching object stores, start a fresh API process for the recovery drill. The in-process display cache can otherwise mask missing objects. Use an authorised, uncached full request and compare its bytes with the expected display digest. A conditional 304 checks access but never reads the restored object. Overlapping readers can share a single read, so repeat the check after clearing the drill process between independent store tests.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -290,6 +294,7 @@ After replacing a container, verify that the outgoing API handed over its open i
 | 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
 | 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
 | 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
+| 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
 
 
 ## Private cost dashboard · #1169

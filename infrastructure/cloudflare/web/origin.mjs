@@ -62,8 +62,14 @@ async function serve(request, env, url, policy) {
   const file = /^\/(?:assets|_expo)\//.test(path) || /\.[^/]+$/.test(path);
   const asset = new URL(url.origin);
   asset.pathname = file ? path : "/index.html";
-  const res = await env.ASSETS.fetch(new Request(asset, { method: request.method }));
-  if (res.status !== 200) return error(res.status === 404 ? 404 : 502);
+  // A navigation can revalidate the shell. Leave Range/If-Range to partial() and keep identity out.
+  const headers = new Headers();
+  for (const key of ["If-None-Match", "If-Modified-Since"]) {
+    if (request.headers.has(key)) headers.set(key, request.headers.get(key));
+  }
+  const res = await env.ASSETS.fetch(new Request(asset, { method: request.method, headers }));
+  const revalidated = res.status === 304 && (headers.has("If-None-Match") || headers.has("If-Modified-Since"));
+  if (res.status !== 200 && !revalidated) return error(res.status === 404 ? 404 : 502);
   const out = new Response(res.body, res);
   if (asset.pathname === "/index.html") out.headers.set("Cache-Control","no-cache, must-revalidate");
   else if (path.startsWith("/_expo/static/")) out.headers.set("Cache-Control",policy.immutable);
@@ -80,7 +86,7 @@ export function createOrigin(policy) {
       try { response = await serve(request, env, url, policy); }
       catch { response = error(502); }
       for (const [name, value] of Object.entries(policy.headers)) response.headers.set(name, value);
-      if (response.status === 200 && ["/why","/privacy","/support"].includes(url.pathname)) {
+      if ([200, 304].includes(response.status) && ["/why","/privacy","/support"].includes(url.pathname)) {
         response.headers.delete("X-Robots-Tag");
       }
       return response;

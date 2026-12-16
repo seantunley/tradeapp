@@ -204,6 +204,10 @@ A stored PDF is eligible for mirror reads only under its complete content hash. 
 
 See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
+## Report inputs and display cache isolation (#1196)
+
+The [display copy reader](../../backend/core/photo_store.py) coalesces concurrent display_bytes calls only. Building a report still resolves its own input manifest and content fingerprint. The original file reads, stored report audience checks and the cover report allowlist remain independent. For verification, warm the display URL, replace a photo and check that the next report uses the changed input fingerprint even when the earlier display bytes remain in memory.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -227,3 +231,4 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.13 | Title holders in the Trust Report and Ownership Report tables (#1087). Only this change was reviewed. |
 | 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
+| 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |

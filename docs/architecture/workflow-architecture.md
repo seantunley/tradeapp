@@ -540,6 +540,10 @@ Staff open a car, see its values by source, and move between tabs without reload
 
 Open Operations → Incidents and select the job. For a current failure, compare its latest error with the affected queue. For a previous server, compare the handover and the replacement’s last successful run. An acknowledgement records who is investigating. It leaves the recovery check active. Once confirmed, the incident moves to resolved history. The operator can inspect the original reason without replaying a billing or notification action.
 
+## Home and Give cover counters (#1196)
+
+[List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -590,3 +594,4 @@ Open Operations → Incidents and select the job. For a current failure, compare
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
+| 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |

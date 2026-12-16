@@ -587,6 +587,10 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 
 [Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
 
+## Web startup through the bound origin (#1196)
+
+The gateway supplies only public headers to the [web origin](../../infrastructure/cloudflare/web/origin.mjs). It now passes the browser's validators through to the asset binding and retains the security headers on a conditional 304. The [installed client](../../mobile/public/sw.js) returns successful HTML and bundle responses while local storage writes finish. A full cache therefore no longer turns a working online navigation into an offline fallback. See the [PWA contract](pwa-architecture.md) for upgrade and bypass behaviour.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -696,3 +700,4 @@ Scope checked against main `50be7158` and the #1193 changes on 16 December 2026.
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
 | 2026-12-16 | 3.98 | Desktop admin navigation, queue, month data and read-only rating filters (#1193). |
 | 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
+| 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |

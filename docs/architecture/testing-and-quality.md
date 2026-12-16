@@ -417,6 +417,10 @@ The frontend receipt test uses a simulated read-only S3 client to reject stale v
 
 The incident test passes real collector signals through Operations evaluation and confirmation with 16-minute gaps. It checks duplicate observations, two failures, two recoveries, a failed drill during recovery and expiry after a 32-minute gap.
 
+## Cache and read regression checks (#1196)
+
+Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) for the bound 304 path and rule budget. [PWA tests](../../mobile/__tests__/pwa.test.tsx) block the write until after the page resolves and simulate a failed write. In an isolated database run test_login_guard.py, test_give_cover_lists.py and test_photo_display_copy.py for pending attempts, grouped counts, cancellation and retry. Confirm warm and cold timings separately after release with the same account scope and test car.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -437,3 +441,4 @@ The incident test passes real collector signals through Operations evaluation an
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
 | 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |
+| 2026-12-16 | 3.13 | Cache and read regression checks (#1196, scoped review). |

@@ -406,6 +406,25 @@ for (const [name, path, status, originHeaders, expected] of [
   });
 }
 
+test('bound web service revalidates the shell without seeing session data', async t => {
+  const { createOrigin } = await import('./web/origin.mjs');
+  const { env, request, calls } = setup(t);
+  const web = createOrigin({ headers: {}, cache: {}, video: {} });
+  const ASSETS = { fetch: async req => {
+    assert.equal(new URL(req.url).pathname, '/index.html');
+    assert.equal(new URL(req.url).search, '');
+    assert.deepEqual([...req.headers], [['if-none-match', '"shell"']]);
+    return new Response(null, { status: 304, headers: { ETag: '"shell"' } });
+  } };
+  env.WEB_DEV = { fetch: req => web.fetch(req, { ASSETS }) };
+  const res = await request('/cars/17?ignored=1', { headers: {
+    Cookie: 'unused=1', Authorization: 'unused', 'If-None-Match': '"shell"' } });
+  assert.equal(res.status, 304);
+  assert.equal(res.body, null);
+  assert.equal(res.headers.get('Cache-Control'), 'no-cache, must-revalidate');
+  assert.equal(calls.match.length + calls.put.length + calls.fetch.length, 0);
+});
+
 test('bound web origin receives public asset metadata only and never handles the API', async t => {
   const { calls, request, env } = setup(t);
   let count = 0;

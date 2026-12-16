@@ -45,7 +45,7 @@ flowchart TD
   Y -->|Other| N
 ```
 
-Service worker v2 has separate shell and static caches. Static immutable cache is trimmed toward 150 entries. Only successful basic same-origin cacheable responses are storable; no-store excludes storage. /api/ paths and cross-origin requests bypass worker caching; verify exact API root and asset route behavior when routing changes. On activation old TradeAPP caches are deleted and clients claimed. Change VERSION when worker behavior changes.
+The v3 service worker keeps the generic HTML shell separate from up to 150 static entries. It bypasses the API root and descendants, cross-origin requests, non-GET methods and requests with Authorization or Range. Activation deletes older TradeAPP caches and claims clients. The first online navigation after an upgrade repopulates the shell. Until then the precached offline page is the fallback.
 
 Offline shell availability is not offline trading. Server-backed drafts, submissions, valuations, offers and sessions need network access; no verified durable offline transaction queue or conflict-resolution protocol is established by this worker. Online status is browser connectivity, not proof API readiness. Preserve user feedback and prevent duplicate actions when connectivity returns.
 
@@ -159,30 +159,30 @@ Test first launch, warm reopen, deep link on installed PWA, Android/iOS install 
 
 ## 4. Exact service worker execution and privacy limits
 
-[public/sw.js](../../mobile/public/sw.js) VERSION=v2, caches tradeapp-shell-v2 / tradeapp-static-v2. Install precaches /offline.html and /icons/icon-192.png, skipWaiting; activation deletes other tradeapp-* caches and clients.claim. Does not clear unrelated browser caches. Same-origin GET only, API pathname starts /api/ excluded before navigate; non-GET/cross-origin network. Exact /api without slash is not matched by current worker exclusion, and storable() only checks ok/basic/no-store, not private/Authorization/Cookie/MIME: privacy depends on correct shell/static response and edge policy; document as boundary and add tests before claiming no possible private cache.
+[public/sw.js](../../mobile/public/sw.js) uses tradeapp-shell-v3 and tradeapp-static-v3. Installation precaches /offline.html and /icons/icon-192.png. A fetch starts the navigation request immediately. Cache reads may fail without disabling online use. The browser can consume the response while waitUntil keeps the copy and eviction work alive.
 
-| Request | strategyFor | Behaviour |
+| Request | Strategy | Behaviour |
 | --- | --- | --- |
-| GET navigation same-origin non-API | page | Network first, race4s, successful storable response stored as / |
-| GET /_expo/static/* | immutable | Cache first, fetch miss, cache eligible, trim static limit150 |
-| GET /assets/*, /icons/*, favicon, manifest | refresh | Cached hit immediately, refresh via waitUntil; miss network |
-| Other or non-GET / cross-origin /api/* | network | Not intercepted |
-| Fetch response | storable | res.ok, type basic, no no-store directive |
+| Same-origin navigation outside the API | page | Network first, four-second race, store only eligible HTML at / |
+| Fingerprinted Expo scripts, styles, fonts and images | immutable | Return hits without a network refresh |
+| Other eligible assets, icons, favicon and manifest | refresh | Return the hit and refresh it in the background |
+| Static URLs with a query, MP4 files and request exclusions above | network | Browser handles these directly |
 
-Page timeout returns cached shell if exists, otherwise awaits original network; if network rejects falls back offline.html or Response.error. 4s not hard network timeout and request not aborted. Network response may still cache late; navigation successful non-HTML not explicitly filtered by storable. Static trim applies to immutable branch and is best-effort asynchronous, not byte cap/global guarantee. Refresh path cache write not awaited separately in callback. No background sync mutation queue or offline authenticated database, no automatic offline submit guarantee. Installed PWA opens shell offline; new data and actions need network/auth. Cloudflare edge stricter static JS/CSS eligibility and API no-store; browser SW different policy; see [edge](cloudflare-live-configuration-2026-12-09.md).
+Storage requires an unredirected basic 200 without private or no-store. Static writes reject HTML. If a navigation stalls, try the shell, otherwise keep waiting for the original request. On failure, fall back to the offline page. The timeout does not abort a late download. Trimming follows static writes and is an entry limit, not a byte guarantee.
 
 ```mermaid
 flowchart TD
- A[Fetch event] --> B{Same-origin GET and not /api/}
+ A[Fetch event] --> B{Eligible public GET outside the API}
  B -->|No| N[Network untouched]
  B -->|Yes| C{Navigation}
  C -->|Yes| D[Race network and 4s]
- D -->|Network response| R[Return and store eligible shell]
+ D -->|Network response| R[Return immediately]
+ R --> J[Save eligible HTML in background]
  D -->|Timeout or failure| H{Cached shell}
  H -->|Yes| S[Return shell]
  H -->|No| F[Await network or offline page]
  C -->|No| I{Static or assets}
- I -->|Hashed prefix| K[Cache first and trim]
+ I -->|Hashed filename| K[Cache first and trim after write]
  I -->|Icons assets manifest| W[Stale while refresh]
  I -->|Other| N
 ```
@@ -256,3 +256,4 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 | 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |
 | 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |
 | 2026-12-15 | 3.17 | Private backup evidence (#1168, scoped review). |
+| 2026-12-16 | 3.18 | Background writes, fingerprinted assets and v3 cache eligibility (#1196). |
