@@ -579,3 +579,9 @@ The Vercel release list (`core/operations_deployments.py`, `GET /operations/depl
 ## Private cost dashboard · #1169
 
 The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx) reads a private snapshot every five minutes while open. The normal wall poll pauses. Review missing sources, check a service window and compare the current AI mix with production API prices. The owner can change forecast assumptions and export a CSV on web. Returning restores the prior Operations view. Billing NOC continues to track customer invoicing separately. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Outside purchase support checks (#991)
+
+The [isolated confirmation page](../../backend/routes/outside_guest.html) serves its own copies of Antonio and Schibsted Grotesk, including the same Schibsted font used by the operations screens. Its browser policy permits only same-origin fonts. If a guest reports missing text or a fallback font, check both constant font routes under `/api/outside-guest/fonts/` on the guest host for HTTP 200 and `font/woff2`. A healthy dealer web asset alone cannot confirm this path. No invitation, phone number or verification code is needed to check the assets.
+
+For [purchase requests](../modules/outside-sales.md), distinguish email delivery from a buyer decision. The manager report resolves terminal failures in the outside_purchase outbox channel even when the sale still says queued. Provider acceptance does not prove the buyer opened the message. Direct the manager to the sale for a controlled correction or replacement. Keep contact details, signed fragments, cookies, codes and submitted prices out of operational incident notes.
