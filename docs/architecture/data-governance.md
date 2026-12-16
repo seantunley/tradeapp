@@ -69,6 +69,12 @@ limit. The meter counts returned candidates before digesting and committing. Onl
 chain, signed checkpoint and verification establish what was sealed. The meter retains
 no row contents, IDs, digests, signatures or query text.
 
+The count of entries still too new to seal, taken at the end of each pass, reads only above
+the same sequence floor as that pass's scan (16 December 2026, #926). The quick pass can't
+seal anything below its floor, so counting there only read the whole audit table each
+minute. The hourly `reconcile` pass (floor zero) still counts every entry. The count is a
+number on the job's status and holds no row contents.
+
 [The disposable replay](../../backend/tests_docstore/test_audit_scan_cost.py) keeps two
 inserts uncommitted through a busy pass. A 256-sequence shortcut misses one entry that
 the normal window subsequently seals. The older entry still requires reconciliation.
@@ -242,3 +248,4 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 | 2026-12-16 | 3.16 | Refused requests without sign-in: one trail row per address, method and status a minute (#311). Only this section was checked. |
 | 2026-12-16 | 3.17 | The minute's refusal count is said at the minute's end and at shutdown, naming the minute, repeats apart from overflow (#311 review). Only this section was checked. |
 | 2026-12-16 | 3.18 | The limit counts address, method and status combinations, not addresses; one row can stand for several paths, and the security wall sees only the first (#311 review note). Only this section was checked. |
+| 2026-12-16 | 3.19 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
