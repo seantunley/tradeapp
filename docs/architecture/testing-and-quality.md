@@ -417,6 +417,10 @@ The frontend receipt test uses a simulated read-only S3 client to reject stale v
 
 The incident test passes real collector signals through Operations evaluation and confirmation with 16-minute gaps. It checks duplicate observations, two failures, two recoveries, a failed drill during recovery and expiry after a 32-minute gap.
 
+### Web cookie sign-in switch in the web export (#71)
+
+The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -437,3 +441,4 @@ The incident test passes real collector signals through Operations evaluation an
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
 | 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |
+| 2026-12-16 | 3.13 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
