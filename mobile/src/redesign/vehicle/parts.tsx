@@ -137,14 +137,14 @@ export function MyOffer({ x, inline }: { x: VehicleScreen; inline?: boolean }) {
   }
   const open = x.canEdit && (editing || offer.dirty);
   return (
-    <View style={[s.myOffer, !open && { flexWrap: "nowrap" }]}>
+    <View style={s.myOffer}>{/* it wraps on a narrow card, so the button never runs off the edge (#1229) */}
       {open ? <>
         <Text style={sand}>My offer to customer</Text>
         <View style={{ flexGrow: 1, minWidth: 115 }}>{field}</View>
         <Btn small kind="link" label="Cancel" disabled={x.outcome.saving} onPress={() => { offer.reset(); setEditing(false); }} />
         {save}
       </> : <>
-        {/* On a narrow card these words wrap, so the amount and the button stay on the row. */}
+        {/* On a narrow card the button moves to its own line. */}
         <Text style={[body(600), { fontSize: 16, color: C.paper, flexShrink: 1 }]}>My offer to customer</Text>
         <Text testID="customer-offer" numberOfLines={1} style={[body(700), { fontSize: 19, color: C.white, flexShrink: 0 }]}>{rand(offer.saved)}</Text>
         {x.canEdit ? <Btn small kind="graphite" icon="edit" label={offer.saved != null ? "Change offer" : "Place offer"}
