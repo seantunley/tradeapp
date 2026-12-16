@@ -15,6 +15,8 @@ function cloudRead(local: Dataset) {
   if (local.replay || local.edge?.status !== "loading") return null; // older servers send the complete reading
   return {
     path: wall + "?part=analytics",
+    // Keep the provider's own sample window while replacing every local record and finding handle.
+    pending: (previous: Dataset): Dataset => ({ ...local, edge: previous.edge, worker: previous.worker }),
     merge: (result: unknown): Dataset => {
       const remote = result as Partial<Dataset> | null;
       const edge = remote?.edge ?? { status: "unavailable" };

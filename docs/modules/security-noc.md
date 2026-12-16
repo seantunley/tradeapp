@@ -176,7 +176,7 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 
 ## Reading incidents before Cloudflare responds (#1204)
 
-Open a live incident as soon as the application records appear. Checking means Cloudflare has not returned a reading. Do not treat it as zero traffic. If the reading is unavailable, inspect the application evidence independently and refresh to check the provider again. Each provider sample retains its own window. Manual mode starts no recurring polling.
+Open a live incident as soon as the application records appear. Checking means the first Cloudflare reading is pending. On refresh, the charts, totals and events keep the previous Cloudflare or Worker sample with its own timestamps while local incidents update. Delayed still reflects the age of that sample. If the provider request fails, the wall removes the old sample and shows Unavailable. Inspect application evidence independently and refresh to check the provider again. Manual mode starts no recurring polling.
 
 ```mermaid
 flowchart TD
@@ -186,7 +186,10 @@ flowchart TD
   L --> S[Show local records immediately]
   S --> P{Provider reading requested}
   P -->|Already included| F[Keep complete response]
-  P -->|Checking| E[Read analytics once]
+  P -->|First read| C[Show Checking]
+  P -->|Refresh| K[Keep previous provider sample and times]
+  C --> E[Read analytics once]
+  K --> E
   E -->|Success| G[Update provider information only]
   E -->|Provider unavailable| U[Keep local time and mark gap]
   E -->|Access denied| X[Clear reading]

@@ -495,7 +495,7 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 
 ## Progressive security readings (#1204)
 
-[useInsight](../../mobile/src/features/operations/noc/useInsight.ts) can publish local evidence and then make one metered follow-up read within the same timeout, cancellation and polling cycle. The local receipt time remains fixed. A failed provider read leaves the incidents visible with unavailable coverage. Rejected access clears the reading. A pause, unmount or replay change prevents an old result from overwriting the next screen. The cost is a second authenticated request per live refresh when the server supports it.
+[useInsight](../../mobile/src/features/operations/noc/useInsight.ts) publishes local evidence and then makes one metered follow-up read on supported servers. Both requests share cancellation and one polling cycle. Each gets its own timeout (8 seconds normally, 45 seconds in manual mode). The follow-up preserves the local receipt time. During refresh, the previous Cloudflare sample stays visible with its original timestamps. A provider failure replaces that sample with unavailable coverage and leaves local incidents visible. All views using this hook clear their reading on 401, 403 or a session conflict (409). A pause, unmount or replay change prevents an old result from overwriting the next screen.
 
 ## Revision history
 
