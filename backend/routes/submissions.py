@@ -92,6 +92,8 @@ async def create_submission(
     from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
     await docstore.prepare(db, [notify_outbox.COLL])
     timings = {}
+    # New photo files (inline, inspection, recon) are stored now, with no lock or transaction held (#923).
+    await photo_store.stage(media, timings=timings)
     writing = time.monotonic()
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
@@ -102,20 +104,25 @@ async def create_submission(
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
-    except DuplicateKeyError:
+    except BaseException as e:
+        await photo_store.release(media)  # nothing names the staged files: the sweep may take them
+        if not isinstance(e, (DuplicateKeyError, photo_store.UploadRefused)):
+            raise
+        if isinstance(e, photo_store.UploadRefused):  # an upload used or expired since it was checked: nothing was saved
+            raise HTTPException(400, str(e)) from None
         if not idempotency_key:
             raise
         prior = await db.submissions.find_one({"idempotency_key": idempotency_key, "dealer_id": current["id"]}, {"_id": 0, "photos": 0})
         return {"submission": prior, "id": prior["id"], "duplicate": True}
-    except photo_store.UploadRefused as e:  # an upload used or expired since it was checked: nothing was saved
-        raise HTTPException(400, str(e)) from None
     committed = time.monotonic()
     # Only counts, flags and elapsed times. The sweep lock lasts through the outer write_guard commit.
     logger.info("submission saved manual=%s uploads=%d blobs=%d blob_bytes=%d panels=%s recon=%s "
-                "valuation_ms=%.1f prepare_ms=%.1f write_ms=%.1f sweep_wait_ms=%.1f sweep_hold_ms=%.1f store_ms=%.1f",
+                "valuation_ms=%.1f prepare_ms=%.1f stage_hold_ms=%.1f stage_store_ms=%.1f write_ms=%.1f "
+                "sweep_wait_ms=%.1f sweep_hold_ms=%.1f store_ms=%.1f",
                 bool(payload.manual_entry), len(media.get("uploads") or []), len(media["blobs"]),
                 sum(len(data) for data, _ in media["blobs"].values()), bool(payload.panel_photos),
                 photo_store.RECON in media["set"], (preparing - valuing) * 1000, (prepared - preparing) * 1000,
+                timings.get("hold", 0) * 1000, timings.get("staged", 0) * 1000,
                 (committed - writing) * 1000, timings.get("wait", 0) * 1000,
                 (committed - timings.get("locked", committed)) * 1000, timings.get("storage", 0) * 1000)
     doc.pop("_id", None)
@@ -395,6 +402,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     from routes.submission_edits import cover_state_lock
     from core.car_fields import DEAL, TITLE, car_fields
     await docstore.prepare(db, ["stock_items", trash.TRASH])  # before the transaction takes its connection
+    await photo_store.stage(media)  # new photo files stored before the transaction and its locks (#923)
     try:
         # One transaction (#1117 review): the new version, its photos, the cancelled covers and the old version's
         # finalisation commit together or not at all. Until it commits, the claim is the only change to the original,
@@ -459,8 +467,11 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
                                                    {"$set": retract_set, "$unset": retract_unset})
             if done.matched_count != 1:
                 raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
-    except photo_store.UploadRefused as e:  # used or expired since it was checked: nothing saved; the claim is released
-        raise HTTPException(400, str(e)) from None
+    except BaseException as e:
+        await photo_store.release(media)  # nothing names the staged files: the sweep may take them
+        if isinstance(e, photo_store.UploadRefused):  # used or expired since it was checked: nothing saved
+            raise HTTPException(400, str(e)) from None
+        raise
     doc.pop("_id", None)
     return {
         "submission": {k: v for k, v in doc.items() if k != "photos"},

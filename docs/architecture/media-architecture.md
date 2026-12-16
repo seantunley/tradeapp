@@ -45,12 +45,13 @@ sequenceDiagram
  C->>A: Upload bytes
  A->>A: Bound and validate image
  A->>M: Prepare original, display and thumbnail
- A->>D: Acquire sweep lock
- A->>M: Write all variants and wait for completion
- A->>D: Store scoped upload claim
+ A->>D: Record a hold on the keys under sweep lock
+ A->>M: Write all variants, no lock held
+ A->>D: Swap the hold for the scoped upload claim under sweep lock
  C->>A: Submit with references
- A->>D: Recheck current scope and claim under sweep lock
- A->>M: Store only new inline objects and drain writes
+ A->>D: Record a hold on new inline keys under sweep lock
+ A->>M: Store new inline objects, no lock held
+ A->>D: Recheck scope and claim, drop the hold, under sweep lock
  A->>D: Persist manifest and submission
 ```
 
@@ -100,9 +101,11 @@ fell from 81 to 45 seconds.
 
 The live sweep and the [offline checker](disaster-recovery.md) share manifest discovery and content addressing in `core/media_refs.py`. Originals, display copies and pending thumbnails use their existing kind and the first 40 hexadecimal characters of SHA-256. The offline path also validates the expected folder for each entry. It follows the server-owned media fields in drafts and adverts and the records inside trash bundles. Choosing encrypted object verification prevents an intact database copy from masking a missing object.
 
-### Upload and submission writes (#923, in review)
+### Upload and submission writes (#923)
 
-[Photo storage](../../backend/core/photo_store.py) sends a batch to the chosen write store. [PostgreSQL](../../backend/core/storage.py) looks up existing keys in one narrow query and writes missing rows serially on its transaction connection. [R2](../../backend/core/r2.py) uses three workers under the existing eight-thread store limit. Each object still receives its own seal and PUT. This trades some simultaneous CPU and memory for a shorter lock hold without adding requests.
+Today (16 December 2026, in review): photo uploads and new submissions and re-submissions store their files **before** taking the sweep lock. A short transaction first takes the lock and inserts a hold row in `photo_uploads` (id `hold-…`) naming the keys in manifest form. A sweep that was running has then finished, and any later sweep keeps the keys, including bytes that already sat unnamed in the store. The files are written with no lock or transaction held. Under the lock, an upload swaps the hold for its upload row. A submission claims its uploads, deletes the hold and writes the manifest in one transaction. If the hold has gone (expired after `PHOTO_UPLOAD_HOURS`), `put` stores the files again under the lock. A failed or refused write releases its hold, and the sweep removes the unused files. A hold left by a crash expires with the uploads. Sweeps from older builds read holds as ordinary references. Recovery checks and the R2 certification snapshot skip holds because their files may not be stored yet. Request and object counts stay the same. Each write adds one small row insert and delete and a second short lock. Successful submissions also log `stage_hold_ms` and `stage_store_ms`. Draft, advert, profile and licence-disc writes still store under the lock.
+
+Earlier (#923 part 1, PR 987): [Photo storage](../../backend/core/photo_store.py) sends a batch to the chosen write store. [PostgreSQL](../../backend/core/storage.py) looks up existing keys in one narrow query and writes missing rows serially on its transaction connection. [R2](../../backend/core/r2.py) uses three workers under the existing eight-thread store limit. Each object still receives its own seal and PUT. This trades some simultaneous CPU and memory for a shorter lock hold without adding requests.
 
 Failures and cancellation drain started calls before releasing the sweep lock. A failed claim or write rolls back database changes. External objects without references remain eligible for the normal sweep. [Batch tests](../../backend/tests_docstore/test_r2_storage.py) check concurrency and draining. [Upload tests](../../backend/tests_docstore/test_photo_uploads.py) exercise claim rollback and retry.
 
@@ -198,3 +201,4 @@ Records imported from the original app can name a photo by a public `res.cloudin
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
 | 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
+| 2026-12-16 | 3.12 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
