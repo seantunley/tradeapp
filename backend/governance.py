@@ -802,11 +802,12 @@ def _hands_out_a_document(headers) -> bool:
 NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
 
 # A request with no signed-in user that is refused (4xx) gets one row per address, method and status a minute (#311);
-# repeats in that minute are counted and said in one system log line. Refusals stay visible per address (the security
-# wall reads them), but a script hammering sign-in or an open form can't grow the permanent trail without limit.
+# repeats in that minute are counted and said in one system log line. The security wall reads these rows, so it sees
+# each address, method and status once a minute (with the first refusal's path only), but a script hammering sign-in
+# or an open form can't grow the permanent trail without limit.
 # ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
 SAST = timezone(timedelta(hours=2), "SAST")  # as core.util; times people read are SAST (#671)
-ANON_REFUSAL_KEYS = 10_000  # distinct addresses a minute before every further one is only counted
+ANON_REFUSAL_KEYS = 10_000  # distinct (address, method, status) a minute before every further refusal is only counted
 _anon = {"minute": -1, "seen": set(), "repeats": 0, "overflow": 0, "timer": None}
 
 
@@ -821,9 +822,9 @@ def say_anonymous_refusals() -> None:
         return
     start = datetime.fromtimestamp(_anon["minute"] * 60, SAST).strftime("%d %b %Y %H:%M SAST")
     logging.getLogger("governance.request").warning(
-        "Refused requests without sign-in in the minute from %s, counted, not recorded: %d repeat(s) of an address "
-        "already recorded that minute, %d over the limit of %d addresses", start, _anon["repeats"], _anon["overflow"],
-        ANON_REFUSAL_KEYS)
+        "Refused requests without sign-in in the minute from %s, counted, not recorded: %d repeat(s) of an address, "
+        "method and status already recorded that minute (on any path), %d over the limit of %d distinct address, "
+        "method and status combinations", start, _anon["repeats"], _anon["overflow"], ANON_REFUSAL_KEYS)
     _anon.update(repeats=0, overflow=0)
 
 
