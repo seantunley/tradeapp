@@ -1,5 +1,6 @@
 /** The admin car page on screen (#1126): the header and values panel, each of the seven tabs, and that Documents and
  *  History are read only when their tab opens. Backend mocked. */
+import { fonts } from "@/src/theme";
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
@@ -66,6 +67,13 @@ const open = (tab: string) => fireEvent.press(screen.getByTestId(`admin-detail-t
 beforeEach(() => { mockCalls.length = 0; });
 
 describe("the car page", () => {
+  test("the submission reference, VIN and prices keep their data fonts", async () => {
+    await render(<CarPage screen={vm({ selected: { ...selected, vin: "SAMPLEVIN12345678" } })} />);
+    expect(screen.getByText(/\/\s+TA-000026/)).toHaveStyle({ fontFamily: fonts.mono });
+    expect(screen.getByText("SAMPLEVIN12345678")).toHaveStyle({ fontFamily: fonts.mono });
+    expect(screen.getAllByText(/741\s?500/)[0]).toHaveStyle({ fontFamily: fonts.number, fontVariant: ["tabular-nums"] });
+  });
+
   test("header and values panel: each figure under its own source, nothing on buy-in or profit", async () => {
     await render(<CarPage screen={vm()} />);
     expect(screen.getByTestId("admin-submission-header")).toBeTruthy();
