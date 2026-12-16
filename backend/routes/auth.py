@@ -134,9 +134,15 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                                 entity_id=(user or {}).get("id"), details={"email": email, "known_account": bool(user)})
         await login_guard.failed(email, ip, user, attempt)
         raise HTTPException(401, WRONG_DETAILS)
-    with _phase("release_attempt"):
-        await login_guard.done(attempt)  # failures clear only at issue_session
-    if needs_rehash(user["password_hash"]):  # stronger hash for an older account, now that we have the password
+    # A direct password sign-in can release its own reservation with the failure
+    # cleanup after issuance. MFA and upgrades release before the extra work.
+    upgrade = needs_rehash(user["password_hash"])
+    needs_factor = mfa.required(user)
+    if upgrade or needs_factor:
+        with _phase("release_attempt"):
+            await login_guard.done(attempt)
+        attempt = None
+    if upgrade:  # stronger hash for an older account, now that we have the password
         try:
             async with login_guard.hashing():
                 stronger = await asyncio.to_thread(hash_password, payload.password)
@@ -147,14 +153,15 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                 user["password_hash"] = stronger
         except HTTPException:  # too busy: the upgrade waits for the next sign-in
             pass
-    if mfa.required(user):
+    if needs_factor:
         with _phase("account_status"):
             await check_can_sign_in(user)
         return await mfa.second_step(user)
     # The password path enters issue_session directly. It checks status both
     # before issuance and on the locked re-read, without a duplicate lookup.
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
-    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password", startup=startup)
+    return await issue_session(user, "password_test" if role_requires_mfa(user) else "password",
+                               startup=startup, attempt=attempt)
 
 
 # Never return the whole dealership record (internal notes, configuration, attachments).
@@ -189,23 +196,32 @@ AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
                         pwv: Optional[str] = None, passkey_id: Optional[str] = None,
-                        startup: bool = False) -> dict:
+                        startup: bool = False, attempt: Optional[str] = None) -> dict:
     """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
     session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
     per-user lock and binds the token to them."""
     import governance
-    with _phase("account_status"):
-        await check_can_sign_in(user)
-    with _phase("issue"):
-        token, user = await mfa.issue_token(
-            user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
-            pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
-            amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-            passkey_id=passkey_id)
-        dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
+    try:
+        with _phase("account_status"):
+            await check_can_sign_in(user)
+        with _phase("issue"):
+            token, user = await mfa.issue_token(
+                user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+                pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+                amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+                passkey_id=passkey_id, password_read=user if attempt is not None else None)
+            dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
+        with _phase("release_attempt"):
+            await login_guard.clear_sign_in(user["email"], user["id"], attempt)
+    except BaseException:
+        # A correct password followed by e.g. a suspension must leave neither
+        # a pending attempt nor a clearance of any prior failed attempts.
+        if attempt is not None:
+            with _phase("release_attempt"):
+                await login_guard.done(attempt)
+        raise
     with _phase("audit"):
-        await login_guard.clear_sign_in(user["email"], user["id"])
         governance.set_actor(user)
         await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                                 dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
@@ -213,7 +229,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
         if user.get("dealer_group_id") and user["role"] == "dealer":
             from core.tenancy import attach_group
             await attach_group(user, None)  # a new sign-in starts at home, never in a previous session's scope
-        view = await _session_user(user, startup, dealership=dealership)
+        view = await _session_user(user, startup, dealership=dealership, full_record=True)
     if not startup or user["role"] != "dealer":
         view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
         view.setdefault("cover_photo", None)
@@ -674,11 +690,14 @@ async def logout(authorization: Optional[str] = Header(None)):
     return {"ok": True}
 
 
-async def _own_pictures(user: dict) -> dict:
+async def _own_pictures(user: dict, *, full_record: bool = False) -> dict:
     """The user's profile picture and cover photo as uploaded, for the Profile screen: from the photo store (#585), or
     still on their record if not moved yet (that wins). Read only here, never on every request's check."""
     from core import user_photos
-    on_record = await db.users.find_one({"id": user["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {}
+    if full_record:  # issue_token just returned the locked row, including any legacy pictures
+        on_record = {k: user[k] for k in user_photos.FIELDS if k in user}
+    else:
+        on_record = await db.users.find_one({"id": user["id"]}, {"_id": 0, "profile_pic": 1, "cover_photo": 1}) or {}
     pics = await user_photos.with_originals({"id": user["id"], **on_record})
     return {f: pics[f] for f in user_photos.FIELDS if pics.get(f)}  # only those set: no keys, not nulls (#548)
 
@@ -746,7 +765,8 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
     return {"user": await _session_user(current, startup)}
 
 
-async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None) -> dict:
+async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None,
+                        full_record: bool = False) -> dict:
     """One public view for sign-in and restore. The issuer sees a locked account including its credentials.
     Only explicit account fields and the live group context from attach_group may cross this boundary."""
     from core.tenancy import capabilities
@@ -759,7 +779,7 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
         current.update({k: source[k] for k in ("dealer_group_id", "dealer_group_name", "dealership_ids",
                                               "home_dealership_id", "view_all") if k in source})
     if not startup or current.get("role") != "dealer":
-        current.update(await _own_pictures(current))
+        current.update(await _own_pictures(source, full_record=full_record))
     # Lazily assign a lifetime referral code to any dealer that doesn't
     # already have one (covers users created before referral codes were
     # introduced). Admins do NOT get a code — referrals are dealer-only.

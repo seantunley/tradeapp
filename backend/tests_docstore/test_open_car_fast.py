@@ -191,9 +191,9 @@ def test_dealer_startup_skips_original_photos_without_changing_profile_or_admin(
         reads = []
         original = routes._own_pictures
 
-        async def tracked(user):
+        async def tracked(user, *, full_record=False):
             reads.append(user["id"])
-            return await original(user)
+            return await original(user, full_record=full_record)
 
         monkeypatch.setattr(routes, "_own_pictures", tracked)
         await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PIC, "cover_photo": FRONT, "referral_code": "DEALER"}})

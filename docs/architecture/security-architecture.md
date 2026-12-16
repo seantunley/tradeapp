@@ -421,7 +421,7 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 ## Sign-in admission and session checks (#1255)
 
-`backend/core/login_guard.py` acquires the key and address transaction locks in order, then checks both limits in a new PostgreSQL statement so it sees prior committed attempts. Pending and failed rows both count. Successful verification releases only its reservation. Session issuance clears completed failures for the email and MFA key while preserving pending attempts. `backend/routes/auth.py` retains eligibility checks before an MFA ticket or session, locked credential checks and the final account check. `test_login_guard.py` exercises cross-process admission and the address limit across accounts.
+`backend/core/login_guard.py` acquires the key and address transaction locks in order, then checks both limits in a new PostgreSQL statement so it sees prior committed attempts. Pending and failed rows both count. A direct password sign-in releases its own reservation with the completed email and MFA failures after successful issuance. Other pending attempts remain in place. `backend/routes/auth.py` retains eligibility checks before an MFA ticket or session, locked credential checks and the final account check. `test_login_guard.py` exercises cross-process admission and the address limit across accounts.
 
 ## Operator containment controls (#96)
 
@@ -432,10 +432,15 @@ The Operations console adds four audited controls, all for a security operator w
 - Stock transfer, untransfer, mark-sold and edit check the user's manager right again under the dealership write lock (the user row is locked there), so a right removed while the request waited is seen. Transfer also checks again that the car is valued and that the stock number is free; an edit checks the new stock number again (#1137).
 - Admin permission flags accept only booleans: `"false"` no longer grants (#1089).
 
+## Password sign-in under concurrent account changes (#1255, in review)
+
+The initial password read supplies the sign-out clock and a hint for which dealership to lock. [MFA issuance](../../backend/core/mfa.py) locks the dealership and then the account, checks that the role and home dealership still match, and checks the current password version, session generation, account restrictions and required factors. A changed role or home returns 409. MFA and renewals keep their independent reads. [PostgreSQL tests](../../backend/tests_docstore/test_login_round_trips.py) cover sign-out, password change, suspension and reassignment during issuance.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Explain lock selection and the checks on the new account read. |
 | 2026-12-16 | #1255 | Record admission ordering and the scope of reservation cleanup. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
