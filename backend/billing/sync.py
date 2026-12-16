@@ -260,7 +260,9 @@ async def run_pass(lago: Lago) -> None:
         for rec in todo:
             if not rec.get("active") and rec.get("synced"):
                 await _end(lago, rec)
-        await db[STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": started}}, upsert=True)
+        # One write: the finished pass and whether it stopped at its limit, so a restart before the follow-on pass
+        # still sends the rest (first_wait) instead of counting the slot as done (#1254 review).
+        await db[STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": started, "more": bool(STATUS["more"])}}, upsert=True)
         STATUS.update(last_pass_ok=True, circuit="closed", last_error=None)
     except LeaseLost:
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server took over this pass)")
@@ -296,11 +298,11 @@ def due_slot(now: datetime) -> datetime:
 
 async def first_wait(now: datetime) -> float:
     """At start-up (a deploy or a restart): a pass at once only when the latest 15:00 slot has no finished pass since it
-    (the server was down then, or Lago was failing), or on a month's last day. Otherwise wait for the next slot, so a
-    restart never sends the day's charges early."""
-    row = await db[STATE].find_one({"id": "schedule"}, {"_id": 0, "last_ok_at": 1}) or {}
+    (the server was down then, or Lago was failing), when the last pass stopped at its limit with charges left, or on a
+    month's last day. Otherwise wait for the next slot, so a restart never sends the day's charges early."""
+    row = await db[STATE].find_one({"id": "schedule"}, {"_id": 0, "last_ok_at": 1, "more": 1}) or {}
     last = row.get("last_ok_at")
-    if month_end(now) or not last or datetime.fromisoformat(last) < due_slot(now):
+    if month_end(now) or row.get("more") or not last or datetime.fromisoformat(last) < due_slot(now):
         return 0.0
     return until_scheduled(now)
 

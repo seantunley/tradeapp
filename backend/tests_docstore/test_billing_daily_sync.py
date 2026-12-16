@@ -54,6 +54,35 @@ def test_a_restart_runs_a_pass_only_when_the_slot_was_missed(monkeypatch):
     assert before == 3 * 3600 and missed == 0 and month_end == 0
 
 
+def test_a_restart_between_a_pass_at_its_limit_and_the_rest_still_sends_the_rest(monkeypatch):
+    """2 charges, 1 a pass: the first pass stops at its limit after the day's slot. A restart before the follow-on pass
+    runs a pass at once; once the rest is sent, a restart waits for tomorrow again."""
+    from test_billing_core import FakeLago, _on, _pass, _seed_prices, bill
+
+    _on(monkeypatch)
+    monkeypatch.setattr(sync, "MAX_PAGES", 1)
+    monkeypatch.setattr(sync, "BATCH_MAX", 1)
+    fake = FakeLago()
+    after_slot = utc("2026-12-16T16:00:00")
+
+    async def scenario(api, tokens, db):
+        await _seed_prices(db)
+        await bill(db, synced=[], sync_pending=True)
+        await _pass(fake)
+        await capture.record("report:one", "vin_report", "DA", {"id": "ua"})
+        await capture.record("report:two", "vin_report", "DA", {"id": "ua"})
+        await _pass(fake)  # one sent, one left: stopped at its limit
+        await db[sync.STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": "2026-12-16T15:00:00+00:00"}})
+        cut = await sync.first_wait(after_slot)  # the process replaced before the follow-on pass
+        await _pass(fake)  # the rest: a full batch again, so it can't know nothing is left
+        await _pass(fake)  # finds nothing: the backlog is drained and the flag cleared
+        await db[sync.STATE].update_one({"id": "schedule"}, {"$set": {"last_ok_at": "2026-12-16T15:00:05+00:00"}})
+        return cut, await sync.first_wait(after_slot), sorted(fake.events)
+
+    cut, done, sent = run(monkeypatch, scenario)
+    assert cut == 0 and done == 21 * 3600 and sent == ["report:one", "report:two"]
+
+
 class NoLago:
     def __init__(self, *_):
         pass
