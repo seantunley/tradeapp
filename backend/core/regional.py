@@ -187,6 +187,65 @@ def _metrics(row):
             "conversion_pct": round(100 * metrics["deals_done"] / decisions, 1) if decisions else None}
 
 
+# The report's cohort rules in one place, for the report and for the cars list that must agree with it (#1054): a car
+# counts when it is not a draft, replaced or deleted, and its loading time (created_at, else submitted_at, as an instant:
+# an offset is honoured, none means UTC, an unreadable stamp counts for nothing) is in the period.
+def stamp_sql(doc: str = "doc") -> str:
+    return f"coalesce(nullif({doc}->>'created_at',''), {doc}->>'submitted_at')"
+
+
+def instant_sql(stamp: str) -> str:
+    return f"""CASE WHEN right({stamp}, 6) = '+00:00' OR right({stamp}, 1) = 'Z'
+                       OR {stamp} ~ '[+-][0-9][0-9]:?[0-9][0-9]$'
+                 THEN CASE WHEN pg_input_is_valid({stamp}, 'timestamptz') THEN {stamp}::timestamptz END
+                 WHEN pg_input_is_valid({stamp}, 'timestamp') THEN {stamp}::timestamp AT TIME ZONE 'UTC'
+            END"""
+
+
+def counted(sub: dict) -> bool:
+    """The same rules for one car in code: not a draft, not replaced, not deleted. A regional manager's car page and
+    photo links are good only while this holds, so a link handed out before a car was retracted or deleted stops working."""
+    return sub.get("status") != "draft" and sub.get("retracted") is not True and not sub.get("deleted_at")
+
+
+OUTCOME_SQL = {  # as the report counts them: an automatic close is not an answer
+    "all": "true",
+    "deal": "done = 'true'::jsonb",
+    "none": "(done = 'false'::jsonb AND NOT expired)",
+    "open": "NOT (coalesce(done = 'true'::jsonb, false) OR coalesce(done = 'false'::jsonb AND NOT expired, false))",
+}
+
+
+async def cohort_ids(db, dealership_id: str, start, now, outcome: str, offset: int, limit: int) -> list[str]:
+    """One page of the ids of a dealership's cars in the report's current cohort (loaded from `start` up to `now`),
+    newest first. The same rules and the same date expression as performance_report, so the list and the report's count
+    for a dealership can't differ. `limit` rows are read; the caller asks for one more than it shows."""
+    await docstore.prepare(db, ("submissions",))
+    date_key = f"""({stamp_sql('s.doc')} COLLATE "C")"""
+    sql = f"""
+    WITH candidates AS (
+        SELECT f.id, {stamp_sql('s.doc')} AS stamp, f.deal->'done' AS done,
+               f.deal->'auto_expired' IS NOT DISTINCT FROM 'true'::jsonb AS expired
+        FROM {db.submissions._tbl} s CROSS JOIN LATERAL jsonb_to_record(s.doc) AS f(
+             id text, dealership_id text, status text, retracted jsonb, deleted_at text, deal jsonb)
+        WHERE (s.doc->>'dealership_id') COLLATE "C" = $1
+          AND {date_key} >= $2 AND {date_key} < $3
+          AND f.status IS DISTINCT FROM 'draft' AND f.retracted IS DISTINCT FROM 'true'::jsonb
+          AND coalesce(f.deleted_at,'') = ''
+    ), instants AS (
+        SELECT id, done, expired, {instant_sql('stamp')} AS created FROM candidates
+    )
+    SELECT id FROM instants
+    WHERE created >= $4::timestamptz AND created < $5::timestamptz AND {OUTCOME_SQL[outcome]}
+    ORDER BY created DESC, id DESC OFFSET $6 LIMIT $7
+    """
+    # The extra day on both sides lets the date index narrow the read despite stored UTC offsets; the instants decide.
+    async with docstore._acquire(await db.submissions._conn_pool()) as conn:
+        rows = await conn.fetch(sql, dealership_id, (start - timedelta(days=1)).isoformat(), (now + timedelta(days=1)).isoformat(),
+                                start, now, offset, limit)
+    return [r["id"] for r in rows]
+
+
 async def performance_report(db, user, previous, start, now):
     """One snapshot. Only metadata, two totals and a bounded list of dealership summaries leave PostgreSQL."""
     await docstore.prepare(db, ("dealerships", "dealer_groups", "users", "submissions"))
@@ -200,7 +259,7 @@ async def performance_report(db, user, previous, start, now):
     # covers the whole network and shows the busiest twenty.
     shown = 20 if user.get("role") == "admin" else 200
     # Matches the range and dealership-range indexes in query_indexes.
-    date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
+    date_key = f"""({stamp_sql()} COLLATE "C")"""
     # The extra day on both sides accommodates stored UTC offsets. Check instants exactly afterwards.
     sql = network + f"""
     , stats AS (
@@ -231,12 +290,7 @@ async def performance_report(db, user, previous, start, now):
           AND f.status IS DISTINCT FROM 'draft' AND f.retracted IS DISTINCT FROM 'true'::jsonb
           AND coalesce(f.deleted_at,'') = ''
     ), instants AS MATERIALIZED (
-        SELECT id, priced, done, expired,
-            CASE WHEN right(stamp, 6) = '+00:00' OR right(stamp, 1) = 'Z'
-                       OR stamp ~ '[+-][0-9][0-9]:?[0-9][0-9]$'
-                 THEN CASE WHEN pg_input_is_valid(stamp, 'timestamptz') THEN stamp::timestamptz END
-                 WHEN pg_input_is_valid(stamp, 'timestamp') THEN stamp::timestamp AT TIME ZONE 'UTC'
-            END AS created
+        SELECT id, priced, done, expired, {instant_sql('stamp')} AS created
         FROM candidates
     ), cohorts AS (
         SELECT created >= $9::timestamptz AS recent, id, priced, done, expired

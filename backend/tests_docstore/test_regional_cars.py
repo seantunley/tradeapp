@@ -45,7 +45,10 @@ async def _cars(db):
                                "dealer_info": {"first_name": "Agent", "last_name": "Smith", "phone": "0821234567"}})
     await db.cover_offers.insert_many([
         {"id": "c1", "submission_id": "sub-b", "agent_user_id": "uc", "price_zar": 260000, "status": "accepted", "created_at": _days_ago(1), "notes": "SECRET-NOTE"},
-        {"id": "c2", "submission_id": "sub-b", "agent_user_id": "uc", "price_zar": 270000, "status": "declined", "created_at": _days_ago(1)}])
+        # c1 is an older offer that records no dealership: it falls back to where the agent is now (A Motors). c2 was given
+        # for B Motors (a branch the agent or a group manager acted for) and the agent has since moved: it stays B Motors.
+        {"id": "c2", "submission_id": "sub-b", "agent_user_id": "uc", "agent_dealership_id": "DB", "price_zar": 270000,
+         "status": "declined", "created_at": _days_ago(1)}])
 
 
 def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(monkeypatch):
@@ -78,7 +81,7 @@ def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(m
             car, covers = opened.json()["car"], opened.json()["covers"]
             assert set(car["photos"]) == {"front"} and car["cosmetic_condition"] == 8 and car["outcome"]["kind"] == "deal"
             assert [(c["dealership"], c["price_zar"], c["status"], c.get("bought")) for c in covers] == [
-                ("A Motors", 270000, "declined", None), ("A Motors", 260000, "accepted", True)]
+                ("B Motors", 270000, "declined", None), ("A Motors", 260000, "accepted", True)]
             assert car["reconditioning_items"] == [{"category": "Tyres", "area": "call [hidden]", "amount_zar": 4000}]
             text = (listed.text + json.dumps({**car, "photos": None}) + json.dumps(covers)).lower()
             assert not [p for p in PRIVATE if p.lower() in text]
@@ -88,7 +91,16 @@ def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(m
 
         link = car["photos"]["front"]
         assert (await api.get(link)).headers["content-type"] == "image/webp"
-        disc = (await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"]["license_disk_photo"]
+        # A link already handed out stops working when the car is replaced, deleted or goes back to a draft.
+        for field, value, restore in (("retracted", True, {"$unset": {"retracted": ""}}),
+                                      ("deleted_at", "2026-12-01T00:00:00+00:00", {"$unset": {"deleted_at": ""}}),
+                                      ("status", "draft", {"$set": {"status": "priced"}})):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {field: value}})
+            assert (await api.get(link)).status_code == 404, field
+            assert (await api.get(CAR, headers=headers, params={"id": "sub-b"})).status_code == 404, field
+            await db.submissions.update_one({"id": "sub-b"}, restore)
+        assert (await api.get(link)).status_code == 200
+        disc =(await api.get("/api/submissions/sub-b/media", headers=auth(tokens["b"]))).json()["media"]["license_disk_photo"]
         disc_hash = disc.split("?")[0].rsplit("/", 1)[1]
         from core import jwt_keys
         from core.auth import sign_photo_grant
@@ -103,6 +115,58 @@ def test_cars_in_scope_match_the_report_and_a_car_keeps_private_things_private(m
         assert (await api.get(CARS, headers=headers, params={"dealership_id": "DB"})).status_code == 404
         assert (await api.get(CAR, headers=headers, params={"id": "sub-b"})).status_code == 404
         assert (await api.get(link)).status_code == 403
+    run(monkeypatch, scenario)
+
+
+def test_the_list_is_the_reports_cohort_whatever_form_a_date_is_in(monkeypatch):
+    """The list and the performance report count the same cars, also for legacy and odd stamps (#1054 review): a car with
+    no created_at, a stamp with an offset, one just inside or outside the period, one in the future, an unreadable one."""
+    async def scenario(api, tokens, db):
+        headers = await _regional(db)
+        now = datetime.now(timezone.utc)
+
+        def at(delta, offset_hours=0):  # the instant now + delta, written with a UTC offset
+            zone = timezone(timedelta(hours=offset_hours))
+            return (now + delta).astimezone(zone).isoformat()
+
+        base = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "make_name": "VW", "model_name": "Polo"}
+        cars = {  # id: (what is stored, in the 30 days?)
+            "legacy": ({"submitted_at": at(-timedelta(days=2))}, True),                         # no created_at at all
+            "empty": ({"created_at": "", "submitted_at": at(-timedelta(days=2))}, True),
+            "plain": ({"created_at": at(-timedelta(days=2))}, True),
+            "east in": ({"created_at": at(-timedelta(days=29, hours=23), +2)}, True),
+            "west in": ({"created_at": at(-timedelta(days=29, hours=23), -5)}, True),          # its clock reads before the cut-off
+            "east out": ({"created_at": at(-timedelta(days=30, hours=1), +2)}, False),         # its clock reads after it
+            "west out": ({"created_at": at(-timedelta(days=30, hours=1), -5)}, False),
+            "future": ({"created_at": at(timedelta(days=2))}, False),
+            "unreadable": ({"created_at": "garbage"}, False),
+            "no date": ({}, False),
+            "deleted": ({"created_at": at(-timedelta(days=2)), "deleted_at": "2026-12-01T00:00:00+00:00"}, False),
+            "not deleted": ({"created_at": at(-timedelta(days=2)), "deleted_at": ""}, True),   # an empty marker is not a deletion
+            "draft": ({"created_at": at(-timedelta(days=2)), "status": "draft"}, False),
+            "replaced": ({"created_at": at(-timedelta(days=2)), "retracted": True}, False),
+            "deal": ({"created_at": at(-timedelta(days=3)), "deal": {"done": True}}, True),
+            "none": ({"created_at": at(-timedelta(days=3)), "deal": {"done": False}}, True),
+            "expired": ({"created_at": at(-timedelta(days=3)), "deal": {"done": False, "auto_expired": True}}, True),
+        }
+        await db.submissions.insert_many([{**base, "id": k, **v} for k, (v, _) in cars.items()])
+
+        async def ids(**params):
+            seen, offset = [], 0
+            while offset is not None:  # every page
+                got = await api.get(CARS, headers=headers, params={"dealership_id": "DB", "offset": offset, **params})
+                assert got.status_code == 200, got.text
+                seen += [c["id"] for c in got.json()["cars"]]
+                offset = got.json()["next_offset"]
+            return seen
+
+        listed = await ids()
+        assert sorted(listed) == sorted([k for k, (_, inside) in cars.items() if inside] + ["sub-b"])
+        report = (await api.get("/api/admin/dealer-directory/analytics", headers=headers)).json()["current"]
+        assert report["submissions"] == len(listed)
+        deals, none, open_ = await ids(outcome="deal"), await ids(outcome="none"), await ids(outcome="open")
+        assert (report["deals_done"], report["no_deal"], report["unanswered"]) == (len(deals), len(none), len(open_))
+        assert (deals, none) == (["deal"], ["none"]) and "expired" in open_
     run(monkeypatch, scenario)
 
 

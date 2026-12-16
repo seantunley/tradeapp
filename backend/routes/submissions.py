@@ -24,6 +24,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
+from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
@@ -979,8 +980,11 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
+                                            "status": 1, "retracted": 1, "deleted_at": 1})
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
+        raise HTTPException(404, "Photo not found")
+    if is_regional(current) and not counted(sub):  # a link handed out before the car was replaced or deleted stops working (#1054)
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
     ref = await photo_store.display_ref(sub_id, digest, agent=agent)

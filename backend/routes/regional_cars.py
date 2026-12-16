@@ -17,6 +17,7 @@ import governance
 from core import cover_view, photo_store
 from core.auth import get_current_user, sign_photo_grant
 from core.db import db
+from core.regional import cohort_ids, counted
 from core.tenancy import dealership_scope, is_regional
 
 router = APIRouter()
@@ -24,8 +25,6 @@ router = APIRouter()
 CARS_PAGE = 50
 _reason = cover_view._label(160)
 COVERS_MAX = 100
-# The same cars the performance report counts (core/regional): no drafts, replaced versions or deleted records.
-_COUNTED = {"status": {"$ne": "draft"}, "retracted": {"$ne": True}, "deleted_at": None}
 _NAME = ("id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
          "mileage", "created_at", "tu_values_trade", "value_estimate")
 _VIEW = (*_NAME, "colour", "fuel_type", "transmission", "body_type", "vin", "mm_code", "tu_values_mm_code",
@@ -65,14 +64,6 @@ def _outcome(sub: dict) -> Optional[dict]:
     return None
 
 
-_BY_OUTCOME = {
-    "all": {},
-    "deal": {"deal.done": True},
-    "none": {"deal.done": False, "deal.auto_expired": {"$ne": True}},
-    "open": {"$or": [{"deal.done": {"$nin": [True, False]}}, {"deal.done": False, "deal.auto_expired": True}]},
-}
-
-
 @router.get("/admin/dealer-directory/cars")
 async def dealership_cars(response: Response, dealership_id: str = Query(..., min_length=1, max_length=100),
                           days: Literal["30", "60", "90"] = "30", outcome: Literal["all", "deal", "none", "open"] = "all",
@@ -81,13 +72,14 @@ async def dealership_cars(response: Response, dealership_id: str = Query(..., mi
     response.headers["Cache-Control"] = "private, no-store"
     if dealership_id not in await dealership_scope(current):
         raise HTTPException(404, "Dealership not found")
-    # Loading times are stored in UTC with the same offset, so they compare as text and the date index serves the read.
-    since = (datetime.now(timezone.utc) - timedelta(days=int(days))).isoformat()
-    rows = await db.submissions.find(
-        {"$and": [{"dealership_id": dealership_id, "created_at": {"$gte": since}, **_COUNTED}, _BY_OUTCOME[outcome]]},
-        _fields(*_NAME, "thumbnail", "tu_values_fetched_at", *_VALUED_BY, *_OUTCOME),
-    ).sort([("created_at", -1), ("id", -1)]).skip(offset).limit(CARS_PAGE + 1).to_list(CARS_PAGE + 1)
-    page = rows[:CARS_PAGE]
+    # Which cars are in the period is decided by the performance report's own rules and date expression (core/regional),
+    # so the list and the report's count for this dealership can't differ; then only this page's cars are read.
+    now = datetime.now(timezone.utc)
+    ids = await cohort_ids(db, dealership_id, now - timedelta(days=int(days)), now, outcome, offset, CARS_PAGE + 1)
+    found = {s["id"]: s async for s in db.submissions.find(
+        {"id": {"$in": ids[:CARS_PAGE]}}, _fields(*_NAME, "thumbnail", "tu_values_fetched_at", *_VALUED_BY, *_OUTCOME))}
+    page = [found[i] for i in ids[:CARS_PAGE] if i in found]
+    rows = ids
     covers: dict[str, list[int]] = {}
     async for c in db.cover_offers.find({"submission_id": {"$in": [s["id"] for s in page]}},
                                         {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}):
@@ -103,13 +95,19 @@ async def dealership_cars(response: Response, dealership_id: str = Query(..., mi
 
 async def _covers(sub_id: str, bought: Optional[str]) -> list[dict]:
     rows = await db.cover_offers.find(
-        {"submission_id": sub_id}, {"_id": 0, "id": 1, "price_zar": 1, "status": 1, "created_at": 1, "updated_at": 1, "agent_user_id": 1},
+        {"submission_id": sub_id}, {"_id": 0, "id": 1, "price_zar": 1, "status": 1, "created_at": 1, "updated_at": 1, "agent_user_id": 1,
+                                    "agent_dealership_id": 1},
     ).sort("price_zar", -1).limit(COVERS_MAX).to_list(COVERS_MAX)
-    agents = {u["id"]: u.get("dealership_id") async for u in db.users.find(
-        {"id": {"$in": [c.get("agent_user_id") for c in rows]}}, {"_id": 0, "id": 1, "dealership_id": 1})}
+    # The dealership the cover was given for, as recorded with it. Only an offer without one (older ones) falls back to
+    # where the agent is now, as the deal log does: a moved agent, or a group manager who acted for a branch, never
+    # moves a past offer to another dealership.
+    unrecorded = [c.get("agent_user_id") for c in rows if not c.get("agent_dealership_id")]
+    now_at = {u["id"]: u.get("dealership_id") async for u in db.users.find(
+        {"id": {"$in": unrecorded}}, {"_id": 0, "id": 1, "dealership_id": 1})} if unrecorded else {}
+    agents = {c["id"]: c.get("agent_dealership_id") or now_at.get(c.get("agent_user_id")) for c in rows}
     names = {d["id"]: d.get("name") async for d in db.dealerships.find(
         {"id": {"$in": [d for d in set(agents.values()) if d]}}, {"_id": 0, "id": 1, "name": 1})}
-    return [{"dealership": names.get(agents.get(c.get("agent_user_id"))) or "A dealership", "price_zar": c.get("price_zar"),
+    return [{"dealership": names.get(agents[c["id"]]) or "A dealership", "price_zar": c.get("price_zar"),
              "status": c.get("status") or "active", "placed_at": c.get("updated_at") or c.get("created_at"),
              **({"bought": True} if bought and c["id"] == bought else {})} for c in rows]
 
@@ -119,8 +117,8 @@ async def dealership_car(response: Response, id: str = Query(..., min_length=1, 
                          current: dict = Depends(require_regional)):
     """One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded."""
     response.headers["Cache-Control"] = "private, no-store"
-    sub = await db.submissions.find_one({"id": id, **_COUNTED}, _fields("dealership_id", *_VIEW, *_VALUED_BY, *_OUTCOME))
-    if not sub or sub.get("dealership_id") not in await dealership_scope(current):
+    sub = await db.submissions.find_one({"id": id}, _fields("dealership_id", "status", "retracted", "deleted_at", *_VIEW, *_VALUED_BY, *_OUTCOME))
+    if not sub or not counted(sub) or sub.get("dealership_id") not in await dealership_scope(current):
         raise HTTPException(404, "Valuation not found")  # the same answer, so a car outside the scope is not confirmed
     if isinstance(sub.get(photo_store.RECON), list):
         sub[photo_store.RECON] = photo_store.recon_without_photos(sub[photo_store.RECON])
