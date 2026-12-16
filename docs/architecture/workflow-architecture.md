@@ -338,9 +338,23 @@ flowchart LR
 
 Regression: stale quote, no quote, duplicate submit key across scope, retraction race, old list_until rule, end-of-window dates, stale cover same-price terms, concurrent cover and deal, accepted cover closure/notification, manager-only mutations, stock uniqueness, sale/untransfer race, trash restore links, projection of buyer/recon/private fields. Named events and their guarantees in [audit](audit-and-logging.md), API errors in [API](api-architecture.md). No new tests executed.
 
-## Changes since this baseline — not fully reconciled
+## Current dealer trading contracts (#909)
 
-The 12 December review identifies removal of dealer buy-in and retirement of profit, newer condition/recon edits that cancel covers, the deal log, cover versions and information trading desk. Do not implement the historical deal fields as current business rules. Current source reconciliation is tracked by #909.
+Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. This section supersedes the older dealer flow above for the redesigned app. The checkout does not establish which build or feature switches a hosted environment runs.
+
+### My Offer and the outcome
+
+The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
+
+The redesigned editor omits purchase price. The deal API still accepts historical purchase and sale fields, and the existing profit PDF route still works for records with sufficient figures. Do not treat the older purchase-based UI description as the current dealer workflow or claim that profit storage and exports have been deleted. Follow-up [#833](https://github.com/seantunley/tradeapp/issues/833) tracks removal.
+
+### Vehicle and price changes
+
+Rechecking and cancelling covers when a condition or vehicle version changes is transactional. [The confirmation helper](../../backend/core/condition_covers.py) compares the current open cover set with the confirmation received from the editor under the car lock. A stale confirmation returns 409 so the dealer can review again. A confirmed change cancels the affected covers, queues notices and records the vehicle and cover changes. Creating a replacement vehicle in [the submission route](../../backend/routes/submissions.py) retires the old record and copies only the allowed context into the new version. The old covers remain on the old record for history. Cover price revisions keep their own history, and outcome selection uses the revision the dealer last reviewed.
+
+### Deal log and Trading Desk
+
+The [Deal Log](../../backend/routes/deal_log.py) is an on-demand vehicle read for the owning dealership's managers and in-scope group managers. [Its formatter](../../backend/core/deal_log.py) combines cover history and allowlisted business events into chronological entries. It does not return raw audit documents. The [Trading Desk](../../backend/routes/trading_desk.py) is a separate read worklist protected by its access flag and dealership pilot scope. Receiving pages list scoped vehicles and cover summaries. Giving and deadline pages apply cover-agent permission and exclude the caller's own dealership group. A desk read has no authority to place or amend an offer. The usual vehicle and cover routes still enforce those actions.
 
 ## Dedicated module contracts
 
@@ -548,6 +562,7 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Reconciled deal, condition, cover and Trading Desk behaviour against the cited source. |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
 | 2026-12-14 | 3.12 | Opening photos on repair lines in review for #609. Scope limited to this change. |
