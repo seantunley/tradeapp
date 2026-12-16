@@ -146,6 +146,10 @@ The operations database now has two separately managed relations. `backup.state`
 
 [vin_match.py](../../backend/core/vin_match.py) reads `tu_lookup_log` and `vehicle_specs` and writes neither. Its result is stored on the `submissions` record as `vin_mismatch` and in `audit_events` as `submission.vin_mismatch`.
 
+## Legacy dealer link (#363)
+
+`users`: linking a legacy dealer to their first dealership writes `dealership_id` and the re-sealed `sa_id_number_enc` and `dealer_info.id_number_enc` in one conditional update, matched on each field as read. `dealerships`: the new row is removed again when that update matches nothing, and is never inserted when a stored value fails verification. No new collection, field or index.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -182,3 +186,4 @@ The operations database now has two separately managed relations. `backup.state`
 | 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |
 | 2026-12-16 | 3.30 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
