@@ -238,6 +238,8 @@ jobs:
           EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
           EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
           EXPO_PUBLIC_APP_ECONOMY_MODE: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
+          # HttpOnly cookie sign-in on the web (#71): "true" only once the API has WEB_SESSION_COOKIE on.
+          EXPO_PUBLIC_WEB_SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}
         # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
         # instead of running an empty command that passes.
         run: |
