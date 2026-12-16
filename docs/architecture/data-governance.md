@@ -160,6 +160,23 @@ Audit copies redact sealed envelopes and encrypted fields, including queued cred
 | R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
 | Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
 
+### Proposed retention by category (target, awaiting the owner's decision, #364)
+
+**Today:** nothing below is built. Live records stay until someone deletes them, the trash keeps them indefinitely (owner, 11 December 2026) and only the periods in the register above run. The table is the proposal put to the owner on 16 December 2026; each row becomes a rule only once the owner approves it, and the scheduled deletions are built after that. The legal periods are a starting point for a privacy adviser to confirm: five years for tax records (Tax Administration Act, SARS) and seven for company accounting records (Companies Act).
+
+| Category | Proposed period | Then |
+| --- | --- | --- |
+| Cars: record, covers, outcome, photos, stored PDFs and supplier reports | 5 years after the car is archived | Deleted with its photos, files and reports; a retention deletion is a purge, not a move to the trash |
+| Raw supplier callbacks that match no car | 90 days | Deleted; matched ones keep only the accepted content (#358) |
+| Billing: invoices, payments, charges | 7 years after the tax period | Deleted |
+| Dealer and user accounts | While active; 5 years after closure | Identity numbers, contact details and documents deleted; the name stays on the audit trail |
+| Applications and access requests | 180 days (decided) | As today |
+| Trash | Indefinite (decided) | As today; retention deletions above bypass it |
+| System logs | 90 days (current default) | As today |
+| Audit trail | Indefinite (decided design) | As today |
+| Backups and provider history | The provider window as set | A restore re-applies deletions before traffic reopens |
+| CSV exports | Not stored by TradeAPP | The downloading admin's responsibility |
+
 Review actual values and operator retention approval. Retention clock may be UTC, local schedule or event age depending on subsystem. Do not conflate physical cleanup with access removal. A restore from backup can revive purged data; apply deletion ledger or reviewed remediation before reopening traffic.
 
 ## 5. Sensitive fields and export governance
@@ -249,3 +266,4 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 | 2026-12-16 | 3.17 | The minute's refusal count is said at the minute's end and at shutdown, naming the minute, repeats apart from overflow (#311 review). Only this section was checked. |
 | 2026-12-16 | 3.18 | The limit counts address, method and status combinations, not addresses; one row can stand for several paths, and the security wall sees only the first (#311 review note). Only this section was checked. |
 | 2026-12-16 | 3.19 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
+| 2026-12-16 | 3.20 | Proposed retention by category, marked as a target awaiting the owner (#364). Only that section was checked. |
