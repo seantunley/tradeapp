@@ -405,18 +405,20 @@ async def _dispatch(sub_id: str) -> None:
     # The report stays; it now waits for the re-order: its callbacks match this guid, and the hold restarts.
     later = datetime.now(timezone.utc)
     due = min(later + NOT_INCLUDED_WAIT, _ceiling(_report(row)))
-    kept = await _set(sub_id, {**dispatched, P + "ack.client_guid": auto.get("first_client_guid")}, {
-        P + "ack": ack, P + "auto_reorder.state": ACCEPTED, P + "auto_reorder.client_guid": ack["client_guid"],
-        P + "auto_reorder.ordered_at": later.isoformat(),
-        P + "hold": {"open": True, "phase": 2, "since": later.isoformat(), "due_at": due.isoformat()}})
+    async with business_events.change():  # the accepted re-order and its named event commit together (#326)
+        kept = await _set(sub_id, {**dispatched, P + "ack.client_guid": auto.get("first_client_guid")}, {
+            P + "ack": ack, P + "auto_reorder.state": ACCEPTED, P + "auto_reorder.client_guid": ack["client_guid"],
+            P + "auto_reorder.ordered_at": later.isoformat(),
+            P + "hold": {"open": True, "phase": 2, "since": later.isoformat(), "due_at": due.isoformat()}})
+        if kept:
+            await business_events.emit("report.ordered", f"Ownership report re-ordered automatically on "
+                                       f"{row.get('reference') or sub_id}: delivered without its ownership section",
+                                       "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
+                                       automatic=True)
     if not kept:  # recovery marked it unknown first, or the record moved: kept for staff to reconcile, never sent again
         await _late_ack(sub_id, token, ack["client_guid"])
         return
     nudge()
-    await business_events.emit("report.ordered", f"Ownership report re-ordered automatically on "
-                               f"{row.get('reference') or sub_id}: delivered without its ownership section",
-                               "submissions", sub_id, dealership_id=row.get("dealership_id"), kind="kredo_cartrust",
-                               automatic=True)
 
 
 async def _late_ack(sub_id: str, token: str, guid: str) -> None:

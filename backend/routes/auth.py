@@ -500,8 +500,9 @@ async def forgot_password(payload: ForgotPasswordRequest, request: Request):
         # Suspended dealers can still reset — resetting itself doesn't
         # bypass any suspension check, and support may deliberately ask
         # them to reset before we lift a suspension.
-        jti, token = await issue_password_link(user, request)
-        await business_events.emit("auth.password_reset_requested", "Password reset link requested", "users", user["id"])
+        async with business_events.change():  # the link and its named event commit together (#326)
+            jti, token = await issue_password_link(user, request)
+            await business_events.emit("auth.password_reset_requested", "Password reset link requested", "users", user["id"])
         base = _app_base_url_from_request(request)
         if not base:
             # No safe origin could be resolved — skip sending the email

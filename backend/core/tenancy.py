@@ -253,7 +253,7 @@ async def recheck_reach(user: dict, dealership_id: Optional[str]) -> None:
 
 # Read or written inside write_guard: the rows recheck_reach locks, plus what the guarded writes insert.
 WRITE_COLLECTIONS = ("users", "dealer_groups", "dealerships", "submissions", "vin_report_orders", "report_orders",
-                     "cover_offers")
+                     "cover_offers", "audit_events")  # the trail: named events commit inside the guard (#326)
 
 
 @asynccontextmanager

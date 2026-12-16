@@ -471,17 +471,18 @@ async def decline_cover_submission(
         raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
         raise HTTPException(403, "You cannot decline your own stock.")
-    await db.cover_declines.update_one(
-        {"agent_user_id": current["id"], "submission_id": sub_id},
-        {"$set": {
-            "agent_user_id": current["id"],
-            "submission_id": sub_id,
-            "declined_at": datetime.now(timezone.utc).isoformat(),
-        }},
-        upsert=True,
-    )
-    await business_events.emit("cover.declined", f"Declined to cover submission {sub_id}", "submissions", sub_id,
-                               dealership_id=current.get("dealership_id"), owner_dealership_id=sub.get("dealership_id"))
+    async with business_events.change():  # the decline and its named event commit together (#326)
+        await db.cover_declines.update_one(
+            {"agent_user_id": current["id"], "submission_id": sub_id},
+            {"$set": {
+                "agent_user_id": current["id"],
+                "submission_id": sub_id,
+                "declined_at": datetime.now(timezone.utc).isoformat(),
+            }},
+            upsert=True,
+        )
+        await business_events.emit("cover.declined", f"Declined to cover submission {sub_id}", "submissions", sub_id,
+                                   dealership_id=current.get("dealership_id"), owner_dealership_id=sub.get("dealership_id"))
     return {"status": "declined"}
 
 
@@ -722,8 +723,9 @@ async def place_cover_offer(
                     raise HTTPException(409, "Your cover was just changed. Refresh and try again.")
                 moved = ("raised" if had_price and price > was_price
                          else "reduced" if had_price and price < was_price else "renewed")
-                await business_events.emit(
-                    f"cover.{moved}", f"Cover on {sub.get('reference') or sub_id} {moved}: "
+                await business_events.emit(  # each name written out, so the call-site test sees all three (#326)
+                    "cover.raised" if moved == "raised" else "cover.reduced" if moved == "reduced" else "cover.renewed",
+                    f"Cover on {sub.get('reference') or sub_id} {moved}: "
                     f"{business_events.rand(was_price)} to {business_events.rand(price)}", "cover_offers", existing["id"],
                     dealership_id=current.get("dealership_id"), submission_id=sub_id, owner_dealership_id=sub.get("dealership_id"),
                     price_was=was_price, price_now=price, was_status=existing.get("status"))

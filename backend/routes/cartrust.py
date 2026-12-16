@@ -122,11 +122,7 @@ async def kredo_cartrust_order(
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
     try:
-        placed = await _place_cartrust_order(payload, current, sub, vin)
-        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
-                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
-                                   kind="kredo_cartrust", status=(placed or {}).get("status"))
-        return placed
+        return await _place_cartrust_order(payload, current, sub, vin)
     except BaseException:
         # The order wasn't placed: put the previous report state back so it can be retried.
         if existing:
@@ -165,10 +161,14 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         "vin": vin,
         "cost_zar": CARTRUST_COST_ZAR,
     }
-    await db.submissions.update_one(
-        {"id": payload.submission_id},
-        {"$set": {"reports.kredo_cartrust": record}},
-    )
+    async with business_events.change():  # the placed order and its named event commit together (#326)
+        await db.submissions.update_one(
+            {"id": payload.submission_id},
+            {"$set": {"reports.kredo_cartrust": record}},
+        )
+        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
+                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
+                                   kind="kredo_cartrust", status="pending")
     return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
 
 

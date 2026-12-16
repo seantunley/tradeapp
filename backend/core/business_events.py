@@ -7,15 +7,15 @@ what happened in one plain line, with the record, the dealership and the few val
 `emit` writes the event with governance.record: inside a docstore.transaction() it commits with the change or
 not at all; outside one it never raises (a failed write is kept in memory and written again, #286).
 
-That second kind is best effort: the change itself is always on the trail (its own entry is written in the same
-transaction as the change, by the data layer), but its named line could be lost if the server stopped before the
-retry. Those events are NOT guaranteed (#326).
+That second kind is best effort: a named line could be lost if the server stopped before the retry. Since #326 only
+events that name no change are written that way (NO_CHANGE_TO_COMMIT_WITH: sign-outs, reports, exports, views).
 
-For changes to who can do what, that is not good enough. The events in SAME_TRANSACTION are guaranteed: each is
-emitted inside `async with business_events.change():`, which opens the audit table and then the transaction, so the
-event is written on the change's own connection and both commit or neither does. This is enforced when the code
-runs, not only by reading it: `emit` raises for one of these events outside a transaction, or where the event could
-only be written after the commit, and that rolls the change back. A test also reads every call site.
+Every event that names a change is in SAME_TRANSACTION and is guaranteed: it is emitted inside the transaction that
+makes the change (`async with business_events.change():`, or a block that opens one, such as tenancy.write_guard),
+with the audit table opened first, so the event is written on the change's own connection and both commit or neither
+does. This is enforced when the code runs, not only by reading it: `emit` raises for one of these events outside a
+transaction, or where the event could only be written after the commit, and that rolls the change back. A test also
+reads every call site.
 
 EVENTS is the whole list: the admin screen's filter is built from it (GET /api/admin/audit/events), and a test
 fails if code emits a name that isn't here."""
@@ -109,7 +109,8 @@ VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "reques
                 "since": _WHEN, "until": _WHEN, "errors_only": _FLAG}
 
 
-# Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
+# Every event that names a change: the named event commits with the change, or neither does. First for access,
+# credentials, accounts and balances (#306); then stock, covers, submissions, outcomes and report orders (#326).
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
@@ -117,7 +118,25 @@ SAME_TRANSACTION = frozenset({
     "account.deleted", "auth.password_reset", "auth.password_setup", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
     "application.accepted", "application.declined", "dealership.document_removed",
+    # #326
+    "cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "cover.accepted", "cover.declined",
+    "submission.created", "submission.resubmitted", "submission.vin_mismatch", "submission.declined",
+    "submission.deleted", "submission.deal_recorded", "stock.transferred", "stock.returned", "stock.sold",
+    "report.ordered", "auth.password_reset_requested",
 })
+
+# The events that are not written with a change, and why (#326). They stay best effort: a failed write is kept in
+# memory and retried (governance.record), and a test checks that SAME_TRANSACTION and this list cover EVENTS.
+NO_CHANGE_TO_COMMIT_WITH = {
+    "auth.logout": "Named for every sign-out, also when there is nothing to change (no token, or an expired one). "
+                   "The sign-in family's revocation is written on its own, strictly: a failure there is a 500.",
+    "audit.report_run": "Running a report reads; it changes nothing.",
+    "audit.exported": "An export reads; it changes nothing.",
+    "viewed.user_details": "A view reads; it changes nothing.",
+    "viewed.audit_trail": "A view reads; it changes nothing.",
+    "viewed.system_log": "A view reads; it changes nothing.",
+    "viewed.paid_report": "A view reads; it changes nothing.",
+}
 
 
 @contextlib.asynccontextmanager
