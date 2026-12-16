@@ -11,6 +11,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type 
 import { TextLink } from "../auth/parts";
 import { body, TYPE } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { Sheet } from "../Sheet";
 import { PolicyArticle } from "./PolicyArticle";
 import { C, radius } from "../tokens";
@@ -41,7 +42,7 @@ function Question({ question, answer, open, onPress, index }: {
         <Text style={s.questionText}>{question}</Text>
         <NavIcon name={open ? "chevUp" : "down"} size={17} color={C.sand} />
       </Pressable>
-      {open ? <Text style={s.answer}>{answer}</Text> : null}
+      <Reveal open={open}><Text style={s.answer}>{answer}</Text></Reveal>
     </View>
   );
 }

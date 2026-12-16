@@ -84,7 +84,7 @@ describe("Covers received on phones", () => {
   it("keeps two full figures, counts canonical photo slots and reuses the car's listing search", async () => {
     const v = view({ covers: [] });
     Object.assign(v.sub, {
-      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good",
+      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", fuel_type: "Diesel", transmission: "Automatic",
       reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
       photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
     });
@@ -93,6 +93,10 @@ describe("Covers received on phones", () => {
     for (const label of ["TransUnion trade", "R 74 700", "TransUnion retail", "R 104 400"]) {
       expect(prices.getByText(label)).toBeTruthy();
     }
+    expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
+    // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
+    expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
+    expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
     expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
@@ -130,6 +134,7 @@ describe("Covers received on phones", () => {
     expect(prices.getByText("Estimated retail")).toBeTruthy();
     expect(prices.getByText("—")).toBeTruthy();
     expect(prices.queryByText("TransUnion trade")).toBeNull();
+    expect(prices.queryByTestId("figure-tu-mark")).toBeNull();  // an estimate is not TransUnion's
   });
 
   it("counts delivered VIN reports only and preserves confirmation, role guards and pending orders", async () => {

@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
-import { Platform } from "react-native";
+import { Alert, Linking, Platform } from "react-native";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { requestDiscPhoto, takeDiscPhotoRequest, wantsDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 import { TabBar } from "@/src/redesign/TabBar";
@@ -438,6 +438,17 @@ it("shows only the highest open amount and gates the outcome workflow by editing
   expect(screen.getByText("1 open cover")).toBeTruthy();
   await fireEvent.press(screen.getByText("Jamie"));
   expect(screen.getByLabelText("WhatsApp Jamie")).toBeTruthy();
+  // Call asks how: an ordinary phone call or WhatsApp (owner, 16 Dec 2026)
+  const ask = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  await fireEvent.press(screen.getByLabelText("Call Jamie on 1234"));
+  const options = ask.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+  expect(options.map(o => o.text)).toEqual(["Phone call", "WhatsApp", "Cancel"]);
+  options[0].onPress!();
+  options[1].onPress!();
+  expect(open.mock.calls.map(c => c[0])).toEqual(["tel:1234", "https://wa.me/1234"]);
+  ask.mockRestore();
+  open.mockRestore();
   await view.rerender(<VehicleMobile s={{ ...x, canEdit: true }} />);
   await press("record-sale");
   expect(record).toHaveBeenCalledTimes(1);

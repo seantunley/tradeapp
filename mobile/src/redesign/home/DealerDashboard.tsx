@@ -323,11 +323,12 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           </Card>)}
       </View>
       <View style={[s.row, { gap }]}>
-        {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations },
-          ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers }] : [])].map(({ id, name, icon: Icon, go }) =>
+        {/* Styled like the Get and Give cover buttons above them (owner, 16 Dec 2026, #1219). */}
+        {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations, action: "get" as const },
+          ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers, action: "give" as const }] : [])].map(({ id, name, icon: Icon, go, action }) =>
           <Card key={id} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
-            style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
-            <Icon size={17} color={C.white} strokeWidth={1.7} />
+            action={action} style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
+            <Icon size={17} color={HOME.tiles[action].light} strokeWidth={1.7} />
             <Text style={[s.bold, s.flex, { fontSize: 14 }]}>{name}</Text>
             {!small && <NavIcon name="proceed" size={17} color={mint} />}
           </Card>)}

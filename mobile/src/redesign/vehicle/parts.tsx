@@ -3,7 +3,7 @@
  * the timeline, the state callout, My Offer, the gauge, the round contact buttons and the two outcome dialogs.
  */
 import React, { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
@@ -11,6 +11,7 @@ import { Gauge } from "../Gauge";
 import { ago, dayMonthYear, parseRand, rand } from "../format";
 import { NavIcon, type IconName } from "../NavIcon";
 import { Sheet } from "../Sheet";
+import { WhatsAppLogo } from "../WhatsAppLogo";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Field, Labelled, Row, Rows, Tag } from "../ui";
 import { coverPlace, feedBanner, NO_DEAL_REASONS, type Cover } from "./model";
@@ -35,23 +36,36 @@ export function Timeline({ track }: { track: { label: string; sub: string; on: b
 }
 
 /** `.round`: a 36 (desktop) or 44 round icon link: call or WhatsApp the covering dealer. */
-export function RoundLink({ icon, label, href }: { icon: IconName; label: string; href: string }) {
+export function RoundLink({ icon, label, href, onPress, testID }: {
+  icon: IconName | React.ReactElement; label: string; href?: string; onPress?: () => void; testID?: string;
+}) {
   const desk = useDesk();
   const size = desk ? 36 : 44;
   return (
-    <Pressable onPress={() => void Linking.openURL(href)} accessibilityRole="link" accessibilityLabel={label}
-      style={({ hovered }: any) => [s.round, { width: size, height: size }, hovered && { backgroundColor: C.wash }]}>
-      <NavIcon name={icon} size={16} color={C.white} />
+    <Pressable onPress={onPress ?? (() => void Linking.openURL(href!))} accessibilityRole={href ? "link" : "button"} accessibilityLabel={label}
+      testID={testID} style={({ hovered }: any) => [s.round, { width: size, height: size }, hovered && { backgroundColor: C.wash }]}>
+      {typeof icon === "string" ? <NavIcon name={icon} size={16} color={C.white} /> : icon}
     </Pressable>
   );
+}
+
+/** The phone button asks how to call: an ordinary phone call or WhatsApp (owner, 16 Dec 2026, #1221). A browser has no such
+ * native choice, so there the phone's own dialler opens, as before. */
+export function callOrWhatsApp(name: string, phone: string) {
+  if (Platform.OS === "web") return void Linking.openURL(telHref(phone));
+  Alert.alert(`Call ${name}`, phone, [
+    { text: "Phone call", onPress: () => void Linking.openURL(telHref(phone)) },
+    { text: "WhatsApp", onPress: () => void Linking.openURL(waHref(phone)) },
+    { text: "Cancel", style: "cancel" },
+  ]);
 }
 
 export function Contact({ name, phone }: { name: string; phone?: string | null }) {
   if (!phone) return null;
   return (
     <>
-      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} href={telHref(phone)} />
-      <RoundLink icon="chat" label={`WhatsApp ${name}`} href={waHref(phone)} />
+      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} onPress={() => callOrWhatsApp(name, phone)} testID="contact-call" />
+      <RoundLink icon={<WhatsAppLogo size={18} color={C.whatsapp} />} label={`WhatsApp ${name}`} href={waHref(phone)} />
     </>
   );
 }

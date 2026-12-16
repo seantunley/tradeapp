@@ -1,6 +1,6 @@
 /** Home (#477): the to-do list, new covers since the last visit, the activity, and the counts (never a failure as zero). */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
@@ -288,7 +288,7 @@ describe("Home dashboard", () => {
       await fireEvent.press(screen.getByTestId("followup-car-0"));
       expect(mockPush).toHaveBeenLastCalledWith("/vehicle/raised");
       await fireEvent.press(screen.getByTestId("analytics-toggle"));
-      expect(screen.queryByText("Monthly performance")).toBeNull();
+      await waitFor(() => expect(screen.queryByText("Monthly performance")).toBeNull());  // closes with a short animation (#1214)
       expect(mockPending).toHaveLength(0);
     } finally { desk.mockRestore(); }
   });

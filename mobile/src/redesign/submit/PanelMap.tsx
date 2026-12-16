@@ -11,6 +11,7 @@ import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
@@ -458,7 +459,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
             <NavIcon name={collapsed ? "down" : "chevUp"} size={17} color={C.white} />
           </Pressable> : null}
         </View>
-        {!sel ? <Text style={s.hint}>{prompt}</Text> : !stacked || !collapsed ? <>
+        {!sel ? <Text style={s.hint}>{prompt}</Text> : <Reveal open={!stacked || !collapsed} style={{ gap: 8 }}>
           <View style={s.section}>
             <Text style={s.label}>{conditionLabel}</Text>
             <Text style={s.hint}>Select all that apply</Text>
@@ -501,7 +502,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </View>
           {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : attachment ?
             <Text style={s.hint}>Mark damage or enter a recon cost to add photos.</Text> : null}
-        </> : null}
+        </Reveal>}
         {position ? <View style={[s.section, { justifyContent: "space-between", flexWrap: "wrap" }]}>
           <Text style={s.hint}>Tyre {rand(amount("tyre"))}</Text>
           <Text style={s.hint}>Rim {rand(amount("rim"))}</Text>
