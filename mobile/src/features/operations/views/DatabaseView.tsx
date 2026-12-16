@@ -13,6 +13,21 @@ import { Card, Empty, StatusMark, useLayout, useOpsStyles } from "../ui";
 const pct = (a?: number | null, b?: number | null) => (a != null && b ? (a / b) * 100 : null);
 const UNKNOWN = "unknown";
 const text = (v: number | null, show: (n: number) => string = String) => (v == null ? UNKNOWN : show(v));
+const migrationLabels = {
+  unknown: "Evidence unavailable",
+  not_recorded: "No owner job recorded",
+  prepared: "Waiting for the restricted check",
+  incomplete: "Owner job incomplete",
+  verified: "Restricted check passed",
+  blocked: "Deploy blocked by a schema prerequisite",
+};
+const migrationDate = new Intl.DateTimeFormat("en-ZA", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Johannesburg" });
+
+function shownAt(value?: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : migrationDate.format(date) + " SAST";
+}
 
 const REPLICATION_HINT: Record<Database["replication"]["status"], string> = {
   measured: "Streaming replicas this database user can see.",
@@ -34,6 +49,8 @@ export function DatabaseView() {
   const size = pct(d.size.bytes, d.size.limit_bytes);
   const disk = pct(d.instance_disk.used_bytes, d.instance_disk.total_bytes);
   const longest = d.running ? d.running.reduce((m, q) => Math.max(m, q.seconds ?? 0), 0) : null;
+  const migration = d.migration;
+  const state = migration?.status ?? "unknown";
 
   return (
     <View style={{ gap: 16 }}>
@@ -65,6 +82,15 @@ export function DatabaseView() {
         <Gauge testID="db-gauge-disk" label="API instance disk" percent={disk} level={levelFor(th, "disk_pct", disk)}
           detail={d.instance_disk.total_bytes ? `${formatBytes(d.instance_disk.used_bytes)} of ${formatBytes(d.instance_disk.total_bytes)}` : "Not measured"} />
       </Grid>
+      <Card title="Database migration" hint="Latest recorded owner job and deployment check.">
+        <Text style={[s.body, { color: state === "blocked" || state === "incomplete" ? c.warning : c.textSecondary }]}>
+          {migrationLabels[state]}
+        </Text>
+        {shownAt(migration?.prepared_at) ? <Text style={s.meta}>Prepared {shownAt(migration?.prepared_at)}
+          {migration?.commit && migration.commit !== "unknown" ? " · " + migration.commit.slice(0, 8) : ""}</Text> : null}
+        {shownAt(migration?.verified_at) ? <Text style={s.meta}>Last passed {shownAt(migration?.verified_at)}</Text> : null}
+        {state === "blocked" && shownAt(migration?.failed_at) ? <Text style={s.meta}>Check refused {shownAt(migration?.failed_at)}. See the deployment log for the missing prerequisite.</Text> : null}
+      </Card>
       <Grid>
         <StatTile label="Waiting on locks" value={text(d.waiting_locks)} level={levelFor(th, "waiting_locks", d.waiting_locks)} />
         <StatTile label="Longest query" value={longest == null ? UNKNOWN : longest ? fmt.ms(longest * 1000) : "none"} level={levelFor(th, "query_seconds", longest || null)} />

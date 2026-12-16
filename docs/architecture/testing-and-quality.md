@@ -425,10 +425,15 @@ Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origi
 
 [Origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise current file precedence, exclusion of mutable files and loss of an old upload object. [Gateway tests](../../infrastructure/cloudflare/worker.test.mjs) cover private 200 and 304 responses with Origin variance and denial of mixed sensitive variants. The database-backed reconditioning fixture checks the actual image headers, missing grants, different dealerships and session revocation. Verify active gateway bindings separately from the repository test suite.
 
+## Restricted database startup in container CI (#1103)
+
+The [container smoke test](../../.github/workflows/container.yml) covers a missing required query index, owner preparation, restricted pre-deploy verification and an HTTP readiness response under the restricted login. The role and data exist only in the job's disposable database. The [database role tests](../../backend/tests_docstore/test_database_roles.py) also check that a failed prerequisite leaves the last passing timestamp intact and appears as a recorded refusal.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Describe the restricted database startup regression check. |
 | 2026-12-16 | 3.11.1 | Test stale reruns and S3 failures in the frontend archive (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
