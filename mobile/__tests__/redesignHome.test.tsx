@@ -819,7 +819,8 @@ describe("Home screen", () => {
     expect(screen.getAllByText("Couldn't check").length).toBeGreaterThan(0);
     const history = mockApiFetch.mock.calls.find(([path]) => path.includes("all=1"));
     expect((history?.[1] as RequestInit).signal?.aborted).toBe(true);
-    expect(screen.getByText("Couldn't load your Home (Server error).")).toBeTruthy();
+    expect(screen.getByText("Couldn’t load Home.")).toBeTruthy();
+    expect(screen.queryByText(/Server error/)).toBeNull(); // never the raw error text (#407)
     await fireEvent.press(screen.getByTestId("home-counts-retry"));
     await answer(0, 3);
     expect(screen.queryByTestId("home-counts-error")).toBeNull();
