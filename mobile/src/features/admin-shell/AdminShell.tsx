@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import { storage } from "@/src/utils/storage";
@@ -55,17 +56,22 @@ export function AdminShell() {
   );
   const [collapsed, setCollapsed] = useState(false);
   const [incoming, setIncoming] = useState(0);
-  const [findings, setFindings] = useState(0);
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  const badgeScope = JSON.stringify([user?.id, generation]);
+  const [badge, setBadge] = useState<{ scope: string; open: number } | null>(null);
+  const findings = badge?.scope === badgeScope ? badge.open : 0;
 
-  // Open findings from the log scans, beside "Audit and logs" on every admin screen (#293). Read on each navigation,
-  // and each minute while the screen stays open. In economy mode (hosted development, where the database is meant
-  // to sleep when idle, #314) there is no timer: an open tab would otherwise wake the database every minute for
-  // nothing. A failed read keeps the last count; apiFetch has reported it if the server failed.
+  // Rapid navigation shares a five-second start limit. Economy mode never schedules recurring reads.
+  // A failed read keeps this login's last count. The full findings screen has its own immediate refresh.
   useEffect(() => {
     if (user?.role !== "admin") return;
     const controller = new AbortController();
-    const read = () => apiFetch("/api/admin/findings/summary", { signal: controller.signal })
-      .then((s: any) => { if (!controller.signal.aborted && typeof s?.open === "number") setFindings(s.open); })
+    const read = () => apiFetch("/api/admin/findings/summary?badge=1", { signal: controller.signal, generation })
+      .then((s: any) => {
+        if (!controller.signal.aborted && generation === authGeneration() && typeof s?.open === "number") {
+          setBadge({ scope: badgeScope, open: s.open });
+        }
+      })
       .catch((e: any) => { if (!controller.signal.aborted) console.warn("[admin] open findings not read", e?.message); });
     const every = findingsRefreshMs();
     const stop = startVisibleRefresh(read, every, () =>
@@ -78,9 +84,9 @@ export function AdminShell() {
           off();
           if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
         };
-      });
+      }, badgeScope);
     return () => { stop(); controller.abort(); };
-  }, [user?.role, user?.id, pathname]);
+  }, [user?.role, badgeScope, generation, pathname]);
 
   useEffect(() => {
     void storage.getItem<boolean>(COLLAPSED_KEY, false).then((v) => setCollapsed(!!v));

@@ -200,9 +200,11 @@ async def admin_findings(status: Optional[str] = "open", severity: Optional[str]
 
 
 @router.get("/admin/findings/summary")
-async def admin_findings_summary(current: dict = Depends(require_admin)):
+async def admin_findings_summary(current: dict = Depends(require_admin), badge: bool = False):
     """Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge."""
     from core import log_scans
+    if badge:
+        return {"open": await db[log_scans.FINDINGS].count_documents({"status": "open"})}
     by_severity, by_category = {s: 0 for s in log_scans.SEVERITIES}, {c: 0 for c in log_scans.CATEGORIES}
     async for f in db[log_scans.FINDINGS].find({"status": "open"}, {"_id": 0, "severity": 1, "category": 1}):
         by_severity[f.get("severity")] = by_severity.get(f.get("severity"), 0) + 1

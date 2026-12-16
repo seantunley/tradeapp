@@ -577,6 +577,22 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 
 The gateway supplies only public headers to the [web origin](../../infrastructure/cloudflare/web/origin.mjs). It now passes the browser's validators through to the asset binding and retains the security headers on a conditional 304. The [installed client](../../mobile/public/sw.js) returns successful HTML and bundle responses while local storage writes finish. A full cache therefore no longer turns a working online navigation into an offline fallback. See the [PWA contract](pwa-architecture.md) for upgrade and bypass behaviour.
 
+## Desktop admin badge refresh (#1199)
+
+[AdminShell](../../mobile/src/features/admin-shell/AdminShell.tsx) scopes its badge to the current administrator and authentication generation. The [scheduler](../../mobile/src/features/admin-shell/visibleRefresh.ts) keeps the last start time across remounts. A burst of navigation within five seconds defers the next read until that window ends. Cleanup cancels obsolete timers and aborts the old request. Economy mode has no recurring poll. The full findings panel can refresh independently.
+
+```mermaid
+flowchart TD
+  N[Admin navigation] --> Q{Same login started a read within five seconds}
+  Q -->|No| R[Fetch open count]
+  Q -->|Yes| T[Wait for remainder of window]
+  T -->|Screen remains mounted| R
+  T -->|Screen replaced| C[Cancel timer]
+  R --> S{Current login and screen}
+  S -->|Yes| B[Update badge]
+  S -->|No| D[Discard response]
+```
+
 ## Revision history
 
 | Date | Version | Change |
@@ -685,3 +701,4 @@ The gateway supplies only public headers to the [web origin](../../infrastructur
 | 2026-12-16 | 3.96 | “TransUnion lookups by M&M code”: “Found by” from `tu_values_found_by`, unknown for older cars; codes are 6 to 8 digits in the app (third review of PR 1122). Only that paragraph was checked. |
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
 | 2026-12-16 | 3.98 | Web startup through the bound origin (#1196, scoped review). |
+| 2026-12-16 | 3.99 | Bounded desktop badge refresh across navigation (#1199). |
