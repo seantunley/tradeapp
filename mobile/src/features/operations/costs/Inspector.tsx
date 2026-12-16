@@ -478,7 +478,7 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
           {pane === "history" && (
             <>
               <p>
-                Latest monthly forecast, including the selected AI and trial options at each month's saved
+                Latest monthly forecast, including the selected AI and trial options at each month&apos;s saved
                 exchange rate. These are estimates, not paid invoices.
               </p>
               {Object.entries(b.history)
