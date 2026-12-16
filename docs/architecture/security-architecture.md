@@ -106,7 +106,7 @@ Dealer application documents (#728) are sealed per object in the R2 `application
 
 ### Report and media integrity (#923 and #925, in review)
 
-The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes.
+The owner report path takes media keys from server-side manifests after the ownership check. [Photo storage](../../backend/core/photo_store.py) binds recon photos to matching lines and verifies captured original keys on a fresh build. A matching stored copy still requires a valid PDF hash, the same audience, a fresh session check and recomputed inputs. Agent reports stay on the separate display-only path. [Report tests](../../backend/tests_docstore/test_stored_documents.py) cover cross-dealer refusal, changed images during a download and corrupt original bytes. The profit analysis PDF route no longer exists (#833), so a dealer cannot reach a profit figure or a stored profit PDF; any older stored copy stays in `stored_documents` and no route serves it.
 
 Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound sealing and the sweep lock. A staged reference remains single-use and scoped to both the uploader and dealership. Timing records contain sizes, counts, flags and durations only.
 
@@ -291,7 +291,7 @@ On web, `securityCheck.tsx` continues to gate password submission by button and 
 
 Account suspension and restoration recheck the administrator under lock, require recent strong authentication, compare assignment versions and record the event with session revocation. A confirmation retry uses the newly verified session. Regional team reads include archived names and job titles by owner decision and omit group identifiers.
 
-The [account settings screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
+The [account settings screen](../../mobile/src/features/admin-users/YourSignIn.tsx) offers passkeys, authenticator setup, password change and revocation of all sessions. Only the recipient chooses a password. The account has zero dealership access at creation. MFA is required for normal sign-in.
 
 ## Regional analytics read boundary
 
@@ -481,7 +481,8 @@ The Operations console adds four audited controls, all for a security operator w
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
 | 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
-| 2026-12-16 | 3.48 | Record-bound ID numbers are re-sealed when a legacy dealer gets a dealership (#363). Only that paragraph was checked. |
-| 2026-12-16 | 3.49 | Operator containment controls (#96). Only this section was checked. |
-| 2026-12-16 | 3.50 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
-| 2026-12-16 | 3.51 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
+| 2026-12-16 | 3.48 | No route serves a profit figure or a stored profit PDF (#833). Only this paragraph was checked. |
+| 2026-12-16 | 3.49 | Record-bound ID numbers are re-sealed when a legacy dealer gets a dealership (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
+| 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
+| 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |

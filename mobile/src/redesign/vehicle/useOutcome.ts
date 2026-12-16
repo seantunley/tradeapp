@@ -24,7 +24,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     setSaving(true);
     try {
       const data = await apiFetch(`/api/submissions/${subId}/deal`, { method: "PATCH", body: JSON.stringify(body) });
-      setSub((p: any) => (p ? { ...p, deal: data.deal, deal_profit: data.profit,
+      setSub((p: any) => (p ? { ...p, deal: data.deal,
         ...("dealer_offer_zar" in body ? { dealer_offer_zar: data.deal.dealer_offer_zar } : {}) } : p));
       after?.();
       if ("done" in body && body.done === true && data.deal?.done === true && phoneMotion()) {

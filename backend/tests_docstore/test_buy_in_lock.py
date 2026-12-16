@@ -1,4 +1,4 @@
-"""#463: a done deal locks the buy-in it was recorded with, so the profit on the sale can't be changed after the fact.
+"""#463: a done deal locks the buy-in it was recorded with, so it can't be changed after the fact.
 A buy-in not yet entered can still be added once (owner, 7 December 2026); clearing the outcome ("Change outcome")
 unlocks it. Clearing a recorded buy-in is a change too, and two edits at once never both land."""
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)

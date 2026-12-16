@@ -11,6 +11,8 @@ import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { parseRand, rand } from "../format";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
+import { InfoTip } from "../InfoTip";
+import { valueTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone } from "../Phone";
 import { C } from "../tokens";
@@ -42,7 +44,7 @@ export function ReferenceValues({ sub }: { sub: CarDetail["sub"] }) {
     <View style={s.values}>
       {(["trade", "retail"] as const).map(key => (
         <View key={key} style={[s.value, key === "retail" && s.retail]}>
-          <Text style={s.detailLabel}>{valueLabel(key, v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.detailLabel}>{valueLabel(key, v.estimate)}</Text><InfoTip {...valueTip(key, v.estimate, v.answered)} /></View>
           <Text style={s.detailAmount}>{rand(v[key])}</Text>
         </View>
       ))}
@@ -113,11 +115,11 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
     const values = (
       <View style={s.values}>
         <View style={s.value}>
-          <Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.inlineText}>{v.trade != null && !v.estimate ? "TransUnion trade" : valueLabel("trade", v.estimate)}</Text><InfoTip {...valueTip("trade", v.estimate, v.answered)} /></View>
           <Text style={s.amount}>{rand(v.trade)}</Text>
         </View>
         <View style={[s.value, s.retail]}>
-          <Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text>
+          <View style={s.labelRow}><Text style={s.inlineText}>{v.retail != null && !v.estimate ? "TransUnion retail" : valueLabel("retail", v.estimate)}</Text><InfoTip {...valueTip("retail", v.estimate, v.answered)} /></View>
           <Text style={s.amount}>{rand(v.retail)}</Text>
         </View>
       </View>
@@ -192,6 +194,7 @@ const s = StyleSheet.create({
   values: { flexDirection: "row" },
   value: { flex: 1, gap: 1, paddingHorizontal: 6 },
   retail: { borderLeftWidth: 1, borderLeftColor: C.mist, paddingLeft: 12 },
+  labelRow: { flexDirection: "row", alignItems: "center", marginVertical: -6 },
   inlineText: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 15 },
   amount: { ...body(700), ...tabular, color: C.white, fontSize: 18, lineHeight: 21 },
   detailAmount: { ...body(700), ...tabular, fontSize: 23, lineHeight: 28, color: C.white },

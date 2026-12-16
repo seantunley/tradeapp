@@ -12,6 +12,7 @@ import { ShareButton } from "./ShareCar";
 import { feedUntil } from "../carStatus";
 import Svg, { Path } from "react-native-svg";
 import { InfoTip } from "../InfoTip";
+import { valueTip } from "../keyTerms";
 import { valueLabel, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { km, rand } from "../format";
 import { SubmissionAttention } from "../SubmissionAttention";
@@ -84,9 +85,9 @@ function VehicleFacts({ x }: { x: VehicleScreen }) {
           <View key={key} style={[ds.value, key === "retail" && ds.retail]} testID={`valuation-${key}`}>
             <View style={ds.referenceLabel} testID={key === "trade" && x.tu.estimate ? "spec-estimate" : undefined}>
               <Text style={ds.fact}>{valueLabel(key, x.tu.estimate)}</Text>
-              {key === "trade" ? <InfoTip label={x.tu.estimate ? "About this estimate" : "Reference source"}
-                text={x.tu.estimate ? estimateLine(x.tu.answered) : "Reference figures supplied by TransUnion."}
-                testID={x.tu.estimate ? "estimate-info" : "trade-info"} /> : null}
+              {/* `start` on trade: centred, its tooltip ran past the card's left edge, which clips it (#726) */}
+              {key === "trade" && x.tu.estimate ? <InfoTip label="About this estimate" text={estimateLine(x.tu.answered)} testID="estimate-info" start />
+                : !x.tu.estimate ? <InfoTip {...valueTip(key)} start={key === "trade"} /> : null}
             </View>
             <Text style={ds.valueAmount}>{rand(x.tu[key])}</Text>
           </View>

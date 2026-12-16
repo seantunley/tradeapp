@@ -67,6 +67,8 @@ flowchart LR
 | The ownership report | `report:<order id>` | The supplier's callback, when it holds a report that is not an authoritative "no record found" (`routes/cartrust.py`) |
 | The first Trust Report for a car's own dealership | `trust:<car id>` | `routes/submission_pdfs.py` |
 
+The profit analysis PDF, removed in #833, was never a charge. `routes/submission_pdfs.py` captures a charge only from the Trust Report editions.
+
 No row is written for an admin's order, a failed order, an item that is switched off, or a dealership whose client has not been started. Which item a report is comes from its order type (`items.REPORT_ITEM`); anything not listed is a VIN report.
 
 ## 4. Sending to Lago
@@ -195,3 +197,4 @@ The ownership report is charged once, with its first completion, as in the table
 | 2026-12-16 | #1188 | Balances review round 4: one ending per subscription lifecycle (section 4); each ending needs its own final invoice, also after a restart; legacy coverage noted (section 11). |
 | 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
+| 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |

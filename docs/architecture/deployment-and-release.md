@@ -134,7 +134,7 @@ Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmi
 
 Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1101 it also checks the three columns (photo, open details block, covers, with covers the widest), the service history tile, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
-[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
+[Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation (the Trust Report; the profit analysis PDF and its logo check were removed in #833). Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
 ### Desktop browser check (run by hand)
 
@@ -588,8 +588,9 @@ The Operations console's Controls view links to this service's deployments and s
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
 | 2026-12-14 | 3.54 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
-| 2026-12-16 | 3.55 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
-| 2026-12-16 | 3.56 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
+| 2026-12-16 | 3.55 | The container PDF check no longer builds the profit analysis PDF (#833). Only this sentence was checked. |
+| 2026-12-16 | 3.56 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
+| 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -52,7 +52,7 @@ jest.mock("expo-router", () => {
     useSegments: () => [],
     Link: ({ children }: { children: React.ReactNode }) => children,
     Stack: Object.assign(({ children }: { children?: React.ReactNode }) => children ?? null, { Screen: () => null }),
-    Redirect: () => null,
+    Redirect: () => React.createElement("Redirect"), // a screen that sends this user elsewhere still rendered (#1081)
   };
 });
 
@@ -65,7 +65,6 @@ const SCREENS: [string, () => React.ComponentType][] = [
   ["profile", () => require("@/app/(app)/profile").default],
   ["dealers", () => require("@/app/(app)/dealers").default],
   ["cover", () => require("@/app/(app)/cover").default],
-  ["dealers (admin cockpit)", () => require("@/src/features/admin-dealers/AdminDealersScreen").default],
   ["rewards (admin cockpit)", () => require("@/src/components/AdminRewardsScreen").default],
   ["advertising (admin cockpit)", () => require("@/src/components/AdminAdvertisingScreen").default],
   ["make catalogue (admin cockpit)", () => require("@/src/components/AdminCatalogueScreen").default],

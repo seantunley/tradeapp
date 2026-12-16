@@ -115,7 +115,6 @@ DOWNLOADS = {
     "valuation.pdf": "Downloaded the Trust Report",
     "valuation-with-offer.pdf": "Downloaded the Trust Report + Offer",
     "valuation-dealer-file.pdf": "Downloaded the Dealer File",
-    "profit-analysis.pdf": "Downloaded the profit analysis",
     "reconditioning.pdf": "Downloaded the recon sheet",
 }
 COVER_DOWNLOAD = "Opened the Trust Report from Give cover"

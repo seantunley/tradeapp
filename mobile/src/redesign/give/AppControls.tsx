@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { carName } from "@/src/utils/carName";
 import { km, rand } from "../format";
+import { valueTip } from "../keyTerms";
 import { bookmarkPress } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { Figures, phone as p } from "../Phone";
@@ -152,7 +153,10 @@ export function TradeFigures({ car, count = false }: { car: GiveCar; count?: boo
     [valueLabel("retail", v.estimate), rand(v.retail)],
   ];
   if (count) items.push(["Covers", String(car.open_cover_count ?? "—")]);
-  return <Figures items={items} />;
+  // Three figures across a phone leave no room for an ⓘ (the labels broke mid-word): the feed card shows none, and the
+  // car's Details explain Trade and Retail with the same two figures (#726).
+  const tips = count ? undefined : { [items[0][0]]: valueTip("trade", v.estimate, v.answered), [items[1][0]]: valueTip("retail", v.estimate, v.answered) };
+  return <Figures items={items} tips={tips} />;
 }
 
 const s = StyleSheet.create({

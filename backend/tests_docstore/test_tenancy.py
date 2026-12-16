@@ -279,7 +279,6 @@ OWNER_ONLY = [
     ("POST", "/api/kredo/vin-history", {"submission_id": SUB_B, "vin": "WVWZZZ1KZAW000002"}),
     ("GET", f"/api/submissions/{SUB_B}/reconditioning.pdf", None),
     ("GET", f"/api/submissions/{SUB_B}/valuation.pdf", None),
-    ("GET", f"/api/submissions/{SUB_B}/profit-analysis.pdf", None),
     ("POST", f"/api/submissions/{SUB_B}/market-values/refresh", None),
     ("POST", f"/api/submissions/{SUB_B}/market-analysis", None),
     ("POST", f"/api/submissions/{SUB_B}/reconditioning/0/supplier", {"supplier_id": None}),
