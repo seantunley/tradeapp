@@ -84,7 +84,7 @@ describe("Covers received on phones", () => {
   it("keeps two full figures, counts canonical photo slots and reuses the car's listing search", async () => {
     const v = view({ covers: [] });
     Object.assign(v.sub, {
-      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", fuel_type: "Diesel", transmission: "Automatic",
+      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", reference: "TA-000014", fuel_type: "Diesel", transmission: "Automatic",
       reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
       photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
     });
@@ -97,6 +97,7 @@ describe("Covers received on phones", () => {
     // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
     expect(screen.queryByText("CA 123 456")).toBeNull();
+    expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
     expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);

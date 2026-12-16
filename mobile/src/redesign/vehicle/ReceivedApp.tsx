@@ -120,10 +120,8 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
         </View>
       </View>
       <View style={[p.page, { gap: 11 }]}>
-        <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
-          <Text style={p.meta}>{x.reference}</Text>
-          {!decided && banner ? <Text style={p.meta}>{banner.title}</Text> : null}
-        </View>
+        {/* The reference is in the header (#1215), so it is not repeated here (owner, 16 Dec 2026, #1241). */}
+        {!decided && banner ? <Text style={p.meta}>{banner.title}</Text> : null}
         <View style={{ gap: 4 }}>
           <Text accessibilityRole="header" style={p.name}>
             {x.title}
