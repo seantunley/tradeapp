@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -22,10 +22,11 @@ import { useDeskBack } from "../trading-desk/useDeskBack";
 import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
-import { PhoneHeader } from "../Phone";
+import { phone, PhoneHeader } from "../Phone";
+import { IdentityHeading } from "./AppControls";
 import { Sheet } from "../Sheet";
 import type { FeedOpening } from "./AppDetail";
-import { C, LAYOUT, useDesk } from "../tokens";
+import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
 import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
@@ -38,6 +39,35 @@ import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
+
+// Only the current feed card can stand in. The full response owns all prices, reports and actions.
+function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back: () => void }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const delay = setTimeout(() => setSlow(true), 900);
+    return () => clearTimeout(delay);
+  }, []);
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
+      <PhoneHeader title="Give cover" back={back} />
+      <View testID="cover-car-loading" accessibilityState={{ busy: true }}>
+        <View style={{ height: 190, backgroundColor: HOME.panel }}>
+          {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
+            fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
+        </View>
+        <View style={[phone.page, { gap: 10 }]}>
+          {listing ? <>
+            <Text style={phone.meta}>{listing.reference}</Text>
+            <IdentityHeading car={listing} />
+          </> : <View style={[s.placeholder, { width: "70%" }]} />}
+          <View style={s.placeholder} />
+          <View style={[s.placeholder, { width: "85%" }]} />
+          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text> : null}
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
 
 /** The Give cover queue's car ids, for Previous / Next (app.js vCover's bar). Empty until loaded, or on a failure.
  *  Held by the route (app/(app)/cover/[id]), above the page, so it loads once per user and dealership. */
@@ -193,6 +223,9 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
     </View>
   );
   if (!sub) {
+    if (!desk && d.loading) {
+      return <PhoneOpening back={back} listing={feed?.listing?.id === id ? feed.listing : undefined} />;
+    }
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
     ) : <View style={s.line} testID="cover-car-loading"><TradeAppLoading /><Text style={sand}>Loading the car…</Text></View>;
@@ -243,6 +276,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
 }
 
 const s = StyleSheet.create({
+  placeholder: { height: 40, backgroundColor: HOME.panel, borderRadius: 10 },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },

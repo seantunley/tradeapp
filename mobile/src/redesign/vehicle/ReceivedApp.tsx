@@ -110,6 +110,7 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
       <Gallery
         sub={x.sub}
         title={x.title}
+        warmNext
         height={200}
         thumbs={false}
         flat

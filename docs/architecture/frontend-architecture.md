@@ -627,6 +627,23 @@ flowchart TD
 
 [useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
 
+## Moving between vehicles on phones (#1230)
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the selected listing from the current dealership feed to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). The opening shows its thumbnail, reference and identity while waiting for detail. A missing listing leaves neutral placeholders. Back stays available. After 900 ms a short status explains the wait. A failed request removes the preview and offers the existing recovery controls. No price, report or cover action is taken from the preview.
+
+[AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) can keep the matching thumbnail until the first display photo loads. Its gallery and [ReceivedApp](../../mobile/src/redesign/vehicle/ReceivedApp.tsx) opt into a one-photo head start on phone web. Test Next with a delayed detail, a removed listing, a dealership switch and a failed request in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
+```mermaid
+flowchart TD
+  A[Select a car] --> B{Matching feed row}
+  B -->|Yes| C[Show name and thumbnail]
+  B -->|No| D[Show placeholders]
+  C --> E{Fresh detail}
+  D --> E
+  E -->|Refused or failed| F[Remove preview and show error]
+  E -->|Allowed| G[Render current detail and eligible actions]
+```
+
 ## Revision history
 
 | Date | Version | Change |
@@ -739,3 +756,4 @@ flowchart TD
 | 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |
 | 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |
 | 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
+| 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |

@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
-import { Platform } from "react-native";
+import { Image, Platform } from "react-native";
+import { Gallery } from "@/src/redesign/give/OpenCar";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { requestDiscPhoto, takeDiscPhotoRequest, wantsDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 import { TabBar } from "@/src/redesign/TabBar";
@@ -315,6 +316,95 @@ it.each([
   }
   expect(screen.getByTestId("card-one")).toBeTruthy();
 });
+it("Next shows only the selected feed card until a fresh detail arrives and drops it on denial", async () => {
+  const second = { ...demo("two"), model_name: "Corolla", thumbnail: "data:image/jpeg;base64,AAAA" };
+  mockCars.lists.waiting = [demo("one"), second];
+  let fail!: () => void;
+  mockFetch.mockImplementation(async path => {
+    if (path === "/api/cover/submissions/one") return { submission: demo("one"), can_place_cover: true };
+    if (path === "/api/cover/submissions/two") return new Promise((_, reject) => {
+      fail = () => reject({ status: 403, message: "No longer available" });
+    });
+    return {};
+  });
+  await render(<Feed />);
+  await press("details-one");
+  const first = within(await screen.findByTestId("cover-car"));
+  expect(mockFetch.mock.calls.some(([path]) => path.endsWith("/two"))).toBe(false);
+  await fireEvent.press(first.getByTestId("cover-next"));
+  const pending = within(screen.getByTestId("cover-car-loading"));
+  expect(pending.getByText("TA-two")).toBeTruthy();
+  expect(pending.getByText(/Corolla/)).toBeTruthy();
+  expect(pending.getByTestId("opening-thumbnail").props.source.uri).toBe(second.thumbnail);
+  expect(screen.queryByText("Loading the car…")).toBeNull();
+  expect(screen.queryByTestId("cover-car")).toBeNull();
+  expect(screen.queryByTestId("open-reports")).toBeNull();
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/two")).map(([path]) => path))
+    .toEqual(["/api/cover/submissions/two"]);
+  await act(async () => { fail(); });
+  expect(screen.getByTestId("cover-car-error")).toBeTruthy();
+  expect(screen.queryByTestId("opening-thumbnail")).toBeNull();
+});
+
+it("drops the summary when the listing leaves and closes on a dealership change", async () => {
+  mockFetch.mockImplementation(() => new Promise(() => {}));
+  const view = await render(<Feed />);
+  await press("details-one");
+  expect(within(screen.getByTestId("cover-car-loading")).getByText("TA-one")).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("two")] } };
+  await view.rerender(<Feed />);
+  expect(within(screen.getByTestId("cover-car-loading")).queryByText(/TA-/)).toBeNull();
+  mockDealer = "B";
+  await view.rerender(<Feed />);
+  expect(screen.queryByTestId("cover-car-loading")).toBeNull();
+});
+
+it.each([false, true])("phone photo two warms after photo one unless data saver is on (%s)", async saveData => {
+  const os = Platform.OS;
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const size = jest.spyOn(Image, "getSize").mockImplementation(() => undefined as never);
+  try {
+    Platform.OS = "web";
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { connection: { saveData } } });
+    const photos = ["one", "two", "three"].map(n => "https://example.test/" + n + ".jpg");
+    const layers = () => screen.container.queryAll((n: any) => !!n.props.source?.uri);
+    const uris = () => layers().map((n: any) => n.props.source.uri);
+    await render(<Gallery warmNext title="Car" thumbs={false} height={190}
+      photos={photos.map((uri, i) => ({ uri, label: "View " + i }))}
+      preview={{ open: false, setOpen: () => {}, arrowsOnPhoto: true }} />);
+    expect(uris()).toEqual(photos.slice(0, 1));
+    await fireEvent(layers()[0], "load");
+    expect(uris()).toEqual(photos.slice(0, saveData ? 1 : 2));
+    if (!saveData) {
+      await fireEvent(layers()[1], "load");
+      expect(uris()).toEqual(photos.slice(0, 2));
+      await fireEvent.press(screen.getByLabelText("Next photo"));
+      expect(screen.queryByText(/Loading View/)).toBeNull();
+      expect(screen.getByText("2 / 3")).toBeTruthy();
+      expect(uris()).toEqual(photos);
+    }
+  } finally {
+    size.mockRestore();
+    Platform.OS = os;
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  }
+});
+
+it("removes the thumbnail even if the first photo loads after Next", async () => {
+  const first = "https://example.test/first.jpg", second = "https://example.test/second.jpg";
+  const images = (uri: string) => screen.container.queryAll((n: any) => n.props.source?.uri === uri);
+  await render(<Gallery title="Car" thumbnail="thumbnail" thumbs={false}
+    photos={[{ uri: first, label: "Front" }, { uri: second, label: "Rear" }]} />);
+  expect(images("thumbnail")).toHaveLength(1);
+  await fireEvent.press(screen.getByLabelText("Next photo"));
+  await fireEvent(images(first)[0], "load");
+  await fireEvent(images(second)[0], "load");
+  await fireEvent.press(screen.getByLabelText("Previous photo"));
+  expect(images("thumbnail")).toHaveLength(0);
+  expect(screen.getByLabelText("Car, Front")).toBeTruthy();
+});
+
 it("offers Back while the car loads and after a failed read", async () => {
   let fail!: () => void;
   mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
