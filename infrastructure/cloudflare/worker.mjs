@@ -1,23 +1,6 @@
-const FRONTEND = "https://tradeapp-dev.vercel.app";
 const BACKEND = "https://tradeapp-api-development.up.railway.app";
 
-// __Host- cookies require Path=/. On a shared public origin even an asset request can carry API
-// credentials. Keep them out of the frontend origin. Cache eligibility still uses the original request.
-function stripFrontendSessions(headers) {
-  for (const name of ["Authorization", "X-Session-Transport", "X-Session-Reference", "X-Session-Family", "X-Dealership-Id"]) {
-    headers.delete(name);
-  }
-  const cookies = headers.get("Cookie");
-  if (!cookies?.includes("__Host-tradeapp_session")) return;
-  const other = cookies.split(";").map(item => item.trim())
-    .filter(item => item && !/(?:^|,\s*)__Host-tradeapp_session/.test(item));
-  if (other.length) headers.set("Cookie", other.join("; "));
-  else headers.delete("Cookie");
-}
-
 const PRIVATE_HEADERS = [
-  "x-vercel-protection-bypass",
-  "x-vercel-set-bypass-cookie",
   "x-tradeapp-origin-secret",
   "x-tradeapp-client-ip",
   "x-tradeapp-challenge",
@@ -231,29 +214,7 @@ async function enforceRateLimits(request, env, url, visitorIp) {
   return null;
 }
 
-// #360: cache policy. Only the hashed app bundle (/_expo/static/*) may be cached, by browsers (origin's
-// "public, max-age=31536000, immutable") and at the edge (Cache API: workers.dev has no zone cache rules).
-// HTML and sw.js revalidate on every load so releases reach users at once. Everything else stays no-store.
-const STATIC_PREFIX = "/_expo/static/";
-
-// Only verified content-addressed JS/CSS assets are eligible for shared caching.
-function isStaticAsset(url, method) {
-  return (method === "GET" || method === "HEAD") &&
-    url.pathname.startsWith(STATIC_PREFIX) &&
-    /^\/_expo\/static\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+-[a-f0-9]{32}\.(?:js|css)$/i.test(url.pathname);
-}
-
-function anonymousAssetRequest(url, request) {
-  return isStaticAsset(url, request.method) && !url.search &&
-    !request.headers.has("Authorization") && !request.headers.has("Cookie");
-}
-
-function allowEdgeCache(url, request) {
-  if (request.method !== "GET" || !anonymousAssetRequest(url, request)) return false;
-  return !["Range", "If-Range", "If-Match", "If-None-Match", "If-Modified-Since",
-    "If-Unmodified-Since", "Cache-Control", "Pragma"].some(name => request.headers.has(name));
-}
-
+// The gateway caches nothing: the static web Worker sets its own asset caching (#1174).
 // Preserve the backend's explicit browser-only photo revalidation contract, never shared caching.
 function privatePhotoPolicy(url, request, response) {
   const match = /^\/api\/submissions\/[A-Za-z0-9_-]+\/(?:people\/[A-Za-z0-9_-]+\/)?photos\/([0-9a-f]{16,64})$/.exec(url.pathname)
@@ -266,31 +227,6 @@ function privatePhotoPolicy(url, request, response) {
       response.headers.get("ETag") !== '"' + match[1] + '"') return "no-store";
   if (response.status === 200 && !/^image\/(?:jpeg|png|webp|gif|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return "no-store";
   return "private, no-cache";
-}
-
-function cachePolicy(url, request, response, isApi) {
-  if (isApi) return privatePhotoPolicy(url, request, response);
-  if (response.status !== 200 || response.headers.has("Set-Cookie") ||
-      !["GET", "HEAD"].includes(request.method)) return "no-store";
-  const origin = response.headers.get("Cache-Control") || "";
-  const directives = origin.split(",").map(x => x.trim().toLowerCase());
-  if (directives.some(x => /^(?:private|no-store)(?:\s*=|$)/.test(x))) return "no-store";
-  if (url.pathname.startsWith(STATIC_PREFIX)) {
-    const type = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-    const validType = url.pathname.endsWith(".js")
-      ? ["application/javascript", "text/javascript", "application/x-javascript"].includes(type)
-      : type === "text/css";
-    const vary = (response.headers.get("Vary") || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-    if (!anonymousAssetRequest(url, request) || !validType ||
-        !directives.includes("public") || !directives.includes("immutable") ||
-        directives.some(x => /^no-cache(?:\s*=|$)/.test(x)) ||
-        !directives.some(x => /^max-age\s*=\s*[1-9][0-9]*$/.test(x)) ||
-        vary.some(x => x !== "accept-encoding")) return "no-store";
-    return origin;
-  }
-  const type = response.headers.get("Content-Type") || "";
-  if (url.pathname === "/sw.js" || type.startsWith("text/html")) return "no-cache";
-  return "no-store";
 }
 
 // These dealer reads have no business side effects. All other routes stay primary-only.
@@ -378,10 +314,10 @@ async function forward(upstream, env, path) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const publicUrl = new URL(request.url);
 
-    // Screen frontend and API requests before contacting either origin.
+    // Screen web and API requests before contacting either origin.
     const rejected = inspectRequest(request, publicUrl);
 
     if (rejected) {
@@ -393,9 +329,13 @@ export default {
       publicUrl.pathname === "/api" ||
       publicUrl.pathname.startsWith("/api/");
 
-    // Optional, development only. The existing gateway remains the public origin.
+    // The web app is the bound static Worker; the gateway remains the public origin.
     // Send the static service no cookies, identity headers or query strings.
-    if (!isApi && env.WEB_DEV) {
+    if (!isApi) {
+      if (!env.WEB_DEV) {
+        recordDecision(env, "proxy_missing");
+        return unavailable("Web application is not configured.");
+      }
       recordDecision(env, "passed");
       const url = new URL(publicUrl);
       url.search = "";
@@ -410,61 +350,37 @@ export default {
       }
     }
 
-    const secret = isApi
-      ? env.TRADEAPP_ORIGIN_SECRET
-      : env.VERCEL_PROTECTION_BYPASS;
+    const secret = env.TRADEAPP_ORIGIN_SECRET;
 
     if (!secret) {
       recordDecision(env, "proxy_missing");
       return unavailable("Proxy secret is not configured.");
     }
 
-    let visitorIp = null;
-
     // Enforce rate limits before contacting Railway.
-    if (isApi) {
-      visitorIp = request.headers.get("CF-Connecting-IP");
+    const visitorIp = request.headers.get("CF-Connecting-IP");
 
-      if (!visitorIp) {
-        recordDecision(env, "ip_missing");
-        return unavailable("Visitor IP is unavailable.");
-      }
+    if (!visitorIp) {
+      recordDecision(env, "ip_missing");
+      return unavailable("Visitor IP is unavailable.");
+    }
 
-      const blocked = await enforceRateLimits(
-        request,
-        env,
-        publicUrl,
-        visitorIp
-      );
+    const blocked = await enforceRateLimits(
+      request,
+      env,
+      publicUrl,
+      visitorIp
+    );
 
-      if (blocked) {
-        // rateLimited already recorded the category for this 429.
-        if (blocked.status === 503) recordDecision(env, "unavailable");
-        return blocked;
-      }
+    if (blocked) {
+      // rateLimited already recorded the category for this 429.
+      if (blocked.status === 503) recordDecision(env, "unavailable");
+      return blocked;
     }
     recordDecision(env, "passed");
 
-    // Versioned internal cache namespace prevents reuse of older cache entries.
-    const edgeCached = !isApi && allowEdgeCache(publicUrl, request);
-    const cacheUrl = new URL(publicUrl);
-    cacheUrl.pathname = "/__tradeapp_internal_cache/v2" + publicUrl.pathname;
-    const cacheKey = edgeCached ? new Request(cacheUrl.toString(), { method: "GET" }) : null;
-    if (edgeCached) {
-      try {
-        const hit = await caches.default.match(cacheKey);
-        if (hit && cachePolicy(publicUrl, request, hit, false) !== "no-store") {
-          const headers = new Headers(hit.headers);
-          headers.set("X-Edge-Cache", "HIT");
-          return new Response(hit.body, { status: hit.status, headers });
-        }
-      } catch {
-        console.warn(JSON.stringify({ event: "edge_cache_read_failed" }));
-      }
-    }
-
     const upstreamUrl = new URL(request.url);
-    const origin = new URL(isApi ? BACKEND : FRONTEND);
+    const origin = new URL(BACKEND);
 
     upstreamUrl.protocol = origin.protocol;
     upstreamUrl.host = origin.host;
@@ -489,23 +405,15 @@ export default {
         upstream.headers.delete(name);
       }
 
-      if (isApi) {
-        upstream.headers.set(
-          "X-TradeApp-Origin-Secret",
-          secret
-        );
+      upstream.headers.set(
+        "X-TradeApp-Origin-Secret",
+        secret
+      );
 
-        upstream.headers.set(
-          "X-TradeApp-Client-IP",
-          visitorIp
-        );
-      } else {
-        stripFrontendSessions(upstream.headers);
-        upstream.headers.set(
-          "x-vercel-protection-bypass",
-          secret
-        );
-      }
+      upstream.headers.set(
+        "X-TradeApp-Client-IP",
+        visitorIp
+      );
 
       const response = await forward(upstream, env, publicUrl.pathname);
 
@@ -514,12 +422,9 @@ export default {
 
       const headers = new Headers(response.headers);
 
-      const policy = cachePolicy(publicUrl, request, response, isApi);
-      headers.set("Cache-Control", policy);
-      if (isApi) {
-        headers.set("CDN-Cache-Control", "no-store");
-        headers.set("Cloudflare-CDN-Cache-Control", "no-store");
-      }
+      headers.set("Cache-Control", privatePhotoPolicy(publicUrl, request, response));
+      headers.set("CDN-Cache-Control", "no-store");
+      headers.set("Cloudflare-CDN-Cache-Control", "no-store");
 
       for (const name of PRIVATE_HEADERS) {
         headers.delete(name);
@@ -530,10 +435,7 @@ export default {
       if (location) {
         const redirect = new URL(location, upstreamUrl);
 
-        if (
-          redirect.origin === FRONTEND ||
-          redirect.origin === BACKEND
-        ) {
+        if (redirect.origin === BACKEND) {
           redirect.protocol = publicUrl.protocol;
           redirect.host = publicUrl.host;
 
@@ -541,25 +443,11 @@ export default {
         }
       }
 
-      const out = new Response(response.body, {
+      return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,
         headers,
       });
-
-      // A cache failure must not interrupt an otherwise successful origin response.
-      if (edgeCached && policy !== "no-store") {
-        out.headers.set("X-Edge-Cache", "MISS");
-        try {
-          ctx.waitUntil(caches.default.put(cacheKey, out.clone()).catch(() => {
-            console.warn(JSON.stringify({ event: "edge_cache_write_failed" }));
-          }));
-        } catch {
-          console.warn(JSON.stringify({ event: "edge_cache_write_failed" }));
-        }
-      }
-
-      return out;
 
     } catch {
       return unavailable(

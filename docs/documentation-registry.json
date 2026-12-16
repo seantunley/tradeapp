@@ -186,8 +186,7 @@
         "infrastructure/cloudflare/worker.mjs",
         "mobile/app.json",
         "mobile/eas.json",
-        "mobile/src/features/admin-secrets/**",
-        "mobile/vercel.json"
+        "mobile/src/features/admin-secrets/**"
       ]
     },
     {
@@ -331,9 +330,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
-        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
-        "mobile/vercel.json",
         "mobile/yarn.lock",
         "package-lock.json",
         "package.json",

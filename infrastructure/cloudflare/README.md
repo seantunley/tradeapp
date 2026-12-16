@@ -30,10 +30,14 @@ Check the Worker deployment history before changing it. To revert **this release
 - Deployment: `efb84d1a-8c93-40db-bbea-3e6b87b4ef6e`.
 - Previous rollback version: `e2f3755b-b43f-444b-9aac-25453829e6df`.
 - Runtime compatibility date: 2026-12-03; usage model: standard.
-- Bindings: API_RATE_LIMITER (300/60s), AUTH_RATE_LIMITER (10/60s), SENSITIVE_RATE_LIMITER (5/60s), TRADEAPP_ORIGIN_SECRET and VERCEL_PROTECTION_BYPASS (secret bindings; never commit values).
+- Bindings: API_RATE_LIMITER (300/60s), AUTH_RATE_LIMITER (10/60s), SENSITIVE_RATE_LIMITER (5/60s), TRADEAPP_ORIGIN_SECRET and VERCEL_PROTECTION_BYPASS (secret bindings; never commit values). The gateway code no longer reads VERCEL_PROTECTION_BYPASS (#1265); remove the binding with the next gateway release.
 - Query-string redaction enabled, logs enabled at 100%, traces enabled at 5%, issue detection enabled.
 - Preview URLs disabled; default edge placement retained.
 - No DNS, origin, billing or R2 changes.
+
+## Vercel route removed from the gateway source (#1265)
+
+Vercel is retired (owner, 16 December 2026). The reviewed [gateway source](worker.mjs) no longer has the Vercel route. A web request goes to WEB_DEV, or gets a 503 (decision `proxy_missing`) when no web origin is bound; it is never sent to another origin. The gateway no longer keeps the web bundle in Cloudflare's shared cache, because the static web Worker sets its own asset caching. API routing, limits, decisions and the private photo policy are unchanged. The live gateway (v16) still holds the old route and the VERCEL_PROTECTION_BYPASS binding, unused while WEB_DEV is attached. The next gateway release, with the owner's approval, publishes this source and removes that binding.
 
 ## Tests
 
