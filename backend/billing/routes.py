@@ -194,6 +194,6 @@ async def status(response: Response, current: dict = Depends(require_admin)):
 @router.post("/admin/billing/sync")
 async def sync_now(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    capture._wake()
+    sync.request_now()  # a pass at once, whatever the day (#1253); a charge or change waits for 15:00 SAST
     # The screen polls /status until a pass that started after this time has finished (sync.STATUS).
     return {"ok": True, "requested_at": governance.now_iso()}

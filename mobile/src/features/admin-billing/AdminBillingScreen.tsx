@@ -42,7 +42,7 @@ function SyncCard({ status }: { status: SyncStatus }) {
   const ok = status.last_pass_ok;
   return (
     <Card testID="billing-sync" title="Lago sync"
-      description="Prices, clients, charges and payments are sent to Lago by the sync job.">
+      description="Prices, clients and charges are sent to Lago once a day at 15:00, and straight away on the last day of the month. Sync now sends them at once.">
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24 }}>
         <Stat label="Last run" value={when(status.last_pass_at)} />
         <Stat label="Result" value={<Badge testID="billing-sync-result" label={ok == null ? "Not run yet" : ok ? "OK" : "Failed"}
