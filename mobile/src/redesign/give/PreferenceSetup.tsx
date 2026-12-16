@@ -10,6 +10,7 @@ import type { GiveCar } from "./filters";
 import { availablePicks, bands, bodies, changePick, orderMakes, points, preferred, reason, type Picks } from "./picks";
 import { PickBubbles } from "./PickBubbles";
 import { MakePicker } from "./MakePicker";
+import { warmPickerArt } from "./PickerArt";
 import { useBubblePop } from "./useBubblePop";
 
 const mint = "#79ecbc";
@@ -28,6 +29,8 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   learn: boolean; initial: Picks | null; cars: GiveCar[]; cancel: () => void; saved: (picks: Picks, learning: boolean) => void;
 }) {
   const [step, setStep] = useState(initial === null ? -1 : 0);
+  useEffect(() => { warmPickerArt(false); }, []);
+  useEffect(() => { if (step === 0) warmPickerArt(true); }, [step]);
   const [draft, setDraft] = useState<Picks>(initial ?? {});
   const [learning, setLearning] = useState(initial === null || learn);
   const [busy, setBusy] = useState(false);
@@ -135,7 +138,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "#05080977" }]} />
       </> : null}
       <View style={s.bar}>
-        <Image source={require("@/assets/images/logo-tradeapp.png")} resizeMode="contain" style={{ width: Math.min(122, width * .235), height: 41 }} />
+        <Image source={require("@/assets/picker/tradeapp.png")} resizeMode="contain" style={{ width: Math.min(122, width * .235), height: 41 }} />
         <Action disabled={muted === null} label={muted ? "Sound off" : "Sound on"} onPress={toggleSound} />
         <Action disabled={busy} label={initial === null ? (error ? "Skip for now" : "Skip setup") : "Cancel"} onPress={close} />
       </View>
