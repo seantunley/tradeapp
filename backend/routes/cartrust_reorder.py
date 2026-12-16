@@ -109,7 +109,8 @@ def _ceiling(r: dict) -> datetime:
 
 async def _read(sub_id: str) -> Optional[dict]:
     return await db.submissions.find_one({"id": sub_id}, {
-        "_id": 0, "id": 1, "reference": 1, "vin": 1, "dealership_id": 1, "dealer_id": 1, "retracted": 1,
+        "_id": 0, "id": 1, "reference": 1, "vin": 1, "dealership_id": 1, "dealer_id": 1, "retracted": 1, "deleted_at": 1,
+        "status": 1,
         **{P + k: 1 for k in ("status", "ordered_at", "completed_at", "ownership_status", "auto_reorder", "hold",
                               "ack.client_guid", "ordered_by_id", "vin")}})
 
@@ -122,14 +123,29 @@ async def _set(sub_id: str, fence: dict, fields: dict) -> bool:
     return bool((await db.submissions.update_one({"id": sub_id, **fence}, {"$set": fields})).matched_count)
 
 
-async def _close(sub_id: str) -> None:
-    """The report is no longer waiting on anything: its hold closes (quietly: owners arrived, or nothing was owed)."""
-    await _set(sub_id, {P + "hold.open": True}, {P + "hold.open": False})
+def _exact(r: dict) -> dict:
+    """The fence of a write that decides from what it read (`r`, the report as read): the hold open, in this phase and
+    due at this time, the order this GUID, the re-order in this state and attempt, the status and owners as read. A
+    reader that went stale (a dispatch, a re-order or a new hold since) matches nothing and changes nothing."""
+    hold, auto = r.get("hold") or {}, r.get("auto_reorder") or {}
+    fence = {P + "hold.open": True, P + "hold.phase": hold.get("phase"), P + "hold.due_at": hold.get("due_at"),
+             P + "ack.client_guid": (r.get("ack") or {}).get("client_guid"), P + "status": r.get("status"),
+             P + "ownership_status": r.get("ownership_status")}
+    if not auto.get("state"):
+        return {**fence, P + "auto_reorder": {"$exists": False}}
+    return {**fence, P + "auto_reorder.state": auto["state"], P + "auto_reorder.token": auto.get("token"),
+            P + "auto_reorder.dispatch_token": auto.get("dispatch_token")}
 
 
-async def _skip_claim(sub_id: str, auto: dict, why: str) -> None:
+async def _close(sub_id: str, r: dict) -> None:
+    """The report is no longer waiting on anything: its hold closes (quietly: owners arrived, or nothing was owed), if
+    it is still exactly as `r` read it."""
+    await _set(sub_id, _exact(r), {P + "hold.open": False})
+
+
+async def _skip_claim(sub_id: str, r: dict, why: str) -> None:
     """A claim that was never sent is released: nothing goes out and the report opens as it is."""
-    if await _set(sub_id, {P + "auto_reorder.state": CLAIMED, P + "auto_reorder.token": auto.get("token")}, {
+    if await _set(sub_id, _exact(r), {
             P + "auto_reorder.state": SKIPPED, P + "auto_reorder.skipped": why, P + "hold.open": False}):
         logger.warning("cartrust auto re-order skipped (%s) for %s", why, sub_id)
 
@@ -151,10 +167,10 @@ async def check(sub_id: str) -> None:
         if state == DISPATCHING:
             pass  # a call may be out: its outcome is reconciled below even though the owners are in
         elif state == CLAIMED:
-            await _skip_claim(sub_id, auto, "the report no longer needs it")
+            await _skip_claim(sub_id, r, "the report no longer needs it")
             return
         else:
-            await _close(sub_id)
+            await _close(sub_id, r)
             return
     if due is not None and now < due:  # not yet
         return
@@ -162,11 +178,10 @@ async def check(sub_id: str) -> None:
         if r.get("ownership_status") != "not_included":
             # The evidence changed (the document became unreadable, or "no record"): the 90-minute rule (#838) holds
             # it, with no re-order.
-            await db.submissions.update_one({"id": sub_id, P + "hold.open": True, P + "auto_reorder": {"$exists": False}},
-                                            {"$unset": {P + "hold": ""}})
+            await db.submissions.update_one({"id": sub_id, **_exact(r)}, {"$unset": {P + "hold": ""}})
         elif now >= _ceiling(r):
             await _alert(sub_id, "No ownership section by the 90-minute limit; the report was not re-ordered.",
-                         expect={P + "auto_reorder": {"$exists": False}, P + "hold.phase": 1})
+                         expect=_exact(r))
         else:
             await _reorder(row)
     elif state == CLAIMED:  # claimed, then the worker was lost before the call: nothing was sent, so it goes now
@@ -179,16 +194,33 @@ async def check(sub_id: str) -> None:
             await _alert(sub_id, "The automatic re-order was started but its outcome was not recorded. The supplier may "
                                  "have accepted it. Check the supplier for an order on this VIN before ordering again.",
                          state=UNKNOWN, force=True,
-                         expect={P + "auto_reorder.state": DISPATCHING,
-                                 P + "auto_reorder.dispatch_token": auto.get("dispatch_token")})
+                         expect=_exact(r))
     elif state == ACCEPTED:  # the re-order's wait is over and the owners are still missing
         await _alert(sub_id, "No ownership section 15 minutes after the automatic re-order.",
-                     expect={P + "auto_reorder.state": ACCEPTED, P + "hold.due_at": hold.get("due_at")})
+                     expect=_exact(r))
     elif state in (FAILED, UNKNOWN):  # their alert is written with the state; only an alert that did not commit gets here
         await _alert(sub_id, "The automatic re-order could not be placed.", force=state == UNKNOWN,
-                     expect={P + "auto_reorder.state": state})
+                     expect=_exact(r))
     else:
-        await _close(sub_id)
+        await _close(sub_id, r)
+
+
+async def _run_check(sub_id: str) -> None:
+    """One check, as its own task. A child that is cancelled (a call cancelled under it) or fails ends only itself: the
+    pass goes on, and the report is recovered by a later pass (a dispatch left `dispatching` becomes unknown after
+    DISPATCH_STALE). Only the pass's own cancellation, the server shutting down, is passed on, and it takes the child
+    with it."""
+    child = asyncio.ensure_future(check(sub_id))
+    try:
+        await asyncio.wait({child})
+    except BaseException:  # the pass itself was cancelled: stop the child and let the shutdown through
+        child.cancel()
+        raise
+    if child.cancelled():
+        logger.warning("cartrust auto re-order check for %s was cancelled; a later pass recovers it", sub_id)
+    elif child.exception() is not None:
+        logger.error("cartrust auto re-order check failed for %s; the next pass tries again", sub_id,
+                     exc_info=child.exception())
 
 
 async def drain() -> int:
@@ -200,10 +232,7 @@ async def drain() -> int:
             {P + "hold.open": True, P + "hold.due_at": {"$lte": now}, "id": {"$gt": last}},
             {"_id": 0, "id": 1}).sort("id", 1).limit(PAGE).to_list(None)
         for row in rows:
-            try:
-                await check(row["id"])
-            except Exception:  # noqa: BLE001
-                logger.exception("cartrust auto re-order check failed for %s; the next pass tries again", row["id"])
+            await _run_check(row["id"])
             n += 1
         if len(rows) < PAGE:
             return n
@@ -254,6 +283,8 @@ async def _authorize(row: Optional[dict]) -> tuple[Optional[str], Optional[dict]
         return "the report no longer needs it", None
     if row.get("retracted") is True:
         return "the car was edited and re-submitted", None
+    if row.get("deleted_at") or row.get("status") == "draft":  # as the car lifecycle marks them (live_changes, condition)
+        return "the car was deleted or is not submitted", None
     try:
         me = await report_ai._actor(r.get("ordered_by_id"), row)
         if me.get("role") == "admin" or not await owns(me, row, write=True):
@@ -313,20 +344,22 @@ async def _dispatch(sub_id: str) -> None:
     auto = _report(row).get("auto_reorder") or {}
     if auto.get("state") != CLAIMED:
         return
-    now, token = datetime.now(timezone.utc), uuid.uuid4().hex
+    token = uuid.uuid4().hex
     fence = {"id": sub_id, P + "auto_reorder.state": CLAIMED, P + "auto_reorder.token": auto.get("token"),
              P + "auto_reorder.first_client_guid": auto.get("first_client_guid"),
              P + "ack.client_guid": auto.get("first_client_guid"), P + "status": "completed",
              P + "ownership_status": "not_included", P + "hold.open": True, P + "hold.phase": 1,
              "vin": auto.get("pinned_vin"), P + "vin": auto.get("pinned_report_vin"),
-             "dealership_id": auto.get("pinned_dealership_id"), "retracted": {"$ne": True}}
-    if now >= _ceiling(_report(row)):  # never a paid call past the original 90 minutes
-        await _skip_claim(sub_id, auto, "the 90-minute limit passed")
+             "dealership_id": auto.get("pinned_dealership_id"), "retracted": {"$ne": True}, "deleted_at": None,
+             "status": {"$ne": "draft"}}
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):  # never a paid call past the original 90 minutes
+        await _skip_claim(sub_id, _report(row), "the 90-minute limit passed")
         return
     why = me = sub = None
     moved = False
     async with docstore.transaction(db):
         await docstore.lock(QUOTA_ID)  # one dispatch at a time across workers and replicas
+        now = datetime.now(timezone.utc)  # read after the wait for the lock: the quota's hour and the dispatch time
         moved = bool((await db.submissions.update_one(fence, {"$set": {
             P + "auto_reorder.state": DISPATCHING, P + "auto_reorder.dispatch_token": token,
             P + "auto_reorder.dispatch_at": now.isoformat()}})).matched_count)
@@ -343,8 +376,9 @@ async def _dispatch(sub_id: str) -> None:
                 sub = await db.submissions.find_one({"id": sub_id}, car_fields(
                     *(f for f in ORDER_FIELDS if f != "reports.kredo_cartrust")))
     if not moved:  # the report changed since the claim: nothing is sent, and it opens as it is
-        if _report(await _read(sub_id)).get("auto_reorder", {}).get("state") == CLAIMED:
-            await _skip_claim(sub_id, auto, "the report changed")
+        again = _report(await _read(sub_id))
+        if (again.get("auto_reorder") or {}).get("state") == CLAIMED:
+            await _skip_claim(sub_id, again, "the report changed")
         return
     if why:
         logger.warning("cartrust auto re-order skipped (%s) for %s", why, sub_id)

@@ -439,6 +439,8 @@ def test_the_paid_call_is_fenced_to_the_vehicle_and_report_as_they_are_at_dispat
             "OWNERS": lambda d: d.submissions.update_one({"id": "OWNERS"}, {"$set": {f"{P}.ownership_status": "populated"}}),
             "GUID": lambda d: d.submissions.update_one({"id": "GUID"}, {"$set": {f"{P}.ack.client_guid": "other"}}),
             "HOLD": lambda d: d.submissions.update_one({"id": "HOLD"}, {"$set": {f"{P}.hold.open": False}}),
+            "SOFTDELETED": lambda d: d.submissions.update_one({"id": "SOFTDELETED"}, {"$set": {"deleted_at": _ago(0)}}),
+            "DRAFT": lambda d: d.submissions.update_one({"id": "DRAFT"}, {"$set": {"status": "draft"}}),
             "DISABLED": lambda d: d.users.update_one({"id": "u1"}, {"$set": {"active": False}}),
             "DELETED": lambda d: d.submissions.delete_one({"id": "DELETED"}),
         }
@@ -457,7 +459,125 @@ def test_the_paid_call_is_fenced_to_the_vehicle_and_report_as_they_are_at_dispat
     assert supplier.orders == []                                  # not one paid call, for any of the changes
     assert out["DELETED"] is None and all(s in ("skipped", "claimed") for k, s in out.items() if k != "DELETED")
     assert out["DISABLED"] == "skipped" and out["OWNERS"] == "skipped" and out["VIN"] == "skipped"
+    assert out["SOFTDELETED"] == "skipped" and out["DRAFT"] == "skipped"
     assert quota is None                                          # nothing was counted against the limit
+
+
+def test_a_soft_deleted_or_draft_car_is_never_ordered_even_when_nothing_changes_in_between(monkeypatch):
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        gone, draft = _car("GONE", "g1"), _car("DRAFT", "g2")
+        gone["deleted_at"], draft["status"] = _ago(2), "draft"
+        await db.submissions.insert_many([gone, draft])
+        for sid in ("GONE", "DRAFT"):
+            await cartrust_reorder.check(sid)
+        return [(await _report(db, s))["auto_reorder"] for s in ("GONE", "DRAFT")]
+
+    autos = run(monkeypatch, scenario)
+    assert supplier.orders == [] and all(a["state"] == "skipped" for a in autos)
+
+
+def test_a_stale_reader_cannot_close_a_newer_dispatch_or_hold(monkeypatch):
+    _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_many([_car("P1", "g1", ownership="populated"), _car("P2", "g2", ownership="populated"),
+                                          _car("P3", "g3", ownership="populated"), _car("P4", "g4", ownership="populated")])
+        # a reader of "owners in, no re-order" goes stale: a dispatch begins
+        first = cartrust_reorder._report(await cartrust_reorder._read("P1"))
+        await db.submissions.update_one({"id": "P1"}, {"$set": {f"{P}.auto_reorder": {
+            "state": "dispatching", "token": "t", "dispatch_token": "d", "dispatch_at": _ago(0)}}})
+        await cartrust_reorder._close("P1", first)
+        # a reader of the first phase goes stale: the re-order was accepted, a new hold began
+        second = cartrust_reorder._report(await cartrust_reorder._read("P2"))
+        await db.submissions.update_one({"id": "P2"}, {"$set": {
+            f"{P}.hold": {"open": True, "phase": 2, "due_at": _ago(-15)}, f"{P}.ack.client_guid": "re-1",
+            f"{P}.auto_reorder": {"state": "accepted", "token": "t", "dispatch_token": "d"}}})
+        await cartrust_reorder._close("P2", second)
+        # a reader of the second phase goes stale: its due time moved
+        third = cartrust_reorder._report(await cartrust_reorder._read("P3"))
+        await db.submissions.update_one({"id": "P3"}, {"$set": {f"{P}.hold.due_at": _ago(-30)}})
+        await cartrust_reorder._close("P3", third)
+        # the same read, still current: it closes
+        fourth = cartrust_reorder._report(await cartrust_reorder._read("P4"))
+        await cartrust_reorder._close("P4", fourth)
+        # end to end: check() reads a snapshot that is stale by the time it writes
+        await db.submissions.insert_one(_car("P5", "g5", ownership="populated"))
+        stale = await cartrust_reorder._read("P5")
+        await db.submissions.update_one({"id": "P5"}, {"$set": {f"{P}.auto_reorder": {
+            "state": "dispatching", "token": "t", "dispatch_token": "d", "dispatch_at": _ago(0)}}})
+        real = cartrust_reorder._read
+
+        async def old(sub_id):
+            return stale
+        monkeypatch.setattr(cartrust_reorder, "_read", old)
+        await cartrust_reorder.check("P5")
+        monkeypatch.setattr(cartrust_reorder, "_read", real)
+        return [(await _report(db, s))["hold"]["open"] for s in ("P1", "P2", "P3", "P4", "P5")]
+
+    assert run(monkeypatch, scenario) == [True, True, True, False, True]
+
+
+def test_the_running_job_survives_a_cancelled_dispatch_and_still_stops_on_shutdown(monkeypatch):
+    """Review: a cancellation under a dispatch must not end the job (no restart to bring it back), while the job's own
+    cancellation, the server shutting down, still ends it, and takes an in-flight check with it."""
+    import logging
+    from core import job_loop
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "EVERY_S", 0.2)
+    inside, cancelled = asyncio.Event(), []
+
+    async def until(check, seconds=15):
+        for _ in range(int(seconds / 0.1)):
+            if await check():
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        supplier.fail = asyncio.CancelledError()               # the first dispatch is cancelled under its worker
+        await db.submissions.insert_one(_car("A", "ga"))
+        loop = asyncio.create_task(job_loop.run_tracked(
+            "cartrust_reorder_test", 0.2, cartrust_reorder.drain, logging.getLogger("t"),
+            next_wait=cartrust_reorder._next_wait, wake=asyncio.Event()))
+
+        async def a_called():
+            return len(supplier.orders) == 1
+        assert await until(a_called)
+        await asyncio.sleep(0.5)                               # more passes run
+        supplier.fail = None
+        alive = not loop.done()
+        await db.submissions.insert_one(_car("B", "gb"))       # a later report: another pass picks it up, no restart
+
+        async def b_done():
+            return ((await _report(db, "B")).get("auto_reorder") or {}).get("state") == "accepted"
+        picked = await until(b_done)
+        # shutdown while a check is in the supplier call: the loop ends, and so does the call
+        order = supplier.order_cartrust_pdf
+
+        async def slow(**kw):
+            inside.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(1)
+                raise
+        supplier.order_cartrust_pdf = slow
+        await db.submissions.insert_one(_car("C", "gc"))
+        await asyncio.wait_for(inside.wait(), 15)
+        loop.cancel()
+        await asyncio.wait({loop}, timeout=10)
+        await asyncio.sleep(0.3)                               # the child sees its cancellation
+        supplier.order_cartrust_pdf = order
+        return alive, picked, loop.cancelled(), (await _report(db, "A"))["auto_reorder"]["state"]
+
+    alive, picked, stopped, a_state = run(monkeypatch, scenario)
+    assert alive and picked and stopped and cancelled == [1]
+    assert a_state == "dispatching"          # left for recovery: unknown once its call is stale
 
 
 def test_a_stale_recovery_cannot_undo_an_acceptance_and_a_late_acceptance_is_kept_never_resent(monkeypatch):
