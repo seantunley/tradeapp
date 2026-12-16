@@ -1,25 +1,18 @@
-import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
-import Car from "lucide-react-native/icons/car";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Download from "lucide-react-native/icons/download";
 import Gift from "lucide-react-native/icons/gift";
-import Inbox from "lucide-react-native/icons/inbox";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { apiFetch } from "@/src/api";
 import { useFeatures } from "@/src/utils/features";
+import { sastLocaleDateString } from "@/src/utils/sast";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import {
-  Badge,
-  Button,
-  ICON_STROKE,
-  PageHeader,
-  useAdminUi,
-  useNow,
-} from "@/src/features/admin-shell/ui";
-import { buildTasks, waited } from "./tasks";
+import type { QueueState } from "@/src/features/admin-dashboard/types";
+import { QUEUE_WINDOW, attentionTasks, type AttentionTask } from "@/src/features/admin-dashboard/queue";
+import { Button, PageHeader, toneColors, useAdminUi } from "@/src/features/admin-shell/ui";
+import { buildTasks } from "./tasks";
 import { Blueprint } from "./Blueprint";
 import { Activity } from "./Activity";
 
@@ -44,32 +37,36 @@ function useAttentionData() {
   return { vouchers: rewards ? vouchers : 0, failed: rewards && failed, reload };
 }
 
+const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_value: "warn", check: "danger", no_outcome: "neutral", attention: "warn" };
+
+/**
+ * The cockpit's first page: what needs the admin, from the queue's states (#1126), then the month so far. The counts
+ * come from one small read (`/api/admin/submissions/counts`), never the cars themselves. TradeAPP does not price cars
+ * (#331), so nothing here waits for a price.
+ */
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
-  const { setView, setBucket, setSearch, setSelectedId, incomingTotal, homeIncomingRows, mtdLoading,
+  const { setView, setQueueState, setSearch, setSelectedId, counts, reasons, countsTruncated, mtdLoading,
     loadMtd, exportCsv, loading, loadList, listError } = screen;
   const { vouchers, failed, reload } = useAttentionData();
-  const nowMs = useNow();
   const compact = useWindowDimensions().height < 800;
-  const openQueue = (id: string | null = null) => {
-    setBucket("incoming");
+  const openQueue = (tab: QueueState) => {
+    setQueueState(tab);
     setSearch("");
-    setSelectedId(id);
+    setSelectedId(null);
     setView("submissions");
   };
-  // Only the four newest cars are loaded. Never infer the oldest wait from that preview.
-  const count = Math.max(incomingTotal, homeIncomingRows.length);
-  const tasks = buildTasks({ incoming: count, pendingVouchers: vouchers, nowMs });
-  const pricing = tasks.find(t => t.kind === "price");
-  const voucher = tasks.find(t => t.kind === "vouchers");
+  const tasks = attentionTasks(reasons, counts);
+  const voucher = buildTasks({ pendingVouchers: vouchers })[0];
   const busy = loading || mtdLoading;
   const ready = !loading && !listError;
-  const tone = !ready ? (loading ? c.textSecondary : c.danger) : pricing ? c.warn : c.ok;
-  const Icon = ready && !pricing ? CircleCheck : Inbox;
+  // An all-clear only from complete counts: every car counted, and the server said why cars need attention.
+  const clear = ready && tasks.length === 0 && !countsTruncated;
+  const pad = compact ? 18 : 24;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingHorizontal: 32, paddingTop: compact ? 20 : 32, paddingBottom: 32 }}>
-      <PageHeader title="Overview" actions={
+      <PageHeader title="Overview" description={sastLocaleDateString(new Date(), "en-ZA", { weekday: "long", day: "numeric", month: "long" })} actions={
         <>
           <Button icon={RefreshCw} label="Refresh" disabled={busy} onPress={() => { loadList(); loadMtd(); reload(); }} />
           <Button testID="admin-export-csv" variant="primary" icon={Download} label="Export CSV" onPress={exportCsv} />
@@ -77,95 +74,55 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
       } />
       <View style={{ gap: compact ? 16 : 24 }}>
         <View testID="overview-attention" style={[s.card, { overflow: "hidden" }]}>
-          <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: ready && !pricing ? c.okBg : c.card }}>
-            <View testID="overview-task-price" style={{ padding: compact ? 18 : 24, gap: 9, flex: 1 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Icon color={tone} size={17} />
-                <Text style={{ fontSize: 11, fontWeight: "700", color: tone, letterSpacing: 1.5 }}>PRICING QUEUE</Text>
-              </View>
-              <Text style={{ color: c.text, fontSize: 25, fontWeight: "700", letterSpacing: -0.7 }}>
-                {loading ? "Checking submissions…" : listError ? "Couldn’t load the queue" : pricing?.title ?? "No submissions waiting for a price"}
-              </Text>
-              {ready && !pricing ? (
-                <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
-                  <Button label="View submissions"
-                    onPress={() => openQueue()} testID="cockpit-home-view-all-subs" />
+          <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: clear ? c.okBg : c.card }}>
+            <View style={{ padding: pad, gap: 9, flex: 1 }}>
+              <Text accessibilityRole="header" style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>Needs your attention</Text>
+              {loading ? (
+                <Text style={{ color: c.textSecondary, fontSize: 14 }}>Checking submissions…</Text>
+              ) : listError ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <Text style={{ color: c.danger, fontSize: 14 }}>Couldn’t load the queue.</Text>
+                  <Button label="Retry queue" onPress={loadList} />
                 </View>
-              ) : listError && !loading ? (
-                <View style={{ alignSelf: "flex-start" }}><Button label="Retry queue" onPress={loadList} /></View>
+              ) : clear ? (
+                <>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <CircleCheck color={c.ok} size={17} />
+                    <Text testID="overview-clear" style={{ color: c.text, fontSize: 15 }}>Every car has a TransUnion value, and every car out of the feed has an outcome.</Text>
+                  </View>
+                  <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
+                    <Button label="View submissions" onPress={() => openQueue("live")} testID="cockpit-home-view-all-subs" />
+                  </View>
+                </>
+              ) : null}
+              {ready && countsTruncated ? (
+                // Older cars are not counted (#1126 review): never an all-clear, and any rows above may be short.
+                <Text testID="overview-partial" style={{ color: c.warn, fontSize: 14 }}>
+                  {tasks.length ? "" : "Nothing needs attention among the newest 4,000 cars. "}These counts cover {QUEUE_WINDOW} only; older cars are not checked here.
+                </Text>
               ) : null}
             </View>
-            {ready && !pricing ? (
-              <View style={{ width: "46%", height: compact ? 142 : 164, marginRight: 18 }} pointerEvents="none">
+            {clear ? (
+              <View style={{ width: "40%", height: compact ? 120 : 140, marginRight: 18 }} pointerEvents="none">
                 <Blueprint ink={c.ok} />
-              </View>
-            ) : ready && pricing ? (
-              <View style={{ padding: 24 }}>
-                <Button testID="cockpit-home-view-all-subs" label={`View all ${count}`} variant="primary" onPress={() => openQueue()} />
               </View>
             ) : null}
           </View>
-          {ready && pricing ? homeIncomingRows.map((r) => {
-            const wait = waited(r.submitted_at || r.created_at, nowMs);
-            const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
-            const sub = [
-              r.derivative_name,
-              typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",
-            ]
-              .filter(Boolean)
-              .join(", ");
+          {ready ? tasks.map((t) => {
+            const tone = toneColors(c, TONE[t.key]);
             return (
-              <Pressable
-                key={r.id}
-                testID={`cockpit-home-recent-row-${r.id}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  openQueue(r.id);
-                }}
-                style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
-                  {
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 14,
-                    paddingHorizontal: 18,
-                    paddingVertical: 12,
-                    borderTopWidth: 1,
-                    borderTopColor: c.border,
-                  },
-                  hovered && { backgroundColor: c.cardElev },
-                ]}
-              >
-                <View
-                  style={{
-                    width: 56,
-                    height: 40,
-                    borderRadius: 6,
-                    overflow: "hidden",
-                    backgroundColor: c.cardElev,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  {r.front_photo ? (
-                    <Image source={{ uri: r.front_photo }} style={{ width: 56, height: 40 }} resizeMode="cover" />
-                  ) : (
-                    <Car size={18} strokeWidth={ICON_STROKE} color={c.textDisabled} />
-                  )}
+              <View key={t.key} testID={`overview-task-${t.key}`} style={{ flexDirection: "row", alignItems: "center", gap: 14,
+                paddingHorizontal: pad, paddingVertical: 12, borderTopWidth: 1, borderTopColor: c.border }}>
+                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: tone.bg, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ color: tone.fg, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] }}>{t.count > 99 ? "99+" : t.count}</Text>
                 </View>
-                <View style={{ flex: 2, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>
-                    {car}
-                  </Text>
-                  <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13 }}>
-                    {r.reference}
-                    {sub ? ", " + sub : ""}
-                  </Text>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={{ color: c.text, fontSize: 14, fontWeight: "700" }}>{t.title}</Text>
+                  <Text style={{ color: c.textSecondary, fontSize: 13 }}>{t.detail}</Text>
                 </View>
-                <Text numberOfLines={1} style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>
-                  {r.company_name || r.dealer_name || r.submitted_by_name || "Dealer not recorded"}
-                </Text>
-                {wait ? <Badge label={"Waiting " + wait} tone="warn" /> : null}
-              </Pressable>
+                <Button label="Review" size="small" variant={t.key === "no_value" ? "primary" : "secondary"}
+                  accessibilityLabel={`Review: ${t.title}`} onPress={() => openQueue(t.tab)} testID={`overview-task-${t.key}-go`} />
+              </View>
             );
           }) : null}
           {voucher || failed ? (
