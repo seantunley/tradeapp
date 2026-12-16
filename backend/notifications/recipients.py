@@ -8,6 +8,9 @@ from typing import Optional
 
 from core.db import db
 
+# The application states an applicant can be written to (#724, #727): its draft, the receipt, a question, a decline.
+APPLICATION_STATUSES = ("draft", "new", "pending", "under_review", "needs_info", "declined", "accepted")
+
 
 def ref(to: dict) -> str:
     """The delivery log's recipient: the user id, or "application:<id>"."""
@@ -49,15 +52,20 @@ async def address(to: dict, channel: str) -> Optional[str]:
     may no longer be written to (a deleted or switched-off account)."""
     to = to or {}
     if to.get("application"):
-        # Only a declined application still inside its retention: past purge_at it is treated as gone even before
-        # the daily purge deletes it. A row without purge_at predates retention and counts as kept.
+        # Only an application still inside its retention: past purge_at it is treated as gone even before the daily
+        # purge deletes it. A row without purge_at predates retention and counts as kept. A discarded draft gets
+        # nothing. An open draft (#727: a code or a link to continue) has no plain address: its email goes to the
+        # address sealed on it when the applicant asked, by email only.
         now = datetime.now(timezone.utc).isoformat()
         row = await db.access_requests.find_one(
-            {"id": to["application"], "status": "declined",
+            {"id": to["application"], "status": {"$in": list(APPLICATION_STATUSES)},
              "$or": [{"purge_at": {"$exists": False}}, {"purge_at": {"$gt": now}}]},
-            {"_id": 0, "email": 1, "mobile": 1})
+            {"_id": 0, "id": 1, "status": 1, "email": 1, "mobile": 1, "contact_email_enc": 1})
         if not row:
             return None
+        if row["status"] == "draft":
+            from core.onboarding import contact
+            return (contact(row) if channel == "email" else None) or None
         return (row.get("email") if channel == "email" else row.get("mobile")) or None
     user = await db.users.find_one({"id": to.get("user")},
                                    {"_id": 0, "email": 1, "dealer_info": 1, "active": 1, "deleted_at": 1})

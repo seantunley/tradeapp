@@ -2,16 +2,19 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-351 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+355 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | POST | `/api/access-requests` | no session |  |
-| POST | `/api/access-requests/draft` | no session | Start, resume, save or discard a short-lived encrypted application draft with its capability. |
-| POST | `/api/access-requests/draft/documents` | no session | Add one supporting document to an open draft: the file's own bytes as the body (not base64 in JSON), the draft's capability in X-Draft-Token. Checked and cleane |
+| POST | `/api/access-requests/draft` | no session | Start, resume, save or discard a short-lived encrypted application draft with its capability. With the capability the applicant can also have a link emailed to  |
+| POST | `/api/access-requests/draft/documents` | no session | Add one supporting document to an open draft, the draft's capability in X-Draft-Token. |
 | POST | `/api/access-requests/draft/documents/delete` | no session | Remove one supporting document from an open draft (capability in the body, as for every draft command). |
+| POST | `/api/access-requests/reply` | no session | An applicant asked for more information (#724) reads the question (`read`) and answers once (`send`), with the secret from the emailed link. The answer and any  |
+| POST | `/api/access-requests/reply/documents` | no session | Add one supporting document to the answer an applicant is writing (#724), the link's secret in X-Reply-Token. Admins see it once the answer is sent. |
+| POST | `/api/access-requests/reply/documents/delete` | no session | Remove one supporting document from an answer not yet sent (the link's secret in the body). |
 
 ## admin/access-network
 
@@ -66,7 +69,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`. |
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
-| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. |
+| GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those waiting for the applicant's answer (#724); a refe |
 | GET | `/api/admin/dealer-directory/car` | signed in | One car of a dealership in the caller's scope, view only (regional managers). Opening it is recorded. |
 | GET | `/api/admin/dealer-directory/cars` | signed in | One page of a dealership's cars loaded in the period, newest first (regional managers). |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
@@ -170,6 +173,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/onboarding/{application_id}/accept` | admin | Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's dealer account from what they entered, then mark it a |
 | POST | `/api/admin/onboarding/{application_id}/decline` | admin | Decline an application with the admin's reason. Nothing is created. When notification email can go out, the applicant gets a short, polite email in the same tra |
 | GET | `/api/admin/onboarding/{application_id}/documents/{document_id}` | admin | One supporting document of an application under review, for an admin only: read from private R2, opened (unsealed) here and sent as an attachment that the brows |
+| POST | `/api/admin/onboarding/{application_id}/request-info` | admin | Mark a full application "Needs information" and ask the applicant a question (#724). When notification email can go out, the applicant gets an email in the same |
 
 ## admin/partner-clients
 

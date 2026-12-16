@@ -24,11 +24,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 import docstore
+import notifications
 from core.config import SUPPORT_EMAIL
 from core.db import db
 from models.registration import PROVINCES
 from models.onboarding import OnboardingDetails
-from core.onboarding import CONSENT_VERSION, find_draft, seal_data
+from core.onboarding import CONSENT_VERSION, email_fp, find_draft, reference, seal_data, verification_required
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -88,6 +89,9 @@ async def request_access(body: AccessRequestIn, request: Request):
     rows = [("Name", f"{body.first_name} {body.surname}"), ("Dealership", body.dealership), ("Email", email),
             ("Mobile", body.mobile), ("Province", body.province), ("Role", body.role), ("Referral code", doc["referral_code"] or "—")]
     table = "".join(f"<tr><td><b>{html.escape(k)}</b></td><td>{html.escape(str(v))}</td></tr>" for k, v in rows)
+    # The applicant's receipt (#727) is queued with the request when notification email can go out; tables first.
+    receipt = await notifications.ready("email")
+    await docstore.prepare(db, ("access_requests", *(notifications.TABLES if receipt else ())))
     async with docstore.transaction(db):
         # All requests, then address, then email, always in this order, so two requests can't wait on each other. The
         # first lock serialises every request (a short transaction on a low-volume form), which makes the total exact.
@@ -96,9 +100,13 @@ async def request_access(body: AccessRequestIn, request: Request):
         await docstore.lock("access-request-email:" + email)
         draft = await find_draft(body.draft_token) if body.draft_token else None
         if draft and draft["status"] != "draft":
-            return {"ok": True, "reference": draft["id"]}
+            return {"ok": True, "reference": reference(draft["id"])}
         if draft and body.draft_revision != draft["draft_revision"]:
             raise HTTPException(409, "This draft changed in another window. Reload it before submitting.")
+        # Email ownership (#727, ONBOARDING_EMAIL_VERIFICATION, off unless set): the address sent must be the one the
+        # applicant confirmed with the emailed code (or a resume link that went to it).
+        if draft and verification_required() and draft.get("email_verified_fp") != email_fp(email):
+            raise HTTPException(422, "Confirm your email address with the code we email you before you submit.")
         if draft and sorted(body.document_ids or []) != sorted(d["id"] for d in draft.get("documents") or []):
             raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
         submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
@@ -116,17 +124,29 @@ async def request_access(body: AccessRequestIn, request: Request):
             doc["consent_at"] = now.isoformat()
             await db.access_requests.update_one({"id": doc["id"]}, {
                 "$set": {k: v for k, v in doc.items() if k != "id"},
-                "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": ""},
+                "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": "",
+                           # the draft's saved address and any open link or code: the request keeps its own email
+                           "contact_email_enc": "", "resume_grant_hash": "", "resume_grant_expires_at": "",
+                           "email_code_hash": "", "email_code_for": "", "email_code_tries": "",
+                           "email_code_expires_at": ""},
             })
         else:
             await db.access_requests.insert_one(doc)
+        ref = reference(doc["id"])
         await notify_outbox.enqueue(doc["email_outbox_id"], "email", SUPPORT_EMAIL, {
             "subject": f"Dealer access request: {body.dealership}",
             "html": f"<p>A dealership asked for access to TradeAPP.</p><table>{table}</table>"
-                    + (f"<p>Full application reference: {doc['id']}. Review it in the admin cockpit under Accounts, Applications.</p>" if draft else "")
+                    + (f"<p>Full application reference: {ref}. Review it in the admin cockpit under Accounts, Applications.</p>" if draft else "")
                     + "<p>Create the account in the admin dashboard once the dealership is verified.</p>"})
+        if receipt:  # one receipt per request: its key is the request's, so a repeat never queues a second
+            try:
+                await notifications.notify("application_received", application_id=doc["id"], channel="email",
+                                           key=f"received:{doc['id']}",
+                                           data={"name": body.first_name, "dealership": body.dealership, "reference": ref})
+            except notifications.NotSendable:
+                pass
     notify_outbox.kick()
-    return {"ok": True, "reference": doc["id"]} if body.onboarding else {"ok": True}
+    return {"ok": True, "reference": ref} if body.onboarding else {"ok": True}
 
 
 async def purge_expired() -> int:
@@ -141,7 +161,7 @@ async def purge_expired() -> int:
         async with docstore.transaction(db):
             await docstore.lock("access-requests:all")
             gone = await db.access_requests.find({"purge_at": {"$lt": now.isoformat()}},
-                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1}).to_list(None)
+                                                 {"_id": 0, "id": 1, "status": 1, "documents": 1, "reply_documents": 1}).to_list(None)
             ids = [r["id"] for r in gone]
             keys = [OUTBOX_PREFIX + i for i in ids]
             if ids:
@@ -154,6 +174,8 @@ async def purge_expired() -> int:
         for r in gone:
             if r.get("status") != "accepted":
                 await onboarding_documents.delete_objects(r["id"], [d["id"] for d in r.get("documents") or []])
+            if r.get("reply_documents"):  # files added to an answer never sent (#724)
+                await onboarding_documents.delete_objects(r["id"], [d["id"] for d in r["reply_documents"]])
         try:
             if swept := await onboarding_documents.sweep(db):
                 logger.info("access requests: %d unnamed application document(s) deleted", swept)

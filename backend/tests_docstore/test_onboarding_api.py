@@ -51,10 +51,10 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         assert invalid.status_code == 409
         sent = await api.post(endpoint, json=payload)
         assert sent.status_code == 201, sent.text
-        ref = sent.json()["reference"]
-        assert ref == row["id"]
+        assert sent.json()["reference"] == "AP-" + row["id"][:8].upper()  # a short reference, no detail (#727)
+        ref = row["id"]
         repeat = await api.post(endpoint, json=payload)
-        assert repeat.status_code == 201 and repeat.json()["reference"] == ref
+        assert repeat.status_code == 201 and repeat.json()["reference"] == sent.json()["reference"]
         assert await db.access_requests.count_documents({}) == 1
         assert await db.notify_outbox.count_documents({"id": "access-request:" + ref}) == 1
         final = await db.access_requests.find_one({"id": ref})

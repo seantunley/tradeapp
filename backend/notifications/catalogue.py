@@ -57,6 +57,59 @@ EVENTS = {
                           "TradeAPP support.",
                   "footer": "You are receiving this because you applied to join TradeAPP."},
     },
+    # The applicant's receipt when an application or request is sent (#727): the short reference, no other detail.
+    "application_received": {
+        "channels": ("email",),
+        "expires_s": 3 * DAY,
+        "variables": ("name", "dealership", "reference"),
+        "email": {"subject": "We have your TradeAPP application",
+                  "heading": "Application received",
+                  "text": "Hello {name},\n\nThank you for applying to join TradeAPP with {dealership}. We have your "
+                          "application and will review it, usually within one working day.\n\nYour reference is "
+                          "{reference}. You don't need to apply again.",
+                  "footer": "You are receiving this because you applied to join TradeAPP."},
+    },
+    # An admin marked the application "Needs information" (#724). The question is shown on the page the link opens,
+    # never in the email.
+    "application_needs_info": {
+        "channels": ("email",),
+        "expires_s": 3 * DAY,
+        "variables": ("name", "dealership"),
+        "link": "application_reply",
+        "email": {"subject": "We need a little more information",
+                  "heading": "About your application",
+                  "text": "Hello {name},\n\nThank you for applying to join TradeAPP with {dealership}. Before we can "
+                          "finish reviewing it, we need a little more information.\n\nOpen the page to see what we "
+                          "need and send your answer.",
+                  "button": "See what we need",
+                  "footer": "You are receiving this because you applied to join TradeAPP."},
+    },
+    # A link to continue a saved application on another device, asked for from the application (#727).
+    "application_resume": {
+        "channels": ("email",),
+        "expires_s": DAY,
+        "variables": ("name",),
+        "link": "draft_resume",
+        "email": {"subject": "Continue your TradeAPP application",
+                  "heading": "Continue your application",
+                  "text": "Hello {name},\n\nHere is the link you asked for to continue your TradeAPP application on "
+                          "another device.",
+                  "button": "Continue your application",
+                  "footer": "You are receiving this because you asked for it while applying to join TradeAPP."},
+    },
+    # A code to confirm the applicant's email address (#727, when ONBOARDING_EMAIL_VERIFICATION is on). The code is
+    # made when the email goes out (dispatch); its wording is not editable, so it always carries the code.
+    "application_email_code": {
+        "channels": ("email",),
+        "expires_s": 3600,
+        "variables": ("name", "code"),
+        "secret": "email_code",
+        "email": {"subject": "Your TradeAPP code",
+                  "heading": "Confirm your email address",
+                  "text": "Hello {name},\n\nYour code to confirm this email address for your TradeAPP application "
+                          "is {code}.",
+                  "footer": "You are receiving this because you asked for it while applying to join TradeAPP."},
+    },
 }
 
 # Cars and covers (#1130 part C). Sent beside the existing app push, by email, to dealers. `pref` names the dealer's
@@ -143,6 +196,17 @@ META = {
     "application_declined": {"group": "Accounts", "label": "Application declined",
                              "when": "An admin declines an application. The admin's reason is never sent.",
                              "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "application_received": {"group": "Accounts", "label": "Application received",
+                             "when": "Someone sends an application or an access request. Gives their reference.",
+                             "sample": {"name": "Thabo", "dealership": "Sandton Motors", "reference": "AP-1A2B3C4D"}},
+    "application_needs_info": {"group": "Accounts", "label": "Application needs information",
+                               "when": "An admin asks an applicant for more information. The button opens the "
+                                       "question and the answer form; the question itself is never in the email.",
+                               "sample": {"name": "Thabo", "dealership": "Sandton Motors"}},
+    "application_resume": {"group": "Accounts", "label": "Continue an application elsewhere",
+                           "when": "An applicant asks for a link to continue their saved application on another "
+                                   "device. The link works once.",
+                           "sample": {"name": "Thabo"}},
     "cover_offer_received": {"group": "Covers", "label": "New cover on a dealer's car",
                              "when": "Another dealer gives a cover on the car. Goes to the car's dealer.",
                              "sample": _COVER_SAMPLE},
@@ -187,9 +251,24 @@ def parts_for(event: str, channel: str) -> tuple:
     return tuple(p for p in EDITABLE.get(channel, ()) if p != "button" or (link and link != "password_setup"))
 
 
+# The applicant's one-time links and code (#724, #727): how long each lasts, and what to do if it wasn't you. Fixed,
+# like the set-up link's, because the lifetimes are the code's (core/onboarding).
+NOTICES = {
+    "application_needs_info": "This link lasts 14 days and works until you send your answer. If you did not apply to "
+                              "join TradeAPP, you can ignore this email.",
+    "application_resume": "This link works once and lasts 24 hours. Opening it moves your application to that device, "
+                          "so the one you started on stops showing it. If you did not ask for this, you can ignore "
+                          "this email.",
+    "application_email_code": "The code lasts 15 minutes. Never share it. If you did not ask for it, you can ignore "
+                              "this email.",
+}
+
+
 def notice(event: str) -> str:
     """Fixed wording added after the message, which no admin can edit or remove: the set-up link's real lifetime and
     what to do when it has run out (PR 1139 review). Empty for other events."""
+    if event in NOTICES:
+        return NOTICES[event]
     if EVENTS[event].get("link") != "password_setup":
         return ""
     days = EVENTS[event]["expires_s"] // DAY

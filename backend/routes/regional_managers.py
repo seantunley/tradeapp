@@ -188,8 +188,10 @@ async def dealer_hierarchy(response: Response, q: str = Query("", max_length=120
 @router.get("/admin/dealer-directory/applications")
 async def dealer_applications(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                               province: str = Query("", max_length=40), after: str = Query("", max_length=2048),
-                              limit: int = Query(50, ge=1, le=100), current: dict = Depends(require_admin)):
-    """Read pending dealer applications, excluding drafts and internal data."""
+                              limit: int = Query(50, ge=1, le=100), status: str = Query("", pattern=r"^(|new|needs_info)$"),
+                              current: dict = Depends(require_admin)):
+    """Read pending dealer applications, excluding drafts and internal data. `status` narrows to new ones or to those
+    waiting for the applicant's answer (#724); a reference (AP-1A2B3C4D) finds its application."""
     response.headers["Cache-Control"] = "private, no-store"
     stamp, last = read_cursor(after)
     await docstore.prepare(db, ("access_requests", "users"))
@@ -199,10 +201,11 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                doc->>'surname' AS surname, doc->>'email' AS email, doc->>'mobile' AS mobile,
                doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
                doc->>'role' AS role, doc->>'referral_code' AS referral_code,
-               (doc ? 'onboarding_details_enc') AS full_application,
+               (doc ? 'onboarding_details_enc') AS full_application, (doc ? 'last_reply_at') AS answered,
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
-        WHERE doc->>'status' IN ('new', 'pending', 'under_review')
+        WHERE doc->>'status' IN ('new', 'pending', 'under_review', 'needs_info')
+          AND ($7::text = '' OR doc->>'status' = $7)
           -- past its purge date it can't be decided (onboarding.open_filter), so it isn't listed (#724 review)
           AND (NOT doc ? 'purge_at' OR (doc->>'purge_at') COLLATE "C" > $6)
           AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
@@ -210,11 +213,13 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                           AND coalesce(u.doc->>'deleted_at','') = '')
           AND ($2::text = '' OR doc->>'province' = $2)
           AND ($3::text = '' OR strpos(lower(concat_ws(' ', doc->>'dealership', doc->>'first_name',
-                                                       doc->>'surname', doc->>'email')), lower($3)) > 0)
+                                                       doc->>'surname', doc->>'email', doc->>'id')), lower($3)) > 0)
         ORDER BY sort_key DESC, (doc->>'id') COLLATE "C" DESC LIMIT $4
     """
     async with docstore._acquire(await requests._conn_pool()) as conn:
-        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last, datetime.now(timezone.utc).isoformat())
+        term = q.strip()
+        term = term[3:] if term.upper().startswith("AP-") else term  # a reference is the start of the id
+        rows = await conn.fetch(sql, stamp, province, term, limit + 1, last, datetime.now(timezone.utc).isoformat(), status)
     return {"applications": [{k: v for k, v in row.items() if k != "sort_key"} for row in rows[:limit]],
             "next_after": next_cursor(rows, limit)}
 

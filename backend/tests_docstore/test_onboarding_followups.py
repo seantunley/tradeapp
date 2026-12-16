@@ -1,0 +1,245 @@
+"""Dealer applications after #968: "Needs information" with the applicant's answer (#724), and the applicant's
+receipt, a one-time link to continue on another device and the optional email check (#727). Through the app and the
+outbox with a faked mail server, as test_notification_emails does."""
+import re
+
+from test_api_core import auth
+from test_notification_emails import _email_on, _switch_email_on
+from test_notifications_stage1 import _drain, _install, db_only
+from test_onboarding_decisions import _application, _prepare
+from test_threat import with_governance
+
+DRAFT = "/api/access-requests/draft"
+REPLY = "/api/access-requests/reply"
+APPLICATION = {
+    "first_name": "Test", "surname": "Dealer", "dealership": "Example Motors", "email": "dealer@example.com",
+    "mobile": "0821234567", "province": "Western Cape", "role": "Dealer principal",
+    "onboarding": {"registered_name": "Example Motors Pty Ltd", "entity_type": "company",
+                   "company_reg_no": "2020/123456/07", "vat_registered": "no", "tax_no": "1234567890",
+                   "address": "1 Test Road", "regions": ["Western Cape"], "notifications": "email",
+                   "privacy_acknowledged": True, "application_declaration": True},
+}
+FIELDS = {k: v for k, v in APPLICATION.items() if k != "onboarding"} | APPLICATION["onboarding"]
+
+
+async def _start(api, **fields):
+    start = await api.post(DRAFT, json={"action": "start", "data": {**FIELDS, **fields}})
+    assert start.status_code == 200, start.text
+    return start.json()
+
+
+def _secret(cap, name):
+    """The one-time secret in the last email's link fragment."""
+    found = re.search(name + r"=([a-f0-9]{64})", cap.messages[-1].html)
+    assert found, cap.messages[-1].html
+    return found.group(1)
+
+
+@db_only
+def test_needs_information_round_trip(monkeypatch):
+    mail, cap = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        from test_threat import strong
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        admin = strong()
+        ref = await _application(db)
+        path = f"/api/admin/onboarding/{ref}/request-info"
+        assert (await api.post(path, json={"message": "x"})).status_code == 401
+        assert (await api.post(path, headers=auth(tokens["a"]), json={"message": "x"})).status_code == 403
+        assert (await api.post(path, headers=admin, json={"message": "<b>"})).status_code == 422
+        asked = await api.post(path, headers=admin, json={"message": "Please upload proof of address.\nThanks."})
+        assert asked.status_code == 200, asked.text
+        assert asked.json() == {"status": "needs_info", "applicant_emailed": True}
+        await _drain()
+        outbox = await db.notify_outbox.find_one({"id": {"$regex": "^info:"}}, {"_id": 0})
+        msg = cap.messages[-1]
+        # The email carries no question and no live link in the queue; the link's secret is in the fragment.
+        assert "proof of address" not in msg.html and "token=" not in str(outbox)
+        assert "https://app.tradeapp.example/application-reply#token=" in msg.html
+        grant = _secret(cap, "token")
+        row = await db.access_requests.find_one({"id": ref}, {"_id": 0})
+        assert row["status"] == "needs_info" and grant not in str(row) and "proof of address" not in str(row)
+        # It is listed as waiting, and can be filtered.
+        waiting = (await api.get("/api/admin/dealer-directory/applications?status=needs_info", headers=admin)).json()
+        assert [a["id"] for a in waiting["applications"]] == [ref]
+        fresh = (await api.get("/api/admin/dealer-directory/applications?status=new", headers=admin)).json()
+        assert ref not in str(fresh)
+        # The applicant reads the question and answers once.
+        read = await api.post(REPLY, json={"action": "read", "token": grant})
+        assert read.status_code == 200 and read.json()["question"] == "Please upload proof of address.\nThanks."
+        assert read.json()["reference"] == "AP-" + ref[:8].upper() and "no-store" in read.headers["cache-control"]
+        assert (await api.post(REPLY, json={"action": "send", "token": grant, "message": ""})).status_code == 422
+        sent = await api.post(REPLY, json={"action": "send", "token": grant, "message": "Uploaded it, see attached."})
+        assert sent.status_code == 200, sent.text
+        again = await api.post(REPLY, json={"action": "send", "token": grant, "message": "Again"})
+        assert again.status_code == 404 and (await api.post(REPLY, json={"action": "read", "token": grant})).status_code == 404
+        detail = (await api.get(f"/api/admin/onboarding/{ref}", headers=admin)).json()
+        assert detail["status"] == "new" and len(detail["history"]) == 1
+        entry = detail["history"][0]
+        assert entry["message"].startswith("Please upload") and entry["reply"] == "Uploaded it, see attached."
+        listed = (await api.get("/api/admin/dealer-directory/applications?status=new", headers=admin)).json()
+        assert [a["answered"] for a in listed["applications"] if a["id"] == ref] == [True]
+        support = await db.notify_outbox.find_one({"id": {"$regex": "^access-request-reply:"}}, {"_id": 0})
+        assert "Example" not in str(support) and "Uploaded it" not in str(support)
+        named = {e["event"] for e in await db.audit_events.find({"op": "event"}, {"_id": 0, "event": 1}).to_list(None)}
+        assert {"application.info_requested", "application.info_received"} <= named
+        # Asked again, then declined while waiting: the new link stops working.
+        await api.post(path, headers=admin, json={"message": "One more thing"})
+        await _drain()
+        second = _secret(cap, "token")
+        declined = await api.post(f"/api/admin/onboarding/{ref}/decline", headers=admin, json={"reason": "No"})
+        assert declined.status_code == 200
+        assert (await api.post(REPLY, json={"action": "read", "token": second})).status_code == 404
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_asking_without_email_still_marks_it_and_says_so(monkeypatch):
+    async def scenario(api, tokens, db):
+        from test_threat import strong
+        await _prepare(monkeypatch, db)
+        ref = await _application(db)
+        short = await _application(db, full=False, email="short@example.com", dealership="Short Motors")
+        res = await api.post(f"/api/admin/onboarding/{ref}/request-info", headers=strong(), json={"message": "Why?"})
+        assert res.json() == {"status": "needs_info", "applicant_emailed": False}
+        refused = await api.post(f"/api/admin/onboarding/{short}/request-info", headers=strong(), json={"message": "?"})
+        assert refused.status_code == 400
+        accepted = await api.post(f"/api/admin/onboarding/{ref}/accept", headers=strong(), json={})
+        assert accepted.status_code == 200, accepted.text  # still decidable while waiting
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_receipt_once_with_a_short_reference_and_no_details(monkeypatch):
+    mail, cap = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        start = await _start(api)
+        payload = {**APPLICATION, "draft_token": start["token"], "draft_revision": 0, "document_ids": []}
+        first = await api.post("/api/access-requests", json=payload)
+        repeat = await api.post("/api/access-requests", json=payload)
+        assert first.status_code == 201 and repeat.json()["reference"] == first.json()["reference"]
+        await _drain()
+        row = await db.access_requests.find_one({"email": "dealer@example.com"}, {"_id": 0, "id": 1})
+        receipts = await db.notification_deliveries.find({"event": "application_received"}, {"_id": 0}).to_list(5)
+        return first.json()["reference"], row["id"], receipts
+
+    ref, row_id, receipts = with_governance(monkeypatch, scenario)
+    assert ref == "AP-" + row_id[:8].upper() and len(receipts) == 1 and receipts[0]["status"] == "accepted"
+    msg = cap.messages[-1]
+    assert msg.subject == "We have your TradeAPP application" and ref in msg.text and "Example Motors" in msg.text
+    assert "1234567890" not in msg.html and "0821234567" not in msg.html
+
+
+@db_only
+def test_a_resume_link_moves_the_draft_once(monkeypatch):
+    mail, cap = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        start = await _start(api, email="")
+        old = start["token"]
+        no_address = await api.post(DRAFT, json={"action": "send_link", "token": old})
+        assert no_address.status_code == 422
+        saved = await api.post(DRAFT, json={"action": "save", "token": old, "revision": 0, "step": 1,
+                                            "data": {**FIELDS, "email": "Dealer@Example.com"}})
+        assert saved.status_code == 200
+        assert (await api.post(DRAFT, json={"action": "send_link", "token": old})).json() == {"sent": True}
+        assert (await api.post(DRAFT, json={"action": "send_link", "token": old})).status_code == 429  # a minute apart
+        await _drain()
+        assert mail.sent == ["dealer@example.com"]
+        assert "https://app.tradeapp.example/onboarding#resume=" in cap.messages[-1].html
+        grant = _secret(cap, "resume")
+        row = await db.access_requests.find_one({"draft_token_hash": {"$exists": True}}, {"_id": 0})
+        assert "dealer@example.com" not in str(row).lower() and grant not in str(row)
+        moved = await api.post(DRAFT, json={"action": "resume", "grant": grant})
+        assert moved.status_code == 200, moved.text
+        body = moved.json()
+        assert body["token"] != old and body["step"] == 1 and body["data"]["email"] == "Dealer@Example.com"
+        assert body["verified_email"] == "Dealer@Example.com"  # the link proved the address
+        assert (await api.post(DRAFT, json={"action": "read", "token": old})).status_code == 404
+        assert (await api.post(DRAFT, json={"action": "resume", "grant": grant})).status_code == 404
+        assert (await api.post(DRAFT, json={"action": "read", "token": body["token"]})).status_code == 200
+        with_token = await api.post(DRAFT, json={"action": "resume", "grant": grant, "token": body["token"]})
+        assert with_token.status_code == 400
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_email_check_is_off_by_default_and_enforced_when_on(monkeypatch):
+    mail, cap = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        start = await _start(api)
+        assert start["email_verification"] is False
+        monkeypatch.setenv("ONBOARDING_EMAIL_VERIFICATION", "true")
+        token = start["token"]
+        read = (await api.post(DRAFT, json={"action": "read", "token": token})).json()
+        assert read["email_verification"] is True and read["verified_email"] == ""
+        payload = {**APPLICATION, "draft_token": token, "draft_revision": 0, "document_ids": []}
+        assert (await api.post("/api/access-requests", json=payload)).status_code == 422
+        assert (await api.post(DRAFT, json={"action": "send_code", "token": token})).json() == {"sent": True}
+        await _drain()
+        code = re.search(r"is (\d{6})\.", cap.messages[-1].text).group(1)
+        row = await db.access_requests.find_one({"draft_token_hash": {"$exists": True}}, {"_id": 0})
+        assert code not in str({k: v for k, v in row.items() if k != "draft_payload_enc"})
+        wrong = "000000" if code != "000000" else "111111"
+        bad = await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": wrong})
+        assert bad.status_code == 400
+        tries = (await db.access_requests.find_one({"id": row["id"]}, {"_id": 0, "email_code_tries": 1}))
+        assert tries["email_code_tries"] == 1  # a wrong code is counted, though the request was refused
+        good = await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": code})
+        assert good.status_code == 200 and good.json()["verified_email"] == "dealer@example.com"
+        assert (await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": code})).status_code == 400
+        sent = await api.post("/api/access-requests", json=payload)
+        assert sent.status_code == 201, sent.text
+        detail = (await api.get(f"/api/admin/onboarding/{row['id']}", headers=auth(tokens["admin"]))).json()
+        assert detail["email_confirmed"] is True
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_a_code_stops_after_five_wrong_tries(monkeypatch):
+    mail, cap = _email_on(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        await _install(api)
+        await _switch_email_on(db)
+        token = (await _start(api))["token"]
+        await api.post(DRAFT, json={"action": "send_code", "token": token})
+        await _drain()
+        code = re.search(r"is (\d{6})\.", cap.messages[-1].text).group(1)
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": wrong})
+        late = await api.post(DRAFT, json={"action": "verify_email", "token": token, "code": code})
+        assert late.status_code == 400 and "run out" in late.json()["detail"]
+
+    with_governance(monkeypatch, scenario)
+
+
+@db_only
+def test_without_email_nothing_is_promised(monkeypatch):
+    async def scenario(api, tokens, db):
+        await _prepare(monkeypatch, db)
+        token = (await _start(api))["token"]
+        assert (await api.post(DRAFT, json={"action": "send_link", "token": token})).status_code == 503
+        assert (await api.post(DRAFT, json={"action": "send_code", "token": token})).status_code == 503
+
+    with_governance(monkeypatch, scenario)
