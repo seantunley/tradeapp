@@ -89,6 +89,13 @@ export type Topology = {
 
 /** Every figure is null when it didn't arrive within the server's deadline (unknown, not zero). */
 export type Database = {
+  migration?: {
+    status: "unknown" | "not_recorded" | "prepared" | "incomplete" | "verified" | "blocked";
+    prepared_at?: string | null;
+    verified_at?: string | null;
+    failed_at?: string | null;
+    commit?: string | null;
+  };
   connections: { by_state: Record<string, number>; total: number; max: number; pool: { size: number; idle: number; max: number } } | null;
   /** What kind of statement (SELECT, UPDATE, ... or OTHER) and an id to match the same one across readings; no text. */
   running: { pid: number; state: string; wait_event_type: string | null; wait_event: string | null; seconds: number | null;

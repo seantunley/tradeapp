@@ -45,6 +45,7 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
             assert report["owner_job"]["result"] == "complete"
             last = await owner.migrations.find_one({"_id": "owner_job"})
             assert last["shape"] == database_roles.shape() and last["verified_at"]
+            assert database_roles.migration_evidence(last)["status"] == "verified"
             assert await owner.migrations.find_one({"_id": "owner_job:" + last["prepared_at"]})
             needs_more = database_roles.shape() + ["table:not_prepared_yet"]
             monkeypatch.setattr(database_roles, "shape", lambda: needs_more)
@@ -58,7 +59,12 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
                 await conn.execute(f'DROP INDEX "{db._schema}"."{index_name}"')
             with pytest.raises(runtime.MigrationNeeded, match=index_name):
                 await database_roles.check(db)  # required, so a missing query index stops the deploy
-            assert (await owner.migrations.find_one({"_id": "owner_job"}))["verified_at"] == verified  # no pass stamped
+            after_refusal = await owner.migrations.find_one({"_id": "owner_job"})
+            assert after_refusal["verified_at"] == verified  # no pass stamped
+            assert database_roles.migration_evidence(after_refusal)["status"] == "blocked"
+            assert database_roles.migration_evidence({"result": "blocked", "detail": "untrusted text"}) == {
+                "status": "incomplete", "prepared_at": None, "verified_at": None, "failed_at": None, "commit": None}
+            assert database_roles.migration_evidence(None) == {"status": "not_recorded"}
             assert not audit_integrity.STATE["app_role_can_change_rows"]
             with pytest.raises(RuntimeError, match="Unknown runtime"):
                 await db.unregistered.find_one({})
