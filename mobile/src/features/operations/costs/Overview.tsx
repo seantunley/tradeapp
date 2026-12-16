@@ -1,11 +1,10 @@
-import React, { useState } from "react";
-import { type CostBook, type Key, type Row, type Day, evidence, names, sum, fmt, usd, subtotal } from "./model";
+import React from "react";
+import { type CostBook, type Key, type Row, evidence, names, sum, fmt, usd, subtotal } from "./model";
 export type Money = (v: number | null | undefined) => string;
 export type Pane =
   | Key
   | "ai"
   | "settings"
-  | "model"
   | "missing"
   | "history"
   | "bills"
@@ -14,11 +13,6 @@ export type Pane =
   | "trial";
 export type Context = { b: CostBook; prod: boolean; trial: boolean; money: Money; open: (key: Pane) => void };
 const marks = {
-  vercel: (
-    <>
-      <path fill="white" d="M12 3 23 21H1Z" />
-    </>
-  ),
   neon: (
     <>
       <path
@@ -60,72 +54,12 @@ const marks = {
   ),
 };
 const colors = {
-  vercel: "#48dfaf",
   railway: "#c5a3fc",
   neon: "#85b6ff",
   aws: "#ffcb78",
   cloudflare: "#ffa958",
   postmark: "#f6dd75",
 };
-function Chart({ b, money, open }: Context) {
-  const vercel = b.rows.find((r) => r.key === "vercel");
-  const days = vercel?.data.days ?? [];
-  const [date, select] = useState("");
-  const max = Math.max(...days.map((x) => x.build), 0);
-  const peak = days.find((x) => x.build === max);
-  const active = days.find((x) => x.date === date) ?? peak;
-  const label = (d: Day) => d.date + " · " + fmt(d.minutes, 0) + " CPU min · " + money(d.build);
-  return (
-    <section className="box">
-      <div className="between">
-        <span className="key">Vercel build costs</span>
-        {vercel?.base != null && (
-          <button className="soft" onClick={() => open("model")}>
-            Model savings
-          </button>
-        )}
-      </div>
-      {active ? (
-        <>
-          <div className="between">
-            <span className="cash">{money(sum(days, (x) => x.build))}</span>
-            <span className="meta">
-              {days[0].date.slice(5)} – {days[days.length - 1].date.slice(5)} · Before credit
-            </span>
-          </div>
-          <div className="chart">
-            {days.map((d) => (
-              <button
-                key={d.date}
-                aria-label={label(d)}
-                onClick={() => select(d.date)}
-                onFocus={() => select(d.date)}
-                onMouseEnter={() => select(d.date)}
-                className={"bar " + (d === active ? "selected" : d === peak ? "hot" : "")}
-              >
-                <i style={{ height: Math.max(1, (73 * d.build) / (max || 1)) + "%" }} />
-                {d.date.slice(-2)}
-              </button>
-            ))}
-          </div>
-          <div className="hint">
-            {active === peak ? "Peak · " : ""}
-            {label(active)}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="empty">
-            No complete build reading. Check team billing access and the project selected for monitoring.
-          </div>
-          <button className="soft" onClick={() => open("vercel")}>
-            Review Vercel
-          </button>
-        </>
-      )}
-    </section>
-  );
-}
 function Provider({ r, money, open }: { r: Row; money: Money; open: Context["open"] }) {
   const d = r.data;
   return (
@@ -230,7 +164,6 @@ export default function Overview(ctx: Context) {
             )}
           </div>
         </section>
-        <Chart {...ctx} />
         <section className="box alert">
           <div className="key">AI token costs</div>
           <h2>{tokens != null ? money(tokens) + " / month" : "Awaiting token usage"}</h2>

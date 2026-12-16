@@ -3,7 +3,7 @@
  * signs. Pure functions, so the wording and thresholds are tested without rendering anything.
  */
 import { sastParts } from "@/src/utils/sast";
-import type { Deployments, HistoryPoint, Snapshot, StoredIncident } from "./types";
+import type { HistoryPoint, Snapshot, StoredIncident } from "./types";
 
 /** ok = working, warn = working but outside its limit, down = failing, none = nothing is measuring it. */
 export type Level = "ok" | "warn" | "down" | "none";
@@ -458,21 +458,3 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
   return { level: "ok", title: "Everything checked is working", detail: coverage + "." };
 }
 
-// ---------- Deployments ----------
-
-export function deploymentState(state: string): { level: Level; label: string } {
-  const s = state.toUpperCase();
-  if (s === "READY") return { level: "ok", label: "Live" };
-  if (s === "ERROR") return { level: "down", label: "Failed" };
-  if (s === "CANCELED") return { level: "none", label: "Cancelled" };
-  if (s === "BUILDING" || s === "QUEUED" || s === "INITIALIZING") return { level: "none", label: "Building" };
-  return { level: "none", label: "Unknown" };
-}
-
-export function deploymentsNote(d: Deployments | null): string {
-  if (!d) return "The release list could not be loaded.";
-  if (d.status === "not_configured") return "Release history is not connected for this environment.";
-  if (d.status === "invalid_configuration") return "Release history is set up incorrectly on the server.";
-  if (d.status === "unavailable") return "The hosting provider did not answer. Try again in a minute.";
-  return "No releases yet.";
-}

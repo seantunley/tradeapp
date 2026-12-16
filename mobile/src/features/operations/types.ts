@@ -101,9 +101,4 @@ export type Snapshot = {
 
 export type HistoryPoint = { instance: string; at: string; database_ms: number | null; api_p95_ms: number | null };
 
-export type Deployments = {
-  status: string;
-  items: { id: string; state: string; target: string; created_at_ms: number | null }[];
-};
-
 export type IncidentAction = "acknowledge" | "close-retired";

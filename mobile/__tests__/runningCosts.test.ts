@@ -1,5 +1,5 @@
 import { expect, it } from "@jest/globals";
-import { type CostBook, subtotal, csv, dailyForecast } from "../src/features/operations/costs/model";
+import { type CostBook, subtotal, csv } from "../src/features/operations/costs/model";
 
 const book = {
   preferences: {
@@ -7,8 +7,6 @@ const book = {
     subscription: 20,
     production_model: "gpt-5.2",
     extras: [],
-    pro_fee: 20,
-    pro_credit: 20,
   },
   total: 80,
   trial: 7,
@@ -18,12 +16,12 @@ const book = {
   history: {},
   rows: [
     {
-      key: "vercel",
-      plan: "Pro",
+      key: "neon",
+      plan: "Launch",
       state: "ok",
       manual: false,
       usd: 60,
-      data: { days: [{ date: "2026-12-01", project: 2, team: 4, build: 1, minutes: 20 }] },
+      data: { projects: [] },
     },
   ],
   ai: { monthly: 4, production: 12, missing: 0, groups: [] },
@@ -33,7 +31,6 @@ it("replaces both development amounts when modelling production", () => {
   expect(subtotal(book, false, false).total).toBe(104);
   expect(subtotal(book, true, false).total).toBe(92);
   expect(subtotal(book, true, true).total).toBe(99);
-  expect(dailyForecast(book, 0.5)).toBeCloseTo(45);
 });
 it("flags missing usage instead of treating it as measured zero", () => {
   expect(subtotal({ ...book, ai: { ...book.ai, production: null }, trial: null }, true, true).missing).toBe(2);
